@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
+import { DeviceIntegrityBadge } from '../integrity/DeviceIntegrityBadge';
 import './pocket.css';
 
 const PocketMap = dynamic(() => import('./PocketMap'), { ssr: false, loading: () => <div className="pk-map pk-map-wait">Loading the map…</div> });
@@ -147,6 +148,7 @@ export default function PocketResult({ token, paid }: { token: string; paid: str
       <p className="pk-kicker">Pocket test {s.ref}</p>
       <h1>{!s.business ? `Here is what our phone saw for “${s.keyword}”` : r.rank ? `Our phone found ${s.business} at #${r.rank} for “${s.keyword}”` : `Our phone did not find ${s.business} in the map results for “${s.keyword}”`}</h1>
       <p className="pk-muted">Compare it with the search on your own phone. This is the recording, not a reconstruction.</p>
+      <div style={{ margin: '0 0 18px' }}><DeviceIntegrityBadge /></div>
 
       <section className="pk-proof" aria-label="The recorded search">
         <div className="pk-video">

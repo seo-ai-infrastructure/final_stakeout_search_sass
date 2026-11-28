@@ -27,6 +27,8 @@ export const HREF = {
   demo: '/demo',
   agency: '/agency',
   truth: '/truth',
+  /** The Device Integrity Report: the Play Integrity and root checks run on the phones. */
+  integrity: '/device-integrity',
   privacy: '/privacy',
   terms: '/terms',
   support: 'mailto:support@stakeoutsearch.com',

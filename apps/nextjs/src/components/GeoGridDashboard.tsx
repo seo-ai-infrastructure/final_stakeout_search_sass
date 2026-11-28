@@ -2,6 +2,7 @@
 import { pinAi, readByFlags, type AiFlagKey } from '@stakeout/core/aiFlags';
 import { useEffect, useRef, useState } from 'react';
 import { EvidencePanel } from './EvidencePanel';
+import { DeviceIntegrityBadge } from './integrity/DeviceIntegrityBadge';
 import Link from 'next/link';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -755,6 +756,8 @@ export function GeoGridDashboard({
         </div>
         {shared ? (
           <div className="flex flex-wrap items-center gap-3">
+            {/* What kind of phone ran these searches; under a customer's own name it says so without ours. */}
+            <DeviceIntegrityBadge whiteLabel={Boolean(scan.brand)} />
             <a href={'/reports/visibility.html?share=' + encodeURIComponent(identifier)} target="_blank" rel="noopener" className="rounded-lg border border-orange-400/60 px-3 py-2 text-sm font-semibold text-orange-200 hover:bg-orange-400/10">
               Visibility report
             </a>

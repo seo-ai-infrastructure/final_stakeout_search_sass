@@ -214,6 +214,9 @@ export default function HomePage({ live, pocket }: { live: boolean; pocket: bool
                 </div>
               </div>
             </div>
+            <p className="mt-6 text-center">
+              <a href={HREF.integrity} className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#FF8A4F] hover:text-white transition-colors">View Live Device Integrity Report <ArrowRight className="w-4 h-4" aria-hidden="true" /></a>
+            </p>
           </div>
         </section>
 
