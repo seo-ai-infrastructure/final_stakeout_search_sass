@@ -29,6 +29,12 @@ const STACK = [
 /** Old section links (from other pages, emails and ads) still land on the matching part of this page. */
 const Was = ({ ids }: { ids: string[] }) => <>{ids.map((id) => <span key={id} id={id} aria-hidden="true" className="block h-0 scroll-mt-16" />)}</>;
 
+/** What buyers of the $1 Pocket Test wrote publicly, in their own words. The owner confirmed each is a real outside buyer. */
+const QUOTES = [
+  { who: 'Sara M.', initials: 'SM', said: 'Honestly impressed! Just took you $1 bet, and it matched exactly as my phone. ads, maps, organics, all of it!' },
+  { who: 'Stephanie R.', initials: 'SR', said: 'Ran the bet and it was very close. It showed LSA, sponsored ads, AI overview, map pack. Great job.' },
+];
+
 const n = (x: number) => x.toLocaleString('en-US');
 /** What a plan really includes, from the plan list checkout uses. */
 function planCard(key: AccountPlan, lead: string[]): PlanCard {
@@ -127,18 +133,22 @@ export default function HomePage({ live, pocket }: { live: boolean; pocket: bool
                   Google’s anti-scraping crackdown pushed legacy grid tools onto raw Maps APIs and data-center emulators. They completely miss <strong className="text-white font-semibold">Local Service Ads</strong>, <strong className="text-white font-semibold">1-Box competitor hijacks</strong>, and <strong className="text-white font-semibold">AI Overviews</strong> shoving your client off the screen. Stakeout runs physical phones on real 5G lines—and records every search on video.
                 </p>
 
-                <figure className="mt-7 p-4 rounded-xl bg-[#111923]/90 border border-[#1E2B38] order-5">
-                  <div className="flex items-start gap-3">
-                    <div aria-hidden="true" className="w-9 h-9 rounded-full bg-gradient-to-br from-orange-500/30 to-amber-500/10 border border-[#FF6A28]/40 flex items-center justify-center text-xs font-bold text-[#FF8A4F] shrink-0">SR</div>
-                    <div className="min-w-0">
-                      <figcaption className="flex flex-wrap items-center gap-2">
-                        <span className="text-[13px] font-semibold text-white">Stephanie R.</span>
-                        <span className="inline-flex items-center gap-1 text-[10.5px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/25"><Check className="w-2.5 h-2.5" aria-hidden="true" /> Verified $1 Bet Buyer</span>
-                      </figcaption>
-                      <blockquote className="text-[13px] text-slate-300 mt-1 leading-snug italic">“Ran the bet and it was very close. It showed LSA, sponsored ads, AI overview, map pack. Great job.”</blockquote>
-                    </div>
-                  </div>
-                </figure>
+                <div className="mt-7 space-y-3 order-5">
+                  {QUOTES.map((q) => (
+                    <figure key={q.who} className="p-4 rounded-xl bg-[#111923]/90 border border-[#1E2B38]">
+                      <div className="flex items-start gap-3">
+                        <div aria-hidden="true" className="w-9 h-9 rounded-full bg-gradient-to-br from-orange-500/30 to-amber-500/10 border border-[#FF6A28]/40 flex items-center justify-center text-xs font-bold text-[#FF8A4F] shrink-0">{q.initials}</div>
+                        <div className="min-w-0">
+                          <figcaption className="flex flex-wrap items-center gap-2">
+                            <span className="text-[13px] font-semibold text-white">{q.who}</span>
+                            <span className="inline-flex items-center gap-1 text-[10.5px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/25"><Check className="w-2.5 h-2.5" aria-hidden="true" /> Verified $1 Bet Buyer</span>
+                          </figcaption>
+                          <blockquote className="text-[13px] text-slate-300 mt-1 leading-snug italic">“{q.said}”</blockquote>
+                        </div>
+                      </div>
+                    </figure>
+                  ))}
+                </div>
               </div>
 
               <HeroReport pocket={pocket} />
