@@ -5,6 +5,7 @@ import { shapeSkips } from '@stakeout/core/gridSizes';
 import { BOOST, BOOST_BELOW, BRIEF_PACKS, CLOSER, usd } from '@/lib/pricing';
 import { ACCENT, Check, Faq, HREF, MONO, OfferBanner, SiteFoot, SiteNav, TONE, type FaqItem } from './SiteKit';
 import { Eyebrow } from './PriceBlocks';
+import { AgentAccess } from '../home/AgentAccess';
 import './site.css';
 
 /**
@@ -242,9 +243,10 @@ export function ExtrasSection() {
         <h2 style={H2}>Add listings and brief credits as you need them.</h2>
         <div style={{ marginTop: 36, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 20 }}>
           <Box title="Listing add-on" price={`${usd(ADDON.tiers[0].cents)} / listing / month`}>
+            {ADDON.tiers.length > 1 && <p style={{ margin: '8px 0 0', fontSize: 13.5, lineHeight: 1.55, color: '#94A3B8' }}>{ADDON.tiers.slice(1).map((t, i) => `${usd(t.cents)} each with ${(ADDON.tiers[i].upTo ?? 0) + 1} or more listings`).join(', ')}.</p>}
             <p style={{ margin: '12px 0 0', fontSize: 15, lineHeight: 1.65, color: '#CBD5E1' }}>For each client Google listing you manage here:</p>
             <ul style={{ listStyle: 'none', padding: 0, margin: '12px 0 0', display: 'grid', gap: 9, fontSize: 14.5, lineHeight: 1.5, color: '#CBD5E1' }}>
-              {['Safe Google Business Profile edits, posts with a content calendar', 'Review alerts and replies, the daily change watchdog, rival gaps', 'AI agents that work on the listing', `${n(ADDON.points)} more phone sessions and ${ADDON.briefs} more brief credit a month`].map((f) => (
+              {['Safe Google Business Profile edits', 'Posts to Google, Facebook and LinkedIn from one content calendar', 'Review alerts and replies, the daily change watchdog, rival gaps', 'Write mode for Claude, ChatGPT or your own agent on the listing', `${n(ADDON.points)} more phone sessions and ${ADDON.briefs} more brief credit a month`].map((f) => (
                 <li key={f} style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}><Check size={16} top={3} /><span>{f}</span></li>
               ))}
             </ul>
@@ -272,13 +274,14 @@ export const PLANS_FAQ: FaqItem[] = [
   ['How do team seats work?', `Add people by email on the Plan and billing page. They sign in with their own email and password and work in your account: they run scans and open reports, using its phone sessions. The plan, billing and API keys stay with you, and you can take anyone off at any time. Agency has ${ACCOUNT_PLANS.P_AGENCY.seats} seats, Scale ${ACCOUNT_PLANS.P_SCALE.seats} and Agency Max no limit, you included; Scout is for one person.`],
   ['What is a live report embed?', 'One line of code (an iframe) you paste into a client dashboard such as GoHighLevel, AgencyAnalytics or Notion, or into any web page. It always shows the newest finished scan of that business, keyword and grid, with your white label. It comes with Agency, Scale and Agency Max. Embeds you have made keep working if you move to Scout, with the Stakeout badge in place of your brand.'],
   ['What do webhooks send?', 'When a scan finishes, its summary goes as JSON to an address you choose: the business, keyword and grid, average rank, share of local voice, points in the top 3, the AI Overview and links to the report. Each delivery is signed, and tried again for half an hour if your address does not answer. Paste a Zapier, Make or GoHighLevel inbound webhook to pass results on. Webhooks come with Scale and Agency Max.'],
-  ['What does the listing add-on add?', `For ${usd(ADDON.tiers[0].cents)} a month per Google listing, on top of any plan: the listing tools (safe edits, posts, review replies, the change watchdog, rival gaps), AI agents that work on the listing, ${n(ADDON.points)} more phone sessions and ${ADDON.briefs} more brief credit a month.`],
+  ['What does the listing add-on add?', `For ${usd(ADDON.tiers[0].cents)} a month per Google listing, on top of any plan: the listing tools (safe edits, posts to Google, Facebook and LinkedIn, review replies, the change watchdog, rival gaps), write mode for your AI agent on that listing, ${n(ADDON.points)} more phone sessions and ${ADDON.briefs} more brief credit a month. With 10 or more listings each one is ${usd(ADDON.tiers[1]?.cents ?? ADDON.tiers[0].cents)}, and with 25 or more each one is ${usd(ADDON.tiers[2]?.cents ?? ADDON.tiers[0].cents)}.`],
+  ['Can I use Claude or ChatGPT with Stakeout?', 'Yes, on every account. Add Stakeout to Claude or ChatGPT as a custom connector, or give Claude Code, Cursor or your own agent a key. It can read Search Console, Analytics and your scans and start new scans from chat. On a listing with the listing add-on it can also edit the listing, post for it and reply to its reviews, but never change its name, categories, phone, website or address.'],
   ['Can I try it before a plan?', `Yes: the ${CLOSER.name} is ${usd(CLOSER.cents)} once, no subscription. ${n(CLOSER.credits)} phone sessions run on our 5G lines (two 5×5 audits) and ${CLOSER.briefs} brief credit, which never expire. One per account.`],
   ['Can I change or cancel my plan?', 'Any time. A bigger plan charges the difference for the rest of the month (or year, on a yearly plan) straight away. A smaller one takes effect at once: nothing is refunded on a monthly plan, and on a yearly plan the unused part of the year comes off your next renewal. A cancelled plan works until the end of the month or year you paid for.'],
 ];
 
 /** The pricing page with the account plans. */
-export default function PricingPageV2({ live, foundingLeft = 0 }: { live: boolean; foundingLeft?: number }) {
+export default function PricingPageV2({ live, foundingLeft = 0, pocket = true }: { live: boolean; foundingLeft?: number; /** The $1 Pocket Test is on (POCKET_TEST is not "off"). */ pocket?: boolean }) {
   const [yearly, setYearly] = useState(false);
   const promises = ['No setup or onboarding fees', 'Cancel any time', `Yearly plans: ${12 - ANNUAL_MONTHS_PAID} months free`, 'Unused sessions roll over on Agency and up', 'A screen recording at every grid point'];
   return (
@@ -319,6 +322,7 @@ export default function PricingPageV2({ live, foundingLeft = 0 }: { live: boolea
           </div>
         </section>
         <ExtrasSection />
+        <div style={{ fontFamily: "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" }}><AgentAccess pocket={pocket ? <a href="/pocket-test" className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF6A28] px-4 py-2.5 text-[13px] font-semibold text-white hover:bg-[#ff7b40] whitespace-nowrap">Test Your Pocket · $1</a> : undefined} /></div>
         <Faq id="faq" items={foundingLeft > 0 ? PLANS_FAQ : PLANS_FAQ.filter(([q]) => q !== 'What is a founding member?')} />
         <section id="start">
           <div style={{ maxWidth: 1240, margin: '0 auto', padding: 'clamp(56px, 7vw, 96px) clamp(16px, 2vw, 24px)' }}>

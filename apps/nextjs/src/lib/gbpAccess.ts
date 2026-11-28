@@ -89,12 +89,14 @@ export async function customerWatchScope(): Promise<{ profiles: Set<string>; own
 }
 
 /**
- * Whether an account may use AI agents at all (make a key, call the agent server): admins,
- * customers with a listing on a paid plan, and customers with the AI agents add-on.
+ * Whether an account may use AI agents at all (make a key, call the agent server): every account,
+ * since 28 Nov 2026. Reading Search Console and Analytics and working with scans come with any
+ * account; the listing tools still ask for the listing to be on a paid plan, as they do on the site,
+ * and a scan still needs the phone sessions to run it. (Before that it took a listing on a paid
+ * plan or the AI agents add-on, which is no longer sold.)
  */
 export async function agentOpen(u: Account): Promise<boolean> {
-  if (u.role === 'ADMIN') return true;
-  return (await hasAddon(u.id)) || (await paidLocations(u.id)).size > 0;
+  return Boolean(u.id);
 }
 export const AGENT_CLOSED = 'AI agent access comes with any listing on a Command or Dominator seat, or as an add-on for an account without one. See the Connected Accounts page, under AI agents.';
 

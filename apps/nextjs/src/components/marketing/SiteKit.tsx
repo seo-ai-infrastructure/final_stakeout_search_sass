@@ -164,8 +164,8 @@ export function SiteFoot({ note }: { note: ReactNode }) {
           <a href={HREF.pricing} style={link}>Pricing</a>
           <a href={HREF.demo} style={link}>Live demo</a>
           <a href={HREF.truth} style={link}>The truth about grids</a>
+          <a href={HREF.mcp} style={link}>AI agents &amp; MCP</a>
           <a href={HREF.integrity} style={link}>Device integrity</a>
-          <a href={HREF.agency} style={link}>Agency Rescue Sprints</a>
           <a href={HREF.privacy} style={link}>Privacy</a>
           <a href={HREF.terms} style={link}>Terms</a>
           <a href={HREF.login} style={link}>Log in</a>

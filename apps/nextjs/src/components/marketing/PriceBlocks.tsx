@@ -200,7 +200,7 @@ const SEAT_CARDS: Seat[] = [
     tagline: 'Weekly tracking plus the Google listing tools.',
     covers: ['5 keywords weekly on a 5×5', 'or 10 keywords every other week', 'plus 2 extra 5×5 audits'],
     heading: 'Everything in Scout, plus:',
-    features: ['Rival gaps against the businesses above you', 'Safe Google Business Profile editor', 'Google posts with a content calendar (Facebook and LinkedIn coming soon)', 'Review alerts and replies', 'Daily listing watchdog', 'AI agents for the everyday listing work'],
+    features: ['Rival gaps against the businesses above you', 'Safe Google Business Profile editor', 'Posts to Google, Facebook and LinkedIn from one content calendar', 'Review alerts and replies', 'Daily listing watchdog', 'AI agents for the everyday listing work'],
     featured: true,
   },
   {

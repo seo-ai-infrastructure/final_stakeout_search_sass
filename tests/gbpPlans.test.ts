@@ -133,6 +133,11 @@ test('account plans: one per account, flat; the listing add-on is one line per l
   assert.deepEqual([up.want.P_AGENCY, up.want.P_SCALE, up.grows], [0, 1, true], 'switching plans swaps the line');
   assert.equal(quantityPlan([], { P_SCOUT: 1 }, undefined, null).empty, true, 'no plan and no listing: nothing left');
   assert.equal(monthlyCents({ P_AGENCY: 1, LISTING: 3 }), 19700 + 3 * 2900);
+  // Volume prices: at ten listings every one is $22, at twenty-five every one is $16.
+  assert.deepEqual([9, 10, 24, 25, 60].map((c) => lineCents('LISTING', c)), [9 * 2900, 10 * 2200, 24 * 2200, 25 * 1600, 60 * 1600]);
+  assert.equal(PLANS.LISTING.graduated, false);
+  assert.deepEqual(stripeTiers('LISTING'), [{ up_to: 9, unit_amount: 2900 }, { up_to: 24, unit_amount: 2200 }, { up_to: 'inf', unit_amount: 1600 }]);
+  assert.deepEqual([PLANS.LISTING.lookupKey, PLANS.LISTING.was], ['stakeout_listing_addon_v2', ['stakeout_listing_addon_v1']], 'a new price in Stripe, and the old one still read as the add-on');
   assert.equal(seatPoints({ P_AGENCY: 1, LISTING: 3 }), 2150);
   assert.equal(seatBriefs({ P_AGENCY: 1, LISTING: 3 }), 8, 'Agency 5 + 3 add-ons');
   assert.equal(accountPlanOf({ P_SCALE: 1, LISTING: 2 }), 'P_SCALE');
@@ -341,7 +346,7 @@ test('the playbooks are offered as MCP prompts', () => {
   const init = rpcAnswer({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }) as { result: { capabilities: Record<string, unknown> } };
   assert.ok(init.result.capabilities.prompts);
   const list = rpcAnswer({ jsonrpc: '2.0', id: 2, method: 'prompts/list' }) as { result: { prompts: { name: string }[] } };
-  assert.deepEqual(list.result.prompts.map((p) => p.name), ['weekly_listing_check', 'reply_to_new_reviews', 'find_why_i_dropped', 'monthly_client_report', 'optimize-vs-top-rivals']);
+  assert.deepEqual(list.result.prompts.map((p) => p.name), ['weekly_listing_check', 'reply_to_new_reviews', 'find_why_i_dropped', 'monthly_client_report', 'optimize-vs-top-rivals', 'month_of_posts']);
   const got = rpcAnswer({ jsonrpc: '2.0', id: 3, method: 'prompts/get', params: { name: 'weekly_listing_check', arguments: { business: 'Acme Plumbing' } } }) as { result: { messages: { role: string; content: { type: string; text: string } }[] } };
   assert.equal(got.result.messages[0].role, 'user');
   assert.match(got.result.messages[0].content.text, /Acme Plumbing/);
@@ -542,4 +547,15 @@ test('tracked businesses: suburb grids of one client across a metro stay one bus
   assert.ok(samePlace(downtown, { business: 'Cofer and Connelly PLLC', lat: 30.4394, lng: -97.62 }), 'a Pflugerville grid, about 22 km away: one client');
   assert.ok(samePlace(downtown, { business: 'Cofer & Connelly', lat: 30.1897, lng: -97.6170 }), 'the airport side of town: one client');
   assert.ok(!samePlace(downtown, { business: 'Cofer & Connelly', lat: 30.8, lng: -97.7 }), 'Georgetown and beyond (60 km): another location');
+});
+
+test('an agent’s post can go to Facebook and LinkedIn as well', () => {
+  const where = { profile: 'p1', location: 'accounts/1/locations/2' };
+  const plain = toolCall('create_post', { ...where, body: 'Open late this week.' }) as { body: Record<string, unknown> };
+  assert.equal('outlets' in plain.body, false, 'Google alone unless asked');
+  const both = toolCall('create_post', { ...where, body: 'Open late this week.', outlets: ['facebook', 'linkedin'] }) as { body: Record<string, unknown> };
+  assert.deepEqual(both.body.outlets, ['facebook', 'linkedin']);
+  const queued = toolCall('enqueue_post', { ...where, queue: 'q1', body: 'Open late this week.', outlets: ['facebook'] }) as { body: Record<string, unknown> };
+  assert.deepEqual([queued.body.outlets, queued.body.queue], [['facebook'], 'q1']);
+  for (const name of ['create_post', 'enqueue_post']) assert.ok((TOOLS.find((t) => t.name === name)!.inputSchema.properties as Record<string, unknown>).outlets, name + ' offers the other networks');
 });

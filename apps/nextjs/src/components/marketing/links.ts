@@ -27,6 +27,10 @@ export const HREF = {
   demo: '/demo',
   agency: '/agency',
   truth: '/truth',
+  /** The MCP page: Claude, ChatGPT and other agents working on scans and listings. */
+  mcp: '/mcp',
+  /** Connecting an AI app: the AI agents tab of the Connected Accounts page, after signing up. */
+  agents: signUp('/profiles?tab=agents'),
   /** The Device Integrity Report: the Play Integrity and root checks run on the phones. */
   integrity: '/device-integrity',
   privacy: '/privacy',

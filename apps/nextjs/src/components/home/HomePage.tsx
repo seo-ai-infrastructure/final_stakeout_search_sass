@@ -13,12 +13,14 @@ import { HeadToHead, type Duel } from './HeadToHead';
 import { HeroReport } from './HeroReport';
 import { Pricing, type PlanCard } from './Pricing';
 import { WinRetainers } from './WinRetainers';
+import { GarbageIn } from './GarbageIn';
+import { AgentAccess } from './AgentAccess';
 
 const FONT = "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 /** A wrapper for the shared pieces styled under .so (the footer, the offer strip, the pocket test's panel) that adds nothing of its own. */
 const SO = { minHeight: 0, background: 'transparent' } as const;
 
-const NAV = [['why-trackers-lie', 'Why Trackers Lie'], ['client-reports', 'Client & AI Reports'], ['founder-proof', 'Founder Proof'], ['pricing', 'Pricing']] as const;
+const NAV = [['why-trackers-lie', 'Why Trackers Lie'], ['client-reports', 'Client & AI Reports'], ['ai-agents', 'AI Agents & MCP'], ['founder-proof', 'Founder Proof'], ['pricing', 'Pricing']] as const;
 const STACK = [
   { px: '0 – 320px', tag: 'LSAs', text: 'Google Guaranteed Carousel (Roto-Rooter, Nest)', row: 'p-3 bg-[#090E14] border-[#243444]', pxText: 'text-slate-400', badge: 'bg-amber-500/20 text-amber-300 border border-amber-500/30', body: 'text-slate-200 font-medium' },
   { px: '320 – 580px', tag: 'ADS', text: 'Sponsored Mobile Call-Only & Search Ads', row: 'p-3 bg-[#090E14] border-[#243444]', pxText: 'text-slate-400', badge: 'bg-sky-500/20 text-sky-300 border border-sky-500/30', body: 'text-slate-200 font-medium' },
@@ -90,8 +92,8 @@ export default function HomePage({ live, pocket }: { live: boolean; pocket: bool
               <span className="block font-mono text-[8.5px] tracking-[0.38em] text-[#FF8A4F] font-bold mt-0.5">SEARCH</span>
             </div>
           </a>
-          <nav aria-label="Sections" className="hidden md:flex items-center gap-7 text-[13.5px] font-medium text-slate-300">
-            {NAV.map(([id, label]) => <a key={id} href={'#' + id} className="hover:text-white transition-colors">{label}</a>)}
+          <nav aria-label="Sections" className="hidden lg:flex items-center gap-6 text-[13.5px] font-medium text-slate-300">
+            {NAV.map(([id, label]) => <a key={id} href={id === 'ai-agents' ? HREF.mcp : '#' + id} className="inline-flex items-center gap-1.5 hover:text-white transition-colors">{label}{id === 'ai-agents' && <span className="rounded bg-[#FF6A28] px-1 py-px font-mono text-[9px] font-bold uppercase tracking-wider text-white">New</span>}</a>)}
           </nav>
           <div className="flex items-center gap-4">
             <a href={HREF.login} className="hidden sm:inline-block text-[13px] font-medium text-slate-400 hover:text-white transition-colors">Log in</a>
@@ -112,25 +114,27 @@ export default function HomePage({ live, pocket }: { live: boolean; pocket: bool
               <div className="lg:col-span-5 flex flex-col justify-center pt-1">
                 <div className="inline-flex items-center gap-2 self-start px-2.5 py-1 rounded-md bg-[#111923] border border-[#1E2B38] mb-5">
                   <Radio className="w-3.5 h-3.5 shrink-0 text-[#FF6A28]" aria-hidden="true" />
-                  <span className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#FF8A4F]">Physical Android Silicon • Live US 5G • MP4 Video Receipts</span>
+                  <span className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#FF8A4F]">Live 5G Android Phones • Claude &amp; ChatGPT Connector • MCP Server</span>
                 </div>
                 <h1 className="text-[30px] sm:text-[42px] lg:text-[44px] xl:text-[48px] font-extrabold tracking-[-0.035em] leading-[1.07] text-white">
-                  Your Buyers Search on 5G Phones. Why Are You Paying Monthly for <span className="text-[#FF6A28]">Fake Green Dots?</span>
+                  Stop Feeding Fake Scraper Grids to Your Clients—and <span className="text-[#FF6A28]">Your AI Agents.</span>
                 </h1>
 
-                <div className="mt-6 flex flex-col sm:flex-row gap-3 order-2 sm:order-3">
+                <div className="mt-6 flex flex-col gap-3 order-2 sm:order-3">
                   {pocket && (
                     <Bet pocket href="#pricing" className={`${orange} text-[15px] px-6 py-3.5 rounded-xl`}>
-                      <span>Test Your Exact Location · $1</span>
+                      <span>Run the $1 Pocket Test <span className="font-medium opacity-90">(Live 5G Proof)</span></span>
                       <ArrowRight className="w-4 h-4" aria-hidden="true" />
                     </Bet>
                   )}
-                  <a href="#pricing" className={pocket ? 'inline-flex items-center justify-center bg-[#111923] hover:bg-[#182330] text-slate-200 border border-[#273646] font-semibold text-[14.5px] px-5 py-3.5 rounded-xl transition-colors' : `${orange} text-[15px] px-6 py-3.5 rounded-xl`}>See Monthly Plans</a>
+                  {pocket
+                    ? <a href={HREF.mcp} className="inline-flex items-center justify-center gap-2 bg-[#111923] hover:bg-[#182330] text-slate-200 border border-[#273646] font-semibold text-[14.5px] px-5 py-3.5 rounded-xl transition-colors">Explore AI Agents &amp; MCP <ArrowRight className="w-4 h-4" aria-hidden="true" /></a>
+                    : <a href="#pricing" className={`${orange} text-[15px] px-6 py-3.5 rounded-xl`}>See Monthly Plans</a>}
                 </div>
                 {pocket && <p className="mt-3 text-[12px] text-slate-400 leading-relaxed order-3 sm:order-4">Apple Pay &amp; Google Pay · 1 live 5G video receipt · Matches your phone (cellular + private tab) or send a screenshot for a full $1 refund.</p>}
 
                 <p className="mt-5 text-[15.5px] text-slate-300 leading-[1.6] order-4 sm:order-2">
-                  Google’s anti-scraping crackdown pushed legacy grid tools onto raw Maps APIs and data-center emulators. They completely miss <strong className="text-white font-semibold">Local Service Ads</strong>, <strong className="text-white font-semibold">1-Box competitor hijacks</strong>, and <strong className="text-white font-semibold">AI Overviews</strong> shoving your client off the screen. Stakeout runs physical phones on real 5G lines—and records every search on video.
+                  Legacy rank trackers paint fake green dots from Maps APIs that miss <strong className="text-white font-semibold">AI Overviews</strong>, <strong className="text-white font-semibold">LSAs</strong> and <strong className="text-white font-semibold">1-Box hijacks</strong>. Stakeout Search dispatches unrooted physical 5G Androids (with MP4 video receipts) and connects directly to Search Console, Analytics and Google Business Profile—so <strong className="text-white font-semibold">Claude and ChatGPT</strong> can audit conversion leaks, verify the real buyer screen, and push live GBP fixes from one prompt.
                 </p>
 
                 <div className="mt-7 space-y-3 order-5">
@@ -155,6 +159,8 @@ export default function HomePage({ live, pocket }: { live: boolean; pocket: bool
             </div>
           </div>
         </section>
+
+        <GarbageIn />
 
         <HeadToHead duel={DUEL} pocket={pocket} />
 
@@ -268,7 +274,7 @@ export default function HomePage({ live, pocket }: { live: boolean; pocket: bool
 
         <Pricing
           pocket={pocket}
-          scout={planCard('P_SCOUT', ['Physical Android captures on live US 5G lines', 'MP4 video receipt + DOM evidence on every point', 'Map Pack, 1-Box Hijack & 4-label AI Overview tracking', 'Shareable Local & AI Visibility Reports'])}
+          scout={planCard('P_SCOUT', ['Claude & ChatGPT access through the MCP server: read, analyze, run and repeat scans', 'Physical Android captures on live US 5G lines', 'MP4 video receipt + DOM evidence on every point', 'Map Pack, 1-Box Hijack & 4-label AI Overview tracking', 'Shareable Local & AI Visibility Reports'])}
           agency={planCard('P_AGENCY', ['Full White-Label Reports (your agency logo, name & brand accent)', 'U.S. Census Household Income shading on every grid', 'AI Citation Source Audit + Automated Priority Actions', 'Live report embeds for client dashboards'])}
           scale={planCard('P_SCALE', ['Everything in Agency'])}
           max={planCard('P_MAX', ['Everything in Scale'])}
@@ -279,6 +285,7 @@ export default function HomePage({ live, pocket }: { live: boolean; pocket: bool
           supportHref={HREF.support}
           supportEmail={HREF.support.replace('mailto:', '')}
         />
+        <AgentAccess pocket={pocket ? <Bet pocket href="#pricing" className="inline-flex items-center gap-1.5 bg-[#FF6A28] hover:bg-[#ff7b40] text-white font-semibold text-[13px] px-4 py-2.5 rounded-lg whitespace-nowrap cursor-pointer">Test Your Pocket · $1 <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" /></Bet> : undefined} />
       </main>
 
       <div className="so" style={SO}>

@@ -38,6 +38,7 @@ const postFields = {
   redeemUrl: str('Where the offer is redeemed (https). Optional, offers only.'),
   terms: str('Offer terms. Optional, offers only.'),
   image: str('A public https address of a JPG or PNG. Optional.'),
+  outlets: { type: 'array', items: { type: 'string', enum: ['facebook', 'linkedin'] }, description: 'Also send it to the listing’s Facebook Page, its LinkedIn company page, or both. Each has to be connected and chosen for this listing on the site first (the listing’s Posts tab); the answer says so when one is not. Google always gets the post. Optional.' },
 };
 const GSC_BY = ['query', 'page', 'device', 'country', 'date'];
 const GA_BY = ['landingPagePlusQueryString', 'sessionSourceMedium', 'sessionDefaultChannelGroup', 'sessionCampaignName', 'deviceCategory', 'city', 'date'];
@@ -56,7 +57,7 @@ export const TOOLS: Tool[] = [
   tool('list_reviews', 'A listing’s Google reviews, newest first, 50 a page. Each has its reply if there is one, with Google’s own check of that reply (`moderation`: pending, approved or rejected, and `policyReason` when rejected), `replyRemoved` when a reply was taken down on Google, and `agentDraft` when an agent’s reply is waiting for a person. Reviews removed from Google are not listed.', { ...listing, page: { type: 'integer', minimum: 1, description: 'Page number. Default 1.' } }, L),
   tool('reply_to_review', 'Answers a review publicly on Google. A review has one reply: a new one replaces the old. For a review of 4 or 5 stars the reply is sent. For 3 stars or fewer (or no rating) it is NOT sent: it is saved as a draft that a person reads and sends from the review inbox, and the answer says so (`sent: false`).', { profile: listing.profile, review: str('The review’s `id` from list_reviews.'), body: str('The reply, as it will show on Google. Up to 4,000 characters.') }, ['profile', 'review', 'body']),
   tool('list_posts', 'A listing’s Google posts sent from here: scheduled ones first, then the rest, newest first.', listing, L),
-  tool('create_post', 'Publishes or schedules a Google post on a listing: an update, an offer or an event.', { ...listing, ...postFields, scheduledAt: str('When it goes out, as an ISO time. Leave out to publish now.') }, [...L, 'body']),
+  tool('create_post', 'Publishes or schedules a Google post on a listing: an update, an offer or an event. With `outlets` the same post also goes to the listing’s Facebook Page and LinkedIn company page.', { ...listing, ...postFields, scheduledAt: str('When it goes out, as an ISO time. Leave out to publish now.') }, [...L, 'body']),
   tool('update_post', 'Edits a post that has not gone out yet (scheduled more than five minutes from now). Send only what changes. A published post cannot be edited: remove it and post again.', {
     ...listing, id: str('The post’s `id` from list_posts.'), body: postFields.body, image: str('A public https address of a JPG or PNG; an empty string removes the image.'), scheduledAt: str('The new time, as an ISO time, at least ten minutes from now.'),
     cta: postFields.cta, ctaUrl: postFields.ctaUrl, title: postFields.title, startDate: postFields.startDate, endDate: postFields.endDate,
@@ -151,6 +152,8 @@ const s = (v: unknown) => (typeof v === 'string' ? v : '');
 const where = (a: Record<string, unknown>) => ({ profile: s(a.profile), location: s(a.location) });
 const daysOf = (a: Record<string, unknown>) => (Number.isFinite(Number(a.days)) && Number(a.days) >= 1 ? String(Math.round(Number(a.days))) : '30');
 const dayOf = (d: unknown) => { const x = (d ?? {}) as Record<string, unknown>; return { day: s(x.day), closed: x.closed === true, allDay: x.allDay === true, open: s(x.open), close: s(x.close) }; };
+/** The other networks a post was asked to go to as well (the site checks each is connected for the listing). */
+const alsoTo = (a: Record<string, unknown>) => (Array.isArray(a.outlets) && a.outlets.length ? { outlets: a.outlets.map(String) } : {});
 const POST_KEYS = ['format', 'body', 'cta', 'ctaUrl', 'title', 'startDate', 'endDate', 'startTime', 'endTime', 'coupon', 'redeemUrl', 'terms', 'image'];
 function draftOf(a: Record<string, unknown>, keys: string[]): Record<string, string> | string {
   const draft: Record<string, string> = {};
@@ -176,13 +179,13 @@ export function toolCall(name: string, a: Record<string, unknown>): Call | strin
     case 'list_posts': return { route: 'posts', method: 'GET', query: where(a) };
     case 'create_post': {
       const draft = draftOf(a, [...POST_KEYS, 'scheduledAt']);
-      return typeof draft === 'string' ? draft : { route: 'posts', method: 'POST', body: { ...where(a), draft } };
+      return typeof draft === 'string' ? draft : { route: 'posts', method: 'POST', body: { ...where(a), draft, ...alsoTo(a) } };
     }
     case 'enqueue_post': {
       if (!s(a.queue)) return 'Name the queue: its `id` from list_queues.';
       if (a.scheduledAt !== undefined) return 'A queued post takes the queue’s next slot: leave scheduledAt out, or use create_post to set a time.';
       const draft = draftOf(a, POST_KEYS);
-      return typeof draft === 'string' ? draft : { route: 'posts', method: 'POST', body: { ...where(a), draft, queue: s(a.queue), priority: s(a.priority) || 'medium' } };
+      return typeof draft === 'string' ? draft : { route: 'posts', method: 'POST', body: { ...where(a), draft, ...alsoTo(a), queue: s(a.queue), priority: s(a.priority) || 'medium' } };
     }
     case 'update_post': {
       const change = draftOf(a, ['body', 'image', 'scheduledAt', 'cta', 'ctaUrl', 'title', 'startDate', 'endDate']);
@@ -284,6 +287,8 @@ export const PLAYBOOKS: Playbook[] = [
     text: 'Using Stakeout, write a one-page monthly report for {business} that a business owner can read in two minutes. Cover the last 30 days against the 30 before: calls, website clicks and direction requests from the listing (get_listing_insights); new reviews and the average rating (list_reviews); website clicks and the searches that grew or fell (search_console); visits and leads from the listing (analytics with came=listing); the latest scan’s share of local voice against the one before (list_scans, get_scan); and the work done this month (posts sent, replies written, edits made). End with three priorities for next month. Plain words, no jargon, and say plainly where a number went down. Do not change anything.' },
   { name: 'optimize-vs-top-rivals', title: 'Optimize against the top rivals', description: 'Close the gaps between this listing and the businesses ranking above it.',
     text: 'Using Stakeout, compare {business} with the businesses that outrank it and close the gaps. (1) Open the most recent scan (list_scans, get_scan) and name the three rivals most often above me, with their categories, rating and review count where known. (2) Read my listing (get_listing, get_listing_details, list_media). (3) Tell me what they have that I lack: categories (look them up with search_gbp_categories), services, attributes, named hours, booking links, photos, and how often they post. (4) Fix what you are allowed to: add the missing services Google offers for my categories with upsert_services, set the attributes that are true of my business with update_attributes, and draft one post. (5) For anything only I can change (name, categories, phone, website, address), give me the exact change to make and why. Only claim things that are true of my business: ask me when you are not sure. Show me every change before you make it.' },
+  { name: 'month_of_posts', title: 'A month of posts', description: 'Plan a content calendar for Google, Facebook and LinkedIn, then schedule it once you approve.',
+    text: 'Using Stakeout, plan a month of posts for {business}. (1) Read the listing and its services (get_listing, get_listing_details) and the posts already sent (list_posts), so nothing repeats. (2) Check the searches people found it with (get_listing_insights) and write the posts around them. (3) Draft the month as a calendar: updates, with an offer or an event where one is true, each with a button and a link. Show me the whole calendar before anything is scheduled. (4) When I approve, schedule each post (create_post with scheduledAt), or add them to a posting queue (list_queues, enqueue_post). Send each one to Facebook and LinkedIn as well (outlets) when those are connected for the listing; if one is not, tell me and carry on with Google. Only say things that are true of my business, and ask me for any photo you want to use.' },
 ];
 /** A playbook's text for one business (or, with none named, for the account's listings). */
 export const playbookText = (p: Playbook, business?: string) => p.text.replace(/\{business\}/g, (business ?? '').trim().slice(0, 120) || 'my business');

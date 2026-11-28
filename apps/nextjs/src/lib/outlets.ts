@@ -83,9 +83,10 @@ export const placementsOf = async (profileId: string) =>
 /**
  * The outlet strip for one listing: for Facebook and LinkedIn, whether an account is connected in
  * the listing's group, and which Page was chosen for this listing. Right after a sign-in, when
- * that sign-in manages exactly one Page, it is chosen without asking.
+ * that sign-in manages exactly one Page, it is chosen without asking. `own` (admins): the person's
+ * own profile on that network can be chosen too; without it only Pages and company pages are offered.
  */
-export async function outletStrip(t: { profile: string; location: string }) {
+export async function outletStrip(t: { profile: string; location: string }, own = true) {
   const [{ profiles }, saved] = await Promise.all([groupOf(t.profile), savedOutlets(t)]);
   // The listing's own name, to put the Page that looks like it first in a long list.
   let listing: string | null = null;
@@ -104,6 +105,7 @@ export async function outletStrip(t: { profile: string; location: string }) {
       let choices: { id: string | null; name: string; suggested?: boolean }[] | null = null;
       if (p && !chosen) {
         choices = await placementsOf(p.id).catch(() => null);
+        if (choices && !own) choices = choices.filter((x) => x.id);
         if (choices && choices.length > 1) choices = rankChoices(await named(), choices);
         if (choices && choices.length === 1) {
           chosen = { profile: p.id, placement: choices[0].id, name: choices[0].name };

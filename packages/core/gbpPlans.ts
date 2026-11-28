@@ -28,6 +28,8 @@ export type LineDef = {
   blurb: string;
   available: boolean;
   lookupKey: string;
+  /** Earlier prices of the same line (their lookup keys): a subscription still on one is read as this line. */
+  was?: string[];
   /** Each bracket's price for the clients inside it; otherwise the whole count at its bracket's price. */
   graduated: boolean;
   tiers: Tier[];
@@ -87,9 +89,11 @@ export const PLANS: Record<Plan, LineDef> = {
     name: 'Listing add-on',
     blurb: 'One Google listing with the listing tools (safe edits, posts, review alerts and replies, the daily change watchdog, rival gaps) and AI agents, plus 50 phone sessions and 1 brief credit a month.',
     available: true,
-    lookupKey: 'stakeout_listing_addon_v1',
+    // Volume prices since 28 Nov 2026: with ten or more listings every one is $22, with twenty-five or more every one is $16.
+    lookupKey: 'stakeout_listing_addon_v2',
+    was: ['stakeout_listing_addon_v1'],
     graduated: false,
-    tiers: [{ upTo: null, cents: 2900 }],
+    tiers: [{ upTo: 9, cents: 2900 }, { upTo: 24, cents: 2200 }, { upTo: null, cents: 1600 }],
     points: 50,
     briefs: 1,
   },

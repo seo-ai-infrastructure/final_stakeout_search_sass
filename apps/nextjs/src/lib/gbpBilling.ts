@@ -28,7 +28,7 @@ export type Pick = { profile: string; location: string; plan: Plan };
 
 const ENDED = new Set(['canceled', 'unpaid', 'incomplete_expired']);
 // A line's monthly or yearly price (yearly ones carry the same key with _annual on the end).
-const lineOfItem = (i: Item): Line | null => LINE_ORDER.find((l) => LINES[l].lookupKey === i.price?.lookup_key || annualKey(LINES[l].lookupKey) === i.price?.lookup_key) ?? null;
+const lineOfItem = (i: Item): Line | null => LINE_ORDER.find((l) => [LINES[l].lookupKey, ...(LINES[l].was ?? [])].some((k) => k === i.price?.lookup_key || annualKey(k) === i.price?.lookup_key)) ?? null;
 const isAddon = (i: Item) => i.price?.lookup_key === AGENT_ADDON.lookupKey || i.price?.lookup_key === annualKey(AGENT_ADDON.lookupKey);
 /** How often Stripe bills the subscription: every item of one shares it. */
 const intervalOf = (s: Sub): BillingInterval => ((s.items?.data ?? []).some((i) => i.price?.recurring?.interval === 'year') ? 'year' : 'month');

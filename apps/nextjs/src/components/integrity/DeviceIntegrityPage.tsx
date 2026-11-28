@@ -9,7 +9,7 @@ import { SHOTS } from './shots';
 
 const FONT = "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 const SO = { minHeight: 0, background: 'transparent' } as const;
-const NAV = [['why-trackers-lie', 'Why Trackers Lie'], ['client-reports', 'Client & AI Reports'], ['founder-proof', 'Founder Proof'], ['pricing', 'Pricing']] as const;
+const NAV = [['why-trackers-lie', 'Why Trackers Lie'], ['client-reports', 'Client & AI Reports'], ['mcp', 'AI Agents & MCP'], ['founder-proof', 'Founder Proof'], ['pricing', 'Pricing']] as const;
 const VERDICTS_URL = 'https://developer.android.com/google/play/integrity/verdicts';
 
 const TILES = [
@@ -51,8 +51,8 @@ export default function DeviceIntegrityPage({ pocket }: { pocket: boolean }) {
               <span className="block font-mono text-[8.5px] tracking-[0.38em] text-[#FF8A4F] font-bold mt-0.5">SEARCH</span>
             </div>
           </a>
-          <nav aria-label="Sections" className="hidden md:flex items-center gap-7 text-[13.5px] font-medium text-slate-300">
-            {NAV.map(([id, label]) => <a key={id} href={'/#' + id} className="hover:text-white transition-colors">{label}</a>)}
+          <nav aria-label="Sections" className="hidden lg:flex items-center gap-6 text-[13.5px] font-medium text-slate-300">
+            {NAV.map(([id, label]) => <a key={id} href={id === 'mcp' ? HREF.mcp : '/#' + id} className="hover:text-white transition-colors">{label}</a>)}
           </nav>
           <div className="flex items-center gap-4">
             <a href={HREF.login} className="hidden sm:inline-block text-[13px] font-medium text-slate-400 hover:text-white transition-colors">Log in</a>

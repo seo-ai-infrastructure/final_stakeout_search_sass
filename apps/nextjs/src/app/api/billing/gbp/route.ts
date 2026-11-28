@@ -3,7 +3,7 @@ import { ACCOUNT_PLANS, LINES, isAccountPlan, isInterval, isPlan } from '@stakeo
 import { assertAccountOwner, getAuthenticatedUser, teamSession } from '@/lib/auth';
 import { errorResponse } from '@/lib/api';
 import { target } from '@/lib/gbpAdmin';
-import { activate, addAddon, addListings, billingSummary, catchUpPlanMonths, portalUrl, removeAddon, removeListing, setAccountPlan, setScoutSeats, type Pick } from '@/lib/gbpBilling';
+import { activate, addListings, billingSummary, catchUpPlanMonths, portalUrl, removeAddon, removeListing, setAccountPlan, setScoutSeats, type Pick } from '@/lib/gbpBilling';
 import { stripeConfigured } from '@/lib/stripe';
 
 export const maxDuration = 60;
@@ -40,7 +40,8 @@ export async function POST(req: Request) {
     // Plans, add-ons and the card are the owner's: a team member only finishes a checkout already paid.
     if (typeof b.confirm !== 'string') await assertAccountOwner();
     // { addon: true | false }: the AI agents add-on, on or off.
-    if (b.addon === true) return Response.json({ ...(await addAddon(u, new URL(req.url).origin)), ...(await billingSummary(u.id)) });
+    // No longer sold (28 Nov 2026): agent access comes with every account. Taking it off still works for anyone who has it.
+    if (b.addon === true) throw new InputError('The AI agents add-on is no longer sold: agent access now comes with every account.', 410);
     if (b.addon === false) { await removeAddon(u.id); return Response.json(await billingSummary(u.id)); }
     const origin = new URL(req.url).origin;
     if (typeof b.scout === 'number') return Response.json({ ...(await setScoutSeats(u, b.scout, origin)), ...(await billingSummary(u.id)) });

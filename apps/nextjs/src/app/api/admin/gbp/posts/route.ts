@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { InputError } from '@stakeout/core/grid';
 import { errorResponse } from '@/lib/api';
 import { getAuthenticatedUser } from '@/lib/auth';
+import { isAgent } from '@/lib/acting';
 import { db } from '@stakeout/db';
 import { allow, gate, paidLocations } from '@/lib/gbpAccess';
 import { postproxy } from '@/lib/postproxy';
@@ -138,11 +139,12 @@ export async function POST(req: Request) {
     const b = (await req.json()) as { profile?: unknown; location?: unknown; draft?: unknown; queue?: unknown; priority?: unknown; outlets?: unknown; google?: unknown };
     const t = await gate(b.profile, b.location, 'manage');
     const draft = draftOf(b.draft);
-    // Where it goes: Google unless left out, and the listing's Facebook Page and LinkedIn page when
-    // asked (the other outlets, and leaving Google out, are for admins only for now).
+    // Where it goes: Google, and the listing's Facebook Page and LinkedIn company page when asked.
+    // Leaving Google out is for admins only: a customer's post is tied to its listing by its Google copy.
     const google = b.google !== false;
     const asked = Array.isArray(b.outlets) ? b.outlets.map(String) : [];
-    if ((asked.length || !google) && (process.env.NEXT_PUBLIC_OUTLETS === 'off' || t.u.role !== 'ADMIN')) throw new InputError('Posting to other networks is not open on this account yet.', 403);
+    if ((asked.length || !google) && process.env.NEXT_PUBLIC_OUTLETS === 'off') throw new InputError('Posting to other networks is switched off just now.', 403);
+    if (!google && t.u.role !== 'ADMIN') throw new InputError('A post always goes to Google. Facebook and LinkedIn are added to it, not sent instead of it.');
     const send: ListingOutlets = asked.length ? await outletsToSend(t, asked) : {};
     const missing = asked.filter(isExtraOutlet).find((o) => !send[o]);
     if (missing) throw new InputError(`${OUTLET_NAME[missing]} is not connected for this listing.`);
@@ -161,7 +163,8 @@ export async function POST(req: Request) {
     const made = await postproxy<{ id?: string }>('/api/posts', { method: 'POST', body });
     // Which listing it was made for is written down, and the ticks are remembered for the next post.
     if (made?.id) await recordPostOwner(String(made.id), t).catch((e) => console.warn('[posts] owner not recorded:', (e as Error).message));
-    if (t.u.role === 'ADMIN') {
+    // Only a post made on the site says which networks were left unticked; an agent's post leaves the ticks as they were.
+    if (!isAgent()) {
       const off: Tick[] = [...(google ? [] : ['google_business' as const]), ...EXTRA_OUTLETS.filter((o) => !send[o])];
       await saveTicksOff(t, off).catch(() => {});
     }

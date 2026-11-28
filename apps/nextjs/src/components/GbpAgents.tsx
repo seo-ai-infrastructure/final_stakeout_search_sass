@@ -82,7 +82,7 @@ export default function GbpAgents({ admin, addon = false }: { admin: boolean; ad
     <div className="space-y-5">
       <div className={card}>
         <h2 className="text-lg font-semibold">Connect your own AI agent</h2>
-        <p className="mt-2 text-sm text-slate-400">Stakeout speaks MCP, so an agent you already use (Claude Code, Cursor, or one you built) can read your scans and listings and do the everyday work on them. It connects by signing you in here, or with a key from this page.{!admin && ' It is included with any listing on a Command or Dominator seat, and works on every listing you have on one, your scans, Search Console and Analytics.'}</p>
+        <p className="mt-2 text-sm text-slate-400">Stakeout speaks MCP, so an agent you already use (Claude Code, Cursor, or one you built) can read your scans and listings and do the everyday work on them. It connects by signing you in here, or with a key from this page.{!admin && ' It comes with every account: your scans, Search Console and Analytics, and every listing you have on a paid plan.'}</p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <code className="rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-emerald-300">{url}</code>
           <button type="button" onClick={() => copy('url', url)} className={btn}>{copied === 'url' ? 'Copied' : 'Copy address'}</button>
@@ -105,8 +105,8 @@ export default function GbpAgents({ admin, addon = false }: { admin: boolean; ad
           {bill.ready === false && <p className="mt-2 text-xs text-amber-300">Checkout is being set up. Email sass@stakeoutsearch.com and we will sort it out.</p>}
         </div>
       )}
-      {!admin && listed && !bill?.addon?.on && <p className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">{addon ? 'Agent access is included with your listings that have the listing add-on.' : 'Agent access is included with your listings on Command and Dominator.'} Make a key below.</p>}
-      {!admin && bill?.addon?.on && listed && <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">Agent access now comes with your listings on Command and Dominator, so you no longer need the add-on. Take it off below to stop paying for it.</p>}
+      {!admin && !bill?.addon?.on && <p className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">Agent access comes with every account. {listed ? 'Your agent can also do the everyday work on the listings you have on a paid plan.' : 'Put a listing on a paid plan when you want your agent to edit it, post for it and reply to its reviews.'} Connect an app or make a key below.</p>}
+      {!admin && bill?.addon?.on && <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">Agent access now comes with every account, so you no longer need the add-on. Take it off below to stop paying for it.</p>}
       {!admin && bill?.addon?.on && <p className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200"><span>The AI agents add-on is on: {dollars(AGENT_ADDON.cents)} a month.</span><button type="button" onClick={drop} disabled={busy} className="text-xs text-slate-300 hover:text-rose-300">Take it off</button></p>}
 
       <div className={card}>

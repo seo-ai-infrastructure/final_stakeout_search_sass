@@ -22,5 +22,5 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function Pricing() {
   const plans = Boolean((await getSettings().catch(() => null))?.newPlansLive);
-  return plans ? <PricingPageV2 live={promoLive()} foundingLeft={await foundingLeft().catch(() => 0)} /> : <PricingPage live={promoLive()} />;
+  return plans ? <PricingPageV2 live={promoLive()} foundingLeft={await foundingLeft().catch(() => 0)} pocket={process.env.POCKET_TEST !== 'off'} /> : <PricingPage live={promoLive()} />;
 }
