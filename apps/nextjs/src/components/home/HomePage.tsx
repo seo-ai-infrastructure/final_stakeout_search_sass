@@ -31,7 +31,7 @@ const Was = ({ ids }: { ids: string[] }) => <>{ids.map((id) => <span key={id} id
 
 /** What buyers of the $1 Pocket Test wrote publicly, in their own words. The owner confirmed each is a real outside buyer. */
 const QUOTES = [
-  { who: 'Sara M.', initials: 'SM', said: 'Honestly impressed! Just took you $1 bet, and it matched exactly as my phone. ads, maps, organics, all of it!' },
+  { who: 'Sara M.', initials: 'SM', said: 'Honestly impressed! Just took your $1 bet, and it matched exactly as my phone. ads, maps, organics, all of it. I’m a little bit in shock' },
   { who: 'Stephanie R.', initials: 'SR', said: 'Ran the bet and it was very close. It showed LSA, sponsored ads, AI overview, map pack. Great job.' },
 ];
 
