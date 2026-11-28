@@ -72,7 +72,7 @@ export function PlanCards({ style, yearly = false, foundingLeft = 0 }: { style?:
       {ACCOUNT_PLAN_ORDER.map((p) => {
         const d = ACCOUNT_PLANS[p], featured = p === FEATURED;
         const features = [
-          `${d.briefs} brief credit${d.briefs === 1 ? '' : 's'} a month`,
+          `${d.briefs} Audit Brief${d.briefs === 1 ? '' : 's'} a month`,
           d.locations === null ? 'Unlimited tracked businesses' : `Up to ${d.locations} tracked businesses a month`,
           d.whiteLabel ? 'White-label reports on your own domain' : 'Share links with the Stakeout badge',
           seatText(p),
@@ -125,7 +125,7 @@ function CompareTable({ yearly }: { yearly: boolean }) {
     ['Real-phone sessions a month', ACCOUNT_PLAN_ORDER.map((p) => `${n(ACCOUNT_PLANS[p].points)} (${n(Math.floor(ACCOUNT_PLANS[p].points / SQUARE_5))} square 5×5s or ${n(Math.floor(ACCOUNT_PLANS[p].points / CIRCLE_5))} circles)`)],
     ['Price per session', ACCOUNT_PLAN_ORDER.map((p) => `${cents(perSession(p, false))} (${cents(perSession(p, true))} yearly)`)],
     [`Founding members (first ${FOUNDING.seats})`, ACCOUNT_PLAN_ORDER.map((p) => (ACCOUNT_PLANS[p].founding ? `${n(monthlyPoints({ [p]: 1 }, true))} sessions a month, bank up to ${n(carryCap(p, 'month', monthlyPoints({ [p]: 1 }, true)))}` : '—'))],
-    ['Brief credits a month', ACCOUNT_PLAN_ORDER.map((p) => n(ACCOUNT_PLANS[p].briefs))],
+    ['Audit Briefs a month', ACCOUNT_PLAN_ORDER.map((p) => n(ACCOUNT_PLANS[p].briefs))],
     ['Tracked businesses a month', ACCOUNT_PLAN_ORDER.map((p) => (ACCOUNT_PLANS[p].locations === null ? 'Unlimited' : `Up to ${ACCOUNT_PLANS[p].locations}`))],
     ['Priority queue (first to the phones and 5G lines)', ACCOUNT_PLAN_ORDER.map((p) => (ACCOUNT_PLANS[p].priority ? 'Included' : '—'))],
     ['Team seats (you included)', ACCOUNT_PLAN_ORDER.map((p) => (ACCOUNT_PLANS[p].seats === null ? 'Unlimited' : ACCOUNT_PLANS[p].seats === 1 ? '1 (just you)' : n(ACCOUNT_PLANS[p].seats as number)))],
@@ -169,7 +169,7 @@ function ProofLink({ style }: { style?: CSSProperties }) {
     <p style={{ margin: 0, fontSize: 16, lineHeight: 1.6, color: '#CBD5E1', ...style }}>
       Want to verify one live grid first?{' '}
       <a href={HREF.closer} style={{ color: ACCENT, fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: 3 }}>Run a {usd(CLOSER.cents)} Live 5G Proof Audit</a>
-      <span style={{ color: '#94A3B8' }}> · {n(CLOSER.credits)} sessions on our 5G lines and {CLOSER.briefs} brief credit, one per account, no subscription.</span>
+      <span style={{ color: '#94A3B8' }}> · {n(CLOSER.credits)} sessions on our 5G lines and {CLOSER.briefs} Audit Brief, one per account, no subscription.</span>
     </p>
   );
 }
@@ -205,7 +205,7 @@ function ExitOffer() {
       <section role="dialog" aria-modal="true" aria-labelledby="exit-offer-title" onClick={(e) => e.stopPropagation()} style={{ width: 'min(520px, 100%)', borderRadius: 20, border: `1px solid ${TONE.accentLine}`, background: '#111823', padding: 'clamp(22px, 4vw, 32px)', boxShadow: `0 0 64px ${TONE.accentGlow}` }}>
         <h2 id="exit-offer-title" style={{ margin: 0, fontWeight: 800, fontSize: 28, lineHeight: 1.2, letterSpacing: '-0.02em' }}>See one live grid for {usd(CLOSER.cents)} before you decide.</h2>
         <p style={{ margin: '12px 0 0', fontSize: 16, lineHeight: 1.6, color: '#CBD5E1' }}>
-          The {CLOSER.name}: {n(CLOSER.credits)} phone sessions run on our 5G lines (two 5×5 audits, with a screen recording at every point) and {CLOSER.briefs} brief credit. No subscription, one per account.
+          The {CLOSER.name}: {n(CLOSER.credits)} phone sessions run on our 5G lines (two 5×5 audits, with a screen recording at every point) and {CLOSER.briefs} Audit Brief. No subscription, one per account.
         </p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 22 }}>
           <a ref={go} className="so-btn" href={HREF.closer} style={{ ...btnPrimary, padding: '12px 20px' }}>Run a {usd(CLOSER.cents)} Live 5G Proof Audit</a>
@@ -240,20 +240,20 @@ export function ExtrasSection() {
     <section id="extras" style={SECTION}>
       <div style={WRAP}>
         <Eyebrow>ON TOP OF ANY PLAN</Eyebrow>
-        <h2 style={H2}>Add listings and brief credits as you need them.</h2>
+        <h2 style={H2}>Add listings and Audit Briefs as you need them.</h2>
         <div style={{ marginTop: 36, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 20 }}>
           <Box title="Listing add-on" price={`${usd(ADDON.tiers[0].cents)} / listing / month`}>
             {ADDON.tiers.length > 1 && <p style={{ margin: '8px 0 0', fontSize: 13.5, lineHeight: 1.55, color: '#94A3B8' }}>{ADDON.tiers.slice(1).map((t, i) => `${usd(t.cents)} each with ${(ADDON.tiers[i].upTo ?? 0) + 1} or more listings`).join(', ')}.</p>}
             <p style={{ margin: '12px 0 0', fontSize: 15, lineHeight: 1.65, color: '#CBD5E1' }}>For each client Google listing you manage here:</p>
             <ul style={{ listStyle: 'none', padding: 0, margin: '12px 0 0', display: 'grid', gap: 9, fontSize: 14.5, lineHeight: 1.5, color: '#CBD5E1' }}>
-              {['Safe Google Business Profile edits', 'Posts to Google, Facebook and LinkedIn from one content calendar', 'Review alerts and replies, the daily change watchdog, rival gaps', 'Write mode for Claude, ChatGPT or your own agent on the listing', `${n(ADDON.points)} more phone sessions and ${ADDON.briefs} more brief credit a month`].map((f) => (
+              {['Safe Google Business Profile edits', 'Posts to Google, Facebook and LinkedIn from one content calendar', 'Review alerts and replies, the daily change watchdog, rival gaps', 'Write mode for Claude, ChatGPT or your own agent on the listing', `${n(ADDON.points)} more phone sessions and ${ADDON.briefs} more Audit Brief a month`].map((f) => (
                 <li key={f} style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}><Check size={16} top={3} /><span>{f}</span></li>
               ))}
             </ul>
           </Box>
-          <Box title="Brief credits" price="Any account">
+          <Box title="Audit Briefs" price="Any account">
             <ul style={{ listStyle: 'none', padding: 0, margin: '8px 0 0' }}>{BRIEF_PACKS.map((i) => row(i.name, usd(i.cents), i.blurb))}</ul>
-            <p style={{ margin: '12px 0 0', fontSize: 13.5, lineHeight: 1.55, color: '#94A3B8' }}>One brief credit compiles a revenue brief, or updates one you compiled with your newest scan under the same link. Opening, sharing or changing the close-rate inputs is free.</p>
+            <p style={{ margin: '12px 0 0', fontSize: 13.5, lineHeight: 1.55, color: '#94A3B8' }}>One Audit Brief is one revenue brief compiled, or one you already compiled updated with your newest scan under the same link. Opening, sharing or changing the close-rate inputs is free.</p>
           </Box>
           <Box title="Running low mid-month?" price={`${usd(BOOST.cents)} Boost`}>
             <p style={{ margin: '12px 0 0', fontSize: 15, lineHeight: 1.65, color: '#CBD5E1' }}>Plan holders with less than {Math.round(BOOST_BELOW * 100)}% of the month’s sessions left can add {n(BOOST.credits)} more in the app; Boost sessions never expire. Or move up a plan: the difference is charged for the rest of the month only.</p>
@@ -266,17 +266,17 @@ export function ExtrasSection() {
 
 export const PLANS_FAQ: FaqItem[] = [
   ['What is a phone session?', `One real Android phone run at one grid point: the phone’s GPS set there, the search recorded on video, and the page and AI Overview saved. A 3×3 scan is 9 phone sessions, a 5×5 is 25, a 7×7 is 49 and a 9×9 is 81. A circle grid drops the corners (a 5×5 circle is ${CIRCLE_5}), and points you switch off, over water or empty land, aren’t charged.`],
-  ['Is there a yearly price?', `Yes: pay for ${ANNUAL_MONTHS_PAID} months and get 12. Scout is ${usd(yearCents('P_SCOUT'))}, Agency ${usd(yearCents('P_AGENCY'))}, Scale ${usd(yearCents('P_SCALE'))} and Agency Max ${usd(yearCents('P_MAX'))} a year. Phone sessions and brief credits still come every month.`],
-  ['Do unused sessions roll over?', `On Scout paid monthly they reset each month; on Scout paid yearly, one month’s roll over. On Agency, one month’s roll over (up to ${n(ACCOUNT_PLANS.P_AGENCY.points)}); on Scale and Agency Max, two months’ (up to ${n(2 * ACCOUNT_PLANS.P_SCALE.points)} and ${n(2 * ACCOUNT_PLANS.P_MAX.points)}). Founding members bank on their larger allowance: up to ${n(carryCap('P_AGENCY', 'month', monthlyPoints({ P_AGENCY: 1 }, true)))}, ${n(carryCap('P_SCALE', 'month', monthlyPoints({ P_SCALE: 1 }, true)))} and ${n(carryCap('P_MAX', 'month', monthlyPoints({ P_MAX: 1 }, true)))}. Brief credits roll over for a month wherever sessions do. Sessions and brief credits you buy never expire.`],
+  ['Is there a yearly price?', `Yes: pay for ${ANNUAL_MONTHS_PAID} months and get 12. Scout is ${usd(yearCents('P_SCOUT'))}, Agency ${usd(yearCents('P_AGENCY'))}, Scale ${usd(yearCents('P_SCALE'))} and Agency Max ${usd(yearCents('P_MAX'))} a year. Phone sessions and Audit Briefs still come every month.`],
+  ['Do unused sessions roll over?', `On Scout paid monthly they reset each month; on Scout paid yearly, one month’s roll over. On Agency, one month’s roll over (up to ${n(ACCOUNT_PLANS.P_AGENCY.points)}); on Scale and Agency Max, two months’ (up to ${n(2 * ACCOUNT_PLANS.P_SCALE.points)} and ${n(2 * ACCOUNT_PLANS.P_MAX.points)}). Founding members bank on their larger allowance: up to ${n(carryCap('P_AGENCY', 'month', monthlyPoints({ P_AGENCY: 1 }, true)))}, ${n(carryCap('P_SCALE', 'month', monthlyPoints({ P_SCALE: 1 }, true)))} and ${n(carryCap('P_MAX', 'month', monthlyPoints({ P_MAX: 1 }, true)))}. Audit Briefs roll over for a month wherever sessions do. Sessions and Audit Briefs you buy never expire.`],
   ['What is a founding member?', `One of the first ${FOUNDING.seats} accounts to start ${foundingNames}, monthly or yearly. Founding members get ${FOUNDING.bonus * 100}% more of their plan’s phone sessions every month for as long as they stay on one of those plans: Agency ${n(monthlyPoints({ P_AGENCY: 1 }, true))}, Scale ${n(monthlyPoints({ P_SCALE: 1 }, true))} and Agency Max ${n(monthlyPoints({ P_MAX: 1 }, true))} a month.`],
-  ['What is a revenue brief?', 'A finished client report built from your scans: the local visibility score, where the business wins and loses on the map, the rivals’ ads above it, and what that visibility is worth at live county Google Ads prices. A brief credit compiles one, and it is kept as it is: it never recalculates when opened. Spend another brief credit to update it with your newest scan; the share link stays the same. Reopening it, sharing it or changing the close-rate inputs is free.'],
+  ['What is a revenue brief?', 'A finished client report built from your scans: the local visibility score, where the business wins and loses on the map, the rivals’ ads above it, and what that visibility is worth at live county Google Ads prices. One Audit Brief compiles one, and it is kept as it is: it never recalculates when opened. Use another Audit Brief to update it with your newest scan; the share link stays the same. Reopening it, sharing it or changing the close-rate inputs is free.'],
   ['What is a tracked business?', `A business you scan: Scout tracks up to ${ACCOUNT_PLANS.P_SCOUT.locations} a billing month, Agency ${ACCOUNT_PLANS.P_AGENCY.locations}, Scale ${ACCOUNT_PLANS.P_SCALE.locations} and Agency Max as many as you like. Scanning the same business again, with any keyword or grid, never counts twice, and every business with a repeating scan stays tracked. Once the month’s are in use, a new business waits for next month or a bigger plan.`],
   ['How do team seats work?', `Add people by email on the Plan and billing page. They sign in with their own email and password and work in your account: they run scans and open reports, using its phone sessions. The plan, billing and API keys stay with you, and you can take anyone off at any time. Agency has ${ACCOUNT_PLANS.P_AGENCY.seats} seats, Scale ${ACCOUNT_PLANS.P_SCALE.seats} and Agency Max no limit, you included; Scout is for one person.`],
   ['What is a live report embed?', 'One line of code (an iframe) you paste into a client dashboard such as GoHighLevel, AgencyAnalytics or Notion, or into any web page. It always shows the newest finished scan of that business, keyword and grid, with your white label. It comes with Agency, Scale and Agency Max. Embeds you have made keep working if you move to Scout, with the Stakeout badge in place of your brand.'],
   ['What do webhooks send?', 'When a scan finishes, its summary goes as JSON to an address you choose: the business, keyword and grid, average rank, share of local voice, points in the top 3, the AI Overview and links to the report. Each delivery is signed, and tried again for half an hour if your address does not answer. Paste a Zapier, Make or GoHighLevel inbound webhook to pass results on. Webhooks come with Scale and Agency Max.'],
-  ['What does the listing add-on add?', `For ${usd(ADDON.tiers[0].cents)} a month per Google listing, on top of any plan: the listing tools (safe edits, posts to Google, Facebook and LinkedIn, review replies, the change watchdog, rival gaps), write mode for your AI agent on that listing, ${n(ADDON.points)} more phone sessions and ${ADDON.briefs} more brief credit a month. With 10 or more listings each one is ${usd(ADDON.tiers[1]?.cents ?? ADDON.tiers[0].cents)}, and with 25 or more each one is ${usd(ADDON.tiers[2]?.cents ?? ADDON.tiers[0].cents)}.`],
+  ['What does the listing add-on add?', `For ${usd(ADDON.tiers[0].cents)} a month per Google listing, on top of any plan: the listing tools (safe edits, posts to Google, Facebook and LinkedIn, review replies, the change watchdog, rival gaps), write mode for your AI agent on that listing, ${n(ADDON.points)} more phone sessions and ${ADDON.briefs} more Audit Brief a month. With 10 or more listings each one is ${usd(ADDON.tiers[1]?.cents ?? ADDON.tiers[0].cents)}, and with 25 or more each one is ${usd(ADDON.tiers[2]?.cents ?? ADDON.tiers[0].cents)}.`],
   ['Can I use Claude or ChatGPT with Stakeout?', 'Yes, on every account. Add Stakeout to Claude or ChatGPT as a custom connector, or give Claude Code, Cursor or your own agent a key. It can read Search Console, Analytics and your scans and start new scans from chat. On a listing with the listing add-on it can also edit the listing, post for it and reply to its reviews, but never change its name, categories, phone, website or address.'],
-  ['Can I try it before a plan?', `Yes: the ${CLOSER.name} is ${usd(CLOSER.cents)} once, no subscription. ${n(CLOSER.credits)} phone sessions run on our 5G lines (two 5×5 audits) and ${CLOSER.briefs} brief credit, which never expire. One per account.`],
+  ['Can I try it before a plan?', `Yes: the ${CLOSER.name} is ${usd(CLOSER.cents)} once, no subscription. ${n(CLOSER.credits)} phone sessions run on our 5G lines (two 5×5 audits) and ${CLOSER.briefs} Audit Brief, which never expire. One per account.`],
   ['Can I change or cancel my plan?', 'Any time. A bigger plan charges the difference for the rest of the month (or year, on a yearly plan) straight away. A smaller one takes effect at once: nothing is refunded on a monthly plan, and on a yearly plan the unused part of the year comes off your next renewal. A cancelled plan works until the end of the month or year you paid for.'],
 ];
 
@@ -298,7 +298,7 @@ export default function PricingPageV2({ live, foundingLeft = 0, pocket = true }:
               Every surface in one run.
             </h1>
             <p style={{ margin: '24px 0 0', fontSize: 19, lineHeight: 1.65, color: '#CBD5E1', maxWidth: 780 }}>
-              Every grid point runs on a real Android phone with its GPS set there. One phone session captures the map results, a single-listing takeover, the AI answer cards, the ads and a screen recording together. Plans include phone sessions, and brief credits for revenue briefs priced with live county Google Ads rates.
+              Every grid point runs on a real Android phone with its GPS set there. One phone session captures the map results, a single-listing takeover, the AI answer cards, the ads and a screen recording together. Plans include phone sessions and Audit Briefs: revenue briefs priced with live county Google Ads rates.
             </p>
             <ul style={{ listStyle: 'none', padding: 0, margin: '32px 0 0', display: 'flex', flexWrap: 'wrap', gap: '12px 28px', fontSize: 15, lineHeight: 1.5, color: '#CBD5E1' }}>
               {promises.map((p) => (
@@ -310,11 +310,11 @@ export default function PricingPageV2({ live, foundingLeft = 0, pocket = true }:
         <section id="plans" style={SECTION}>
           <div style={WRAP}>
             <Eyebrow>PLANS</Eyebrow>
-            <h2 style={H2}>Real-phone sessions and brief credits, every month.</h2>
+            <h2 style={H2}>Real-phone sessions and Audit Briefs, every month.</h2>
             <p style={LEAD}>One plan per account, paid monthly or yearly. Add the listing add-on for each client Google listing you manage here.</p>
             <div style={{ marginTop: 28, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '16px 24px' }}>
               <BillingSwitch yearly={yearly} onChange={setYearly} />
-              {yearly && <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: '#CBD5E1' }}>Pay for {ANNUAL_MONTHS_PAID} months, get 12. Sessions and brief credits still come every month.</p>}
+              {yearly && <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: '#CBD5E1' }}>Pay for {ANNUAL_MONTHS_PAID} months, get 12. Sessions and Audit Briefs still come every month.</p>}
             </div>
             <PlanCards style={{ marginTop: 28 }} yearly={yearly} foundingLeft={foundingLeft} />
             <ProofLink style={{ marginTop: 26 }} />
@@ -340,7 +340,7 @@ export default function PricingPageV2({ live, foundingLeft = 0, pocket = true }:
         </section>
       </main>
       <ExitOffer />
-      <SiteFoot note="Prices in US dollars. Phone sessions and brief credits are counted per account." />
+      <SiteFoot note="Prices in US dollars. Phone sessions and Audit Briefs are counted per account." />
     </div>
   );
 }

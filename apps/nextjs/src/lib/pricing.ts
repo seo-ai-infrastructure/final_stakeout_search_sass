@@ -56,8 +56,8 @@ export const SESSION_PACKS: PriceItem[] = [
 /** Only for accounts on a plan (Scout, Agency or Scale): more sessions at 15¢ each, below every pack. */
 export const PLAN_TOPUP: PriceItem = { key: 'sessions-plan-200', name: 'Plan top-up: 200 phone sessions', credits: 200, cents: 3000, blurb: 'For plan holders: 8 full 5×5 scans ($3.75 a scan). Never expire.' };
 export const BRIEF_PACKS: PriceItem[] = [
-  { key: 'briefs-1', name: '1 brief credit', credits: 0, briefs: 1, cents: 900, blurb: 'Compile a client revenue brief, or update one with a newer scan.' },
-  { key: 'briefs-5', name: '5 brief credits', credits: 0, briefs: 5, cents: 3500, blurb: '$7 a credit: 22% off, for prospecting runs and monthly updates.' },
+  { key: 'briefs-1', name: '1 Audit Brief', credits: 0, briefs: 1, cents: 900, blurb: 'Compile a client revenue brief, or update one with a newer scan.' },
+  { key: 'briefs-5', name: '5 Audit Briefs', credits: 0, briefs: 5, cents: 3500, blurb: '$7 each: 22% off, for prospecting runs and monthly updates.' },
 ];
 
 /** Reports under the customer's own logo and domain, share links included: free from 10 clients, otherwise once. Set up by hand. */
