@@ -16,7 +16,10 @@ const CONFIG = JSON.stringify({ mcpServers: { stakeout: { type: 'http', url: SER
 
 /** Every tool the server offers, by what it is for, each in a line. `listing`: works on listings that are on the listing add-on. */
 const GROUPS: { name: string; listing: boolean; tools: [name: string, does: string][] }[] = [
-  { name: 'Start here', listing: false, tools: [['get_workspace_briefing', 'What needs attention across the account: listing changes, unanswered reviews, posts, the latest scans and the phone sessions left.']] },
+  { name: 'Start here', listing: false, tools: [
+    ['get_workspace_briefing', 'What needs attention across the account: the latest scans and the phone sessions left, and for listings on the add-on, changes, unanswered reviews and posts.'],
+    ['list_listings', 'The connected Google Business listings, each with the plan it is on.'],
+  ] },
   { name: '5G phone scans', listing: false, tools: [
     ['start_scan', 'Starts a rank scan on real phones, one session a grid point. Once, or repeating every day or week.'],
     ['list_scans', 'The account’s scans, newest first, with share of local voice.'],
@@ -31,7 +34,6 @@ const GROUPS: { name: string; listing: boolean; tools: [name: string, does: stri
     ['website_properties', 'Which Search Console and Analytics properties the connected Google login has for a website.'],
   ] },
   { name: 'Read a listing', listing: true, tools: [
-    ['list_listings', 'The connected Google Business listings, each with the plan it is on.'],
     ['get_listing', 'A listing as Google has it now, with the edits made to it from Stakeout.'],
     ['get_listing_details', 'Attributes, services and booking links, with what Google allows for its categories.'],
     ['get_listing_insights', 'Google’s own numbers: calls, website clicks, direction requests, views and the searches behind them.'],
@@ -86,8 +88,13 @@ const SAFETY = [
   ['Limits you set, apps you can cut off', 'Scans an agent starts count against a monthly phone-session limit of your choosing. Each connected app and key can be turned off from your account page.'],
 ];
 
-/** The server's playbooks, with a stand-in for the business's name. */
-const BOOKS = PLAYBOOKS.map((p) => ({ ...p, text: p.text.replace(/\{business\}/g, '[Client]') }));
+/**
+ * The server's playbooks, with a stand-in for the business's name. Every one of them reads or
+ * changes a listing (its changes, reviews, own numbers or posts), so each is marked as taking the
+ * listing add-on; one that works from scans and website data alone would be named here.
+ */
+const EVERY_PLAN_BOOKS = new Set<string>([]);
+const BOOKS = PLAYBOOKS.map((p) => ({ ...p, text: p.text.replace(/\{business\}/g, '[Client]'), listing: !EVERY_PLAN_BOOKS.has(p.name) }));
 /** The prompt the example card opens with: the loop on the homepage, asked for in one go. */
 const EXAMPLE = 'Check Search Console and Analytics for [Client], find the search that lost the most clicks, scan it on 5G, compare us with whoever holds the top of the page, add the services we are missing, and scan again next week.';
 
@@ -167,7 +174,7 @@ export default function McpPage({ pocket }: { pocket: boolean }) {
         <section id="connect" className="scroll-mt-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-20">
           <div className="max-w-3xl">
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">Three Ways to Connect</h2>
-            <p className="mt-3 text-slate-400 leading-relaxed">One server address for all of them, and it comes with every account. Sign in from Claude or ChatGPT, or use a key from your account page.</p>
+            <p className="mt-3 text-slate-400 leading-relaxed">One server address for all of them, and it comes with every plan. Sign in from Claude or ChatGPT, or use a key from your account page.</p>
           </div>
           <div className="mt-8 grid lg:grid-cols-3 gap-5">
             {CONNECT.map((c) => (
@@ -201,14 +208,14 @@ export default function McpPage({ pocket }: { pocket: boolean }) {
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="max-w-3xl">
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">{BOOKS.length} Playbooks You Can Run on Day One</h2>
-            <p className="mt-3 text-slate-400 leading-relaxed">Each one ships inside the server, so it shows up in your AI app as a ready-made prompt. Or copy it from here and swap in the business name.</p>
+            <p className="mt-3 text-slate-400 leading-relaxed">Each one ships inside the server, so it shows up in your AI app as a ready-made prompt. Or copy it from here and swap in the business name. A playbook marked Listing add-on reads or changes a listing, so that listing needs the add-on.</p>
           </div>
           <div className="mt-8 grid lg:grid-cols-2 gap-5">
             {BOOKS.map((p) => (
               <article key={p.name} className="rounded-2xl bg-[#111923] border border-[#1E2B38] p-5 sm:p-6 flex flex-col">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <h3 className="flex flex-wrap items-center gap-2 text-lg font-bold text-white">{p.title}</h3>
+                    <h3 className="flex flex-wrap items-center gap-2 text-lg font-bold text-white">{p.title}{p.listing ? <span className="rounded bg-[#FF6A28]/15 border border-[#FF6A28]/40 px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#FF8A4F]">Listing add-on</span> : <span className="rounded bg-emerald-500/10 border border-emerald-500/30 px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wider text-emerald-300">Every plan</span>}</h3>
                     <p className="mt-1 text-sm text-slate-400">{p.description}</p>
                   </div>
                   <CopyButton text={p.text} label="Copy prompt" />
@@ -224,12 +231,12 @@ export default function McpPage({ pocket }: { pocket: boolean }) {
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="max-w-3xl">
               <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">All {TOOLS.length} Tools, by Name</h2>
-              <p className="mt-3 text-slate-400 leading-relaxed">This is the server’s own list. Scans, Search Console and Analytics come with every account. The groups marked Listing add-on work on listings that have the add-on.</p>
+              <p className="mt-3 text-slate-400 leading-relaxed">This is the server’s own list. Scans, Search Console and Analytics come with every plan. Through an agent, reading a listing takes the listing add-on just as editing it does, so every listing group is marked Listing add-on.</p>
             </div>
             <div className="mt-8 grid lg:grid-cols-2 gap-5">
               {ALL.map((g) => (
                 <div key={g.name} className="rounded-2xl bg-[#090E14] border border-[#1E2B38] overflow-hidden">
-                  <p className="flex items-center justify-between gap-3 px-5 py-3 border-b border-[#1E2B38] bg-[#111923] text-sm font-semibold text-white">{g.name}{g.listing ? <span className="rounded bg-[#FF6A28]/15 border border-[#FF6A28]/40 px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#FF8A4F]">Listing add-on</span> : <span className="rounded bg-emerald-500/10 border border-emerald-500/30 px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wider text-emerald-300">Every account</span>}</p>
+                  <p className="flex items-center justify-between gap-3 px-5 py-3 border-b border-[#1E2B38] bg-[#111923] text-sm font-semibold text-white">{g.name}{g.listing ? <span className="rounded bg-[#FF6A28]/15 border border-[#FF6A28]/40 px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#FF8A4F]">Listing add-on</span> : <span className="rounded bg-emerald-500/10 border border-emerald-500/30 px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wider text-emerald-300">Every plan</span>}</p>
                   <dl className="divide-y divide-[#1E2B38]">
                     {g.tools.map(([t, does]) => (
                       <div key={t} className="px-5 py-3 sm:grid sm:grid-cols-[210px_1fr] sm:gap-4">
@@ -264,9 +271,9 @@ export default function McpPage({ pocket }: { pocket: boolean }) {
 
         <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-20">
           <div className="rounded-3xl bg-gradient-to-b from-[#15202D] to-[#111923] border border-[#FF6A28]/35 p-8 sm:p-12 text-center">
-            <span className="inline-block rounded-full bg-[#FF6A28]/15 border border-[#FF6A28]/40 px-3 py-1 font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#FF8A4F]">Included With Every Account</span>
+            <span className="inline-block rounded-full bg-[#FF6A28]/15 border border-[#FF6A28]/40 px-3 py-1 font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#FF8A4F]">Included With Every Plan</span>
             <h2 className="mt-4 text-2xl sm:text-4xl font-extrabold tracking-tight text-white"><span className="block">Give Your Agent Real Phones.</span> <span className="block">Not Green Dots.</span></h2>
-            <p className="mx-auto mt-4 max-w-2xl text-base sm:text-lg text-slate-300 leading-relaxed">Reading and scanning from Claude or ChatGPT come with every account. Add a listing for $29 a month when you want the agent to edit it, post for it and reply to its reviews.</p>
+            <p className="mx-auto mt-4 max-w-2xl text-base sm:text-lg text-slate-300 leading-relaxed">Search Console, Analytics and 5G scans from Claude or ChatGPT come with every plan. Add a listing for $29 a month when you want the agent to read it, edit it, post for it and reply to its reviews.</p>
             <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4">
               <a href="/#pricing" className={`${orange} w-full sm:w-auto text-[15px] px-7 py-3.5 rounded-xl`}>See Monthly Plans <ArrowRight className="w-4 h-4" aria-hidden="true" /></a>
               <Bet pocket={pocket} href="/#pricing" off={<>View Plans</>} className="inline-flex w-full sm:w-auto items-center justify-center bg-[#111923] hover:bg-[#182330] text-slate-200 border border-[#273646] font-semibold text-[14.5px] px-6 py-3.5 rounded-xl transition-colors cursor-pointer">First, test the phones for $1</Bet>

@@ -1,4 +1,5 @@
 'use client';
+import { ConnectNote } from '@/components/ConnectNote';
 import { useCallback, useEffect, useState } from 'react';
 import { OUTLET_NAME, type ExtraOutlet } from '@stakeout/core/outlets';
 
@@ -104,6 +105,7 @@ export default function OutletStrip({ profile, location, name = '', onChange }: 
 
   return (
     <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+      {outlets.some((o) => !o.connected) && <ConnectNote className="mb-2.5" />}
       <div className="flex flex-wrap items-center gap-2">
         <span className="mr-1 text-xs text-slate-400">Connected accounts</span>
         <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 py-0.5 pl-0.5 pr-2.5 text-xs text-slate-200" title="The Google listing">

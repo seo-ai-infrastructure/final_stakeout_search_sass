@@ -36,7 +36,7 @@ export function AgentAccess({ pocket }: { pocket?: ReactNode }) {
         <div className="max-w-3xl">
           <span className="font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-[#FF8A4F]">MCP • Claude • ChatGPT • Included</span>
           <h2 className="mt-2 text-3xl sm:text-4xl font-extrabold tracking-tight text-white">Claude &amp; ChatGPT Access on Every Plan.</h2>
-          <p className="mt-3 text-slate-300 text-base sm:text-lg leading-relaxed">Reading and scanning from chat comes with every plan. You pay per listing only when the agent takes the wheel and writes to Google.</p>
+          <p className="mt-3 text-slate-300 text-base sm:text-lg leading-relaxed">Search Console, Analytics and 5G scans from chat come with every plan. You pay per listing only when the agent works on a Google listing: reading it, editing it, posting for it.</p>
         </div>
 
         <div className="mt-8 rounded-2xl bg-[#090E14] border border-[#1E2B38] overflow-hidden">
@@ -55,11 +55,11 @@ export function AgentAccess({ pocket }: { pocket?: ReactNode }) {
             </div>
           ))}
           <div className="grid md:grid-cols-[1.1fr_0.7fr_1.6fr_1.9fr] gap-x-4 gap-y-1.5 px-5 md:px-6 py-5 bg-[#FF6A28]/[0.06] text-sm">
-            <p className="font-semibold text-white flex flex-wrap items-center gap-2">Listing add-on<span className="rounded bg-[#FF6A28] px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wider text-white">Write mode</span></p>
+            <p className="font-semibold text-white flex flex-wrap items-center gap-2">Listing add-on<span className="rounded bg-[#FF6A28] px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wider text-white">Listing tools</span></p>
             <p className="font-semibold text-slate-200">+{usd0(LISTING.tiers[0].cents)} a listing/mo{BREAKS.length > 0 && <span className="mt-1 block text-xs font-normal text-slate-400">{BREAKS.join(', ')}</span>}</p>
             <p className="text-slate-300">Safe listing edits, posts to Google, Facebook and LinkedIn from one content calendar, review alerts and replies, the daily change watchdog, {n(LISTING.points)} more phone sessions ({n(LISTING.points / 25)} more 5×5 grids) and {LISTING.briefs} more brief</p>
             <div>
-              <p className="flex items-start gap-2 font-medium text-[#FFB48A]"><Check className="w-4 h-4 text-[#FF8A4F] shrink-0 mt-0.5" aria-hidden="true" />The agent writes for you: description, hours, services, attributes, photos, booking links and review replies on Google, and a month of posts planned and scheduled to Google, Facebook and LinkedIn</p>
+              <p className="flex items-start gap-2 font-medium text-[#FFB48A]"><Check className="w-4 h-4 text-[#FF8A4F] shrink-0 mt-0.5" aria-hidden="true" />The agent reads the listing (its details, its own calls and clicks, its reviews) and writes for you: description, hours, services, attributes, photos, booking links and review replies on Google, and a month of posts planned and scheduled to Google, Facebook and LinkedIn</p>
               <p className="mt-1.5 text-xs text-slate-400">Never the name, categories, phone, website or address. A reply to a review of three stars or fewer waits as a draft for you. One Facebook Page and one LinkedIn company page for each listing.</p>
             </div>
           </div>

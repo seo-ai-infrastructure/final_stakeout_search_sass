@@ -9,6 +9,7 @@ import GbpExtras from '@/components/GbpExtras';
 import GbpGaps from '@/components/GbpGaps';
 import GbpPlans, { GbpPicker, UpgradeCard, connectGoogle } from '@/components/GbpPlans';
 import GbpAgents from '@/components/GbpAgents';
+import { ConnectNote } from '@/components/ConnectNote';
 import GbpOverview from '@/components/GbpOverview';
 import GbpAllCalendar from '@/components/GbpAllCalendar';
 import WebsiteInsights, { Lock, LockedListingCard } from '@/components/WebsiteInsights';
@@ -349,7 +350,8 @@ export default function GbpEditor({ addon = false }: { addon?: boolean } = {}) {
             <li><span className="text-emerald-400">Reviews:</span> read and answer them in one place</li>
             <li><span className="text-emerald-400">Watchdog:</span> told the day anything on the listing changes</li>
           </ul>
-          <div className="mt-4 flex flex-wrap items-center gap-3">
+          <ConnectNote className="mt-4 max-w-xl" />
+          <div className="mt-2 flex flex-wrap items-center gap-3">
             <button type="button" onClick={connect} disabled={connecting} className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-40">{connecting ? 'Opening Google…' : 'Connect your Business Profile · $29 a month per location ($22 from 10)'}</button>
           </div>
           <p className="mt-2 text-xs text-slate-500">You connect first so you can pick which listings to put on the plan, then pay. Nothing on Google changes. A connection with no listing put on a plan within the hour is removed; connecting again takes a minute.</p>

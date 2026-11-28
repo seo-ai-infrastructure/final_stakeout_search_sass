@@ -4,7 +4,7 @@ import { HREF } from '../marketing/links';
 const ROWS = [
   { cap: 'What the agent sees', legacy: 'Ranks from a Maps API or a headless browser', us: 'The results real 5G Android phones got at every grid point, each recorded on video' },
   { cap: 'Above the map pack', legacy: 'Blind to AI Overviews, LSAs and 1-Box hijacks', us: 'How often an AI Overview appeared, whether it cited you, and the sites it cited instead' },
-  { cap: 'Your own traffic and leads', legacy: 'Disconnected from real traffic and leads', us: 'Search Console by search and page (two pages competing for one search show up at once), Analytics with the leads ChatGPT and Perplexity send, and the listing’s own calls and clicks' },
+  { cap: 'Your own traffic and leads', legacy: 'Disconnected from real traffic and leads', us: 'Search Console by search and page (two pages competing for one search show up at once), Analytics with the leads ChatGPT and Perplexity send, and, with the listing add-on, the listing’s own calls and clicks' },
   { cap: 'What Claude or ChatGPT can do', legacy: 'Read-only answers, or edits made on fake ranks', us: 'The whole loop: find the leak, scan it on 5G, compare the rival, fix the listing, re-scan' },
 ];
 /** The loop an agent runs, with the tools each step calls. Also drawn on the MCP page. */
@@ -68,7 +68,7 @@ export function GarbageIn() {
         </ol>
 
         <div className="mt-7 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-[13px] text-slate-400">Works in Claude, ChatGPT, Claude Code, Cursor or an agent you built. The agent can never change a listing’s name, categories, phone, website or address.</p>
+          <p className="text-[13px] text-slate-400">Works in Claude, ChatGPT, Claude Code, Cursor or an agent you built. Steps 1, 2, 3 and 5 come with every plan; fixing a listing takes the listing add-on. The agent can never change a listing’s name, categories, phone, website or address.</p>
           <a href={HREF.mcp} className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#FF8A4F] hover:text-white transition-colors">See the MCP server, every tool and the playbooks <ArrowRight className="w-4 h-4" aria-hidden="true" /></a>
         </div>
       </div>

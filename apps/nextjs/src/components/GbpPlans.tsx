@@ -1,4 +1,5 @@
 'use client';
+import { ConnectNote } from '@/components/ConnectNote';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import TeamSeats from './TeamSeats';
 import WhiteLabelSettings from './WhiteLabelSettings';
@@ -422,7 +423,10 @@ export default function GbpPlans({ profiles, accounts, onChanged }: { profiles: 
 
       <div className={card}>
         <div className="flex flex-wrap items-baseline justify-between gap-3">
-          <h2 className="text-lg font-semibold">Google accounts</h2>
+          <div className="min-w-0 flex-1 basis-72">
+            <h2 className="text-lg font-semibold">Google accounts</h2>
+            <ConnectNote className="mt-1 max-w-xl" />
+          </div>
           <button type="button" onClick={() => run('connect', connectGoogle)} disabled={busy === 'connect'} className={btn}>{busy === 'connect' ? 'Opening Google…' : 'Connect another Google account'}</button>
         </div>
         <ul className="mt-3 divide-y divide-slate-800 rounded-lg border border-slate-800">
