@@ -5,11 +5,12 @@ import { sameBusiness } from '@stakeout/core/businessSite';
 import { buildBrief, searchFigures } from '@/lib/brief';
 import { visibilityForProspect } from '@/lib/visibilityReport';
 import { keywordIdeas } from '@/lib/keywordPrices';
+import { listingContact } from '@/lib/rivals';
 import { redis } from '@stakeout/core/redis';
 import { appUrl } from '@/lib/mailer';
 import { getAuthenticatedUser } from '@/lib/auth';
 import { isAgent } from '@/lib/acting';
-import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, marketSeeds, projection, prospectKey, prospectRows, readSite, type MarketKeyword, type ProspectPoint, type ProspectRow, type SiteCheck } from '@/lib/prospectCore';
+import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, marketSeeds, projection, prospectKey, prospectRows, contactPaths, readSite, type MarketKeyword, type ProspectPoint, type ProspectRow, type SiteCheck } from '@/lib/prospectCore';
 
 /**
  * Prospecting from an account's own scans. Every read and write here is for one account and names
@@ -146,13 +147,31 @@ export async function checkSite(raw: string): Promise<SiteCheck> {
   let url: URL;
   try { url = new URL(/^https?:\/\//i.test(raw.trim()) ? raw.trim() : 'https://' + raw.trim()); } catch { throw new InputError('That is not a website address.'); }
   if (!/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(url.hostname) || /(^|\.)(localhost|internal|local)$/i.test(url.hostname) || (url.port && !['80', '443'].includes(url.port))) throw new InputError('That is not a public website address.');
+  const UA = { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36', Accept: 'text/html' };
+  const text = async (res: Response) => (/html|text/i.test(res.headers.get('content-type') ?? 'text/html') ? (await res.text()).slice(0, 600000) : '');
   try {
-    const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(9000), headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36', Accept: 'text/html' } });
-    const html = /html|text/i.test(res.headers.get('content-type') ?? 'text/html') ? (await res.text()).slice(0, 600000) : '';
-    return readSite(url.toString(), res.url || url.toString(), res.status, html);
+    const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(9000), headers: UA });
+    const html = await text(res), final = res.url || url.toString();
+    // The pages a business's email usually sits on, read at once; one that is missing or slow is left out.
+    const more = res.ok ? await Promise.all(contactPaths(final, html).map(async (u) => {
+      try { const r = await fetch(u, { redirect: 'follow', signal: AbortSignal.timeout(4000), headers: UA }); return { url: r.url || u, html: r.ok && new URL(r.url || u).hostname.replace(/^www\./, '') === new URL(final).hostname.replace(/^www\./, '') ? await text(r) : '' }; } catch { return { url: u, html: '' }; }
+    })) : [];
+    return readSite(url.toString(), final, res.status, html, more);
   } catch {
     return readSite(url.toString(), url.toString(), 0, '');
   }
+}
+
+/**
+ * A prospect's website, when nobody has typed one: from its Google listing, found by name near the
+ * scan's centre, and taken only when the listing's name is the prospect's. Then the site is read.
+ */
+async function findSite(name: string, scan: { centerLat: number; centerLng: number }): Promise<{ website: string; site: SiteCheck; phone: string | null } | null> {
+  const l = await listingContact(name, scan.centerLat, scan.centerLng).catch((e) => { console.warn('[prospects] listing not had:', e instanceof Error ? e.message : e); return null; });
+  if (!l?.website || !sameBusiness(name, l.title)) return null;
+  const site = await checkSite(l.website).catch(() => null);
+  if (!site) return null;
+  return { website: site.url, site: { ...site, phone: site.phone ?? l.phone, foundBy: 'listing' }, phone: l.phone };
 }
 
 /** The scan's keyword figures: its own town, else the town most of its points are in. One lookup, kept for the whole scan. */
@@ -185,13 +204,14 @@ export async function unlock(u: User, scanId: string, key: string, o: { agent?: 
   const figures = await figuresFor(scan);
   const token = randomBytes(18).toString('base64url'), id = 'pr_' + randomBytes(12).toString('hex');
   const market = await marketFor(scan, figures);
-  const built = build(row, scan, done, figures, null, null, briefUrl(token), market);
-  const visibility = await scoreFor({ scanId: scan.id, userId: u.id, name: row.name, website: null, token }).catch((e) => { console.warn('[prospects] not scored:', e instanceof Error ? e.message : e); return null; });
+  const found = await findSite(row.name, scan);
+  const built = build(row, scan, done, figures, found?.site ?? null, null, briefUrl(token), market);
+  const visibility = await scoreFor({ scanId: scan.id, userId: u.id, name: row.name, website: found?.website ?? null, token }).catch((e) => { console.warn('[prospects] not scored:', e instanceof Error ? e.message : e); return null; });
   const data = { ...built, ...(visibility ? { visibility } : {}) };
   try {
     await db.$transaction(async (tx) => {
       // The record first: a second click meets the one-per-scan constraint here, before anything is taken.
-      await tx.$executeRaw`INSERT INTO prospects (id, user_id, scan_id, key, name, data, share_token, paid_by) VALUES (${id}, ${u.id}, ${scan.id}, ${key}, ${row.name}, ${JSON.stringify(data)}::jsonb, ${token}, ${u.role === 'ADMIN' ? 'admin' : 'bought'})`;
+      await tx.$executeRaw`INSERT INTO prospects (id, user_id, scan_id, key, name, website, data, share_token, paid_by) VALUES (${id}, ${u.id}, ${scan.id}, ${key}, ${row.name}, ${found?.website ?? null}, ${JSON.stringify(data)}::jsonb, ${token}, ${u.role === 'ADMIN' ? 'admin' : 'bought'})`;
       if (u.role !== 'ADMIN') {
         const took = await tx.$executeRaw`UPDATE prospect_balances SET remaining = remaining - 1, updated_at = now() WHERE user_id = ${u.id} AND remaining > 0`;
         if (took !== 1) throw new InputError('No Prospect Briefs left. A pack adds more.', 402);
@@ -216,8 +236,9 @@ export async function updateProspect(u: User, id: string, b: { status?: unknown;
   let status = p.status, notes = p.notes, website = p.website, data = p.data as ReturnType<typeof build> & { visibility?: unknown; fullBrief?: unknown };
   if (typeof b.status === 'string') { if (!STATUSES.includes(b.status)) throw new InputError('Unknown status.'); status = b.status; }
   if (typeof b.notes === 'string') notes = b.notes.slice(0, 4000);
-  const site = typeof b.website === 'string' && b.website.trim() ? await checkSite(b.website) : b.recheck === true && website ? await checkSite(website) : undefined;
+  let site: SiteCheck | undefined = typeof b.website === 'string' && b.website.trim() ? { ...(await checkSite(b.website)), foundBy: 'typed' } : b.recheck === true && website ? { ...(await checkSite(website)), foundBy: (data.site as SiteCheck | null)?.foundBy } : undefined;
   if (typeof b.website === 'string') website = b.website.trim() ? site!.url : null;
+  else if (b.recheck === true && !website) { const f = await findSite(p.name, await scanOf(u, p.scan_id)); if (f) { site = f.site; website = f.website; } }
   if (site !== undefined || b.assumptions !== undefined || b.recheck === true || (typeof b.website === 'string' && !b.website.trim())) {
     const scan = await scanOf(u, p.scan_id);
     // Figures that could not be had when it was unlocked are asked for again (the same single, kept lookup).

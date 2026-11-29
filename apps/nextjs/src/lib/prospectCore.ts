@@ -188,15 +188,75 @@ export function groupProjection(o: { keywords: MarketKeyword[]; averagePosition:
 
 /* ───────────── The website check: what one fetch of a homepage shows ───────────── */
 
-export type SiteCheck = { url: string; reachable: boolean; https: boolean; mobileViewport: boolean; tapToCall: boolean; email: string | null; adTags: boolean; note: string | null };
-export function readSite(url: string, finalUrl: string, status: number, html: string): SiteCheck {
+export type SiteCheck = { url: string; reachable: boolean; https: boolean; mobileViewport: boolean; tapToCall: boolean; email: string | null; adTags: boolean; note: string | null; emails?: string[]; facebook?: string | null; instagram?: string | null; contactForm?: string | null; phone?: string | null; pagesRead?: number; foundBy?: 'listing' | 'typed' };
+export type SitePage = { url: string; html: string };
+/** Cloudflare's hidden email (data-cfemail): the first byte is the key every later byte is XORed with. */
+export function decodeCfEmail(hex: string): string {
+  const key = parseInt(hex.slice(0, 2), 16);
+  let out = '';
+  for (let i = 2; i + 1 < hex.length; i += 2) out += String.fromCharCode(parseInt(hex.slice(i, i + 2), 16) ^ key);
+  return out.toLowerCase();
+}
+
+const JUNK_MAIL = /@(?:[a-z0-9-]+\.)*(?:sentry\.io|sentry-next\.wixpress\.com|wixpress\.com|example\.(?:com|org)|domain\.com|email\.com|yourdomain\.com|godaddy\.com|wordpress\.(?:org|com)|w3\.org|schema\.org|gravatar\.com|google\.com|cloudflare\.com|squarespace\.com|wix\.com)$/;
+const NOT_MAIL = /\.(?:png|jpe?g|gif|webp|svg|avif|css|js|woff2?|ttf|ico)$|^(?:noreply|no-reply|donotreply|user|name|you|your|email|test)@/;
+const bare = (host: string) => host.toLowerCase().replace(/^www\./, '');
+
+/**
+ * Every way to reach a business that its own pages give away: emails (mailto links, Cloudflare's
+ * hidden ones, the site's structured data, plain text), its Facebook and Instagram pages, a phone
+ * number and a contact form. Emails on the site's own domain come first. Nothing is guessed.
+ */
+export function readContacts(pages: SitePage[], siteUrl: string): { emails: string[]; facebook: string | null; instagram: string | null; contactForm: string | null; phone: string | null } {
+  let host = ''; try { host = bare(new URL(siteUrl).hostname); } catch { /* no host to prefer */ }
+  const found = new Map<string, number>();
+  const add = (raw: string, weight: number) => {
+    const e = raw.toLowerCase().replace(/^(?:u003e|%20|mailto:)+/, '').replace(/[.,;:)]+$/, '');
+    if (!/^[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,10}$/.test(e) || NOT_MAIL.test(e) || JUNK_MAIL.test(e) || e.length > 80) return;
+    found.set(e, Math.max(found.get(e) ?? 0, weight));
+  };
+  let facebook: string | null = null, instagram: string | null = null, contactForm: string | null = null, phone: string | null = null;
+  for (const pg of pages) {
+    const html = pg.html;
+    if (!html) continue;
+    for (const m of html.matchAll(/data-cfemail=["']([a-f0-9]{6,})["']/gi)) add(decodeCfEmail(m[1]), 3);
+    for (const m of html.matchAll(/\/cdn-cgi\/l\/email-protection#([a-f0-9]{6,})/gi)) add(decodeCfEmail(m[1]), 3);
+    for (const m of html.matchAll(/mailto:([^"'?\s<>]+)/gi)) { try { add(decodeURIComponent(m[1]), 3); } catch { add(m[1], 3); } }
+    for (const m of html.matchAll(/"email"\s*:\s*"(?:mailto:)?([^"]+)"/gi)) add(m[1], 2);
+    for (const m of html.replace(/&#64;|&commat;/gi, '@').replace(/&#46;|&period;/gi, '.').matchAll(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\.[a-zA-Z]{2,10}/g)) add(m[0], 1);
+    facebook ??= html.match(/https?:\/\/(?:www\.|m\.)?facebook\.com\/(?!sharer|share\.php|tr[/?]|plugins|dialog|login|policy|help|privacy|2008|v\d)[A-Za-z0-9._\-/%]{2,120}/i)?.[0].replace(/[/.]+$/, '') ?? null;
+    instagram ??= html.match(/https?:\/\/(?:www\.)?instagram\.com\/(?!p\/|reel\/|explore|accounts|embed)[A-Za-z0-9._]{2,60}/i)?.[0] ?? null;
+    phone ??= html.match(/href=["']tel:([+0-9().\-\s%]{7,24})["']/i)?.[1].replace(/%20/g, ' ').trim() ?? null;
+    if (!contactForm && /contact|get-in-touch|request|quote|estimate|schedule/i.test(pg.url) && /<form[\s>]/i.test(html) && /<textarea|type=["']email["']|name=["'][^"']*(?:message|email)/i.test(html)) contactForm = pg.url;
+  }
+  const own = (e: string) => (host && (e.endsWith('@' + host) || e.endsWith('.' + host)) ? 1 : 0);
+  const emails = [...found.entries()].sort((a, b) => own(b[0]) - own(a[0]) || b[1] - a[1] || a[0].localeCompare(b[0])).map(([e]) => e).slice(0, 5);
+  return { emails, facebook, instagram, contactForm, phone };
+}
+
+/** The same-site pages worth reading for a way to reach the business: the usual addresses, and what the homepage itself links to. */
+export function contactPaths(finalUrl: string, html: string): string[] {
+  let base: URL; try { base = new URL(finalUrl); } catch { return []; }
+  const out = new Set<string>();
+  for (const m of html.matchAll(/href=["']([^"'#]+)(?:#[^"']*)?["']/gi)) {
+    if (!/contact|about|get-in-touch|privacy/i.test(m[1]) || /\.(?:pdf|jpe?g|png|css|js)(?:\?|$)/i.test(m[1])) continue;
+    try { const u = new URL(m[1], base); if (bare(u.hostname) === bare(base.hostname) && /^https?:$/.test(u.protocol)) out.add(u.origin + u.pathname); } catch { /* not a link */ }
+    if (out.size >= 4) break;
+  }
+  for (const p of ['/contact', '/contact-us', '/about', '/about-us', '/privacy-policy']) out.add(base.origin + p);
+  out.delete(base.origin + '/'); out.delete(base.origin + base.pathname);
+  return [...out].slice(0, 7);
+}
+
+export function readSite(url: string, finalUrl: string, status: number, html: string, more: SitePage[] = []): SiteCheck {
   const ok = status >= 200 && status < 400;
-  const mail = html.match(/mailto:([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/i)?.[1] ?? html.match(/\b([A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:com|net|org|us|biz|co|info))\b/i)?.[1] ?? null;
+  const c = readContacts([{ url: finalUrl, html }, ...more], finalUrl);
   return {
     url, reachable: ok, https: /^https:\/\//i.test(finalUrl),
     mobileViewport: /<meta[^>]+name=["']viewport["']/i.test(html),
     tapToCall: /href=["']tel:/i.test(html),
-    email: mail && !/\.(png|jpe?g|gif|webp|svg)$/i.test(mail) && !/@(sentry|example|wixpress)\./i.test(mail) ? mail.toLowerCase() : null,
+    email: c.emails[0] ?? null, emails: c.emails, facebook: c.facebook, instagram: c.instagram, contactForm: c.contactForm, phone: c.phone,
+    pagesRead: (html ? 1 : 0) + more.filter((m) => m.html).length,
     adTags: /googleadservices\.com|gtag\(\s*['"]config['"]\s*,\s*['"]AW-|connect\.facebook\.net\/[^"']+\/fbevents\.js|fbq\(/i.test(html),
     note: ok ? null : status ? 'The site answered with an error (' + status + ').' : 'The site did not answer.',
   };

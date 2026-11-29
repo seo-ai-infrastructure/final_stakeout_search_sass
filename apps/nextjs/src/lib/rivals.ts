@@ -33,6 +33,19 @@ async function lookUp(name: string, lat: number, lng: number): Promise<Record<st
   return first(byName);
 }
 
+/**
+ * A business's own website and phone as its Google listing gives them, found by name near a place
+ * (about half a cent). Null when no listing is found. The caller checks the name is the right one.
+ */
+export async function listingContact(name: string, lat: number, lng: number): Promise<{ title: string; website: string | null; phone: string | null } | null> {
+  if (!rivalsConfigured()) return null;
+  const it = await lookUp(name, lat, lng);
+  console.info(`[dataforseo] my_business_info/live · listing for a prospect · ${it ? 'found' : 'not found'}`);
+  if (!it) return null;
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+  return { title: str(it.title) ?? '', website: str(it.url) ?? (str(it.domain) ? 'https://' + str(it.domain) : null), phone: str(it.phone) };
+}
+
 export type RivalView = Rival & { facts: RivalFacts; posts: { state: 'ready' | 'collecting' | 'none'; latest: RivalPost[]; cadence: ReturnType<typeof postCadence> } };
 
 /** A rival's posts: what was kept, or the answer to the task set earlier when it has arrived; with `mayLookUp`, a task is set. */

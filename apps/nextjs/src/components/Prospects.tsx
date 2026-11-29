@@ -5,7 +5,7 @@ type Row = { key: string; name: string; points: number; averagePosition: number 
 type Lists = { scan: { id: string; keyword: string; business: string; place: string; points: number; pointsDone: number; at: string }; client: boolean; clientByDefault: boolean; seen: number; contenders: Row[]; spenders: Row[]; balance: number | null };
 type Scan = { id: string; keyword: string; targetBusiness: string; city: string | null; stateCode: string | null; totalPins: number; createdAt: string };
 type Range = { low: number; high: number };
-type Site = { url: string; reachable: boolean; https: boolean; mobileViewport: boolean; tapToCall: boolean; email: string | null; adTags: boolean; note: string | null };
+type Site = { url: string; reachable: boolean; https: boolean; mobileViewport: boolean; tapToCall: boolean; email: string | null; adTags: boolean; note: string | null; emails?: string[]; facebook?: string | null; instagram?: string | null; contactForm?: string | null; phone?: string | null; pagesRead?: number; foundBy?: string };
 type Prospect = {
   id: string; key: string; name: string; status: string; notes: string; website: string | null; link: string | null; unlockedAt: string; market?: { keyword: string; searches: number; cpc: number | null; why: string }[]; visibility?: { score: number } | null;
   row: Row; figures: { searches: number | null; cpc: number | null; via: string } | null; site: Site | null;
@@ -149,19 +149,29 @@ export default function Prospects() {
           </div>
           <div className="grid gap-5 lg:grid-cols-3">
             <div className={card}>
-              <h3 className="font-semibold text-slate-100">Website check</h3>
+              <h3 className="font-semibold text-slate-100">How to reach them</h3>
               <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); patch({ website: String(new FormData(e.currentTarget).get('site') ?? '') }, 'site'); }}>
                 <input name="site" key={open.id + (open.website ?? '')} defaultValue={open.website ?? ''} placeholder="Their website address" aria-label="Their website address" className={field + ' min-w-0 flex-1'} />
                 <button className={btn} disabled={busy === 'site'}>{busy === 'site' ? 'Checking…' : 'Check'}</button>
               </form>
-              {!open.site && <p className="mt-3 text-slate-400">A scan does not record a rival’s website. Paste it here and one fetch of the homepage is read.</p>}
+              {!open.site && <div className="mt-3 space-y-3 text-slate-400"><p>No website was found on this business’s Google listing. Paste it here, or look again.</p><button type="button" className={btn} disabled={busy === 'fig'} onClick={() => patch({ recheck: true }, 'fig')}>{busy === 'fig' ? 'Looking…' : 'Look again'}</button></div>}
+              {open.site && (() => { const st = open.site!, mails = st.emails?.length ? st.emails : st.email ? [st.email] : []; const out = (href: string, label: string) => <a className="truncate text-[#ff8a52] underline" href={href} target="_blank" rel="noopener noreferrer">{label}</a>; return (
+                <div className="mt-3 space-y-2">
+                  {st.foundBy === 'listing' && <p className="text-xs text-slate-400">Website taken from their Google listing. Check it is theirs before writing.</p>}
+                  <div><p className="text-xs text-slate-400">Email</p>{mails.length ? <ul className="mt-1 space-y-1">{mails.map((m) => <li key={m} className="flex items-center justify-between gap-2"><span className="truncate font-semibold text-slate-100">{m}</span><button type="button" className="shrink-0 text-xs text-[#ff8a52] underline" onClick={() => navigator.clipboard?.writeText(m)}>Copy</button></li>)}</ul> : <p className="mt-1 text-slate-300">None on their site{st.pagesRead ? ` (${st.pagesRead} page${st.pagesRead === 1 ? '' : 's'} read)` : ''}. {st.contactForm || st.facebook || st.phone ? 'Use one of these instead.' : ''}</p>}</div>
+                  {(st.contactForm || st.facebook || st.instagram || st.phone) && <ul className="space-y-1 pt-1">
+                    {st.contactForm && <li className="flex justify-between gap-3"><span className="text-slate-400">Contact form</span>{out(st.contactForm, 'Open the form')}</li>}
+                    {st.facebook && <li className="flex justify-between gap-3"><span className="text-slate-400">Facebook</span>{out(st.facebook, st.facebook.replace(/^https?:\/\/(www\.|m\.)?facebook\.com\//, ''))}</li>}
+                    {st.instagram && <li className="flex justify-between gap-3"><span className="text-slate-400">Instagram</span>{out(st.instagram, '@' + st.instagram.replace(/^https?:\/\/(www\.)?instagram\.com\//, ''))}</li>}
+                    {st.phone && <li className="flex justify-between gap-3"><span className="text-slate-400">Phone</span><a className="text-slate-100" href={'tel:' + st.phone.replace(/[^+0-9]/g, '')}>{st.phone}</a></li>}
+                  </ul>}
+                </div>); })()}
               {open.site && (
                 <dl className="mt-3 divide-y divide-slate-800">
                   {open.site.note && <p className="pb-2 text-rose-300">{open.site.note}</p>}
                   {([['Loads over https', open.site.https], ['Set up for a phone screen', open.site.mobileViewport], ['Tap-to-call link', open.site.tapToCall], ['Ad tags on the site', open.site.adTags]] as const).map(([label, ok]) => (
                     <div key={label} className="flex justify-between gap-3 py-2"><dt>{label}</dt><dd className={ok ? 'font-semibold text-emerald-300' : 'font-semibold text-rose-300'}>{open.site!.reachable ? (ok ? 'Yes' : 'No') : '–'}</dd></div>
                   ))}
-                  <div className="flex justify-between gap-3 py-2"><dt>Public email</dt><dd className="truncate text-slate-200">{open.site.email ?? 'None found'}</dd></div>
                 </dl>
               )}
             </div>

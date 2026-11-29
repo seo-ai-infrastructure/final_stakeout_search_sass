@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, marketSeeds, projection, prospectCase, prospectKey, prospectRows, readSite, type ProspectPoint } from '../apps/nextjs/src/lib/prospectCore';
+import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, marketSeeds, projection, contactPaths, decodeCfEmail, readContacts, prospectCase, prospectKey, prospectRows, readSite, type ProspectPoint } from '../apps/nextjs/src/lib/prospectCore';
 
 const pt = (businesses: string[], ads: [string, string][] = [], finder: [string, number, number][] = []): ProspectPoint => ({ status: 'COMPLETED', businesses, ads: ads.map(([name, where]) => ({ name, where })), finder: finder.map(([name, rating, reviews]) => ({ name, rating, reviews })) });
 
@@ -102,4 +102,25 @@ test('the market group takes the most searched and the most expensive, a family 
   assert.ok(p.extraVisits.high > alone.extraVisits.high && p.adCost !== null && p.adCost.low <= p.adCost.high);
   assert.equal(groupProjection({ keywords: [], averagePosition: 6 }), null);
   assert.deepEqual(marketGroup(null, []), []);
+});
+
+test('a site gives up its contacts: hidden emails, structured data, social pages, a form', () => {
+  // Cloudflare's own encoding of "mike@trueplumbers.com" with key 0x2a.
+  const hex = '2a' + [...'mike@trueplumbers.com'].map((c) => (c.charCodeAt(0) ^ 0x2a).toString(16).padStart(2, '0')).join('');
+  assert.equal(decodeCfEmail(hex), 'mike@trueplumbers.com');
+  const home = `<a class="__cf_email__" data-cfemail="${hex}">[email protected]</a> <img src="logo@2x.png"> <script type="application/ld+json">{"@type":"Plumber","email":"Office@TruePlumbers.com"}</script>
+    <a href="https://www.facebook.com/sharer/sharer.php?u=x">share</a><a href="https://www.facebook.com/trueplumbers/">fb</a><a href="https://instagram.com/trueplumbers">ig</a><a href="tel:+1 (863) 555-0100">call</a> errors@o123.ingest.sentry.io`;
+  const contact = '<form action="/send"><input type="email" name="email"><textarea name="message"></textarea></form> Questions? trueplumbersfl@gmail.com.';
+  const c = readContacts([{ url: 'https://www.trueplumbers.com/', html: home }, { url: 'https://www.trueplumbers.com/contact-us', html: contact }, { url: 'https://www.trueplumbers.com/about', html: '' }], 'https://www.trueplumbers.com/');
+  assert.deepEqual(c.emails, ['mike@trueplumbers.com', 'office@trueplumbers.com', 'trueplumbersfl@gmail.com'], 'own domain first, junk and image names left out');
+  assert.equal(c.facebook, 'https://www.facebook.com/trueplumbers');
+  assert.equal(c.instagram, 'https://instagram.com/trueplumbers');
+  assert.equal(c.phone, '+1 (863) 555-0100');
+  assert.equal(c.contactForm, 'https://www.trueplumbers.com/contact-us');
+  assert.deepEqual(readContacts([{ url: 'https://x.com/', html: 'nothing here' }], 'https://x.com/'), { emails: [], facebook: null, instagram: null, contactForm: null, phone: null });
+  const paths = contactPaths('https://www.x.com/', '<a href="/get-in-touch/">Contact</a><a href="https://other.com/contact">x</a><a href="/about-us.html#team">About</a><a href="/services">s</a>');
+  assert.deepEqual(paths.slice(0, 2), ['https://www.x.com/get-in-touch/', 'https://www.x.com/about-us.html']);
+  assert.ok(paths.includes('https://www.x.com/privacy-policy') && paths.length <= 7 && !paths.some((p) => p.includes('other.com')));
+  const s = readSite('https://x.com', 'https://x.com/', 200, '<a href="mailto:Hi@X.com?subject=a">m</a>', [{ url: 'https://x.com/contact', html: 'second@x.com' }]);
+  assert.deepEqual([s.email, s.emails, s.pagesRead], ['hi@x.com', ['hi@x.com', 'second@x.com'], 2]);
 });
