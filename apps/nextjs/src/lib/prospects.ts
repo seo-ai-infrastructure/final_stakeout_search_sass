@@ -175,7 +175,9 @@ async function findSite(name: string, scan: { centerLat: number; centerLng: numb
   const found = await listingsNamed(name, scan.centerLat, scan.centerLng).catch((e) => { console.warn('[prospects] listing not had:', e instanceof Error ? e.message : e); return []; });
   const l = found.find((x) => x.website && sameBusiness(name, x.title)) ?? null;
   if (!l?.website) return null;
-  const site = await checkSite(l.website).catch(() => null);
+  // Without the tracking marks a listing's link carries (utm_source and the like).
+  let clean = l.website; try { const u = new URL(l.website); [...u.searchParams.keys()].filter((k) => /^(utm_|gclid|fbclid|y_source)/i.test(k)).forEach((k) => u.searchParams.delete(k)); clean = u.toString().replace(/\?$/, ''); } catch { /* as given */ }
+  const site = await checkSite(clean).catch(() => null);
   if (!site) return null;
   return { website: site.url, site: { ...site, phone: site.phone ?? l.phone, foundBy: 'listing' }, phone: l.phone };
 }
