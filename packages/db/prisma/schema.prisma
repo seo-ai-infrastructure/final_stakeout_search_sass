@@ -570,6 +570,34 @@ model AgentLimit {
 
 /// The lasting copy of things that are read from Redis: admin settings, white-label brands and
 /// their logos, merged client names, the review-alert secret (see packages/core/kept.ts).
+/// One call an account's AI agent made (the MCP server): what it was, what it was about and how it ended.
+model AgentCall {
+  id         String    @id @default(cuid())
+  userId     String
+  /// What it came through: an ApiKey id, or "oauth:<grant id>" for a connected app.
+  via        String
+  tool       String
+  /// A tool that changes something or spends phone sessions.
+  write      Boolean   @default(false)
+  /// Asked only what it would do: nothing was changed.
+  preview    Boolean   @default(false)
+  ok         Boolean
+  error      String?
+  summary    String?
+  profileId  String?
+  locationId String?
+  listing    String?
+  scanId     String?
+  sessions   Int       @default(0)
+  /// What undoing it takes ({ kind: "edit", id } or { kind: "post", profile, location, ids }); null when it cannot be undone from here.
+  undo       Json?
+  undoneAt   DateTime?
+  ms         Int       @default(0)
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, createdAt])
+}
+
 model Kept {
   scope     String
   key       String

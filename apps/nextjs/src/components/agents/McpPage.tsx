@@ -23,7 +23,10 @@ const GROUPS: { name: string; listing: boolean; tools: [name: string, does: stri
   { name: '5G phone scans', listing: false, tools: [
     ['start_scan', 'Starts a rank scan on real phones, one session a grid point. Once, or repeating every day or week.'],
     ['list_scans', 'The account’s scans, newest first, with share of local voice.'],
-    ['get_scan', 'Where the business ranked at each point, the rivals in the top three, and how often an AI answer cited it.'],
+    ['get_scan', 'Where the business ranked at each point, where it is weak by direction and distance, who is first where it is not, and how often an AI answer cited it.'],
+    ['get_scan_point', 'One point in full: every business Google showed there in order, the AI answer and the sites it cites, and the recording.'],
+    ['wait_for_scan', 'Waits for a scan to finish and says how far it has got, so an agent does not have to keep checking.'],
+    ['share_scan', 'A public link to a finished scan’s report and, on Agency and up, the live map embed for a client dashboard.'],
     ['compare_scans', 'Two scans of the same grid, point by point: what got better, what got worse, and who gained.'],
     ['set_scan_schedule', 'Pauses or resumes a repeating scan.'],
   ] },
@@ -32,6 +35,7 @@ const GROUPS: { name: string; listing: boolean; tools: [name: string, does: stri
     ['analytics', 'Visits, engaged visits and key events against the range before, by landing page, source, channel, campaign, device or city. Can be narrowed to visits sent by ChatGPT, Perplexity and other AI assistants.'],
     ['inspect_url', 'What Google’s own index says about one page: indexed or not, and why.'],
     ['website_properties', 'Which Search Console and Analytics properties the connected Google login has for a website.'],
+    ['website_first_look', 'The searches one push from the top three, the pages losing clicks, and what to fix first. No listing or scan needed.'],
   ] },
   { name: 'Read a listing', listing: true, tools: [
     ['get_listing', 'A listing as Google has it now, with the edits made to it from Stakeout.'],
@@ -67,6 +71,10 @@ const GROUPS: { name: string; listing: boolean; tools: [name: string, does: stri
     ['list_changes', 'Changes to your listings that nobody here made, waiting for a decision.'],
     ['resolve_change', 'Keeps a change, or puts the listing back as it was.'],
   ] },
+  { name: 'Activity and undo', listing: false, tools: [
+    ['list_agent_activity', 'Everything this account’s agents did, newest first: each change, scan and failed call.'],
+    ['undo_change', 'Puts back a change an agent made: a description or hours go back to what they were, and a post is taken down.'],
+  ] },
 ];
 const grouped = new Set(GROUPS.flatMap((g) => g.tools.map(([t]) => t)));
 // A tool added to the server later still shows, with its own description, until it is given a line here.
@@ -93,7 +101,7 @@ const SAFETY = [
  * changes a listing (its changes, reviews, own numbers or posts), so each is marked as taking the
  * listing add-on; one that works from scans and website data alone would be named here.
  */
-const EVERY_PLAN_BOOKS = new Set<string>([]);
+const EVERY_PLAN_BOOKS = new Set<string>(['first_look']);
 const BOOKS = PLAYBOOKS.map((p) => ({ ...p, text: p.text.replace(/\{business\}/g, '[Client]'), listing: !EVERY_PLAN_BOOKS.has(p.name) }));
 /** The prompt the example card opens with: the loop on the homepage, asked for in one go. */
 const EXAMPLE = 'Check Search Console and Analytics for [Client], find the search that lost the most clicks, scan it on 5G, compare us with whoever holds the top of the page, add the services we are missing, and scan again next week.';

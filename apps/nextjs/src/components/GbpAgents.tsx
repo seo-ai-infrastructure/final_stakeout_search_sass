@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { PLAYBOOKS, TOOLS, WRITES, playbookText } from '@stakeout/core/agentTools';
 import { AGENT_ADDON, ANNUAL_MONTHS_PAID, dollars } from '@stakeout/core/gbpPlans';
+import AgentActivity from '@/components/AgentActivity';
 
 type Key = { id: string; name: string; prefix: string; createdAt: string; lastUsedAt: string | null };
 const card = 'rounded-xl border border-slate-800 bg-slate-900 p-5';
@@ -30,7 +31,8 @@ export default function GbpAgents({ admin, addon = false }: { admin: boolean; ad
   useEffect(() => { if (!admin) call<Addon>('/api/billing/gbp').then(setBill).catch(() => {}); }, [admin]);
   // Any listing on a paid plan brings agent access with it; the add-on is for an account without one.
   const listed = (bill?.counts?.MANAGE ?? 0) + (bill?.counts?.AGENT ?? 0) > 0;
-  const open = admin || listed || Boolean(bill?.addon?.on);
+  // Every account has agent access (since 28 Nov 2026), so every account can make a key and see its agents' activity.
+  const open = true as boolean;
   const buy = async () => {
     setBusy(true); setError('');
     try {
@@ -165,6 +167,7 @@ export default function GbpAgents({ admin, addon = false }: { admin: boolean; ad
           <li><span className="font-semibold text-slate-100">Low-rated reviews.</span> A reply to a review of 3 stars or fewer is never sent by an agent. It waits as a draft in your review inbox for you to read and send.</li>
           <li><span className="font-semibold text-slate-100">Changes someone else made.</span> An agent can keep or undo a change to a description or to hours. A change to a name, category, phone, website or address is left for you.</li>
           <li><span className="font-semibold text-slate-100">Services.</span> An agent adds, edits or removes the services it names. The rest of the list is never touched.</li>
+          <li><span className="font-semibold text-slate-100">Look before it changes.</span> An agent can ask what a change would do first (each field as it is and as it would be) without changing anything, and everything it does is listed under Agent activity below.</li>
         </ul>
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <label htmlFor="agent-cap" className="text-sm text-slate-300">Phone sessions agents may spend on scans a month</label>
@@ -173,6 +176,8 @@ export default function GbpAgents({ admin, addon = false }: { admin: boolean; ad
           <span className="text-xs text-slate-500">{budget.used} used so far this month · {budget.left} left · 0 stops agent scans</span>
         </div>
       </div>}
+
+      {open && <AgentActivity />}
 
       <div className={card}>
         <h2 className="text-lg font-semibold">Ready-made jobs</h2>

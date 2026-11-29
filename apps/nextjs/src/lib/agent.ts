@@ -2,7 +2,13 @@ import { db } from '@stakeout/db';
 import { aiPositionOf, localRankOf, noLocalResults } from '@stakeout/core/localRank';
 import { InputError } from '@stakeout/core/grid';
 import { topRivals } from '@stakeout/core/gbpGaps';
-import { toolCall, type Call } from '@stakeout/core/agentTools';
+import { PREVIEWS, callSummary, toolCall, type Call } from '@stakeout/core/agentTools';
+import { scanDiagnosis } from '@stakeout/core/scanDiagnosis';
+import { firstLook, type LookRow } from '@stakeout/core/firstLook';
+import { changeBack } from '@stakeout/core/gbpWatch';
+import type { FieldChange, GbpLocation } from '@stakeout/core/gbp';
+import { activity } from '@/lib/agentLog';
+import { createEmbed, embedFor } from '@/lib/embeds';
 import { acting, type ActingUser } from '@/lib/acting';
 import { GET as listings } from '@/app/api/admin/gbp/route';
 import { GET as location } from '@/app/api/admin/gbp/location/route';
@@ -92,7 +98,7 @@ async function scanSummary(user: ActingUser, id: string) {
     select: { id: true, userId: true, targetType: true, scheduleType: true, scheduleCron: true, keyword: true, targetBusiness: true, targetDomain: true, centerLat: true, centerLng: true, status: true, solv: true, gridSize: true, spacingKm: true, city: true, stateCode: true, totalPins: true, completedPins: true, failedPins: true, createdAt: true, trackAiOverviews: true },
   });
   if (!scan) throw new InputError('Unknown scan.', 404);
-  const rawPins = await db.gridPin.findMany({ where: { scanId: id }, orderBy: [{ rowIdx: 'asc' }, { colIdx: 'asc' }], select: { rowIdx: true, colIdx: true, city: true, status: true, rankFound: true, topCompetitors: true, hasAiOverview: true, targetCitedInAi: true, aiCitations: true, proxyMeta: true } });
+  const rawPins = await db.gridPin.findMany({ where: { scanId: id }, orderBy: [{ rowIdx: 'asc' }, { colIdx: 'asc' }], select: { lat: true, lng: true, rowIdx: true, colIdx: true, city: true, status: true, rankFound: true, topCompetitors: true, hasAiOverview: true, targetCitedInAi: true, aiCitations: true, proxyMeta: true } });
   // A page with no map pack has no local rank: its stored rank, if any, is the place in the AI answer.
   const pins = rawPins.map((p) => ({ ...p, rankFound: localRankOf(p.proxyMeta, p.rankFound), noLocal: noLocalResults(p.proxyMeta), aiPosition: aiPositionOf(p.proxyMeta, p.rankFound) }));
   const done = pins.filter((p) => p.status === 'COMPLETED');
@@ -109,12 +115,17 @@ async function scanSummary(user: ActingUser, id: string) {
   // A scan with no website of its own borrows the one from the account's other scans of the same business.
   const website = scan.targetDomain ?? (await siteFromScans(scan.userId, scan.targetBusiness).catch(() => null));
   const cited = getListed(done, website);
+  // Where it is strong and weak, by direction and distance, and who is first where it is not.
+  const diagnosis = scanDiagnosis({ lat: scan.centerLat, lng: scan.centerLng }, pins.map((p) => ({ lat: p.lat, lng: p.lng, status: p.status, rank: p.rankFound, noLocal: p.noLocal, first: p.topCompetitors as string[] | null })), scan.targetBusiness);
+  const left = pins.filter((p) => !['COMPLETED', 'FAILED'].includes(p.status)).length;
   return {
     ...shown,
     website,
+    ...(left && !['COMPLETED', 'PARTIAL', 'FAILED'].includes(scan.status) ? { progress: `${pins.length - left} of ${pins.length} points done. wait_for_scan waits for the rest.` } : {}),
+    ...(diagnosis ? { diagnosis } : {}),
     searchedIn: maps ? 'Google Maps app' : 'Google search in Chrome',
     ...(repeats ? { repeats } : {}),
-    points: pins.map((p) => ({ row: p.rowIdx, col: p.colIdx, city: p.city, status: p.status, rank: p.rankFound, ...(p.noLocal ? { localResults: 'none on the page (no map pack): local rank not applicable', ...(p.aiPosition != null ? { aiAnswerPosition: p.aiPosition } : {}) } : {}), ...(scan.trackAiOverviews ? { aiAnswer: p.hasAiOverview, citedInAi: p.targetCitedInAi } : {}) })),
+    points: pins.map((p) => ({ row: p.rowIdx, col: p.colIdx, lat: p.lat, lng: p.lng, city: p.city, status: p.status, rank: p.rankFound, ...(p.noLocal ? { localResults: 'none on the page (no map pack): local rank not applicable', ...(p.aiPosition != null ? { aiAnswerPosition: p.aiPosition } : {}) } : {}), ...(scan.trackAiOverviews ? { aiAnswer: p.hasAiOverview, citedInAi: p.targetCitedInAi } : {}) })),
     averageRank: ranked.length ? Math.round((ranked.reduce((n, p) => n + (p.rankFound ?? 0), 0) / ranked.length) * 10) / 10 : null,
     notFoundAt: withLocal.length - ranked.length,
     noMapPackAt: done.length - withLocal.length,
@@ -218,8 +229,19 @@ async function briefing(user: ActingUser, invoke: Invoke) {
       return { last7Days: { postsPublished: sum((r) => r.posts?.published), postsPublishedTheWeekBefore: sum((r) => r.posts?.published_previous), postsFailed: sum((r) => r.posts?.failed) }, reviewsAwaitingReplyOnTheWholeGoogleAccount: sum((r) => r.reviews?.awaiting_reply) };
     })(),
   ]);
+  // An account with no listing on a plan (a free one, or one that only scans): what is open to its agent, said first.
+  const google = user.role === 'ADMIN' || mine.length ? null : await db.googleConnection.findUnique({ where: { userId: user.id }, select: { userId: true } }).catch(() => null);
+  const startHere = user.role !== 'ADMIN' && !mine.length
+    ? {
+        open: 'Everything about this account’s scans: list_scans, get_scan (with a diagnosis of where it is weak), get_scan_point, compare_scans, share_scan, wait_for_scan, and start_scan with the account’s phone sessions.' + (google ? ' Search Console and Analytics too: website_first_look, search_console, analytics, inspect_url.' : ''),
+        ...(google ? {} : { connectGoogle: 'Search Console and Analytics open once Google is connected on the Connected Accounts page: ' + appUrl('/profiles') }),
+        closed: 'The listing tools (reviews, posts, edits) need the listing on a plan.',
+        firstJob: 'The "first_look" playbook: what the scans and Search Console say, and the three things to fix first.',
+      }
+    : null;
   return {
     asOf: new Date().toISOString(),
+    ...(startHere ? { startHere } : {}),
     // An admin reaches every connected listing, so "on a plan" would be wrong for one: this briefing looks at the first dozen and says so.
     listings: 'profiles' in listed
       ? user.role === 'ADMIN'
@@ -228,6 +250,140 @@ async function briefing(user: ActingUser, invoke: Invoke) {
       : listed,
     changesNobodyHereMade: changes, reviews, posts, latestScans: scans, agentScanBudget: budget, ...(activity ? { activity } : {}),
   };
+}
+
+const own = (user: ActingUser) => (user.role === 'ADMIN' ? {} : { userId: user.id });
+const ENDED = ['COMPLETED', 'PARTIAL', 'FAILED', 'CANCELLED', 'CANCELED'];
+
+/** One point of a scan in full: the page as Google showed it there, the AI answer and its sources, and where the recording is. */
+async function scanPoint(user: ActingUser, q: { scanId: string; row: string; col: string }) {
+  const scan = await db.gridScan.findFirst({ where: { id: q.scanId, ...own(user) }, select: { id: true, keyword: true, targetBusiness: true, shareToken: true, targetType: true } });
+  if (!scan) throw new InputError('Unknown scan.', 404);
+  const p = await db.gridPin.findFirst({ where: { scanId: scan.id, rowIdx: Number(q.row), colIdx: Number(q.col) }, select: { id: true, lat: true, lng: true, city: true, stateCode: true, zip: true, status: true, rankFound: true, topCompetitors: true, hasAiOverview: true, targetCitedInAi: true, aiOverviewText: true, aiCitations: true, proxyMeta: true, videoUrl: true, evidenceSha256: true, updatedAt: true } });
+  if (!p) throw new InputError('This scan has no point at that row and col. get_scan lists its points.', 404);
+  const noLocal = noLocalResults(p.proxyMeta);
+  return trim({
+    scanId: scan.id, keyword: scan.keyword, business: scan.targetBusiness, row: Number(q.row), col: Number(q.col),
+    searchedFrom: { town: [p.city, p.stateCode].filter(Boolean).join(', '), zip: p.zip, lat: p.lat, lng: p.lng },
+    searchedIn: scan.targetType === 'mobile_maps' ? 'Google Maps app' : 'Google search in Chrome',
+    status: p.status, searchedAt: p.status === 'COMPLETED' ? p.updatedAt : null,
+    rank: localRankOf(p.proxyMeta, p.rankFound),
+    ...(noLocal ? { localResults: 'none on the page (no map pack)' } : {}),
+    businessesInOrder: Array.isArray(p.topCompetitors) ? p.topCompetitors : [],
+    aiOverview: p.hasAiOverview ? { namesTheBusiness: p.targetCitedInAi, text: p.aiOverviewText, cites: p.aiCitations ?? [] } : scan.targetType === 'mobile_maps' ? 'Not applicable in the Maps app.' : 'None on this page.',
+    evidence: {
+      recording: !p.videoUrl ? 'No recording was kept for this point.' : scan.shareToken ? appUrl('/api/proof/' + p.id + '?share=' + scan.shareToken) : 'On the scan’s page, for someone signed in: ' + appUrl('/scans/' + scan.id) + '. share_scan makes a public link.',
+      ...(p.evidenceSha256 ? { fingerprint: p.evidenceSha256 } : {}),
+    },
+  });
+}
+
+/** Waits (a little under a minute at most) for a scan to end, and says how far it has got. */
+async function scanWait(user: ActingUser, q: { scanId: string; seconds: string }) {
+  const until = Date.now() + Math.min(50, Math.max(5, Number(q.seconds) || 40)) * 1000;
+  const read = () => db.gridScan.findFirst({ where: { id: q.scanId, ...own(user) }, select: { id: true, status: true, totalPins: true, completedPins: true, failedPins: true, dispatchedAt: true, runAt: true, completedAt: true, solv: true, arp: true } });
+  let s = await read();
+  if (!s) throw new InputError('Unknown scan.', 404);
+  while (!ENDED.includes(s.status) && Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 5000));
+    s = (await read()) ?? s;
+  }
+  const done = s.completedPins + s.failedPins, left = Math.max(0, s.totalPins - done);
+  if (ENDED.includes(s.status)) return { scanId: s.id, finished: true, status: s.status, pointsDone: s.completedPins, pointsFailed: s.failedPins, shareOfLocalVoice: s.solv, averageRank: s.arp, next: 'get_scan reads it, with its diagnosis.' };
+  // How long the rest should take, from the pace so far.
+  const since = s.dispatchedAt ? (Date.now() - s.dispatchedAt.getTime()) / 60000 : 0;
+  const minutesLeft = done >= 2 && since > 0 ? Math.max(1, Math.round((since / done) * left)) : null;
+  const waiting = s.status === 'SCHEDULED' && s.runAt && s.runAt.getTime() > Date.now();
+  return {
+    scanId: s.id, finished: false, status: s.status, pointsDone: done, pointsLeft: left,
+    ...(waiting ? { startsAt: s.runAt } : minutesLeft ? { aboutMinutesLeft: minutesLeft } : {}),
+    next: waiting ? 'This scan is scheduled and has not started. Come back after it starts.' : `Call wait_for_scan again${minutesLeft && minutesLeft > 3 ? ' in a few minutes' : ''}; there is no need to fetch the scan in between.`,
+  };
+}
+
+/** A public link to a finished scan's report and, when asked, its live map embed. */
+async function scanShare(user: ActingUser, b: { scanId: string; embed: boolean }, origin: string) {
+  const scan = await db.gridScan.findFirst({ where: { id: b.scanId, userId: user.id }, select: { id: true, status: true } });
+  if (!scan) throw new InputError('Unknown scan, or not one of this account’s own.', 404);
+  if (!['COMPLETED', 'PARTIAL'].includes(scan.status)) throw new InputError('This scan has not finished, so there is no report to share yet. wait_for_scan says when it has.', 409);
+  const res = await scanAction(new Request(origin + '/agent/scan-share', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'share' }) }), { params: Promise.resolve({ scanId: scan.id }) });
+  const made = (await res.json().catch(() => null)) as { path?: string; url?: string | null; error?: string } | null;
+  if (!res.ok || !made?.path) throw new InputError(made?.error ?? 'The link could not be made.', res.status);
+  const out: Record<string, unknown> = { scanId: scan.id, reportLink: made.url ?? appUrl(made.path), note: 'Anyone with this link can open the report. A person can turn it off on the scan’s page.' };
+  if (b.embed) {
+    try {
+      const e = await createEmbed(user.id, scan.id);
+      out.embed = { address: e.url, snippet: e.snippet, note: 'Always shows the newest finished scan of this business, keyword and grid.' };
+    } catch (e) {
+      // The link still stands when the plan has no embeds: the answer says why there is no snippet.
+      const have = await embedFor(user.id, scan.id).catch(() => null);
+      out.embed = have?.embed ? { address: have.embed.url, snippet: have.embed.snippet } : { unavailable: e instanceof InputError ? e.message : 'The embed could not be made.' };
+    }
+  }
+  return out;
+}
+
+/** A website's first look from Search Console: two reads (by search, by page) and what they say to fix first. */
+async function firstLookOf(invoke: Invoke, website: string) {
+  type Got = { property: string; range: unknown; recent: { a: number; b: number; c: number | null }; before: { a: number; b: number; c: number | null }; rows: LookRow[] };
+  const [byQuery, byPage] = await Promise.all([
+    invoke<Got>('explore', 'POST', { body: { source: 'gsc', website, by: 'query', days: 28 } }),
+    invoke<Got>('explore', 'POST', { body: { source: 'gsc', website, by: 'page', days: 28 } }),
+  ]);
+  return { website, property: byQuery.property, range: byQuery.range, ...firstLook({ recent: byQuery.recent, before: byQuery.before, queries: byQuery.rows ?? [], pages: byPage.rows ?? [] }), next: 'search_console and inspect_url dig into any one of these. A rank scan (start_scan) shows where the business ranks on the map, point by point.' };
+}
+
+/** What a call would do, without doing it. A listing edit and a post are checked in full by their own handlers. */
+async function previewOf(user: ActingUser, name: string, args: Record<string, unknown>, call: Call, invoke: Invoke) {
+  if (name === 'update_listing' || name === 'create_post' || name === 'enqueue_post') return trim(await invoke(call.route, call.method, { body: { ...call.body, preview: true } }));
+  if (name === 'start_scan') {
+    const size = Number(call.body?.gridSize) || 5, budget = await agentBudget(user.id).catch(() => null);
+    return { preview: true, nothingStarted: true, wouldUse: `${size * size} phone sessions for each run (a ${size}×${size} grid)`, repeat: call.body?.scheduleType ?? 'once', ...(budget ? { agentScanBudgetLeftThisMonth: budget.left } : {}) };
+  }
+  // The listing is read first, so a preview is refused exactly where the change itself would be.
+  const at = { profile: String(call.body?.profile ?? call.query?.profile ?? ''), location: String(call.body?.location ?? call.query?.location ?? '') };
+  if (at.profile && at.location) await invoke('location', 'GET', { query: at });
+  return { preview: true, nothingChanged: true, wouldDo: callSummary(name, args, {}), with: trim(call.body ?? call.query ?? {}) };
+}
+
+/** Puts back one change an agent made: a listing edit goes back to what it was; a post is cancelled or taken down. */
+async function undoChange(user: ActingUser, invoke: Invoke, id: string) {
+  const row = await db.agentCall.findFirst({ where: { id, userId: user.id } });
+  if (!row) throw new InputError('Unknown change. list_agent_activity shows this account’s.', 404);
+  if (row.undoneAt) throw new InputError('That change has already been undone.', 409);
+  const u = row.undo as { kind?: string; id?: string; profile?: string; location?: string; ids?: string[] } | null;
+  if (!row.ok || row.preview || !u) throw new InputError('That call cannot be undone from here' + (row.write ? ': only a listing’s description and hours, and posts, can be put back.' : ': it changed nothing.'), 409);
+  if (u.kind === 'edit') {
+    const edit = await db.gbpEdit.findUnique({ where: { id: String(u.id) } });
+    if (!edit || edit.userId !== user.id) throw new InputError('The record of that edit is no longer held.', 404);
+    const today = new Date().toISOString().slice(0, 10), changes = (Array.isArray(edit.changes) ? edit.changes : []) as unknown as FieldChange[];
+    let back: Record<string, unknown> = {};
+    const notBack: string[] = [];
+    for (const c of changes) {
+      const one = changeBack(edit.before as unknown as GbpLocation, String(c.key), today);
+      if (one) back = { ...back, ...one }; else notBack.push(c.label);
+    }
+    if (!Object.keys(back).length) throw new InputError(`This edit changed ${notBack.join(', ')}, which cannot be put back from here. A person can do it in the editor.`, 409);
+    let sent: Record<string, unknown> | null = null;
+    try {
+      sent = await invoke('update', 'POST', { body: { profile: edit.profileId, location: edit.locationId, change: back } });
+    } catch (e) {
+      // Already as it was: someone got there first, and the undo is still done.
+      if (!(e instanceof InputError) || !/^Nothing to change/.test(e.message)) throw e;
+    }
+    await db.agentCall.update({ where: { id: row.id }, data: { undoneAt: new Date() } });
+    return { done: true, listing: edit.title, putBack: changes.filter((c) => !notBack.includes(c.label)).map((c) => c.label), ...(notBack.length ? { notPutBack: notBack, why: 'These cannot be put back from here; a person can do it in the editor.' } : {}), ...(sent ? { status: sent.status, waiting: sent.waiting } : { note: 'The listing already had the earlier values.' }) };
+  }
+  if (u.kind === 'post' && u.profile && u.location) {
+    const gone: string[] = [], failed: string[] = [];
+    for (const post of u.ids ?? []) {
+      try { await invoke('posts', 'DELETE', { query: { profile: u.profile, location: u.location, id: post, google: '1' } }); gone.push(post); }
+      catch (e) { if (e instanceof InputError && e.status === 404) gone.push(post); else failed.push(post + ': ' + (e instanceof InputError ? e.message : 'could not be removed')); }
+    }
+    if (!failed.length) await db.agentCall.update({ where: { id: row.id }, data: { undoneAt: new Date() } });
+    return { done: !failed.length, postsRemoved: gone.length, ...(failed.length ? { notRemoved: failed } : {}) };
+  }
+  throw new InputError('That call cannot be undone from here.', 409);
 }
 
 /** Runs one tool for this account and returns its answer, or throws what went wrong in plain words. */
@@ -245,7 +401,14 @@ export async function runTool(user: ActingUser, name: string, args: Record<strin
       if (!res.ok) throw new InputError(data?.error ?? 'That did not work.', res.status);
       return data as T;
     };
+    if (args.preview === true && PREVIEWS.has(name)) return previewOf(user, name, args, call, invoke);
     if (call.route === 'scan') return scanSummary(user, String(call.query?.scanId));
+    if (call.route === 'scan-point') return scanPoint(user, call.query as { scanId: string; row: string; col: string });
+    if (call.route === 'scan-wait') return scanWait(user, call.query as { scanId: string; seconds: string });
+    if (call.route === 'scan-share') return scanShare(user, call.body as { scanId: string; embed: boolean }, origin);
+    if (call.route === 'first-look') return trim(await firstLookOf(invoke, String(call.query?.website)));
+    if (call.route === 'activity') return { activity: (await activity(user.id, Number(call.query?.limit) || 30)).map(({ canUndo, undoneAt, ...r }) => ({ ...r, ...(canUndo ? { canUndo: true } : {}), ...(undoneAt ? { undoneAt } : {}) })) };
+    if (call.route === 'undo') return undoChange(user, invoke, String((call.body as { id: string }).id));
     if (call.route === 'briefing') return trim(await briefing(user, invoke));
     if (call.route === 'compare') return compare(user, call.body as { a: string; b: string; timezone: string });
     if (call.route === 'scan-action') {

@@ -3,6 +3,7 @@ import { redis } from '@stakeout/core/redis';
 import { rpcAnswer, rpcError, rpcResult, type Rpc } from '@stakeout/core/agentTools';
 import { accountOfKey } from '@/lib/apiKeys';
 import { runTool } from '@/lib/agent';
+import { logCall } from '@/lib/agentLog';
 import type { ActingUser } from '@/lib/acting';
 import { AGENT_CLOSED, agentOpen } from '@/lib/gbpAccess';
 import { challenge } from '@stakeout/core/oauth';
@@ -50,10 +51,15 @@ export async function POST(req: Request) {
     if (a !== 'call') return a;
     const p = (m.params && typeof m.params === 'object' ? m.params : {}) as { name?: unknown; arguments?: unknown };
     const args = (p.arguments && typeof p.arguments === 'object' && !Array.isArray(p.arguments) ? p.arguments : {}) as Record<string, unknown>;
+    // Every call is written down for the account's Agent activity page: what it was, how it ended, what it spent.
+    const tool = String(p.name ?? ''), started = Date.now();
+    const log = (r: { out?: unknown; error?: string }) => logCall({ userId: user.id, via: account.keyId, tool, args, ms: Date.now() - started, ...r });
     try {
-      const out = await runTool(user, String(p.name ?? ''), args, origin);
+      const out = await runTool(user, tool, args, origin);
+      await log({ out });
       return rpcResult(m.id, { content: [{ type: 'text', text: JSON.stringify(out) }], isError: false });
     } catch (e) {
+      await log({ error: e instanceof InputError ? e.message : 'Stakeout could not do that right now.' });
       // What went wrong goes back to the agent as the tool's answer, so it can put it right or tell its person.
       if (!(e instanceof InputError)) console.error('[mcp] tool failed', String(p.name), e instanceof Error ? e.message : e);
       return rpcResult(m.id, { content: [{ type: 'text', text: e instanceof InputError ? e.message : 'Stakeout could not do that right now. Try again in a minute.' }], isError: true });

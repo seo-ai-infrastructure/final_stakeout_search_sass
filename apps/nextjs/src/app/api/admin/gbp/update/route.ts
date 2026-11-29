@@ -19,7 +19,7 @@ export const maxDuration = 60;
  */
 export async function POST(req: Request) {
   try {
-    const b = (await req.json()) as { profile?: unknown; location?: unknown; change?: GbpChange; confirm?: unknown };
+    const b = (await req.json()) as { profile?: unknown; location?: unknown; change?: GbpChange; confirm?: unknown; preview?: unknown };
     const t = await gate(b.profile, b.location, 'manage');
     const u = t.u;
     const change = (b.change && typeof b.change === 'object' ? b.change : {}) as GbpChange;
@@ -31,6 +31,8 @@ export async function POST(req: Request) {
     if (!changes.length) throw new InputError('Nothing to change: the profile already has these values.');
 
     const tier = worst(changes);
+    // Asked only what it would change: each field as it is and as it would be. Nothing is saved or sent.
+    if (b.preview === true) return NextResponse.json({ preview: true, nothingChanged: true, tier, changes });
     if (tier === 'red') {
       const last = await db.gbpEdit.findFirst({
         where: { locationId: t.location, tier: 'red', status: { not: 'FAILED' } },

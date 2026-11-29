@@ -39,6 +39,7 @@ const postFields = {
   terms: str('Offer terms. Optional, offers only.'),
   image: str('A public https address of a JPG or PNG. Optional.'),
   outlets: { type: 'array', items: { type: 'string', enum: ['facebook', 'linkedin'] }, description: 'Also send it to the listing’s Facebook Page, its LinkedIn company page, or both. Each has to be connected and chosen for this listing on the site first (the listing’s Posts tab); the answer says so when one is not. Google always gets the post. Optional.' },
+  captions: { type: 'object', description: 'Different wording for a network named in `outlets`: its own text there in place of `body`, which Google still gets. Up to 1,500 characters each.', properties: { facebook: str('The text for the Facebook Page.'), linkedin: str('The text for the LinkedIn company page.') } },
 };
 const GSC_BY = ['query', 'page', 'device', 'country', 'date'];
 const GA_BY = ['landingPagePlusQueryString', 'sessionSourceMedium', 'sessionDefaultChannelGroup', 'sessionCampaignName', 'deviceCategory', 'city', 'date'];
@@ -138,12 +139,29 @@ export const TOOLS: Tool[] = [
     at: str('For a repeating scan: the time of day to run it, HH:MM in 24-hour time, e.g. 07:30. Scans compared over time should run at the same hour, since Google ranks a business higher while it is shown as open. Left out, it runs at 13:00 UTC.'),
     timezone: str('The time zone `at` is in, by name, e.g. America/New_York. Needed with `at`.'),
     weekday: { type: 'integer', minimum: 0, maximum: 6, description: 'For a weekly scan: the day, 0 Sunday to 6 Saturday. Default 1 (Monday).' },
+    searchIn: { type: 'string', enum: ['google', 'maps'], description: 'Where to search: Google search in Chrome (the default, which also records the AI Overview) or the Google Maps app (no AI Overview). Maps is refused where that surface is not switched on.' },
     website: str('The business’s own website, e.g. stuartsplumbing.com, so the report can tell when an AI answer cites it. Left out, it is taken from the account’s earlier scans of the business or its listing, when one is known.'),
   }, ['keyword', 'business', 'lat', 'lng']),
+  tool('get_scan_point', 'Everything recorded at one point of a scan: every business on the page in the order Google showed them, the AI Overview’s text and the sites it cites, the town and network it was searched from, and links to the screen recording and the raw evidence.', {
+    scanId: str('The scan’s `id` from list_scans.'), row: { type: 'integer', minimum: 0, description: 'The point’s `row` from get_scan.' }, col: { type: 'integer', minimum: 0, description: 'The point’s `col` from get_scan.' },
+  }, ['scanId', 'row', 'col']),
+  tool('wait_for_scan', 'Waits for a scan to finish, for up to 50 seconds, and says how far it has got: points done, points left and about how long is left. Call it again while `finished` is false, rather than fetching the scan over and over. A scan takes a few minutes for a small grid and up to an hour for a large one.', {
+    scanId: str('The scan’s `id`, from start_scan or list_scans.'), seconds: { type: 'integer', minimum: 5, maximum: 50, description: 'How long to wait before answering. Default 40.' },
+  }, ['scanId']),
+  tool('share_scan', 'Makes a finished scan ready to send to a client: a public link to its report that anyone with the link can open, and, with `embed`, the snippet for a live map of it to paste into a client dashboard (Agency and up). The same link is given each time; a person can turn it off on the scan’s page.', {
+    scanId: str('The scan’s `id` from list_scans.'), embed: { type: 'boolean', description: 'Also give the live map embed. Default false.' },
+  }, ['scanId']),
+  tool('website_first_look', 'A first look at a website from Search Console: the last 28 days against the 28 before, the searches one push from the top three, the searches and pages losing clicks, what is shown but not clicked, and what to fix first. Works on any account that has connected Google; no listing or scan is needed.', { website: str('The website address, with https://.') }, ['website']),
+  tool('list_agent_activity', 'What this account’s agents have done lately, newest first: each change, scan and failed call, with the `id` undo_change takes when a change can be put back.', { limit: { type: 'integer', minimum: 1, maximum: 100, description: 'How many to return. Default 30.' } }),
+  tool('undo_change', 'Puts back one change an agent made, by its `id` from list_agent_activity: a listing’s description or hours go back to what they were, and a post it made is cancelled or taken down. Other changes cannot be undone from here, and the answer says so.', { id: str('The change’s `id` from list_agent_activity.') }, ['id']),
 ];
 
+/** Tools that can be asked what they would do first: with `preview: true` nothing is changed or spent. */
+export const PREVIEWS = new Set(['reply_to_review', 'create_post', 'update_post', 'enqueue_post', 'delete_post', 'update_listing', 'upsert_services', 'remove_services', 'update_attributes', 'manage_action_links', 'add_media', 'delete_media', 'start_scan']);
+for (const t of TOOLS) if (PREVIEWS.has(t.name)) t.inputSchema.properties.preview = { type: 'boolean', description: 'true: change nothing and answer with what this call would do (for a listing edit, each field as it is now and as it would be). Send the same call without it to carry it out.' };
+
 /** Tools that change something or spend points: an agent's client asks the person before running them. */
-export const WRITES = new Set(['reply_to_review', 'create_post', 'update_post', 'enqueue_post', 'create_queue', 'delete_post', 'update_listing', 'upsert_services', 'remove_services', 'update_attributes', 'manage_action_links', 'add_media', 'delete_media', 'resolve_change', 'start_scan', 'set_scan_schedule']);
+export const WRITES = new Set(['reply_to_review', 'create_post', 'update_post', 'enqueue_post', 'create_queue', 'delete_post', 'update_listing', 'upsert_services', 'remove_services', 'update_attributes', 'manage_action_links', 'add_media', 'delete_media', 'resolve_change', 'start_scan', 'set_scan_schedule', 'share_scan', 'undo_change']);
 /** What a client is told about a tool, so it can ask before a change and run a read straight away. */
 export const annotationsOf = (name: string) => (WRITES.has(name) ? { readOnlyHint: false, destructiveHint: true, openWorldHint: true } : { readOnlyHint: true, destructiveHint: false, openWorldHint: true });
 
@@ -153,7 +171,12 @@ const where = (a: Record<string, unknown>) => ({ profile: s(a.profile), location
 const daysOf = (a: Record<string, unknown>) => (Number.isFinite(Number(a.days)) && Number(a.days) >= 1 ? String(Math.round(Number(a.days))) : '30');
 const dayOf = (d: unknown) => { const x = (d ?? {}) as Record<string, unknown>; return { day: s(x.day), closed: x.closed === true, allDay: x.allDay === true, open: s(x.open), close: s(x.close) }; };
 /** The other networks a post was asked to go to as well (the site checks each is connected for the listing). */
-const alsoTo = (a: Record<string, unknown>) => (Array.isArray(a.outlets) && a.outlets.length ? { outlets: a.outlets.map(String) } : {});
+const alsoTo = (a: Record<string, unknown>) => {
+  if (!Array.isArray(a.outlets) || !a.outlets.length) return {};
+  const outlets = a.outlets.map(String), c = (a.captions && typeof a.captions === 'object' ? a.captions : {}) as Record<string, unknown>;
+  const captions = Object.fromEntries(outlets.filter((o) => typeof c[o] === 'string' && (c[o] as string).trim()).map((o) => [o, (c[o] as string).trim()]));
+  return { outlets, ...(Object.keys(captions).length ? { captions } : {}) };
+};
 const POST_KEYS = ['format', 'body', 'cta', 'ctaUrl', 'title', 'startDate', 'endDate', 'startTime', 'endTime', 'coupon', 'redeemUrl', 'terms', 'image'];
 function draftOf(a: Record<string, unknown>, keys: string[]): Record<string, string> | string {
   const draft: Record<string, string> = {};
@@ -184,6 +207,7 @@ export function toolCall(name: string, a: Record<string, unknown>): Call | strin
     case 'enqueue_post': {
       if (!s(a.queue)) return 'Name the queue: its `id` from list_queues.';
       if (a.scheduledAt !== undefined) return 'A queued post takes the queue’s next slot: leave scheduledAt out, or use create_post to set a time.';
+      if (a.captions && typeof a.captions === 'object' && Object.keys(a.captions).length) return 'A queued post goes out with one text. For different wording on each network, use create_post with scheduledAt.';
       const draft = draftOf(a, POST_KEYS);
       return typeof draft === 'string' ? draft : { route: 'posts', method: 'POST', body: { ...where(a), draft, ...alsoTo(a), queue: s(a.queue), priority: s(a.priority) || 'medium' } };
     }
@@ -265,12 +289,69 @@ export function toolCall(name: string, a: Record<string, unknown>): Call | strin
       if (!AGENT_GRIDS.includes(gridSize)) return 'gridSize must be 3, 5, 7, 9 or 11.';
       const repeat = a.repeat === undefined || a.repeat === null ? 'once' : s(a.repeat);
       if (!['once', 'daily', 'weekly'].includes(repeat)) return 'repeat must be once, daily or weekly.';
+      if (a.searchIn !== undefined && a.searchIn !== null && !['google', 'maps'].includes(s(a.searchIn))) return 'searchIn must be google or maps.';
       if (repeat === 'once' && (a.at !== undefined || a.weekday !== undefined)) return 'A time of day is for a scan that repeats: set repeat to daily or weekly, or leave `at` out to run it once, now.';
       const when = repeat !== 'once' && a.at !== undefined ? { scheduleAt: s(a.at), scheduleTimezone: s(a.timezone), ...(a.weekday !== undefined ? { scheduleWeekday: a.weekday } : {}) } : {};
-      return { route: 'scan-create', method: 'POST', body: { keyword: s(a.keyword), targetBusiness: s(a.business), centerLat: a.lat, centerLng: a.lng, gridSize, spacingKm, targetType: 'mobile_chrome', scheduleType: repeat, ...when, ...(s(a.website).trim() ? { targetDomain: s(a.website).trim() } : {}) } };
+      return { route: 'scan-create', method: 'POST', body: { keyword: s(a.keyword), targetBusiness: s(a.business), centerLat: a.lat, centerLng: a.lng, gridSize, spacingKm, targetType: a.searchIn === 'maps' ? 'mobile_maps' : 'mobile_chrome', scheduleType: repeat, ...when, ...(s(a.website).trim() ? { targetDomain: s(a.website).trim() } : {}) } };
     }
+    case 'get_scan_point': {
+      const row = Number(a.row), col = Number(a.col);
+      if (!/^[a-z0-9]{10,40}$/.test(s(a.scanId)) || !Number.isInteger(row) || !Number.isInteger(col) || row < 0 || col < 0) return 'Give the scan’s id, and the point’s row and col from get_scan.';
+      return { route: 'scan-point', method: 'OP', query: { scanId: s(a.scanId), row: String(row), col: String(col) } };
+    }
+    case 'wait_for_scan': return /^[a-z0-9]{10,40}$/.test(s(a.scanId)) ? { route: 'scan-wait', method: 'OP', query: { scanId: s(a.scanId), seconds: String(Math.min(50, Math.max(5, Math.round(Number(a.seconds)) || 40))) } } : 'Give the scan’s id, from start_scan or list_scans.';
+    case 'share_scan': return /^[a-z0-9]{10,40}$/.test(s(a.scanId)) ? { route: 'scan-share', method: 'OP', body: { scanId: s(a.scanId), embed: a.embed === true } } : 'Give the scan’s id, from list_scans.';
+    case 'website_first_look': return /^https?:\/\/\S+$/.test(s(a.website)) ? { route: 'first-look', method: 'OP', query: { website: s(a.website) } } : 'Give the website’s address, with https://.';
+    case 'list_agent_activity': return { route: 'activity', method: 'OP', query: { limit: String(Math.min(100, Math.max(1, Math.round(Number(a.limit)) || 30))) } };
+    case 'undo_change': return /^[a-z0-9]{10,40}$/.test(s(a.id)) ? { route: 'undo', method: 'OP', body: { id: s(a.id) } } : 'Give the change’s id, from list_agent_activity.';
     default: return 'Unknown tool.';
   }
+}
+
+/* ───────────── The activity log: what a call did, in a line, and what undoing it takes ───────────── */
+
+const EDIT_LABEL: Record<string, string> = { description: 'the description', regularHours: 'the opening hours', specialHours: 'holiday hours', moreHours: 'named hour sets', openingDate: 'the opening date' };
+const many = (n: number, one: string) => n + ' ' + one + (n === 1 ? '' : 's');
+const list = (v: unknown) => (Array.isArray(v) ? v.length : v && typeof v === 'object' ? Object.keys(v).length : 0);
+
+/** One line saying what a call did, for the activity page. Reads get none: the tool's name says it. */
+export function callSummary(name: string, a: Record<string, unknown>, out: unknown): string | null {
+  const o = (out && typeof out === 'object' ? out : {}) as Record<string, unknown>;
+  const also = Array.isArray(a.outlets) && a.outlets.length ? ' (also ' + a.outlets.map((x) => (x === 'facebook' ? 'Facebook' : x === 'linkedin' ? 'LinkedIn' : String(x))).join(' and ') + ')' : '';
+  switch (name) {
+    case 'reply_to_review': return o.draft || o.staged ? 'Saved a review reply as a draft for a person' : 'Replied to a review';
+    case 'create_post': return (s(a.scheduledAt) ? 'Scheduled a post for ' + s(a.scheduledAt).slice(0, 16).replace('T', ' ') : 'Published a post') + also;
+    case 'enqueue_post': return 'Added a post to a queue' + also;
+    case 'update_post': return 'Edited a scheduled post';
+    case 'delete_post': return 'Cancelled or took down a post';
+    case 'create_queue': return 'Made the posting queue “' + s(a.name).slice(0, 60) + '”';
+    case 'update_listing': { const keys = Object.keys(EDIT_LABEL).filter((k) => a[k] !== undefined); return 'Changed ' + (keys.map((k) => EDIT_LABEL[k]).join(', ') || 'the listing'); }
+    case 'upsert_services': return 'Added or changed ' + many(list(a.services), 'service');
+    case 'remove_services': return 'Removed ' + many(list(a.services ?? a.keys ?? a.names), 'service');
+    case 'update_attributes': return 'Set ' + many(list(a.attributes), 'attribute');
+    case 'manage_action_links': return ({ add: 'Added', update: 'Changed', delete: 'Removed' } as Record<string, string>)[s(a.action)] + ' a ' + (s(a.type).toLowerCase().replace(/_/g, ' ') || 'button') + ' link';
+    case 'add_media': return 'Added a ' + (a.format === 'VIDEO' ? 'video' : 'photo');
+    case 'delete_media': return 'Removed a photo or video';
+    case 'resolve_change': return o.done === false ? 'Left a change for a person to decide' : a.action === 'revert' ? 'Put back a change nobody here made' : 'Accepted a change nobody here made';
+    case 'start_scan': { const n = Number(a.gridSize) || AGENT_GRID; return `Started a ${n}×${n} scan for “${s(a.keyword).slice(0, 80)}”`; }
+    case 'set_scan_schedule': return (a.action === 'pause' ? 'Paused' : 'Resumed') + ' a repeating scan';
+    case 'share_scan': return 'Made a share link for a scan' + (a.embed === true ? ', with its live map embed' : '');
+    case 'undo_change': return 'Undid an earlier change';
+    default: return null;
+  }
+}
+
+/** What putting a call back takes, from its answer: the edit to reverse, or the post to cancel. */
+export function undoOf(name: string, a: Record<string, unknown>, out: unknown): { kind: 'edit'; id: string } | { kind: 'post'; profile: string; location: string; ids: string[] } | null {
+  const o = (out && typeof out === 'object' ? out : {}) as Record<string, unknown>;
+  if (name === 'update_listing' && typeof o.id === 'string') return { kind: 'edit', id: o.id };
+  const post = (o.post && typeof o.post === 'object' ? o.post : {}) as Record<string, unknown>;
+  if ((name === 'create_post' || name === 'enqueue_post') && s(a.profile) && s(a.location)) {
+    // The post itself, and each one made apart for a network with its own wording.
+    const ids = [post.id, ...(Array.isArray(o.alsoPosted) ? o.alsoPosted.map((x) => (x as Record<string, unknown>)?.id) : [])].filter((x): x is string => typeof x === 'string' && x.length > 0);
+    if (ids.length) return { kind: 'post', profile: s(a.profile), location: s(a.location), ids };
+  }
+  return null;
 }
 
 /* ───────────── Playbooks: ready-made jobs, offered to an agent as MCP prompts ───────────── */
@@ -287,6 +368,8 @@ export const PLAYBOOKS: Playbook[] = [
     text: 'Using Stakeout, write a one-page monthly report for {business} that a business owner can read in two minutes. Cover the last 30 days against the 30 before: calls, website clicks and direction requests from the listing (get_listing_insights); new reviews and the average rating (list_reviews); website clicks and the searches that grew or fell (search_console); visits and leads from the listing (analytics with came=listing); the latest scan’s share of local voice against the one before (list_scans, get_scan); and the work done this month (posts sent, replies written, edits made). End with three priorities for next month. Plain words, no jargon, and say plainly where a number went down. Do not change anything.' },
   { name: 'optimize-vs-top-rivals', title: 'Optimize against the top rivals', description: 'Close the gaps between this listing and the businesses ranking above it.',
     text: 'Using Stakeout, compare {business} with the businesses that outrank it and close the gaps. (1) Open the most recent scan (list_scans, get_scan) and name the three rivals most often above me, with their categories, rating and review count where known. (2) Read my listing (get_listing, get_listing_details, list_media). (3) Tell me what they have that I lack: categories (look them up with search_gbp_categories), services, attributes, named hours, booking links, photos, and how often they post. (4) Fix what you are allowed to: add the missing services Google offers for my categories with upsert_services, set the attributes that are true of my business with update_attributes, and draft one post. (5) For anything only I can change (name, categories, phone, website, address), give me the exact change to make and why. Only claim things that are true of my business: ask me when you are not sure. Show me every change before you make it.' },
+  { name: 'first_look', title: 'First look (free)', description: 'What your scans and Search Console say, and what to fix first. Needs no listing plan.',
+    text: 'Using Stakeout, give me a first look at {business}. Start with get_workspace_briefing. (1) If I have scans (list_scans), open the newest finished one (get_scan) and tell me in plain words where I rank well, where I am weak by direction and distance, and which business is first where I am not. Use get_scan_point on one weak point to show me exactly what Google showed there. (2) Run website_first_look on my website and tell me which searches are one push from the top three, and which pages lost clicks. (3) End with the three things you would fix first, most valuable first, each with why and what it takes. Do not start a scan or change anything without asking me.' },
   { name: 'month_of_posts', title: 'A month of posts', description: 'Plan a content calendar for Google, Facebook and LinkedIn, then schedule it once you approve.',
     text: 'Using Stakeout, plan a month of posts for {business}. (1) Read the listing and its services (get_listing, get_listing_details) and the posts already sent (list_posts), so nothing repeats. (2) Check the searches people found it with (get_listing_insights) and write the posts around them. (3) Draft the month as a calendar: updates, with an offer or an event where one is true, each with a button and a link. Show me the whole calendar before anything is scheduled. (4) When I approve, schedule each post (create_post with scheduledAt), or add them to a posting queue (list_queues, enqueue_post). Send each one to Facebook and LinkedIn as well (outlets) when those are connected for the listing; if one is not, tell me and carry on with Google. Only say things that are true of my business, and ask me for any photo you want to use.' },
 ];
@@ -311,8 +394,8 @@ export function rpcAnswer(m: Rpc): object | null | 'call' {
       return rpcResult(m.id, {
         protocolVersion: MCP_VERSIONS.includes(String(p.protocolVersion)) ? p.protocolVersion : MCP_VERSIONS[0],
         capabilities: { tools: {}, prompts: {} },
-        serverInfo: { name: 'stakeout-search', title: 'Stakeout Search', version: '1.1.0' },
-        instructions: 'Local rank scans and Google Business Profile management. Start with get_workspace_briefing, then list_listings or list_scans. Listing tools need the listing to be on a Command or Dominator seat. Name, categories, phone, website and address are never editable here. A reply to a review of three stars or fewer is saved as a draft for a person, not sent. Scans use phone sessions (one a grid point, Scan Now or scheduled) and count against a monthly limit: ask before starting one.',
+        serverInfo: { name: 'stakeout-search', title: 'Stakeout Search', version: '1.2.0' },
+        instructions: 'Local rank scans and Google Business Profile management. Start with get_workspace_briefing, then list_listings or list_scans. Listing tools need the listing to be on a Command or Dominator seat. Name, categories, phone, website and address are never editable here. A reply to a review of three stars or fewer is saved as a draft for a person, not sent. Scans use phone sessions (one a grid point, Scan Now or scheduled) and count against a monthly limit: ask before starting one. Scans, Search Console and Analytics work on any account; get_scan carries a diagnosis and get_scan_point one point in full. After start_scan, wait_for_scan waits for it instead of fetching it repeatedly. A change can be sent with preview: true first to see what it would do, and list_agent_activity with undo_change puts a description, hours or a post back.',
       });
     case 'ping': return rpcResult(m.id, {});
     case 'tools/list':

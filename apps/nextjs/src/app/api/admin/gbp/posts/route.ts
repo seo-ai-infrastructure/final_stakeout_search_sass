@@ -136,7 +136,7 @@ async function statsOf(t: { profile: string; location: string }, list: string) {
  */
 export async function POST(req: Request) {
   try {
-    const b = (await req.json()) as { profile?: unknown; location?: unknown; draft?: unknown; queue?: unknown; priority?: unknown; outlets?: unknown; google?: unknown };
+    const b = (await req.json()) as { profile?: unknown; location?: unknown; draft?: unknown; queue?: unknown; priority?: unknown; outlets?: unknown; google?: unknown; captions?: unknown; preview?: unknown };
     const t = await gate(b.profile, b.location, 'manage');
     const draft = draftOf(b.draft);
     // Where it goes: Google, and the listing's Facebook Page and LinkedIn company page when asked.
@@ -148,9 +148,20 @@ export async function POST(req: Request) {
     const send: ListingOutlets = asked.length ? await outletsToSend(t, asked) : {};
     const missing = asked.filter(isExtraOutlet).find((o) => !send[o]);
     if (missing) throw new InputError(`${OUTLET_NAME[missing]} is not connected for this listing.`);
-    const problem = draftProblem(draft, google, send);
+    // A network given its own wording gets its own post with that text; the rest share the main one.
+    const worded = (b.captions && typeof b.captions === 'object' ? b.captions : {}) as Record<string, unknown>;
+    const own = EXTRA_OUTLETS.filter((o) => send[o] && typeof worded[o] === 'string' && (worded[o] as string).trim());
+    if (own.length && b.queue !== undefined) throw new InputError('A queued post goes out with one text. For different wording on each network, use create_post with a time.');
+    const shared: ListingOutlets = Object.fromEntries(Object.entries(send).filter(([o]) => !own.includes(o as (typeof own)[number])));
+    const main = google || Object.keys(shared).length > 0;
+    const problem = main ? draftProblem(draft, google, shared) : null;
     if (problem) throw new InputError(problem);
-    const body: Record<string, unknown> = buildPostRequest(draft, google ? { profile: t.profile, location: t.location } : null, send);
+    const apart = own.map((o) => ({ outlet: o, draft: { ...draft, format: 'standard' as const, body: (worded[o] as string).trim() }, to: { [o]: send[o] } as ListingOutlets }));
+    for (const x of apart) {
+      const why = draftProblem(x.draft, false, x.to);
+      if (why) throw new InputError(OUTLET_NAME[x.outlet] + ': ' + why);
+    }
+    const body: Record<string, unknown> = main ? buildPostRequest(draft, google ? { profile: t.profile, location: t.location } : null, shared) : {};
     if (b.queue !== undefined) {
       if (draft.scheduledAt) throw new InputError('A queued post takes the queue’s next slot: leave the time out.');
       const queue = (await queuesOf(t.u, t.profile)).find((x) => x.id === String(b.queue));
@@ -160,15 +171,29 @@ export async function POST(req: Request) {
       body.queue_id = queue.id;
       body.queue_priority = ['high', 'medium', 'low'].includes(String(b.priority)) ? String(b.priority) : 'medium';
     }
-    const made = await postproxy<{ id?: string }>('/api/posts', { method: 'POST', body });
+    // Asked only what it would do: everything above has been checked, and nothing is sent.
+    if (b.preview === true)
+      return NextResponse.json({ preview: true, nothingSent: true, wouldGoTo: [...(google ? ['Google'] : []), ...EXTRA_OUTLETS.filter((o) => send[o]).map((o) => OUTLET_NAME[o] + (own.includes(o) ? ' (its own wording)' : ''))], when: draft.scheduledAt ? draft.scheduledAt : b.queue !== undefined ? 'the queue’s next slot' : 'now', draft });
+    const made = main ? await postproxy<{ id?: string }>('/api/posts', { method: 'POST', body }) : null;
     // Which listing it was made for is written down, and the ticks are remembered for the next post.
     if (made?.id) await recordPostOwner(String(made.id), t).catch((e) => console.warn('[posts] owner not recorded:', (e as Error).message));
+    // Each network with its own wording: one post each. One that fails is reported; it does not undo the others.
+    const alsoPosted: { outlet: string; id?: string; error?: string }[] = [];
+    for (const x of apart) {
+      try {
+        const m = await postproxy<{ id?: string }>('/api/posts', { method: 'POST', body: buildPostRequest(x.draft, null, x.to) });
+        if (m?.id) await recordPostOwner(String(m.id), t).catch(() => {});
+        alsoPosted.push({ outlet: x.outlet, ...(m?.id ? { id: String(m.id) } : {}) });
+      } catch (e) {
+        alsoPosted.push({ outlet: x.outlet, error: e instanceof InputError ? e.message : 'Could not be sent.' });
+      }
+    }
     // Only a post made on the site says which networks were left unticked; an agent's post leaves the ticks as they were.
     if (!isAgent()) {
       const off: Tick[] = [...(google ? [] : ['google_business' as const]), ...EXTRA_OUTLETS.filter((o) => !send[o])];
       await saveTicksOff(t, off).catch(() => {});
     }
-    return NextResponse.json({ post: readPost(made, t.location) });
+    return NextResponse.json({ post: made ? readPost(made, t.location) : null, ...(alsoPosted.length ? { alsoPosted } : {}) });
   } catch (e) {
     return errorResponse(e);
   }
@@ -244,8 +269,10 @@ export async function DELETE(req: Request) {
     if (u.role !== 'ADMIN') {
       // A customer may only take down a post on one of their own paid listings: the post says which listing it is on.
       const g = raw?.platforms?.find((p) => p.platform === 'google_business');
-      const profile = String(q.get('profile') ?? ''), location = String(g?.params?.location_id ?? '');
-      if (!g || !location) throw new InputError('Unknown post.', 404);
+      const profile = String(q.get('profile') ?? '');
+      // A post made apart for Facebook or LinkedIn (its own wording) has no Google copy: it is this listing's when it was written down as made for it.
+      const location = String(g?.params?.location_id ?? '') || (raw && (await isPostOwner(id, { profile, location: String(q.get('location') ?? '') }).catch(() => false)) ? String(q.get('location')) : '');
+      if (!location) throw new InputError('Unknown post.', 404);
       await allow(u, profile, location, 'manage');
     }
     // A published post is taken down everywhere it went, in one request. When that is refused as a
