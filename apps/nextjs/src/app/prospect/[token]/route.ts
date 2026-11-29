@@ -103,11 +103,12 @@ ${p.adCost ? row('Cost to buy those visits as ad clicks', span(p.adCost, '$'), b
     const where = x.city ? ' in ' + esc(x.city) : '';
     const head = x.kind === 'best' ? `Strongest spot: #${x.rank}${where}` : x.rank === null ? `Weakest spot: not in the results${where}` : `Weakest spot: #${x.rank}${where}`;
     const src = `${base}/video/${encodeURIComponent(x.pinId)}`;
-    return `<figure class="vid"><video controls preload="none" playsinline src="${src}"></video><figcaption><b>${head}</b><span>Search: “${esc(v.scan.keyword)}”</span><a href="${src}" target="_blank" rel="noopener">Open the recording in a new tab</a></figcaption></figure>`;
+    return `<figure class="vid"><video controls preload="none" playsinline data-pin="${esc(x.pinId)}" src="${src}"></video><figcaption><b>${head}</b><span>Search: “${esc(v.scan.keyword)}”</span><a href="${src}" target="_blank" rel="noopener">Open the recording in a new tab</a></figcaption></figure>`;
   }).join('')}</div></section>` : '';
-  // One-pixel images: the first says the brief was opened; the last loads only when the page is scrolled to its end.
-  const seenTop = `<img class="px" alt="" width="1" height="1" src="${base}/seen?k=open">`, seenEnd = `<img class="px" alt="" width="1" height="1" loading="lazy" src="${base}/seen?k=read">`;
+  // A one-pixel image at the foot loads only when the page is scrolled to its end.
+  // Opened: said by the page's script after 2.5 seconds in a visible tab. Read: the image below.
+  const seenTop = `<span data-seen="${base}/seen" hidden></span>`, seenEnd = `<img class="px" alt="" width="1" height="1" loading="lazy" src="${base}/seen?k=read">`;
   const hero = `<div class="hero">${typeof score === 'number' ? `<div><b>${score.toFixed(1)} <span style="font-size:15px;font-weight:500">of 100</span></b><span>Local search visibility score today</span></div>` : ''}<div><b>${r.averagePosition === null ? 'Not found' : r.averagePosition.toFixed(1)}</b><span>Average position where it came up</span></div><div><b>${r.inTop3} of ${done}</b><span>Points in the top three</span></div><div><b>${paying ? `${r.lsaPoints} and ${r.adPoints}` : 'None seen'}</b><span>${paying ? 'Points with a Local Services Ad, and with a Google Ad' : 'Ads on this search'}</span></div></div>`;
   const title = `${v.name}: 90-day prospecting brief for “${v.scan.keyword}”${place ? ', ' + place : ''}`;
-  return embedPage(200, embedReport(s, v.pins, brand, null, layout, { stats: [], rankOnly: true, foot: 'Each pin is one real-phone search at that spot.', lead: lead + seenTop, after: hero + vids + after + seenEnd }), dark, title, layout?.map, v.recordings.length > 0);
+  return embedPage(200, embedReport(s, v.pins, brand, null, layout, { stats: [], rankOnly: true, foot: 'Each pin is one real-phone search at that spot.', lead: lead + seenTop, after: hero + vids + after + seenEnd }), dark, title, layout?.map, true);
 }

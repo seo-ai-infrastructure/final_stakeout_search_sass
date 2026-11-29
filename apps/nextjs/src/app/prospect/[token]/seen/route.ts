@@ -4,15 +4,24 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+const quiet = { 'cache-control': 'private, no-store, max-age=0', 'x-robots-tag': 'noindex' };
 
 /**
- * A one-pixel image on a prospect's brief: at the top it notes the brief was opened, and at the
- * foot (loaded only when scrolled to) that it was read through. The page itself is cached, so this
- * is what tells the account that sent the link.
+ * POST, from the brief's own script: the brief was opened (after 2.5 seconds in a visible tab), or
+ * one of its recordings was played. The page itself is cached, so this is what tells the account
+ * that sent the link.
  */
-export async function GET(req: Request, c: { params: Promise<{ token: string }> }) {
-  const kind = new URL(req.url).searchParams.get('k') === 'read' ? 'read' : 'open';
+export async function POST(req: Request, c: { params: Promise<{ token: string }> }) {
+  const q = new URL(req.url).searchParams, k = q.get('k'), pin = q.get('pin');
   const v = await prospectView((await c.params).token).catch(() => null);
-  if (v) await noteVisit({ id: v.id, userId: v.userId }, kind, req);
-  return new Response(GIF, { headers: { 'content-type': 'image/gif', 'cache-control': 'private, no-store, max-age=0', 'x-robots-tag': 'noindex' } });
+  if (v && k === 'open') await noteVisit({ id: v.id, userId: v.userId }, 'open', req);
+  if (v && k === 'play' && pin && v.recordings.some((r) => r.pinId === pin)) await noteVisit({ id: v.id, userId: v.userId }, 'play', req, pin);
+  return new Response(null, { status: 204, headers: quiet });
+}
+
+/** GET: a one-pixel image at the foot of the brief, loaded only when the page is scrolled to its end ("read"). */
+export async function GET(req: Request, c: { params: Promise<{ token: string }> }) {
+  const v = await prospectView((await c.params).token).catch(() => null);
+  if (v && new URL(req.url).searchParams.get('k') === 'read') await noteVisit({ id: v.id, userId: v.userId }, 'read', req);
+  return new Response(GIF, { headers: { 'content-type': 'image/gif', ...quiet } });
 }

@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-type Row = { key: string; name: string; points: number; averagePosition: number | null; inTop3: number; rating: number | null; reviews: number | null; lsaPoints: number; adPoints: number; list: 'contender' | 'spender'; chain: boolean; chainTagged: boolean; status: string | null; prospectId: string | null };
+type Row = { opens?: number; lastOpened?: string | null; played?: boolean; key: string; name: string; points: number; averagePosition: number | null; inTop3: number; rating: number | null; reviews: number | null; lsaPoints: number; adPoints: number; list: 'contender' | 'spender'; chain: boolean; chainTagged: boolean; status: string | null; prospectId: string | null };
 type Lists = { scan: { id: string; keyword: string; business: string; place: string; points: number; pointsDone: number; at: string }; client: boolean; clientByDefault: boolean; seen: number; contenders: Row[]; spenders: Row[]; balance: number | null };
 type Scan = { id: string; keyword: string; targetBusiness: string; city: string | null; stateCode: string | null; totalPins: number; createdAt: string };
 type Range = { low: number; high: number };
@@ -144,7 +144,9 @@ export default function Prospects({ live = false }: { live?: boolean }) {
                           <td className={`whitespace-nowrap px-3 py-3 ${r.adPoints ? 'text-sky-300' : 'text-slate-600'}`}>{r.adPoints ? `At ${r.adPoints} points` : 'None seen'}</td>
                           <td className="px-3 py-3">{r.status && <span className={`whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs ${STATUS[r.status]?.[1] ?? ''}`}>{STATUS[r.status]?.[0] ?? r.status}</span>}</td>
                           <td className="px-3 py-3">{r.prospectId
-                            ? <button type="button" className="whitespace-nowrap text-[#ff8a52] underline" disabled={busy === 'u:' + r.key} onClick={() => unlock(r)}>Open brief</button>
+                            ? <span className="flex flex-col items-start gap-1"><button type="button" className="whitespace-nowrap text-[#ff8a52] underline" disabled={busy === 'u:' + r.key} onClick={() => unlock(r)}>Open brief</button>
+                              {(r.opens ?? 0) > 0 && <span className="whitespace-nowrap rounded-full border border-emerald-500/60 px-2 py-0.5 text-xs text-emerald-300" title={r.lastOpened ? 'Last opened ' + new Date(r.lastOpened).toLocaleString() : undefined}>Viewed {r.opens}×</span>}
+                              {r.played && <span className="whitespace-nowrap rounded-full border border-emerald-500/60 px-2 py-0.5 text-xs text-emerald-300">Watched a recording</span>}</span>
                             : <button type="button" className={primary + ' whitespace-nowrap'} disabled={busy === 'u:' + r.key} onClick={() => unlock(r)}>{busy === 'u:' + r.key ? 'Unlocking…' : 'Unlock, 1 Prospect Brief'}</button>}
                           </td>
                         </tr>

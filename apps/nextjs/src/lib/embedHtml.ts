@@ -58,9 +58,23 @@ const SCRIPT = [
 ].join('');
 /** The script never changes, so the page allows it by its hash: a cached page stays valid. */
 const SCRIPT_HASH = createHash('sha256').update(SCRIPT).digest('base64');
+/**
+ * A brief's own note-taker: says the page was opened only once it has been in a visible tab for
+ * 2.5 seconds (a mail scanner or a link preview never is), and says a recording was played when its
+ * player starts. It reads where to report from the page (data-seen), and reports each thing once.
+ */
+export const SEEN_SCRIPT = [
+  "(function(){var b=document.querySelector('[data-seen]');if(!b)return;var u=b.getAttribute('data-seen'),done={};",
+  "function say(k,p){var id=k+(p||'');if(done[id])return;done[id]=1;try{fetch(u+'?k='+k+(p?'&pin='+encodeURIComponent(p):''),{method:'POST',keepalive:true,credentials:'same-origin'})}catch(e){}}",
+  "var t=null;function arm(){if(document.visibilityState==='visible'){if(!t)t=setTimeout(function(){say('open')},2500)}else if(t){clearTimeout(t);t=null}}",
+  "document.addEventListener('visibilitychange',arm);arm();",
+  "[].forEach.call(document.querySelectorAll('video[data-pin]'),function(v){v.addEventListener('play',function(){say('play',v.getAttribute('data-pin'))})});",
+  "})();",
+].join('');
+const SEEN_HASH = createHash('sha256').update(SEEN_SCRIPT).digest('base64');
 
 /** The page around an embed's content, with the headers that let any site frame it. `map`: the report has one to draw. */
-export function embedPage(status: number, body: string, dark: boolean, title = 'Local rankings', map?: EmbedMap, /** The page plays recordings: video from storage is let through. */ media = false): Response {
+export function embedPage(status: number, body: string, dark: boolean, title = 'Local rankings', map?: EmbedMap, /** A brief: video from storage is let through, and the page notes when it is opened and a recording played. */ media = false): Response {
   // The map's tiles, fonts and style come from its own host; nothing else is fetched.
   const hosts = map ? [...new Set([new URL(map.style).origin, 'https://tiles.openfreemap.org'])].join(' ') : '';
   const json = map ? JSON.stringify(map).replace(/</g, '\\u003c') : '';
@@ -89,11 +103,11 @@ h1{margin:0 0 2px;font-size:22px;line-height:1.25}.sub{margin:0;color:var(--mute
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:10px 0 0;font-size:13px;color:var(--muted)}.legend[hidden]{display:none}.legend i{display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid;margin-right:6px;vertical-align:-2px}.legend i.sq{border-radius:3px}
 .foot{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
 a{color:var(--accent);font-weight:600}a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.note{padding:40px 0;color:var(--muted)}
-</style></head><body><main>${body}</main>${map ? `<script type="application/json" id="d">${json}</script><script type="module">${SCRIPT}</script>` : ''}</body></html>`;
+</style></head><body><main>${body}</main>${map ? `<script type="application/json" id="d">${json}</script><script type="module">${SCRIPT}</script>` : ''}${media ? `<script>${SEEN_SCRIPT}</script>` : ''}</body></html>`;
   // With a map: our own script by its hash, the map library and its worker from here, tiles from the map's host.
   const csp = map
-    ? `frame-ancestors *; default-src 'none'; script-src 'self' 'sha256-${SCRIPT_HASH}'; worker-src 'self' blob:; child-src 'self' blob:; connect-src 'self' ${hosts}; img-src 'self' data: blob: ${hosts}; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'${media ? "; media-src 'self' https:" : ''}`
-    : `frame-ancestors *; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'${media ? "; media-src 'self' https:" : ''}`;
+    ? `frame-ancestors *; default-src 'none'; script-src 'self' 'sha256-${SCRIPT_HASH}'${media ? " 'sha256-" + SEEN_HASH + "'" : ''}; worker-src 'self' blob:; child-src 'self' blob:; connect-src 'self' ${hosts}; img-src 'self' data: blob: ${hosts}; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'${media ? "; media-src 'self' https:" : ''}`
+    : `frame-ancestors *; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'${media ? "; media-src 'self' https:; connect-src 'self'; script-src 'sha256-" + SEEN_HASH + "'" : ''}`;
   return new Response(html, {
     status,
     headers: {

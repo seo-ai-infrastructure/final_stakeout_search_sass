@@ -176,9 +176,12 @@ export async function prospectLists(u: User, scanId: string) {
   // On for a managed client's scan unless switched off by hand; off for any other unless switched on.
   const client = set === undefined ? isManaged : set === '1';
   const got = new Map(unlocked.map((p) => [p.key, p]));
+  // What each unlocked prospect's link has seen, for the table's badges.
+  const seenRows = unlocked.length ? await db.$queryRaw<{ prospect_id: string; kind: string; n: bigint; last: Date }[]>`SELECT prospect_id, kind, count(*) AS n, max(at) AS last FROM prospect_events WHERE prospect_id IN (SELECT id FROM prospects WHERE user_id = ${u.id} AND scan_id = ${scan.id}) GROUP BY prospect_id, kind`.catch(() => []) : [];
+  const seenOf = (id: string, kind: string) => seenRows.find((x) => x.prospect_id === id && x.kind === kind);
   const listed = rows.filter((r) => r.list).map((r) => {
     const tag = tags.has(r.key) ? tags.get(r.key) === '1' : null, p = got.get(r.key);
-    return { ...r, chain: isChain(r.name, tag), chainTagged: tag !== null, status: p?.status ?? null, prospectId: p?.id ?? null };
+    return { ...r, chain: isChain(r.name, tag), chainTagged: tag !== null, status: p?.status ?? null, prospectId: p?.id ?? null, opens: p ? Number(seenOf(p.id, 'open')?.n ?? 0) : 0, lastOpened: (p && seenOf(p.id, 'open')?.last?.toISOString()) || null, played: p ? Number(seenOf(p.id, 'play')?.n ?? 0) > 0 : false };
   });
   return {
     scan: { id: scan.id, keyword: scan.keyword, business: scan.targetBusiness, place: [scan.city, scan.stateCode].filter(Boolean).join(', '), points: scan.totalPins, pointsDone: done, at: scan.completedAt ?? scan.createdAt },
