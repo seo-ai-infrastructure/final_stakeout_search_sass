@@ -60,10 +60,12 @@ export default function ProspectDashboard({ onOpen, onBuy, stamp }: { onOpen: (i
   if (!o.prospects.length) return <p className={card}>Nothing to show yet. Unlock a prospect under “Find prospects” and it appears here, with whether its brief was opened and its recordings watched.</p>;
 
   const t = overviewTotals(inWin);
+  // Of those marked contacted, how many opened: a prospect opened before it was marked would otherwise push the rate past 100%.
+  const openedOfContacted = inWin.filter((p) => p.opens > 0 && inPipeline(p, 'contacted')).length;
   const tiles: [label: string, big: string, sub: React.ReactNode][] = [
     ['Briefs unlocked', t.unlocked.toLocaleString('en-US'), <>{o.held.toLocaleString('en-US')} Prospect Brief{o.held === 1 ? '' : 's'} left · <button type="button" className="text-[#ff8a52] underline" onClick={onBuy}>Add more</button></>],
     ['Contacted', t.contacted.toLocaleString('en-US'), `${pct(t.contacted, t.unlocked)} of unlocked`],
-    ['Briefs viewed', t.opened.toLocaleString('en-US'), `${pct(t.opened, t.contacted)} of contacted · ${t.views} view${t.views === 1 ? '' : 's'} in all`],
+    ['Briefs viewed', t.opened.toLocaleString('en-US'), `${t.contacted ? pct(openedOfContacted, t.contacted) + ' of contacted opened · ' : ''}${t.views} view${t.views === 1 ? '' : 's'} in all`],
     ['Recordings played', t.watched.toLocaleString('en-US'), `${pct(t.watched, t.opened)} of viewers pressed play`],
     ['Replied and won', `${t.replied} · ${t.won}`, `${t.replied} replied, ${t.won} won`],
   ];
