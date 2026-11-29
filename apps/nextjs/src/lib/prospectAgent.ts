@@ -16,7 +16,7 @@ export const PROSPECT_TOOLS: Tool[] = [
     ads: { type: 'string', enum: ['any', 'local_services', 'google', 'either'], description: 'Only businesses seen running that kind of ad. Default any (no filter).' },
     hideChains: { type: 'boolean', description: 'Leave out national chains and anything the account tagged as one. Default false.' },
   }, required: ['scanId'] } },
-  { name: 'unlock_prospect_brief', description: 'Unlocks one prospect from list_scan_prospects: uses 1 Prospect Brief the first time, and nothing when it is already unlocked. Answers with the brief: where it ranks, its ads, a modeled 90-day range (estimates, never a promise), a link to a page about that business alone, and a draft message. A website given here is checked with one fetch of its homepage (https, phone layout, tap-to-call, a public email). Stops at the number of Prospect Briefs this account lets its agents spend a month.', inputSchema: { type: 'object', properties: {
+  { name: 'unlock_prospect_brief', description: 'Unlocks one prospect from list_scan_prospects: uses 1 Prospect Brief the first time, and nothing when it is already unlocked. Answers with the brief: where it ranks, its ads, a modeled 90-day range (estimates, never a promise), a link to a page about that business alone, and a draft message. The business’s website is found from its Google listing (or taken from `website`) and its pages read: `contact` holds any emails found on the site (own domain first; none are guessed), a contact page, Facebook, Instagram and phone, and `rootDomain` is the bare domain for an email finder or verifier to search when no email was found. Stops at the number of Prospect Briefs this account lets its agents spend a month.', inputSchema: { type: 'object', properties: {
     scanId: str('The scan’s `id`.'), prospect: str('The prospect’s `key` from list_scan_prospects.'), website: str('The prospect’s website, if known, to check it. Optional.'),
   }, required: ['scanId', 'prospect'] } },
   { name: 'update_prospect_status', description: 'Records what happened with an unlocked prospect: its status (unlocked, contacted, replied, won, skip) and a note, e.g. who was emailed and when. Free. Mark a prospect contacted only after the message has actually gone.', inputSchema: { type: 'object', properties: {
@@ -54,7 +54,7 @@ export async function runProspectTool(u: User, name: string, a: Record<string, u
   if (name === 'unlock_prospect_brief') {
     const got = await unlock(u, s(a.scanId), s(a.prospect), { agent: true });
     const p = s(a.website) && !got.prospect.website ? await updateProspect(u, got.prospect.id, { website: s(a.website) }) : got.prospect;
-    return { charged: got.charged, prospect: p, agentProspectBriefs: await agentProspectBudget(u.id), sending: 'Stakeout sends nothing. Draft from this, send through the person’s own mail connector after they approve, then call update_prospect_status.' };
+    return { charged: got.charged, prospect: p, agentProspectBriefs: await agentProspectBudget(u.id), sending: 'Stakeout sends nothing. Draft from this, send to an address in `contact.emails` through the person’s own mail connector after they approve, then call update_prospect_status. With no email there, look one up by `rootDomain` with an email-finder connector if the person has one, or give them the contact page, Facebook page and phone.' };
   }
   if (name === 'update_prospect_status') {
     if (!s(a.id)) throw new InputError('Give the prospect’s id.');

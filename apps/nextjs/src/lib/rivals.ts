@@ -34,16 +34,19 @@ async function lookUp(name: string, lat: number, lng: number): Promise<Record<st
 }
 
 /**
- * A business's own website and phone as its Google listing gives them, found by name near a place
- * (about half a cent). Null when no listing is found. The caller checks the name is the right one.
+ * Businesses Google Maps answers a name with near a place, each with the website and phone on its
+ * listing (a search, a fraction of a cent). The caller picks the one whose name is the right one.
  */
-export async function listingContact(name: string, lat: number, lng: number): Promise<{ title: string; website: string | null; phone: string | null } | null> {
-  if (!rivalsConfigured()) return null;
-  const it = await lookUp(name, lat, lng);
-  console.info(`[dataforseo] my_business_info/live · listing for a prospect · "${name.slice(0, 60)}" · ${it ? 'found "' + String(it.title ?? '').slice(0, 60) + '"' : 'not found'}`);
-  if (!it) return null;
+export async function listingsNamed(name: string, lat: number, lng: number): Promise<{ title: string; website: string | null; phone: string | null }[]> {
+  if (!rivalsConfigured()) return [];
+  const auth = Buffer.from(process.env.DATAFORSEO_LOGIN + ':' + process.env.DATAFORSEO_PASSWORD).toString('base64');
+  const res = await fetch('https://api.dataforseo.com/v3/serp/google/maps/live/advanced', { method: 'POST', headers: { Authorization: 'Basic ' + auth, 'Content-Type': 'application/json' }, body: JSON.stringify([{ keyword: name.slice(0, 200), location_coordinate: `${lat.toFixed(6)},${lng.toFixed(6)},11z`, language_code: 'en', depth: 10 }]), cache: 'no-store', signal: AbortSignal.timeout(30000) });
+  const j = (await res.json().catch(() => null)) as { status_code?: number; status_message?: string; cost?: number; tasks?: { status_code?: number; status_message?: string; result?: { items?: unknown[] | null }[] | null }[] } | null;
+  const t = j?.tasks?.[0];
   const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
-  return { title: str(it.title) ?? '', website: str(it.url) ?? (str(it.domain) ? 'https://' + str(it.domain) : null), phone: str(it.phone) };
+  const items = (t?.result?.[0]?.items ?? []).flatMap((x) => { const o = (x ?? {}) as Record<string, unknown>; const title = str(o.title); return title ? [{ title, website: str(o.url) ?? (str(o.domain) ? 'https://' + str(o.domain) : null), phone: str(o.phone) }] : []; });
+  console.info(`[dataforseo] serp/google/maps/live · "${name.slice(0, 60)}" · ${items.length} listings · ${t?.status_code ?? j?.status_code ?? res.status}${t?.status_code && t.status_code !== 20000 ? ' ' + String(t.status_message).slice(0, 80) : ''} · $${(typeof j?.cost === 'number' ? j.cost : 0).toFixed(4)}`);
+  return items;
 }
 
 export type RivalView = Rival & { facts: RivalFacts; posts: { state: 'ready' | 'collecting' | 'none'; latest: RivalPost[]; cadence: ReturnType<typeof postCadence> } };

@@ -5,7 +5,7 @@ import { sameBusiness } from '@stakeout/core/businessSite';
 import { buildBrief, searchFigures } from '@/lib/brief';
 import { visibilityForProspect } from '@/lib/visibilityReport';
 import { keywordIdeas } from '@/lib/keywordPrices';
-import { listingContact } from '@/lib/rivals';
+import { listingsNamed } from '@/lib/rivals';
 import { redis } from '@stakeout/core/redis';
 import { appUrl } from '@/lib/mailer';
 import { getAuthenticatedUser } from '@/lib/auth';
@@ -85,7 +85,11 @@ export const balanceOf = async (u: User) => (u.role === 'ADMIN' ? null : (await 
 
 /** Where a prospect's brief is read: the full brief, about that business alone. */
 const briefUrl = (token: string) => appUrl('/prospect/' + token);
-const shown = (p: Stored) => { const { fullBrief: _old, ...data } = p.data as { fullBrief?: unknown } & Record<string, unknown>; void _old; return { id: p.id, key: p.key, name: p.name, status: p.status, notes: p.notes, website: p.website, unlockedAt: p.created_at, link: p.share_token ? briefUrl(p.share_token) : null, ...data }; };
+/** The site's bare domain ("trueplumbers.com"), for an email finder to search by. */
+const rootOf = (website: string | null) => { try { return website ? new URL(website).hostname.toLowerCase().replace(/^www\./, '') : null; } catch { return null; } };
+/** Every way found to reach the business, in one place. */
+const contactOf = (site: SiteCheck | null | undefined) => (site ? { emails: site.emails ?? (site.email ? [site.email] : []), contactPage: site.contactForm ?? null, facebook: site.facebook ?? null, instagram: site.instagram ?? null, phone: site.phone ?? null } : null);
+const shown = (p: Stored) => { const { fullBrief: _old, ...data } = p.data as { fullBrief?: unknown } & Record<string, unknown>; void _old; return { id: p.id, key: p.key, name: p.name, status: p.status, notes: p.notes, website: p.website, unlockedAt: p.created_at, link: p.share_token ? briefUrl(p.share_token) : null, rootDomain: rootOf(p.website), contact: contactOf(data.site as SiteCheck | null | undefined), ...data }; };
 
 /**
  * The prospect's own visibility score: the scan's report made over with the prospect as its subject,
@@ -163,15 +167,13 @@ export async function checkSite(raw: string): Promise<SiteCheck> {
 }
 
 /**
- * A prospect's website, when nobody has typed one: from its Google listing, found by name near the
- * scan's centre, and taken only when the listing's name is the prospect's. Then the site is read.
+ * A prospect's website, when nobody has typed one: from its Google listing, found by searching Maps
+ * for its name near the scan's centre, and taken only when a listing's name is the prospect's. Then
+ * the site is read.
  */
 async function findSite(name: string, scan: { centerLat: number; centerLng: number; city?: string | null; stateCode?: string | null }): Promise<{ website: string; site: SiteCheck; phone: string | null } | null> {
-  const ask = (q: string) => listingContact(q, scan.centerLat, scan.centerLng).catch((e) => { console.warn('[prospects] listing not had:', e instanceof Error ? e.message : e); return null; });
-  const right = (x: Awaited<ReturnType<typeof ask>>) => (x?.website && sameBusiness(name, x.title) ? x : null);
-  // By its name alone, then with the town: Google answers a bare name with nothing when it reads it as a kind of business.
-  const town = [scan.city, scan.stateCode].filter(Boolean).join(' ');
-  const l = right(await ask(name)) ?? (town ? right(await ask(name + ' ' + town)) : null);
+  const found = await listingsNamed(name, scan.centerLat, scan.centerLng).catch((e) => { console.warn('[prospects] listing not had:', e instanceof Error ? e.message : e); return []; });
+  const l = found.find((x) => x.website && sameBusiness(name, x.title)) ?? null;
   if (!l?.website) return null;
   const site = await checkSite(l.website).catch(() => null);
   if (!site) return null;

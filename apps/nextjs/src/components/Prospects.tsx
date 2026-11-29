@@ -165,6 +165,7 @@ export default function Prospects() {
                     {st.instagram && <li className="flex justify-between gap-3"><span className="text-slate-400">Instagram</span>{out(st.instagram, '@' + st.instagram.replace(/^https?:\/\/(www\.)?instagram\.com\//, ''))}</li>}
                     {st.phone && <li className="flex justify-between gap-3"><span className="text-slate-400">Phone</span><a className="text-slate-100" href={'tel:' + st.phone.replace(/[^+0-9]/g, '')}>{st.phone}</a></li>}
                   </ul>}
+                  {!mails.length && open.website && <p className="pt-1 text-xs text-slate-400">No email on the site. An email finder such as Hunter or Apollo can search <span className="font-semibold text-slate-200">{open.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, '')}</span> for the owner’s address.</p>}
                 </div>); })()}
               {open.site && (
                 <dl className="mt-3 divide-y divide-slate-800">
@@ -200,6 +201,7 @@ export default function Prospects() {
             <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="font-semibold text-slate-100">Draft message</h3>
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={primary} onClick={() => navigator.clipboard.writeText(open.draft.subject + '\n\n' + open.draft.body).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {})}>{copied ? 'Copied' : 'Copy'}</button>
+                {(open.site?.emails?.[0] ?? open.site?.email) && <a className={btn} target="_blank" rel="noopener noreferrer" href={'https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(open.site!.emails?.[0] ?? open.site!.email ?? '') + '&su=' + encodeURIComponent(open.draft.subject) + '&body=' + encodeURIComponent(open.draft.body)}>Open in Gmail</a>}
                 <button type="button" className={btn} disabled={open.status === 'contacted'} onClick={() => patch({ status: 'contacted' })}>Mark as contacted</button>
               </div>
             </div>
