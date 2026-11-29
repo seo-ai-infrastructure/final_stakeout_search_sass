@@ -142,6 +142,8 @@ function trim(v: unknown, depth = 0): unknown {
     const out = v.slice(0, max).map((x) => trim(x, depth + 1));
     return v.length > max ? [...out, `…and ${v.length - max} more`] : out;
   }
+  // A time stays a time: taken apart as an object it would come out empty.
+  if (v instanceof Date) return v.toISOString();
   if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, trim(x, depth + 1)]));
   return typeof v === 'string' && v.length > 6000 ? v.slice(0, 6000) + '…' : v;
 }
@@ -255,6 +257,9 @@ async function briefing(user: ActingUser, invoke: Invoke) {
 const own = (user: ActingUser) => (user.role === 'ADMIN' ? {} : { userId: user.id });
 const ENDED = ['COMPLETED', 'PARTIAL', 'FAILED', 'CANCELLED', 'CANCELED'];
 
+/** The AI answer as it read on the page, without the marks the capture leaves around highlighted words. */
+const aiText = (t: string | null) => (t ? t.replace(/\[Highlight (?:start|end)\]\n?/g, '').replace(/\n\s*([,.;:])/g, '$1').replace(/\n{2,}/g, '\n').trim() : t);
+
 /** One point of a scan in full: the page as Google showed it there, the AI answer and its sources, and where the recording is. */
 async function scanPoint(user: ActingUser, q: { scanId: string; row: string; col: string }) {
   const scan = await db.gridScan.findFirst({ where: { id: q.scanId, ...own(user) }, select: { id: true, keyword: true, targetBusiness: true, shareToken: true, targetType: true } });
@@ -270,7 +275,7 @@ async function scanPoint(user: ActingUser, q: { scanId: string; row: string; col
     rank: localRankOf(p.proxyMeta, p.rankFound),
     ...(noLocal ? { localResults: 'none on the page (no map pack)' } : {}),
     businessesInOrder: Array.isArray(p.topCompetitors) ? p.topCompetitors : [],
-    aiOverview: p.hasAiOverview ? { namesTheBusiness: p.targetCitedInAi, text: p.aiOverviewText, cites: p.aiCitations ?? [] } : scan.targetType === 'mobile_maps' ? 'Not applicable in the Maps app.' : 'None on this page.',
+    aiOverview: p.hasAiOverview ? { namesTheBusiness: p.targetCitedInAi, text: aiText(p.aiOverviewText), cites: p.aiCitations ?? [] } : scan.targetType === 'mobile_maps' ? 'Not applicable in the Maps app.' : 'None on this page.',
     evidence: {
       recording: !p.videoUrl ? 'No recording was kept for this point.' : scan.shareToken ? appUrl('/api/proof/' + p.id + '?share=' + scan.shareToken) : 'On the scan’s page, for someone signed in: ' + appUrl('/scans/' + scan.id) + '. share_scan makes a public link.',
       ...(p.evidenceSha256 ? { fingerprint: p.evidenceSha256 } : {}),
