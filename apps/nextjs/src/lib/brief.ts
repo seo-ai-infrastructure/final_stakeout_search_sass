@@ -274,17 +274,20 @@ async function figures(keywords: string[], location: string, lookUp: boolean, al
  * The search and its close variants go in one request (one paid task), kept 45 days for the place,
  * so every prospect on the same scan reuses it. Null when Google has no figures or the lookup failed.
  */
-export async function searchFigures(keyword: string, city: string | null, state: string | null): Promise<{ searches: number | null; cpc: number | null; via: string } | null> {
-  const kw = keyword.trim().toLowerCase();
-  if (!kw || !city || !state || !pricesConfigured()) return null;
-  const place = await findPlace(city, state, 'city').catch(() => 'unknown' as const);
-  const location = city + ',' + state + ',United States';
+export async function searchFigures(keyword: string, towns: (string | null | undefined)[], stateCode: string | null): Promise<{ searches: number | null; cpc: number | null; via: string; place: string } | null> {
+  const kw = keyword.trim().toLowerCase(), state = STATES[(stateCode ?? '').toUpperCase()];
+  if (!kw || !state || !pricesConfigured()) return null;
+  // The scan's own town first; a town Google Ads does not list falls to the next one its points are in.
+  let place: { code: number; name: string } | null = null;
+  for (const town of [...new Set(towns.filter((t): t is string => Boolean(t)))].slice(0, 4)) {
+    const found = await findPlace(town, state, 'city').catch(() => 'unknown' as const);
+    if (typeof found === 'object') { place = found; break; }
+  }
+  if (!place) return null;
   const asked = [kw, ...fallbacksOf(kw)].slice(0, 12);
-  // Without Google's own code for the town there is nothing safe to ask for.
-  if (typeof place !== 'object') return null;
-  const got = await figures(asked, location, true, false, place.code).catch(() => null);
+  const got = await figures(asked, place.name, true, false, place.code).catch(() => null);
   if (!got) return null;
-  for (const k of asked) { const p = got.get(k); if (p && (p.searches !== null || p.cpc !== null)) return { searches: p.searches, cpc: p.cpc, via: k }; }
+  for (const k of asked) { const p = got.get(k); if (p && (p.searches !== null || p.cpc !== null)) return { searches: p.searches, cpc: p.cpc, via: k, place: place.name }; }
   return null;
 }
 

@@ -72,7 +72,7 @@ test('the draft switches wording for the three cases and never names another bus
   assert.match(organic.body, /estimates from Google’s own keyword figures, not a promise/);
   const ads = draftMessage({ ...base, row: row({ lsaPoints: 9, adPoints: 4 }), projection: p });
   assert.equal(ads.variant, 'contender_ads');
-  assert.match(ads.body, /paying for a Local Services Ad at 9 and a Google Ad at 4/);
+  assert.match(ads.body, /a Local Services Ad at 9 and a Google Ad at 4 of the spots/);
   const spender = draftMessage({ ...base, row: row({ name: 'Frank Gay Services', points: 0, averagePosition: null, lsaPoints: 36, adPoints: 27, list: 'spender' }), projection: null, link: null });
   assert.equal(spender.variant, 'spender');
   assert.match(spender.body, /did not come up in the local results at any of them/);

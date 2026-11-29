@@ -167,7 +167,7 @@ export default function Prospects() {
             </div>
             <div className={card + ' lg:col-span-2'}>
               <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold text-slate-100">Next 90 days, if it reached the top 3</h3><span className="rounded-full border border-amber-500/70 px-2.5 py-0.5 text-xs text-amber-300">Modeled, not measured</span></div>
-              {!open.projection && <p className="mt-3 text-slate-400">Google has no search figures for this search in this town, so nothing is projected.</p>}
+              {!open.projection && <div className="mt-3 space-y-3 text-slate-400"><p>No search figures were found for this search in this area, so nothing is projected.</p><button type="button" className={btn} disabled={busy === 'fig'} onClick={() => patch({ recheck: true }, 'fig')}>{busy === 'fig' ? 'Looking…' : 'Look again'}</button></div>}
               {open.projection && (
                 <>
                   <p className="mt-1 text-xs text-slate-400">From Google Ads figures for “{open.figures?.via}” here ({open.figures?.searches?.toLocaleString() ?? '–'} searches a month{open.projection.cpc ? `, $${open.projection.cpc.toFixed(2)} a click` : ''}) and the assumptions below. The share of searches that click each position is an assumption too.</p>

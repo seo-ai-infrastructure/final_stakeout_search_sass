@@ -71,7 +71,8 @@ export function prospectRows(points: ProspectPoint[], scanned: string): Prospect
     const paying = a.lsa + a.ads > 0;
     // A contender is in the results at a fair share of the scan; a spender pays and barely shows.
     const enough = a.pos.length >= Math.max(3, Math.ceil(done.length * 0.1));
-    const list = avg !== null && enough && avg >= 4 && avg <= 10 ? 'contender' : paying && (avg === null || avg > 10 || !enough) ? 'spender' : null;
+    // One stray ad sighting is noise: a spender was seen paying at three points or more.
+    const list = avg !== null && enough && avg >= 4 && avg <= 10 ? 'contender' : paying && a.lsa + a.ads >= 3 && (avg === null || avg > 10 || !enough) ? 'spender' : null;
     rows.push({ key, name, points: a.pos.length, averagePosition: avg, inTop3: a.pos.filter((x) => x <= 3).length, rating: a.rating, reviews: a.reviews, lsaPoints: a.lsa, adPoints: a.ads, list });
   }
   return rows.sort((x, y) => y.points - x.points || y.lsaPoints + y.adPoints - (x.lsaPoints + x.adPoints) || (x.name < y.name ? -1 : 1));
@@ -165,10 +166,10 @@ export function draftMessage(o: { row: ProspectRow; keyword: string; place: stri
   lines.push(`I searched “${o.keyword}” from ${o.totalPoints} spots around ${area} on real phones ${o.when}.`);
   if (variant === 'spender') {
     lines.push(r.points ? `${r.name} came up in the local results at only ${r.points} of them.` : `${r.name} did not come up in the local results at any of them.`);
-    lines.push(`At the same time you were paying for ${paid} of those spots. Every one of those calls is rented: the day the ads stop, so do the calls.`);
+    lines.push(`At the same time you were paying for ads on that search: ${paid} of the spots. Every one of those calls is rented: the day the ads stop, so do the calls.`);
   } else {
     lines.push(`${r.name} came up in the local results at ${r.points} of them, on average around ${ordinal(r.averagePosition ?? 0)}${r.inTop3 ? `, and in the top three at ${r.inTop3}` : ', and never in the top three'}.`);
-    if (variant === 'contender_ads') lines.push(`At some of those spots you were also paying for ${paid}. You are close enough to the top three that ranking there would replace clicks you pay for now.`);
+    if (variant === 'contender_ads') lines.push(`You were also paying for ads on the same search: ${paid} of the spots. You are close enough to the top three that ranking there would replace clicks you pay for now.`);
     else lines.push('That is close: the businesses in the top three take most of the calls, and you are one step outside it.');
   }
   if (o.projection) {

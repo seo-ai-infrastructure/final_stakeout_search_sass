@@ -122,7 +122,13 @@ export async function checkSite(raw: string): Promise<SiteCheck> {
   }
 }
 
-function build(row: ProspectRow, scan: Awaited<ReturnType<typeof scanOf>>, done: number, figures: { searches: number | null; cpc: number | null; via: string } | null, site: SiteCheck | null, assumptions: unknown, link: string | null) {
+/** The scan's keyword figures: its own town, else the town most of its points are in. One lookup, kept for the whole scan. */
+async function figuresFor(scan: { id: string; keyword: string; city: string | null; stateCode: string | null }) {
+  const towns = await db.gridPin.groupBy({ by: ['city'], where: { scanId: scan.id }, _count: { city: true }, orderBy: { _count: { city: 'desc' } }, take: 3 }).catch(() => []);
+  return searchFigures(scan.keyword, [scan.city, ...towns.map((t: { city: string }) => t.city)], scan.stateCode).catch(() => null);
+}
+
+function build(row: ProspectRow, scan: Awaited<ReturnType<typeof scanOf>>, done: number, figures: { searches: number | null; cpc: number | null; via: string; place?: string } | null, site: SiteCheck | null, assumptions: unknown, link: string | null) {
   const proj = projection({ monthlySearches: figures?.searches ?? null, cpc: figures?.cpc ?? null, averagePosition: row.averagePosition, assumptions });
   const when = 'on ' + (scan.completedAt ?? scan.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' });
   const draft = draftMessage({ row, keyword: scan.keyword, place: [scan.city, scan.stateCode].filter(Boolean).join(', '), totalPoints: done, when, link, projection: proj, site });
@@ -142,7 +148,7 @@ export async function unlock(u: User, scanId: string, key: string, o: { agent?: 
   // An agent's unlock counts against the month's limit for agents; it is given back if nothing was unlocked.
   const giveBack = o.agent ? await reserveAgentProspect(u.id) : null;
   // The one lookup a Prospect Brief may make; a failure leaves the projection out rather than stopping the unlock.
-  const figures = await searchFigures(scan.keyword, scan.city, scan.stateCode).catch(() => null);
+  const figures = await figuresFor(scan);
   const token = randomBytes(18).toString('base64url'), id = 'pr_' + randomBytes(12).toString('hex');
   const data = build(row, scan, done, figures, null, null, appUrl('/prospect/' + token));
   try {
@@ -175,9 +181,10 @@ export async function updateProspect(u: User, id: string, b: { status?: unknown;
   if (typeof b.notes === 'string') notes = b.notes.slice(0, 4000);
   const site = typeof b.website === 'string' && b.website.trim() ? await checkSite(b.website) : b.recheck === true && website ? await checkSite(website) : undefined;
   if (typeof b.website === 'string') website = b.website.trim() ? site!.url : null;
-  if (site !== undefined || b.assumptions !== undefined || (typeof b.website === 'string' && !b.website.trim())) {
+  if (site !== undefined || b.assumptions !== undefined || b.recheck === true || (typeof b.website === 'string' && !b.website.trim())) {
     const scan = await scanOf(u, p.scan_id);
-    data = build(data.row, scan, data.totalPoints, data.figures, typeof b.website === 'string' && !b.website.trim() ? null : site ?? data.site, b.assumptions ?? data.assumptions, p.share_token ? appUrl('/prospect/' + p.share_token) : null);
+    // Figures that could not be had when it was unlocked are asked for again (the same single, kept lookup).
+    data = build(data.row, scan, data.totalPoints, data.figures ?? (await figuresFor(scan)), typeof b.website === 'string' && !b.website.trim() ? null : site ?? data.site, b.assumptions ?? data.assumptions, p.share_token ? appUrl('/prospect/' + p.share_token) : null);
   }
   await db.$executeRaw`UPDATE prospects SET status = ${status}, notes = ${notes}, website = ${website}, data = ${JSON.stringify(data)}::jsonb, updated_at = now() WHERE id = ${id} AND user_id = ${u.id}`;
   return shown({ ...p, status, notes, website, data: data as unknown as Record<string, unknown> });
