@@ -36,14 +36,16 @@ export type ActivityRow = { id: string; at: Date; through: string; tool: string;
 export async function activity(userId: string, limit = 50, before?: Date): Promise<ActivityRow[]> {
   const rows = await db.agentCall.findMany({ where: { userId, ...(before ? { createdAt: { lt: before } } : {}) }, orderBy: { createdAt: 'desc' }, take: Math.min(200, Math.max(1, limit)) });
   const locations = [...new Set(rows.map((r: { locationId: string | null }) => r.locationId).filter((x: string | null): x is string => Boolean(x)))];
-  const [plans, watches, keys, grants] = await Promise.all([
+  const [plans, watches, edits, keys, grants] = await Promise.all([
     locations.length ? db.gbpPlan.findMany({ where: { userId, locationId: { in: locations } }, select: { locationId: true, title: true } }) : [],
     locations.length ? db.gbpWatch.findMany({ where: { locationId: { in: locations } }, select: { locationId: true, title: true } }) : [],
+    // A listing on no plan and not watched (an admin's own) is still named by the edits made to it.
+    locations.length ? db.gbpEdit.findMany({ where: { userId, locationId: { in: locations } }, select: { locationId: true, title: true }, distinct: ['locationId'], orderBy: { createdAt: 'desc' } }) : [],
     db.apiKey.findMany({ where: { userId }, select: { id: true, name: true } }),
     db.oAuthGrant.findMany({ where: { userId }, select: { id: true, clientName: true } }),
   ]);
   const title = new Map<string, string>();
-  for (const x of [...watches, ...plans] as { locationId: string; title: string | null }[]) if (x.title) title.set(x.locationId, x.title);
+  for (const x of [...edits, ...watches, ...plans] as { locationId: string; title: string | null }[]) if (x.title) title.set(x.locationId, x.title);
   const through = new Map<string, string>([...(keys as { id: string; name: string }[]).map((k) => [k.id, 'Key: ' + k.name] as [string, string]), ...(grants as { id: string; clientName: string }[]).map((g) => ['oauth:' + g.id, g.clientName] as [string, string])]);
   return rows.map((r: { id: string; createdAt: Date; via: string; tool: string; write: boolean; preview: boolean; ok: boolean; summary: string | null; error: string | null; locationId: string | null; scanId: string | null; sessions: number; undo: unknown; undoneAt: Date | null }) => ({
     id: r.id, at: r.createdAt, through: through.get(r.via) ?? (r.via.startsWith('oauth:') ? 'A connected app (since removed)' : r.via === 'site' ? 'On the site' : 'A key (since removed)'),
