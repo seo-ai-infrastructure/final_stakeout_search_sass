@@ -2,8 +2,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { inPipeline, overviewTotals, type PipelineFilter } from '@/lib/prospectCore';
 
-type Item = { id: string; name: string; status: string; scanId: string; keyword: string; place: string; unlockedAt: string; updatedAt: string; hasEmail: boolean; phone: string | null; localServicesAdPoints: number; googleAdPoints: number; averagePosition: number | null; lastActivity: string | null; opens: number; reads: number; plays: number; lastOpened: string | null; lastPlayed: string | null };
-type Event = { id: string; scanId: string; keyword: string; place: string; phone: string | null; name: string; kind: string; device: string | null; at: string };
+type Item = { id: string; name: string; status: string; scanId: string; keyword: string; place: string; unlockedAt: string; updatedAt: string; hasEmail: boolean; phone: string | null; localServicesAdPoints: number; googleAdPoints: number; averagePosition: number | null; lastActivity: string | null; watchedSeconds: number | null; recordingSeconds: number | null; opens: number; reads: number; plays: number; lastOpened: string | null; lastPlayed: string | null };
+type Event = { id: string; scanId: string; keyword: string; place: string; phone: string | null; name: string; kind: string; device: string | null; which: string | null; watchedSeconds: number | null; recordingSeconds: number | null; at: string };
 type Overview = { prospects: Item[]; recent: Event[]; held: number };
 
 const card = 'rounded-xl border border-slate-800 bg-slate-900 p-5';
@@ -24,6 +24,7 @@ function ago(iso: string | null): string {
   if (mins < 7 * 24 * 60) return d.toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
+const mmss = (n: number) => Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0');
 const pct = (n: number, base: number) => (base > 0 ? Math.round((n / base) * 100) + '%' : '–');
 
 /**
@@ -97,7 +98,7 @@ export default function ProspectDashboard({ onOpen, onBuy, stamp }: { onOpen: (i
           <ul className="mt-2 divide-y divide-slate-800">
             {hot.map((e, i) => (
               <li key={i} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5">
-                <span><span className="mr-2 text-xs text-slate-400" title={new Date(e.at).toLocaleString()}>{ago(e.at)}</span><b className="text-slate-100">{e.name}</b> <span className="text-slate-300">{DID[e.kind] ?? e.kind}</span><span className="block text-xs text-slate-500">“{e.keyword}”{e.place ? ' · ' + e.place : ''}{e.device ? ' · on a ' + e.device : ''}</span></span>
+                <span><span className="mr-2 text-xs text-slate-400" title={new Date(e.at).toLocaleString()}>{ago(e.at)}</span><b className="text-slate-100">{e.name}</b> <span className="text-slate-300">{e.kind === 'play' && e.which ? `watched the ${e.which} recording` : DID[e.kind] ?? e.kind}{e.kind === 'play' && e.watchedSeconds ? ` (to ${mmss(e.watchedSeconds)}${e.recordingSeconds ? ' of ' + mmss(e.recordingSeconds) : ''})` : ''}</span><span className="block text-xs text-slate-500">“{e.keyword}”{e.place ? ' · ' + e.place : ''}{e.device ? ' · on a ' + e.device : ''}</span></span>
                 <span className="flex flex-wrap gap-2">
                   {e.phone && <a className="min-h-[36px] rounded-lg border border-emerald-500/60 px-3 py-1.5 text-sm text-emerald-300 hover:border-emerald-400" href={'tel:' + e.phone.replace(/[^+0-9]/g, '')}>Call {e.phone}</a>}
                   <button type="button" className="min-h-[36px] rounded-lg border border-slate-700 px-3 py-1.5 text-sm hover:border-slate-500" onClick={() => onOpen(e.id, e.scanId)}>Open</button>
@@ -125,7 +126,7 @@ export default function ProspectDashboard({ onOpen, onBuy, stamp }: { onOpen: (i
                     <td className="px-3 py-3"><span className="font-semibold text-slate-100">{p.name}</span><span className="block text-xs text-slate-500">“{p.keyword}”{p.place ? ' · ' + p.place : ''}{p.hasEmail ? '' : ' · no email found'}</span></td>
                     <td className="px-3 py-3 text-slate-300">{p.localServicesAdPoints + p.googleAdPoints > 0 ? <span className="flex flex-wrap gap-1">{p.localServicesAdPoints > 0 && <span className={pill + ' border-slate-600 text-slate-300'}>{p.localServicesAdPoints} Local Services</span>}{p.googleAdPoints > 0 && <span className={pill + ' border-slate-600 text-slate-300'}>{p.googleAdPoints} Google Ads</span>}</span> : <span className="text-slate-500">{p.averagePosition !== null ? `None · ranks ${p.averagePosition.toFixed(1)}` : 'None'}</span>}</td>
                     <td className="px-3 py-3"><select aria-label={'Status of ' + p.name} value={p.status} disabled={saving === p.id} onChange={(e) => setStatus(p, e.target.value)} className={field}>{Object.entries(STATUS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select></td>
-                    <td className="px-3 py-3">{p.opens > 0 || p.plays > 0 ? <span className="flex flex-wrap gap-1">{p.opens > 0 && <span className={pill + ' border-emerald-500/60 text-emerald-300'}>Viewed {p.opens}×</span>}{p.reads > 0 && <span className={pill + ' border-emerald-500/60 text-emerald-300'}>Read to the end</span>}{p.plays > 0 && <span className={pill + ' border-emerald-500/60 text-emerald-300'}>Played a recording</span>}</span> : <span className="text-slate-500">{p.status === 'unlocked' ? 'Not sent yet' : 'Not opened yet'}</span>}</td>
+                    <td className="px-3 py-3">{p.opens > 0 || p.plays > 0 ? <span className="flex flex-wrap gap-1">{p.opens > 0 && <span className={pill + ' border-emerald-500/60 text-emerald-300'}>Viewed {p.opens}×</span>}{p.reads > 0 && <span className={pill + ' border-emerald-500/60 text-emerald-300'}>Read to the end</span>}{p.plays > 0 && <span className={pill + ' border-emerald-500/60 text-emerald-300'}>Played a recording{p.watchedSeconds && p.recordingSeconds ? ` · ${Math.min(100, Math.round((p.watchedSeconds / p.recordingSeconds) * 100))}% watched` : ''}</span>}</span> : <span className="text-slate-500">{p.status === 'unlocked' ? 'Not sent yet' : 'Not opened yet'}</span>}</td>
                     <td className="whitespace-nowrap px-3 py-3 text-slate-300" title={last ? new Date(last).toLocaleString() : undefined}>{last ? ago(last) : <span className="text-slate-500">Unlocked {new Date(p.unlockedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>}</td>
                     <td className="px-3 py-3 text-right"><button type="button" className="whitespace-nowrap text-[#ff8a52] underline" onClick={() => onOpen(p.id, p.scanId)}>{p.status === 'unlocked' ? 'Send pitch' : 'Open brief'}</button></td>
                   </tr>); })}

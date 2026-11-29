@@ -60,15 +60,19 @@ const SCRIPT = [
 const SCRIPT_HASH = createHash('sha256').update(SCRIPT).digest('base64');
 /**
  * A brief's own note-taker: says the page was opened only once it has been in a visible tab for
- * 2.5 seconds (a mail scanner or a link preview never is), and says a recording was played when its
- * player starts. It reads where to report from the page (data-seen), and reports each thing once.
+ * 2.5 seconds (a mail scanner or a link preview never is), says a recording was played when its
+ * player starts, and how far into it the player got when it pauses, ends or the page is left. It reads where to report from the page (data-seen), and reports each thing once.
  */
 export const SEEN_SCRIPT = [
   "(function(){var b=document.querySelector('[data-seen]');if(!b)return;var u=b.getAttribute('data-seen'),done={};",
-  "function say(k,p){var id=k+(p||'');if(done[id])return;done[id]=1;try{fetch(u+'?k='+k+(p?'&pin='+encodeURIComponent(p):''),{method:'POST',keepalive:true,credentials:'same-origin'})}catch(e){}}",
+  "function post(q){try{fetch(u+'?'+q,{method:'POST',keepalive:true,credentials:'same-origin'})}catch(e){}}",
+  "function say(k,p){var id=k+(p||'');if(done[id])return;done[id]=1;post('k='+k+(p?'&pin='+encodeURIComponent(p):''))}",
   "var t=null;function arm(){if(document.visibilityState==='visible'){if(!t)t=setTimeout(function(){say('open')},2500)}else if(t){clearTimeout(t);t=null}}",
   "document.addEventListener('visibilitychange',arm);arm();",
-  "[].forEach.call(document.querySelectorAll('video[data-pin]'),function(v){v.addEventListener('play',function(){say('play',v.getAttribute('data-pin'))})});",
+  "[].forEach.call(document.querySelectorAll('video[data-pin]'),function(v){var p=v.getAttribute('data-pin'),top=0,sent=0;",
+  "function far(){if(top>=sent+3||(v.ended&&top>sent)){sent=top;post('k=watch&pin='+encodeURIComponent(p)+'&s='+Math.round(top)+'&d='+Math.round(v.duration||0))}}",
+  "v.addEventListener('play',function(){say('play',p)});v.addEventListener('timeupdate',function(){if(!v.seeking&&v.currentTime>top)top=v.currentTime});",
+  "v.addEventListener('pause',far);v.addEventListener('ended',far);document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden')far()});window.addEventListener('pagehide',far)});",
   "})();",
 ].join('');
 const SEEN_HASH = createHash('sha256').update(SEEN_SCRIPT).digest('base64');
