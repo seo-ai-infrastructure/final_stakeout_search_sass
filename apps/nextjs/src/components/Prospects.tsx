@@ -7,7 +7,7 @@ type Scan = { id: string; keyword: string; targetBusiness: string; city: string 
 type Range = { low: number; high: number };
 type Site = { url: string; reachable: boolean; https: boolean; mobileViewport: boolean; tapToCall: boolean; email: string | null; adTags: boolean; note: string | null };
 type Prospect = {
-  id: string; key: string; name: string; status: string; notes: string; website: string | null; link: string | null; unlockedAt: string; mapLink: string | null; fullBriefAt: string | null;
+  id: string; key: string; name: string; status: string; notes: string; website: string | null; link: string | null; unlockedAt: string; market?: { keyword: string; searches: number; cpc: number | null; why: string }[]; visibility?: { score: number } | null;
   row: Row; figures: { searches: number | null; cpc: number | null; via: string } | null; site: Site | null;
   assumptions: { callRate: number; closeRate: number; jobValue: number };
   projection: { searches: number; cpc: number | null; visitsNow: Range; visitsTop3: Range; extraVisits: Range; extraCalls: Range; extraJobs: Range; extraRevenue: Range; adCost: Range | null } | null;
@@ -170,7 +170,7 @@ export default function Prospects() {
               {!open.projection && <div className="mt-3 space-y-3 text-slate-400"><p>No search figures were found for this search in this area, so nothing is projected.</p><button type="button" className={btn} disabled={busy === 'fig'} onClick={() => patch({ recheck: true }, 'fig')}>{busy === 'fig' ? 'Looking…' : 'Look again'}</button></div>}
               {open.projection && (
                 <>
-                  <p className="mt-1 text-xs text-slate-400">From Google Ads figures for “{open.figures?.via}” here ({open.figures?.searches?.toLocaleString() ?? '–'} searches a month{open.projection.cpc ? `, $${open.projection.cpc.toFixed(2)} a click` : ''}) and the assumptions below. The share of searches that click each position is an assumption too.</p>
+                  <p className="mt-1 text-xs text-slate-400">{open.market && open.market.length > 1 ? `Across ${open.market.length} searches here: the scanned one, the most searched and the most expensive (${open.market.map((k) => k.keyword).join(', ')}).` : `From Google Ads figures for “${open.figures?.via}” here (${open.figures?.searches?.toLocaleString() ?? '–'} searches a month).`} The share of searches that click each position is an assumption too.{typeof open.visibility?.score === 'number' ? ` Visibility score today: ${open.visibility.score.toFixed(1)} of 100.` : ''}</p>
                   <table className="mt-3 w-full text-left"><tbody className="divide-y divide-slate-800">
                     {([['Searches', open.projection.searches.toLocaleString()], ['Visits now', span(open.projection.visitsNow)], ['Visits in the top 3', span(open.projection.visitsTop3)], ['Extra calls', span(open.projection.extraCalls)], ['Extra jobs', span(open.projection.extraJobs)], ['Extra revenue', span(open.projection.extraRevenue, '$')], ...(open.projection.adCost ? [['Cost to buy those visits with ads', span(open.projection.adCost, '$')]] : [])] as [string, string][]).map(([k, v]) => (
                       <tr key={k}><th scope="row" className="py-2 pr-3 font-normal text-slate-300">{k}</th><td className="whitespace-nowrap py-2 font-semibold tabular-nums text-slate-100">{v}</td></tr>
@@ -193,7 +193,7 @@ export default function Prospects() {
                 <button type="button" className={btn} disabled={open.status === 'contacted'} onClick={() => patch({ status: 'contacted' })}>Mark as contacted</button>
               </div>
             </div>
-            <p className="mt-1 text-xs text-slate-400">Nothing is sent from here. {open.link && <>The link in it opens <a className="text-[#ff8a52] underline" href={open.link} target="_blank" rel="noopener">the full brief for this business</a>{open.fullBriefAt ? `, compiled ${day(open.fullBriefAt)}` : ', not compiled yet'}. Other businesses appear in it only as competitors.</>} <button type="button" className="text-[#ff8a52] underline disabled:opacity-40" disabled={busy === 'fig'} onClick={() => patch({ recheck: true }, 'fig')}>{busy === 'fig' ? 'Compiling…' : 'Compile it again'}</button></p>
+            <p className="mt-1 text-xs text-slate-400">Nothing is sent from here. {open.link && <>The link in it opens <a className="text-[#ff8a52] underline" href={open.link} target="_blank" rel="noopener">this prospect’s 90-day brief</a>. Other businesses appear in it only as competitors.</>} <button type="button" className="text-[#ff8a52] underline disabled:opacity-40" disabled={busy === 'fig'} onClick={() => patch({ recheck: true }, 'fig')}>{busy === 'fig' ? 'Rebuilding…' : 'Rebuild the brief'}</button></p>
             <div className="mt-3 max-w-[78ch] rounded-lg border border-slate-800 bg-slate-950 p-4">
               <p className="text-xs text-slate-500">Subject</p><p className="mb-3 font-semibold text-slate-100">{open.draft.subject}</p>
               <p className="whitespace-pre-line text-slate-200">{open.draft.body}</p>

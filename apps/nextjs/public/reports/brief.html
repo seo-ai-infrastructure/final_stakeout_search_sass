@@ -421,8 +421,6 @@ const qs = new URLSearchParams(location.search);
 const scanId = qs.get('scan'), shareId = qs.get('share');
 // A compiled brief: by its id for the owner (?brief=), or by its share link (?b=).
 const briefId = qs.get('brief'), briefToken = qs.get('b');
-// A prospect's brief: compiled when its owner unlocked it (see /admin/prospects).
-const prospectToken = qs.get('prospect');
 const savedUrl = () => '/api/briefs/' + encodeURIComponent(briefId);
 /** Where this brief's inputs are saved: the compiled brief itself, or the business's inputs on a live brief. */
 const inputsUrl = () => (briefId ? savedUrl() : '/api/scans/' + encodeURIComponent(scanId) + '/brief');
@@ -891,10 +889,10 @@ function ask(v) {
 }
 
 async function load() {
-  if (!scanId && !shareId && !briefId && !briefToken && !prospectToken) return status('<b>No scan chosen.</b> Open this brief from a scan in Stakeout.');
+  if (!scanId && !shareId && !briefId && !briefToken) return status('<b>No scan chosen.</b> Open this brief from a scan in Stakeout.');
   const slow = setTimeout(() => { if (!$('#status').hidden) $('#status').innerHTML = 'Loading the brief… The first time, this looks up the area’s Google Ads prices, which can take up to half a minute.'; }, 5000);
   try {
-    const url = prospectToken ? '/api/prospects/view/' + encodeURIComponent(prospectToken) + '/brief' : briefToken ? '/api/share/briefs/' + encodeURIComponent(briefToken) : briefId ? savedUrl() : shareId ? '/api/share/' + encodeURIComponent(shareId) + '/brief' : '/api/scans/' + encodeURIComponent(scanId) + '/brief';
+    const url = briefToken ? '/api/share/briefs/' + encodeURIComponent(briefToken) : briefId ? savedUrl() : shareId ? '/api/share/' + encodeURIComponent(shareId) + '/brief' : '/api/scans/' + encodeURIComponent(scanId) + '/brief';
     const r = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
     if (r.status === 401) return status('<b>Sign in to Stakeout</b> to see this brief. <a href="/login?next=' + encodeURIComponent(location.pathname + location.search) + '">Sign in</a>');
     const v = await r.json().catch(() => null);

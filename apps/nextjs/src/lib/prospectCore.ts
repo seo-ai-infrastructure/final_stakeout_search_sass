@@ -137,6 +137,42 @@ export function projection(o: { monthlySearches: number | null; cpc: number | nu
   };
 }
 
+/* ───────────── The market's searches: the most searched and the most expensive, as one group ───────────── */
+
+export type MarketKeyword = { keyword: string; searches: number; cpc: number | null; why: 'scanned' | 'most searched' | 'highest cost' };
+/**
+ * The searches a prospect's 90-day range is built on: the scanned search, then the most searched
+ * and the most expensive of Google's related searches in the place. Google repeats one set of
+ * figures on every search in a family of near-identical ones, so a family is counted once (the
+ * first of each pair of figures is kept) and its searches are never added twice.
+ */
+export function marketGroup(scanned: { keyword: string; searches: number | null; cpc: number | null } | null, ideas: { keyword: string; searches: number | null; cpc: number | null }[], each = 5): MarketKeyword[] {
+  const seen = new Set<string>(), out: MarketKeyword[] = [];
+  const fig = (k: { searches: number | null; cpc: number | null }) => k.searches + '|' + (k.cpc ?? '');
+  const add = (k: { keyword: string; searches: number | null; cpc: number | null }, why: MarketKeyword['why']) => {
+    if (!k.searches || k.searches <= 0 || seen.has(fig(k)) || out.some((o) => o.keyword === k.keyword)) return;
+    seen.add(fig(k));
+    out.push({ keyword: k.keyword, searches: k.searches, cpc: k.cpc && k.cpc > 0 ? k.cpc : null, why });
+  };
+  if (scanned) add(scanned, 'scanned');
+  const usable = ideas.filter((k) => k.searches && k.searches >= 10);
+  for (const k of [...usable].sort((a, b) => (b.searches ?? 0) - (a.searches ?? 0)).slice(0, each * 3)) if (out.filter((o) => o.why === 'most searched').length < each) add(k, 'most searched');
+  for (const k of [...usable].filter((k) => k.cpc).sort((a, b) => (b.cpc ?? 0) - (a.cpc ?? 0)).slice(0, each * 3)) if (out.filter((o) => o.why === 'highest cost').length < each) add(k, 'highest cost');
+  return out;
+}
+
+/** The 90-day range across a group of searches, each priced at its own cost per click. The prospect's position is measured for the scanned search only; the others are assumed to sit where it does. */
+export function groupProjection(o: { keywords: MarketKeyword[]; averagePosition: number | null; assumptions?: unknown }): Projection | null {
+  const parts = o.keywords.map((k) => ({ k, p: projection({ monthlySearches: k.searches, cpc: k.cpc, averagePosition: o.averagePosition, assumptions: o.assumptions }) })).filter((x): x is { k: MarketKeyword; p: Projection } => Boolean(x.p));
+  if (!parts.length) return null;
+  const sum = (f: (p: Projection) => Range | null): Range => parts.reduce((t, x) => { const r = f(x.p); return r ? { low: t.low + r.low, high: t.high + r.high } : t; }, { low: 0, high: 0 });
+  const a = cleanAssumptions(o.assumptions), extraVisits = sum((p) => p.extraVisits);
+  const r = (lo: number, hi: number): Range => ({ low: Math.round(lo), high: Math.round(hi) });
+  const extraCalls = r(extraVisits.low * a.callRate, extraVisits.high * a.callRate), extraJobs = r(extraCalls.low * a.closeRate, extraCalls.high * a.closeRate);
+  const adCost = sum((p) => p.adCost);
+  return { days: 90, searches: parts.reduce((n, x) => n + x.p.searches, 0), cpc: null, visitsNow: sum((p) => p.visitsNow), visitsTop3: sum((p) => p.visitsTop3), extraVisits, extraCalls, extraJobs, extraRevenue: r(extraJobs.low * a.jobValue, extraJobs.high * a.jobValue), adCost: adCost.high > 0 ? adCost : null, assumptions: a };
+}
+
 /* ───────────── The website check: what one fetch of a homepage shows ───────────── */
 
 export type SiteCheck = { url: string; reachable: boolean; https: boolean; mobileViewport: boolean; tapToCall: boolean; email: string | null; adTags: boolean; note: string | null };

@@ -274,7 +274,7 @@ async function figures(keywords: string[], location: string, lookUp: boolean, al
  * The search and its close variants go in one request (one paid task), kept 45 days for the place,
  * so every prospect on the same scan reuses it. Null when Google has no figures or the lookup failed.
  */
-export async function searchFigures(keyword: string, towns: (string | null | undefined)[], stateCode: string | null): Promise<{ searches: number | null; cpc: number | null; via: string; place: string } | null> {
+export async function searchFigures(keyword: string, towns: (string | null | undefined)[], stateCode: string | null): Promise<{ searches: number | null; cpc: number | null; via: string; place: string; code: number } | null> {
   const kw = keyword.trim().toLowerCase(), state = STATES[(stateCode ?? '').toUpperCase()];
   if (!kw || !state || !pricesConfigured()) return null;
   // The scan's own town first; a town Google Ads does not list falls to the next one its points are in.
@@ -287,7 +287,7 @@ export async function searchFigures(keyword: string, towns: (string | null | und
   const asked = [kw, ...fallbacksOf(kw)].slice(0, 12);
   const got = await figures(asked, place.name, true, false, place.code).catch(() => null);
   if (!got) return null;
-  for (const k of asked) { const p = got.get(k); if (p && (p.searches !== null || p.cpc !== null)) return { searches: p.searches, cpc: p.cpc, via: k, place: place.name }; }
+  for (const k of asked) { const p = got.get(k); if (p && (p.searches !== null || p.cpc !== null)) return { searches: p.searches, cpc: p.cpc, via: k, place: place.name, code: place.code }; }
   return null;
 }
 

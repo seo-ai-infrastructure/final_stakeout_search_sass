@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanAssumptions, draftMessage, isChain, projection, prospectCase, prospectKey, prospectRows, readSite, type ProspectPoint } from '../apps/nextjs/src/lib/prospectCore';
+import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, projection, prospectCase, prospectKey, prospectRows, readSite, type ProspectPoint } from '../apps/nextjs/src/lib/prospectCore';
 
 const pt = (businesses: string[], ads: [string, string][] = [], finder: [string, number, number][] = []): ProspectPoint => ({ status: 'COMPLETED', businesses, ads: ads.map(([name, where]) => ({ name, where })), finder: finder.map(([name, rating, reviews]) => ({ name, rating, reviews })) });
 
@@ -81,4 +81,22 @@ test('the draft switches wording for the three cases and never names another bus
   for (const d of [organic, ads, spender]) assert.doesNotMatch(d.subject + d.body, /Stuart/);
   const site = draftMessage({ ...base, row: row({}), projection: null, site: readSite('https://t.com', 'https://t.com', 200, '<meta name="viewport" content="x">') });
   assert.match(site.body, /no tap-to-call link on a phone/);
+});
+
+test('the market group takes the most searched and the most expensive, a family once', () => {
+  const ideas = [
+    { keyword: 'plumber near me', searches: 5400, cpc: 22 }, { keyword: 'plumbers near me', searches: 5400, cpc: 22 }, { keyword: 'plumber lakeland', searches: 1300, cpc: 31 },
+    { keyword: 'water heater repair', searches: 880, cpc: 18 }, { keyword: 'slab leak repair', searches: 90, cpc: 74 }, { keyword: 'sewer line replacement', searches: 70, cpc: 66 },
+    { keyword: 'rare thing', searches: 5, cpc: 300 }, { keyword: 'unpriced', searches: 400, cpc: null },
+  ];
+  const g = marketGroup({ keyword: 'emergency plumber near me', searches: 260, cpc: null }, ideas, 2);
+  assert.deepEqual(g.map((k) => [k.keyword, k.why]), [['emergency plumber near me', 'scanned'], ['plumber near me', 'most searched'], ['plumber lakeland', 'most searched'], ['slab leak repair', 'highest cost'], ['sewer line replacement', 'highest cost']]);
+  assert.equal(g.some((k) => k.keyword === 'plumbers near me'), false, 'the same figures twice are one family');
+  assert.equal(g.some((k) => k.keyword === 'rare thing'), false, 'too few searches to count');
+  const p = groupProjection({ keywords: g, averagePosition: 6.4 })!;
+  assert.equal(p.searches, (260 + 5400 + 1300 + 90 + 70) * 3);
+  const alone = projection({ monthlySearches: 260, cpc: null, averagePosition: 6.4 })!;
+  assert.ok(p.extraVisits.high > alone.extraVisits.high && p.adCost !== null && p.adCost.low <= p.adCost.high);
+  assert.equal(groupProjection({ keywords: [], averagePosition: 6 }), null);
+  assert.deepEqual(marketGroup(null, []), []);
 });
