@@ -146,7 +146,7 @@ export function embedLayout(s: EmbedScan, pins: EmbedPin[], dark: boolean) {
  * The report: the scan's headline numbers and its points. With coordinates, every point is a pin
  * where it is on the ground (the visibility report's map); without them, the grid of squares.
  */
-export function embedReport(s: EmbedScan, pins: EmbedPin[], brand: EmbedBrand, reportHref: string | null, layout: ReturnType<typeof embedLayout> = null, view: { /** Its own headline numbers in place of the scan's four. */ stats?: [value: string, label: string][]; /** No Map pack / AI answer switch. */ rankOnly?: boolean; foot?: string } = {}) {
+export function embedReport(s: EmbedScan, pins: EmbedPin[], brand: EmbedBrand, reportHref: string | null, layout: ReturnType<typeof embedLayout> = null, view: { /** Its own headline numbers in place of the scan's four. */ stats?: [value: string, label: string][]; /** No Map pack / AI answer switch. */ rankOnly?: boolean; foot?: string; /** Markup of the caller's own (already escaped) placed under the top line, and after the picture. */ lead?: string; after?: string } = {}) {
   const n = s.gridSize, mid = (n - 1) / 2;
   const done = pins.filter((p) => p.status === 'COMPLETED');
   const top3 = done.filter((p) => p.rankFound && p.rankFound <= 3).length;
@@ -182,9 +182,9 @@ export function embedReport(s: EmbedScan, pins: EmbedPin[], brand: EmbedBrand, r
 <div class="grid" style="--n:${n}" role="img" aria-label="${esc(summary)} The outlined square is the business.">${cells.join('')}</div>
 <div class="legend" aria-hidden="true"><span><i class="r1"></i>Rank 1–3</span><span><i class="r2"></i>4–10</span><span><i class="r3"></i>11–20</span><span><i class="r0"></i>Not in the map results</span></div>`;
   }
-  return `${embedTop(brand, when ? `<span class="badge">Updated ${esc(when)}</span>` : '')}
-<div class="head"><div><h1>${esc(s.targetBusiness)}</h1><p class="sub">“${esc(s.keyword)}”, ${shape}${place ? ' around ' + esc(place) : ''}</p></div>${layout && !view.rankOnly ? '<div class="pills" id="pills" role="group" aria-label="Show" hidden><button type="button" data-mode="rank" aria-pressed="true">Map pack</button><button type="button" data-mode="ai" aria-pressed="false">AI answer</button></div>' : ''}</div>
+  return `${embedTop(brand, when ? `<span class="badge">${view.lead ? 'Searched' : 'Updated'} ${esc(when)}</span>` : '')}
+${view.lead ?? ''}<div class="head"><div><h1>${esc(s.targetBusiness)}</h1><p class="sub">“${esc(s.keyword)}”, ${shape}${place ? ' around ' + esc(place) : ''}</p></div>${layout && !view.rankOnly ? '<div class="pills" id="pills" role="group" aria-label="Show" hidden><button type="button" data-mode="rank" aria-pressed="true">Map pack</button><button type="button" data-mode="ai" aria-pressed="false">AI answer</button></div>' : ''}</div>
 ${view.stats ? `<div class="stats">${view.stats.map(([v, l]) => `<div class="stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div>` : `<div class="stats"><div class="stat"><b>${pct(s.solv)}</b><span>Share of local voice</span></div><div class="stat"><b>${typeof s.arp === 'number' ? s.arp.toFixed(1) : '—'}</b><span>Average map rank</span></div><div class="stat"><b>${top3} of ${done.length}</b><span>Points in the top 3</span></div><div class="stat"><b>${cited} of ${done.length}</b><span>AI Overviews naming it</span></div></div>`}
 ${picture}
-<div class="foot"><span>${view.foot ? esc(view.foot) : `Each ${layout ? 'pin' : 'square'} is one real-phone search at that spot.`}</span>${reportHref ? `<a href="${esc(reportHref)}" target="_blank" rel="noopener">Open the full report</a>` : ''}</div>`;
+<div class="foot"><span>${view.foot ? esc(view.foot) : `Each ${layout ? 'pin' : 'square'} is one real-phone search at that spot.`}</span>${reportHref ? `<a href="${esc(reportHref)}" target="_blank" rel="noopener">Open the full report</a>` : ''}</div>${view.after ?? ''}`;
 }

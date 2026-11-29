@@ -1,28 +1,93 @@
-import { embedLayout, embedPage, embedReport, embedTop } from '@/lib/embedHtml';
+import { hostOf } from '@stakeout/core/brandHost';
+import { embedLayout, embedPage, embedReport, embedTop, esc } from '@/lib/embedHtml';
+import { brandForEmbed } from '@/lib/brandShare';
 import { prospectView } from '@/lib/prospects';
 
 export const dynamic = 'force-dynamic';
 
+type Range = { low: number; high: number };
+const num = (n: number) => Math.round(n).toLocaleString('en-US');
+const span = (r: Range, pre = '') => (r.low === r.high ? pre + num(r.low) : `${pre}${num(r.low)} to ${pre}${num(r.high)}`);
+
+/** Styles for the brief's own sections; the page's base styles (colours, type, the map) come from the embed page. */
+const CSS = `<style>
+.eyebrow{margin:18px 0 0;font-size:13px;font-weight:600;color:var(--accent)}
+.lede{margin:14px 0 4px;font-size:16px;line-height:1.55;max-width:68ch}
+.sec{margin-top:30px;padding-top:22px;border-top:1px solid var(--line)}
+.sec h2{margin:0 0 4px;font-size:19px;line-height:1.3}.sec p{margin:6px 0;max-width:70ch}.muted{color:var(--muted);font-size:13.5px}
+.tag{display:inline-block;font-size:12.5px;font-weight:600;color:#92400e;background:#fef3c7;border:1px solid #fcd34d;border-radius:999px;padding:2px 10px;margin-left:8px;vertical-align:2px}
+.hero{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:14px 0 6px}
+.hero div{background:var(--tile);border:1px solid var(--line);border-radius:12px;padding:16px 18px}.hero b{display:block;font-size:26px;line-height:1.2;font-variant-numeric:tabular-nums}.hero span{color:var(--muted);font-size:13.5px}
+.rows{margin-top:10px}.row{display:grid;grid-template-columns:minmax(150px,1.1fr) minmax(120px,.9fr) 2fr;gap:14px;align-items:center;padding:11px 0;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}.row b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.track{position:relative;height:10px;border-radius:5px;background:var(--line)}.track i{position:absolute;top:0;bottom:0;border-radius:5px;background:var(--accent)}.track.now i{background:var(--muted)}
+@media (max-width:599px){.row{grid-template-columns:1fr auto}.track{grid-column:1/-1}}
+.facts{margin:10px 0 0;padding:0;list-style:none}.facts li{padding:9px 0 9px 22px;border-top:1px solid var(--line);position:relative}.facts li:first-child{border-top:0}
+.facts li::before{content:"";position:absolute;left:4px;top:17px;width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.assume{display:flex;flex-wrap:wrap;gap:8px 22px;margin:12px 0 0;padding:12px 14px;background:var(--tile);border:1px solid var(--line);border-radius:10px;font-size:13.5px;color:var(--muted)}.assume b{color:var(--ink)}
+@media print{.mapbox{break-inside:avoid}.sec{break-inside:avoid}}
+</style>`;
+
 /**
- * GET /prospect/<token>: the page a prospect's draft links to. It is about the prospect alone: where
- * that business came up for the search, point by point, with its own numbers. The business the scan
- * was run for is never named here, in the page, its title or anywhere else, and the page carries no
- * preview metadata beyond that title. Not indexed.
+ * GET /prospect/<token>: the brief a prospect's draft links to, "90-day visibility brief". It is
+ * about the prospect alone: where that business came up for the search, what it pays for, and a
+ * modeled range for what the top three would bring over 90 days. The business the scan was run for
+ * is never named, in the page or its title, and there is no preview metadata. Every projected
+ * figure is a range with its assumptions beside it. Not indexed.
  */
 export async function GET(req: Request, c: { params: Promise<{ token: string }> }) {
   const dark = new URL(req.url).searchParams.get('theme') === 'dark';
   const v = await prospectView((await c.params).token).catch(() => null);
-  if (!v) return embedPage(404, `${embedTop(null)}<p class="note">This page is not available.</p>`, dark, 'Local rankings');
-  const r = v.data.row, place = [v.scan.city, v.scan.stateCode].filter(Boolean).join(', ');
+  if (!v) return embedPage(404, `${embedTop(null)}<p class="note">This page is not available.</p>`, dark, 'Local visibility brief');
+  const { brand } = await brandForEmbed(v.userId, hostOf(req.headers)).catch(() => ({ brand: null }));
+  const r = v.data.row, p = v.data.projection, site = v.data.site, f = v.data.figures;
+  const place = [v.scan.city, v.scan.stateCode].filter(Boolean).join(', ');
   const s = { targetBusiness: v.name, keyword: v.scan.keyword, gridSize: v.scan.gridSize, completedAt: v.scan.completedAt, arp: r.averagePosition, solv: null, city: v.scan.city, stateCode: v.scan.stateCode, centerLat: v.scan.centerLat, centerLng: v.scan.centerLng, spacingKm: v.scan.spacingKm };
-  const done = v.pins.filter((p) => p.status === 'COMPLETED').length;
+  const done = v.pins.filter((x) => x.status === 'COMPLETED').length;
   const layout = embedLayout(s, v.pins, dark);
-  const stats: [string, string][] = [
-    [r.points + ' of ' + done, 'Points it came up at'],
-    [r.averagePosition === null ? '—' : r.averagePosition.toFixed(1), 'Average position there'],
-    [r.inTop3 + ' of ' + done, 'Points in the top 3'],
-    [r.lsaPoints || r.adPoints ? `${r.lsaPoints} / ${r.adPoints}` : 'None seen', 'Points with its Local Services Ads / Google Ads'],
-  ];
-  const title = `${v.name}: “${v.scan.keyword}”${place ? ' around ' + place : ''}`;
-  return embedPage(200, embedReport(s, v.pins, null, null, layout, { stats, rankOnly: true, foot: 'Each pin is one real-phone search at that spot, showing where this business came up.' }), dark, title, layout?.map);
+  const paying = r.lsaPoints + r.adPoints > 0;
+
+  const lede = r.points === 0
+    ? `Across ${done} real-phone searches for “${esc(v.scan.keyword)}”${place ? ' around ' + esc(place) : ''}, ${esc(v.name)} did not come up in the local results.${paying ? ' It was paying for ads on that search at the same time.' : ''}`
+    : `Across ${done} real-phone searches for “${esc(v.scan.keyword)}”${place ? ' around ' + esc(place) : ''}, ${esc(v.name)} came up at ${r.points}, on average in position ${r.averagePosition?.toFixed(1)}. ${r.inTop3 ? `It was in the top three at ${r.inTop3}.` : 'It was never in the top three.'} The top three take most of the calls.`;
+  const lead = `${CSS}<p class="eyebrow">90-day visibility brief</p><p class="lede">${lede}</p>`;
+
+  // Each projected figure as a bar from its low to its high end, on one scale for the visits and one for the money.
+  const bar = (x: Range, max: number, now = false) => `<div class="track${now ? ' now' : ''}" aria-hidden="true"><i style="left:${max ? ((x.low / max) * 100).toFixed(1) : 0}%;width:${max ? Math.max(1.5, ((x.high - x.low) / max) * 100).toFixed(1) : 0}%"></i></div>`;
+  const row = (label: string, value: string, track: string) => `<div class="row"><span>${label}</span><b>${value}</b>${track}</div>`;
+  let projection = '';
+  if (p) {
+    const vMax = Math.max(p.visitsTop3.high, 1), mMax = Math.max(p.extraRevenue.high, p.adCost?.high ?? 0, 1), a = p.assumptions;
+    projection = `<section class="sec"><h2>What the top three could bring in 90 days<span class="tag">Modeled estimate</span></h2>
+<p class="muted">Built from Google’s own figures for this search${f?.place ? ' in ' + esc(f.place.split(',')[0]) : ''} (${f?.searches ? num(f.searches) + ' searches a month' : 'monthly searches'}) and the assumptions below. These are ranges, not a forecast or a promise.</p>
+<div class="rows">
+${row('Searches in 90 days', num(p.searches), '<span></span>')}
+${row('Visits at today’s position', span(p.visitsNow), bar(p.visitsNow, vMax, true))}
+${row('Visits in the top three', span(p.visitsTop3), bar(p.visitsTop3, vMax))}
+${row('Extra calls', span(p.extraCalls), '<span></span>')}
+${row('Extra jobs', span(p.extraJobs), '<span></span>')}
+${row('Extra revenue', span(p.extraRevenue, '$'), bar(p.extraRevenue, mMax))}
+${p.adCost ? row('Cost to buy those visits as ad clicks', span(p.adCost, '$'), bar(p.adCost, mMax, true)) : ''}
+</div>
+<div class="assume"><span>Assumes <b>${+(a.callRate * 100).toFixed(1)} calls</b> per 100 visits</span><span><b>${+(a.closeRate * 100).toFixed(0)} jobs</b> per 100 calls</span><span><b>$${num(a.jobValue)}</b> an average job</span><span>Click share by position is an estimate</span></div></section>`;
+  }
+
+  const facts: string[] = [];
+  if (r.points) facts.push(`In the local results at <b>${r.points} of ${done}</b> points searched${r.inTop3 ? `, and in the top three at ${r.inTop3}` : ', and in the top three at none'}.`);
+  else facts.push(`Not in the local results at any of the ${done} points searched.`);
+  if (r.lsaPoints) facts.push(`A Local Services Ad was running at <b>${r.lsaPoints}</b> of those points.`);
+  if (r.adPoints) facts.push(`A Google Ad was running at <b>${r.adPoints}</b> of those points.`);
+  if (!paying) facts.push('No ads from this business were seen on this search.');
+  if (r.reviews !== null) facts.push(`Google shows <b>${num(r.reviews)}</b> reviews${r.rating ? ` at ${r.rating.toFixed(1)} stars` : ''}.`);
+  if (site?.reachable) {
+    if (!site.tapToCall) facts.push('The website’s homepage has no tap-to-call link for a phone visitor.');
+    if (!site.https) facts.push('The website does not load securely (https).');
+    if (!site.mobileViewport) facts.push('The homepage is not set up for a phone screen.');
+  }
+  const after = `${projection}<section class="sec"><h2>What the searches showed</h2><ul class="facts">${facts.map((x) => `<li>${x}</li>`).join('')}</ul></section>
+<section class="sec"><h2>How this was measured</h2><p class="muted">Each pin on the map is one search for “${esc(v.scan.keyword)}” made on a real Android phone at that spot${v.scan.completedAt ? ' on ' + v.scan.completedAt.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' }) : ''}. The number on a pin is where ${esc(v.name)} came up in the local results there; NF means it did not. Rankings change from day to day and from spot to spot, so this is one day’s picture.</p></section>`;
+
+  const hero = `<div class="hero"><div><b>${r.averagePosition === null ? 'Not found' : r.averagePosition.toFixed(1)}</b><span>Average position where it came up</span></div><div><b>${r.inTop3} of ${done}</b><span>Points in the top three</span></div><div><b>${paying ? `${r.lsaPoints} and ${r.adPoints}` : 'None seen'}</b><span>${paying ? 'Points with a Local Services Ad, and with a Google Ad' : 'Ads on this search'}</span></div></div>`;
+  const title = `${v.name}: 90-day visibility brief for “${v.scan.keyword}”${place ? ', ' + place : ''}`;
+  return embedPage(200, embedReport(s, v.pins, brand, null, layout, { stats: [], rankOnly: true, foot: 'Each pin is one real-phone search at that spot.', lead: lead, after: hero + after }), dark, title, layout?.map);
 }

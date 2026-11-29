@@ -212,5 +212,5 @@ export async function prospectView(token: string) {
   if (!scan) return null;
   const pins = await db.gridPin.findMany({ where: { scanId: scan.id }, orderBy: [{ rowIdx: 'asc' }, { colIdx: 'asc' }], select: { rowIdx: true, colIdx: true, lat: true, lng: true, status: true, topCompetitors: true } });
   const at = (list: unknown) => { const i = (Array.isArray(list) ? (list as string[]) : []).findIndex((n) => prospectKey(String(n)) === p.key); return i < 0 ? null : i + 1; };
-  return { name: p.name, data: p.data as ReturnType<typeof build>, scan, pins: pins.map((x: { rowIdx: number; colIdx: number; lat: number; lng: number; status: string; topCompetitors: unknown }) => ({ rowIdx: x.rowIdx, colIdx: x.colIdx, lat: x.lat, lng: x.lng, status: x.status, rankFound: at(x.topCompetitors), targetCitedInAi: null, hasAiOverview: null })) };
+  return { name: p.name, userId: p.user_id, website: p.website, data: p.data as ReturnType<typeof build>, scan, pins: pins.map((x: { rowIdx: number; colIdx: number; lat: number; lng: number; status: string; topCompetitors: unknown }) => ({ rowIdx: x.rowIdx, colIdx: x.colIdx, lat: x.lat, lng: x.lng, status: x.status, rankFound: at(x.topCompetitors), targetCitedInAi: null, hasAiOverview: null })) };
 }
