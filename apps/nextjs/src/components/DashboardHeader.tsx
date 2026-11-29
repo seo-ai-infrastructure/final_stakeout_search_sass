@@ -9,18 +9,21 @@ import styles from './DashboardHeader.module.css';
 
 type Props = {
   isAdmin: boolean;
+  /** Whether the Prospects page is open to this account. */
+  prospecting?: boolean;
   profilesOpen: boolean;
   connected: boolean;
   user: { email: string; name?: string | null; creditBalance: number };
 };
 
-export function DashboardHeader({ isAdmin, profilesOpen, connected, user }: Props) {
+export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected, user }: Props) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const links = [
     { href: '/new-scan', label: 'New scan' },
     { href: '/scans', label: 'Scans & schedules' },
+    ...(prospecting ? [{ href: '/prospects', label: 'Prospects' }] : []),
     ...(isAdmin ? [
       { href: '/admin/devices', label: 'Device fleet' },
       { href: '/admin/scans', label: 'All scans' },

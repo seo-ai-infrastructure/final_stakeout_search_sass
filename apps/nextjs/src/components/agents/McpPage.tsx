@@ -107,7 +107,15 @@ const BOOKS = PLAYBOOKS.map((p) => ({ ...p, text: p.text.replace(/\{business\}/g
 const EXAMPLE = 'Check Search Console and Analytics for [Client], find the search that lost the most clicks, scan it on 5G, compare us with whoever holds the top of the page, add the services we are missing, and scan again next week.';
 
 /** The MCP page: what the server is, how to connect an AI app to it, every tool, the playbooks and the limits. */
-export default function McpPage({ pocket }: { pocket: boolean }) {
+/** Prospecting's tools, shown once prospecting is open to everyone. */
+const PROSPECTING = { name: 'Prospecting', listing: false, tools: [
+  ['list_scan_prospects', 'The businesses one of your scans saw that are worth pitching: those ranking 4 to 10, and those paying for ads while barely ranking. Free.'],
+  ['unlock_prospect_brief', 'Unlocks one prospect for 1 Prospect Brief: its 90-day brief, a draft message, and the emails and contact pages found on its website.'],
+  ['update_prospect_status', 'Marks a prospect contacted, replied, won or skipped, with notes.'],
+] as [string, string][] };
+
+export default function McpPage({ pocket, prospecting = false }: { pocket: boolean; prospecting?: boolean }) {
+  const groups = prospecting ? [...ALL, PROSPECTING] : ALL, toolCount = TOOLS.length + (prospecting ? PROSPECTING.tools.length : 0);
   const orange = 'inline-flex items-center justify-center gap-2 bg-[#FF6A28] hover:bg-[#ff7b40] text-white font-bold shadow-xl shadow-[#FF6A28]/25 transition-all cursor-pointer';
   return (
     <div className="min-h-screen bg-[#090E14] text-slate-100 antialiased selection:bg-[#FF6A28]/30 selection:text-white overflow-x-clip" style={{ fontFamily: FONT }}>
@@ -153,7 +161,7 @@ export default function McpPage({ pocket }: { pocket: boolean }) {
                 <a href="#playbooks" className="inline-flex items-center justify-center bg-[#111923] hover:bg-[#182330] text-slate-200 border border-[#273646] font-semibold text-[14.5px] px-5 py-3.5 rounded-xl transition-colors">Copy a Playbook Prompt</a>
               </div>
               <dl className="mt-8 flex flex-wrap gap-x-8 gap-y-3 text-sm">
-                <div><dt className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">Tools</dt><dd className="mt-0.5 text-xl font-bold text-white">{TOOLS.length}</dd></div>
+                <div><dt className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">Tools</dt><dd className="mt-0.5 text-xl font-bold text-white">{toolCount}</dd></div>
                 <div><dt className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">Built-in playbooks</dt><dd className="mt-0.5 text-xl font-bold text-white">{BOOKS.length}</dd></div>
                 <div><dt className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">Data behind every answer</dt><dd className="mt-0.5 text-xl font-bold text-white">5G phones + Search Console + Analytics</dd></div>
               </dl>
@@ -238,11 +246,11 @@ export default function McpPage({ pocket }: { pocket: boolean }) {
         <section id="tools" className="scroll-mt-16 max-w-none py-16 lg:py-20">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="max-w-3xl">
-              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">All {TOOLS.length} Tools, by Name</h2>
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">All {toolCount} Tools, by Name</h2>
               <p className="mt-3 text-slate-400 leading-relaxed">This is the server’s own list. Scans, Search Console and Analytics come with every plan. Through an agent, reading a listing takes the listing add-on just as editing it does, so every listing group is marked Listing add-on.</p>
             </div>
             <div className="mt-8 grid lg:grid-cols-2 gap-5">
-              {ALL.map((g) => (
+              {groups.map((g) => (
                 <div key={g.name} className="rounded-2xl bg-[#090E14] border border-[#1E2B38] overflow-hidden">
                   <p className="flex items-center justify-between gap-3 px-5 py-3 border-b border-[#1E2B38] bg-[#111923] text-sm font-semibold text-white">{g.name}{g.listing ? <span className="rounded bg-[#FF6A28]/15 border border-[#FF6A28]/40 px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#FF8A4F]">Listing add-on</span> : <span className="rounded bg-emerald-500/10 border border-emerald-500/30 px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wider text-emerald-300">Every plan</span>}</p>
                   <dl className="divide-y divide-[#1E2B38]">

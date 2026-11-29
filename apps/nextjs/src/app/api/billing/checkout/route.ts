@@ -8,6 +8,8 @@ import { stripe, stripeConfigured } from '@/lib/stripe';
 import { activePlan, planPortal, settleIfDue } from '@/lib/creditSub';
 import { accountPlanNow, boostOffer, catchUpPlanMonths } from '@/lib/gbpBilling';
 import { walletOf } from '@/lib/briefStore';
+import { PROSPECT_BRIEF_PACKS } from '@/lib/pricing';
+import { canProspect } from '@/lib/prospectAccess';
 
 /** What this account can buy, and whether checkout is switched on. */
 export async function GET() {
@@ -38,7 +40,8 @@ export async function POST(req: Request) {
       catalog = await catalogFor(u),
       // By its key; a page loaded before keys were sent names its points instead, which only counts when one item has that many.
       byCredits = catalog.filter((p) => p.credits === credits),
-      item = typeof key === 'string' ? catalog.find((p) => p.key === key) : byCredits.length === 1 ? byCredits[0] : undefined;
+      // Prospect Brief packs are sold from the Prospects page, to the accounts prospecting is open to.
+      item = typeof key === 'string' ? catalog.find((p) => p.key === key) ?? ((await canProspect(u)) ? PROSPECT_BRIEF_PACKS.find((p) => p.key === key) : undefined) : byCredits.length === 1 ? byCredits[0] : undefined;
     const origin = new URL(req.url).origin,
       back = origin + safePath(returnTo);
     // { portal: true }: Stripe's page for the plan's card, invoices and cancelling.

@@ -124,3 +124,15 @@ test('a site gives up its contacts: hidden emails, structured data, social pages
   const s = readSite('https://x.com', 'https://x.com/', 200, '<a href="mailto:Hi@X.com?subject=a">m</a>', [{ url: 'https://x.com/contact', html: 'second@x.com' }]);
   assert.deepEqual([s.email, s.emails, s.pagesRead], ['hi@x.com', ['hi@x.com', 'second@x.com'], 2]);
 });
+
+test('Prospect Briefs are sold at a dollar each, in five packs, and say so when paid', async () => {
+  const { PROSPECT_BRIEF_PACKS, itemByKey, itemsFor, paidMessage } = await import('../apps/nextjs/src/lib/pricing');
+  assert.deepEqual(PROSPECT_BRIEF_PACKS.map((p) => [p.key, p.prospectBriefs, p.cents, p.credits]), [['pbriefs-25', 25, 2500, 0], ['pbriefs-50', 50, 5000, 0], ['pbriefs-100', 100, 10000, 0], ['pbriefs-500', 500, 50000, 0], ['pbriefs-1000', 1000, 100000, 0]]);
+  assert.equal(itemByKey('pbriefs-1000')?.name, '1,000 Prospect Briefs');
+  assert.equal(PROSPECT_BRIEF_PACKS.some((p) => /credit/i.test(p.name + p.blurb)), false);
+  // Not on the general price list: they are bought from the Prospects page.
+  assert.equal(itemsFor({ newPlans: true, plan: true }).some((i) => i.prospectBriefs), false);
+  assert.equal(itemByKey('briefs-1')?.cents, 900, 'Audit Briefs are untouched');
+  assert.equal(itemByKey('briefs-5')?.cents, 3500);
+  assert.equal(paidMessage({ item: 'pbriefs-50', prospectBriefs: 50 }), 'Payment received: 50 Prospect Briefs added. They never expire.');
+});

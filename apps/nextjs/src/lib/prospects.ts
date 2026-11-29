@@ -6,6 +6,8 @@ import { buildBrief, searchFigures } from '@/lib/brief';
 import { visibilityForProspect } from '@/lib/visibilityReport';
 import { keywordIdeas } from '@/lib/keywordPrices';
 import { listingsNamed } from '@/lib/rivals';
+import { canProspect } from '@/lib/prospectAccess';
+import { PROSPECT_BRIEF_PACKS } from '@/lib/pricing';
 import { redis } from '@stakeout/core/redis';
 import { appUrl } from '@/lib/mailer';
 import { getAuthenticatedUser } from '@/lib/auth';
@@ -24,10 +26,10 @@ import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, 
  */
 type User = { id: string; role: string };
 
-/** Prospecting is open to the admin account only for now; anyone else gets the same answer as a missing page. */
+/** Prospecting is open to the admin account, and to everyone once it is switched on; anyone else gets the same answer as a missing page. */
 export async function prospector() {
   const u = await getAuthenticatedUser();
-  if (u.role !== 'ADMIN') throw new InputError('Not found.', 404);
+  if (!(await canProspect(u))) throw new InputError('Not found.', 404);
   return u;
 }
 
@@ -81,6 +83,10 @@ async function reserveAgentProspect(userId: string) {
   return async () => { await db.$executeRaw`UPDATE "Kept" SET value = GREATEST(0, (value)::int - 1)::text WHERE scope = 'agent-prospect-used' AND key = ${key}`.catch(() => {}); };
 }
 
+/** Prospect Briefs bought and not yet used, whoever the account is (an admin's are never taken). */
+export const heldOf = async (userId: string) => (await db.$queryRaw<{ remaining: number }[]>`SELECT remaining FROM prospect_balances WHERE user_id = ${userId}`)[0]?.remaining ?? 0;
+/** The packs on sale: key, how many, and the price. */
+export const prospectPacks = () => PROSPECT_BRIEF_PACKS.map((p) => ({ key: p.key, briefs: p.prospectBriefs ?? 0, cents: p.cents }));
 export const balanceOf = async (u: User) => (u.role === 'ADMIN' ? null : (await db.$queryRaw<{ remaining: number }[]>`SELECT remaining FROM prospect_balances WHERE user_id = ${u.id}`)[0]?.remaining ?? 0);
 
 /** Where a prospect's brief is read: the full brief, about that business alone. */

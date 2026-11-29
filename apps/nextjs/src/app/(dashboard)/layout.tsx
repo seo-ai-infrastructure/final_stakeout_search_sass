@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { db } from '@stakeout/db';
 import { getAuthenticatedUser } from '@/lib/auth';
 import { gbpOpen } from '@/lib/gbpAccess';
+import { canProspect } from '@/lib/prospectAccess';
 import { DashboardHeader } from '@/components/DashboardHeader';
 import { VerifyEmailBanner } from '@/components/VerifyEmailBanner';
 export default async function DashboardLayout({
@@ -18,7 +19,7 @@ export default async function DashboardLayout({
     : true;
   return (
     <div className="min-h-screen">
-      <DashboardHeader isAdmin={user.role === 'ADMIN'} profilesOpen={open} connected={connected} user={{ email: user.email, name: user.name, creditBalance: user.creditBalance }} />
+      <DashboardHeader isAdmin={user.role === 'ADMIN'} prospecting={await canProspect(user)} profilesOpen={open} connected={connected} user={{ email: user.email, name: user.name, creditBalance: user.creditBalance }} />
       {!user.emailVerifiedAt && <VerifyEmailBanner email={user.email} />}
       <main>{children}</main>
     </div>

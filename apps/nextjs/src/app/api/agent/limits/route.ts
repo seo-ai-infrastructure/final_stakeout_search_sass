@@ -1,3 +1,4 @@
+import { canProspect } from '@/lib/prospectAccess';
 import { InputError } from '@stakeout/core/grid';
 import { getAuthenticatedUser } from '@/lib/auth';
 import { errorResponse } from '@/lib/api';
@@ -15,7 +16,7 @@ async function person() {
 export async function GET() {
   try {
     const u = await person();
-    return Response.json({ ...(await agentBudget(u.id)), ...(u.role === 'ADMIN' ? { prospects: await agentProspectBudget(u.id) } : {}) });
+    return Response.json({ ...(await agentBudget(u.id)), ...((await canProspect(u)) ? { prospects: await agentProspectBudget(u.id) } : {}) });
   } catch (e) {
     return errorResponse(e);
   }
@@ -27,9 +28,9 @@ export async function POST(req: Request) {
     const u = await person();
     const b = (await req.json().catch(() => ({}))) as { cap?: unknown; prospectCap?: unknown };
     // The Prospect Brief limit is set with prospecting itself: on the accounts it is open to.
-    if (b.prospectCap !== undefined && u.role === 'ADMIN') await setAgentProspectCap(u.id, b.prospectCap);
+    if (b.prospectCap !== undefined && (await canProspect(u))) await setAgentProspectCap(u.id, b.prospectCap);
     if (b.cap !== undefined) await setAgentCap(u.id, b.cap);
-    return Response.json({ ...(await agentBudget(u.id)), ...(u.role === 'ADMIN' ? { prospects: await agentProspectBudget(u.id) } : {}) });
+    return Response.json({ ...(await agentBudget(u.id)), ...((await canProspect(u)) ? { prospects: await agentProspectBudget(u.id) } : {}) });
   } catch (e) {
     return errorResponse(e);
   }

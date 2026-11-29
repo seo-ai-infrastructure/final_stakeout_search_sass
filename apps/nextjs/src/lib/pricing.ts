@@ -7,7 +7,7 @@
  * is 25 phone sessions. (`credits` on an item is its phone sessions: the name is kept because orders
  * and the ledger store it under that name. Customers never see the word.)
  */
-export type PriceItem = { key: string; name: string; credits: number; cents: number; blurb: string; /** Points that run out this many days after purchase. */ validityDays?: number; /** Briefs it adds (they never expire). */ briefs?: number; featured?: boolean };
+export type PriceItem = { key: string; name: string; credits: number; cents: number; blurb: string; /** Points that run out this many days after purchase. */ validityDays?: number; /** Briefs it adds (they never expire). */ briefs?: number; /** Prospect Briefs it adds (they never expire). */ prospectBriefs?: number; featured?: boolean };
 
 /** One Scan Now 5×5: 25 grid points, one phone session each. */
 export const SCAN_NOW_5X5_POINTS = 25;
@@ -112,7 +112,10 @@ const WELCOME_25: PriceItem = { ...WELCOME, key: 'welcome', credits: 25 };
 export const POCKET: PriceItem = { key: 'pocket', name: 'Pocket Test', credits: 0, cents: 100, blurb: 'One live phone search at your exact spot, with its video.' };
 export const POCKET_COUPON = 'stakeout_pocket_test_1';
 
-export const ALL_ITEMS: PriceItem[] = [POCKET, WELCOME, ...PROSPECT_PACKS, TOPUP, WHITE_LABEL_ITEM, ADMIN_TEST, ONBOARDING, ...PACKS, ...PLANS, ...PREPAID, ...TOPUPS, CLOSER, ...SESSION_PACKS, PLAN_TOPUP, BOOST, ...BRIEF_PACKS];
+/** Prospect Briefs: $1 each, in packs. One unlocks one prospect's brief, draft and contacts. Sold from the Prospects page. */
+export const PROSPECT_BRIEF_PACKS: PriceItem[] = [25, 50, 100, 500, 1000].map((n) => ({ key: 'pbriefs-' + n, name: n.toLocaleString('en-US') + ' Prospect Briefs', credits: 0, prospectBriefs: n, cents: n * 100, blurb: '$1 each. One Prospect Brief unlocks one prospect: its 90-day brief, a draft message and the contacts found on its website. They never expire.' }));
+
+export const ALL_ITEMS: PriceItem[] = [POCKET, WELCOME, ...PROSPECT_PACKS, TOPUP, WHITE_LABEL_ITEM, ADMIN_TEST, ONBOARDING, ...PACKS, ...PLANS, ...PREPAID, ...TOPUPS, CLOSER, ...SESSION_PACKS, PLAN_TOPUP, BOOST, ...BRIEF_PACKS, ...PROSPECT_BRIEF_PACKS];
 /** The item a key names, for what a paid order brings. */
 export const itemByKey = (key: string | null | undefined) => ALL_ITEMS.find((i) => i.key === key);
 
@@ -164,12 +167,13 @@ export function itemsFor(state: { admin?: boolean; /** Has never paid for anythi
  * What the buyer reads on coming back from Stripe after a one-time purchase (or an older credit plan):
  * what was added, or why the payment went back.
  */
-export function paidMessage(d: { refunded?: boolean; item?: string | null; plan?: string | null; credits?: number; briefs?: number }): string {
+export function paidMessage(d: { refunded?: boolean; item?: string | null; plan?: string | null; credits?: number; briefs?: number; prospectBriefs?: number }): string {
   if (d.refunded)
     return d.item === CLOSER.key
       ? `The ${CLOSER.name} is ${CLOSER_LIMIT === 1 ? 'one' : CLOSER_LIMIT} per account, and this account already has ${CLOSER_LIMIT === 1 ? 'one' : CLOSER_LIMIT}. Your payment was refunded in full; nothing was added.`
       : 'The first audit is one per account and per card, and this one has already been used. Your payment was refunded in full; no phone sessions were added.';
-  const credits = Number(d.credits) || 0, briefs = Number(d.briefs) || 0;
+  const credits = Number(d.credits) || 0, briefs = Number(d.briefs) || 0, pb = Number(d.prospectBriefs) || 0;
+  if (pb) return `Payment received: ${pb.toLocaleString('en-US')} Prospect Briefs added. They never expire.`;
   if (d.plan) return `You are on the ${d.plan} plan: ${credits.toLocaleString('en-US')} phone sessions added, and the same every month until you cancel.`;
   const got = [credits ? `${credits.toLocaleString('en-US')} phone sessions` : '', briefs ? `${briefs} brief credit${briefs === 1 ? '' : 's'}` : ''].filter(Boolean);
   return got.length ? `Payment received: ${got.join(' and ')} added.` : 'Payment received. We will email you to set up your white label.';

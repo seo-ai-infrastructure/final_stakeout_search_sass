@@ -9,6 +9,7 @@ import { STATUSES, agentProspectBudget, getProspect, prospectLists, unlock, upda
  * connector its person has, after they approve. Offered only to accounts prospecting is open to.
  */
 const str = (description: string) => ({ type: 'string', description });
+import { canProspect } from '@/lib/prospectAccess';
 export const PROSPECT_TOOLS: Tool[] = [
   { name: 'list_scan_prospects', description: 'Businesses worth a pitch in one of this account’s own finished scans, from what the scan saw: free. Two lists: "contenders" average position 4 to 10; "spenders" were seen advertising but barely rank. Each has its average position, the points it was seen at, rating and reviews where recorded, and at how many points it ran Local Services Ads and Google Ads. A scan marked as a client’s returns nothing: its competitors are hidden from prospecting.', inputSchema: { type: 'object', properties: {
     scanId: str('The scan’s `id` from list_scans.'), list: { type: 'string', enum: ['contenders', 'spenders'], description: 'Default contenders.' },
@@ -41,7 +42,7 @@ export function prospectSummary(name: string, a: Record<string, unknown>, out: u
 }
 
 export async function runProspectTool(u: User, name: string, a: Record<string, unknown>): Promise<unknown> {
-  if (u.role !== 'ADMIN') throw new InputError('Prospecting is not open on this account yet.', 403);
+  if (!(await canProspect(u))) throw new InputError('Prospecting is not open on this account yet.', 403);
   if (name === 'list_scan_prospects') {
     const l = await prospectLists(u, s(a.scanId));
     if (l.client) return { scan: l.scan, markedAsClient: true, prospects: [], note: 'This scan is marked as a client’s, so its competitors are hidden from prospecting. A person can change that on the Prospects page.' };

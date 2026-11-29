@@ -30,7 +30,12 @@ async function call<T>(url: string, method = 'GET', body?: unknown): Promise<T> 
 }
 
 /** Prospecting from the account's own scans: two free lists, and a brief for each prospect unlocked. */
-export default function Prospects() {
+type Pack = { key: string; briefs: number; cents: number };
+
+export default function Prospects({ live = false }: { live?: boolean }) {
+  const [packs, setPacks] = useState<Pack[]>([]);
+  const [held, setHeld] = useState<{ n: number; admin: boolean } | null>(null);
+  const [buying, setBuying] = useState(false);
   const [scans, setScans] = useState<Scan[] | null>(null);
   const [scanId, setScanId] = useState('');
   const [lists, setLists] = useState<Lists | null>(null);
@@ -42,7 +47,7 @@ export default function Prospects() {
   const [copied, setCopied] = useState(false);
 
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : 'That did not work.');
-  useEffect(() => { call<{ scans: Scan[] }>('/api/prospects').then((r) => { setScans(r.scans); const q = new URLSearchParams(window.location.search).get('scan'); setScanId(q && r.scans.some((s) => s.id === q) ? q : r.scans[0]?.id ?? ''); }).catch(fail); }, []);
+  useEffect(() => { call<{ scans: Scan[]; packs?: Pack[]; held?: number; admin?: boolean }>('/api/prospects').then((r) => { setPacks(r.packs ?? []); setHeld({ n: r.held ?? 0, admin: r.admin === true }); setScans(r.scans); const q = new URLSearchParams(window.location.search).get('scan'); setScanId(q && r.scans.some((s) => s.id === q) ? q : r.scans[0]?.id ?? ''); }).catch(fail); }, []);
   const read = useCallback(async (id: string) => { setLists(await call<Lists>('/api/prospects?scan=' + encodeURIComponent(id))); }, []);
   useEffect(() => { if (!scanId) return; setLists(null); setOpen(null); setError(''); read(scanId).catch(fail); }, [scanId, read]);
 
@@ -61,12 +66,28 @@ export default function Prospects() {
   const patch = (body: Record<string, unknown>, what = 'save') => act(what, async () => { if (!open) return; setOpen(await call<Prospect>('/api/prospects/' + open.id, 'PATCH', body)); await read(scanId); });
   const tag = (body: Record<string, unknown>) => act('tag', async () => { await call('/api/prospects', 'POST', body); await read(scanId); });
 
+  const buy = (key: string) => act('buy:' + key, async () => { const r = await call<{ url: string }>('/api/billing/checkout', 'POST', { item: key, returnTo: '/prospects' }); window.location.href = r.url; });
+
   return (
     <div className="mx-auto max-w-6xl space-y-5 p-6 text-sm text-slate-200">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
-        <div className="flex items-center gap-3"><h1 className="text-lg font-bold text-slate-100">Prospects</h1><span className="rounded-full border border-amber-500/70 px-2.5 py-0.5 text-xs text-amber-300">Admin only</span></div>
-        <span className="text-xs text-slate-400">Only from scans run in this account.</span>
+        <div className="flex items-center gap-3"><h1 className="text-lg font-bold text-slate-100">Prospects</h1><span className="rounded-full border border-amber-500/70 px-2.5 py-0.5 text-xs text-amber-300">{live ? 'Beta' : 'Admin only'}</span></div>
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-xs text-slate-400">Only from scans run in this account.</span>
+          {held && <span className="text-slate-300">Prospect Briefs: <b className="text-slate-100">{held.n.toLocaleString('en-US')}</b>{held.admin ? ' (not used by an admin’s unlocks)' : ''}</span>}
+          {packs.length > 0 && <button type="button" className={btn} aria-expanded={buying} onClick={() => setBuying(!buying)}>{buying ? 'Close' : 'Add Prospect Briefs'}</button>}
+        </div>
       </div>
+      {buying && (
+        <div className={card}>
+          <h2 className="font-semibold text-slate-100">Add Prospect Briefs</h2>
+          <p className="mt-1 text-slate-400">$1 each. One unlocks one prospect: its 90-day brief, a draft message and the contacts found on its website. Looking at the lists is free, opening a prospect again is free, and they never expire.</p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {packs.map((p) => <button key={p.key} type="button" className={primary} disabled={busy.startsWith('buy:')} onClick={() => buy(p.key)}>{busy === 'buy:' + p.key ? 'Opening checkout…' : `${p.briefs.toLocaleString('en-US')} for $${(p.cents / 100).toLocaleString('en-US')}`}</button>)}
+          </div>
+          <p className="mt-3 text-xs text-slate-500">Paid by card on Stripe’s page. Your balance updates when you come back.</p>
+        </div>
+      )}
       {error && <p role="alert" className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-rose-200">{error}</p>}
       {scans !== null && !scans.length && <p className={card}>No finished scans yet. Run a scan in the market you want to prospect, then come back here.</p>}
       {scans !== null && scans.length > 0 && (

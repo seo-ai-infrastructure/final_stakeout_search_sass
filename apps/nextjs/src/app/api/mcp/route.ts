@@ -4,6 +4,7 @@ import { rpcAnswer, rpcError, rpcResult, type Rpc } from '@stakeout/core/agentTo
 import { accountOfKey } from '@/lib/apiKeys';
 import { runTool } from '@/lib/agent';
 import { logCall } from '@/lib/agentLog';
+import { canProspect } from '@/lib/prospectAccess';
 import { PROSPECT_PLAYBOOK, PROSPECT_TOOLS, PROSPECT_WRITES } from '@/lib/prospectAgent';
 import { playbookText } from '@stakeout/core/agentTools';
 import type { ActingUser } from '@/lib/acting';
@@ -49,8 +50,8 @@ export async function POST(req: Request) {
   const user = account.user as unknown as ActingUser;
 
   const one = async (m: Rpc): Promise<object | null> => {
-    // Prospecting's tools and playbook are listed only for accounts it is open to (the admin account, for now).
-    if (user.role === 'ADMIN' && m.id !== undefined && m.jsonrpc === '2.0') {
+    // Prospecting's tools and playbook are listed only for accounts it is open to.
+    if (m.id !== undefined && m.jsonrpc === '2.0' && (m.method === 'tools/list' || m.method === 'prompts/list' || m.method === 'prompts/get') && (await canProspect(user)) && m.id !== undefined && m.jsonrpc === '2.0') {
       const listed = rpcAnswer(m) as { result?: { tools?: object[]; prompts?: object[] } } | null | 'call';
       if (m.method === 'tools/list' && listed && listed !== 'call' && listed.result?.tools)
         return { ...listed, result: { ...listed.result, tools: [...listed.result.tools, ...PROSPECT_TOOLS.map((t) => ({ ...t, annotations: PROSPECT_WRITES.has(t.name) ? { readOnlyHint: false, destructiveHint: t.name === 'unlock_prospect_brief', openWorldHint: true } : { readOnlyHint: true, destructiveHint: false, openWorldHint: true } }))] } };

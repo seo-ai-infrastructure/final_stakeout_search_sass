@@ -123,7 +123,7 @@ export async function fulfill(sessionId: string) {
   if (purchase.refundedAt) return { ...(await db.user.findUniqueOrThrow({ where: { id: purchase.userId }, select: { creditBalance: true } })), credits: 0, briefs: 0, item: purchase.item, fresh: false, refunded: true as const };
   let fresh = false;
   // Briefs bought (packs, the Closer Pack's one): on the account for good.
-  const briefs = itemByKey(purchase.item)?.briefs ?? 0;
+  const briefs = itemByKey(purchase.item)?.briefs ?? 0, prospectBriefs = itemByKey(purchase.item)?.prospectBriefs ?? 0;
   const result = await db.$transaction(async (tx) => {
     if (purchase.item === CLOSER.key) {
       // Two per account. The price list stops offering it at two, but checkouts opened before then can
@@ -143,6 +143,8 @@ export async function fulfill(sessionId: string) {
         await tx.user.update({ where: { id: purchase.userId }, data: { creditBalance: { increment: purchase.credits } } });
       }
       if (briefs > 0) await tx.user.update({ where: { id: purchase.userId }, data: { briefBalance: { increment: briefs } } });
+      // Prospect Briefs: on the account's own balance, in the same step as the claim, so a payment reported twice adds once.
+      if (prospectBriefs > 0) await tx.$executeRaw`INSERT INTO prospect_balances (user_id, remaining, updated_at) VALUES (${purchase.userId}, ${prospectBriefs}, now()) ON CONFLICT (user_id) DO UPDATE SET remaining = prospect_balances.remaining + EXCLUDED.remaining, updated_at = now()`;
     }
     return tx.user.findUniqueOrThrow({ where: { id: purchase.userId }, select: { creditBalance: true } });
   }).catch((e) => {
@@ -152,5 +154,5 @@ export async function fulfill(sessionId: string) {
   if (result === null) return sendBack(purchase, { intent, payment, card, cents: paidCents });
   // Only the first time this payment is recorded: the browser and Stripe's webhook both report it.
   if (fresh) await alertPayment({ userId: purchase.userId, credits: purchase.credits, cents: paidCents, balance: result.creditBalance, orderId: sessionId, captureId: payment, item: purchase.item });
-  return { ...result, credits: purchase.credits, briefs, item: purchase.item, cents: paidCents, fresh, refunded: false as const };
+  return { ...result, credits: purchase.credits, briefs, prospectBriefs, item: purchase.item, cents: paidCents, fresh, refunded: false as const };
 }
