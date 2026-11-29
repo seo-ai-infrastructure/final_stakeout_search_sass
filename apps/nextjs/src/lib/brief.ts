@@ -270,6 +270,25 @@ async function figures(keywords: string[], location: string, lookUp: boolean, al
 }
 
 /**
+ * One search's Google Ads figures in a scan's own town: the single lookup a Prospect Brief may make.
+ * The search and its close variants go in one request (one paid task), kept 45 days for the place,
+ * so every prospect on the same scan reuses it. Null when Google has no figures or the lookup failed.
+ */
+export async function searchFigures(keyword: string, city: string | null, state: string | null): Promise<{ searches: number | null; cpc: number | null; via: string } | null> {
+  const kw = keyword.trim().toLowerCase();
+  if (!kw || !city || !state || !pricesConfigured()) return null;
+  const place = await findPlace(city, state, 'city').catch(() => 'unknown' as const);
+  const location = city + ',' + state + ',United States';
+  const asked = [kw, ...fallbacksOf(kw)].slice(0, 12);
+  // Without Google's own code for the town there is nothing safe to ask for.
+  if (typeof place !== 'object') return null;
+  const got = await figures(asked, location, true, false, place.code).catch(() => null);
+  if (!got) return null;
+  for (const k of asked) { const p = got.get(k); if (p && (p.searches !== null || p.cpc !== null)) return { searches: p.searches, cpc: p.cpc, via: k }; }
+  return null;
+}
+
+/**
  * A paid price lookup failed (DataForSEO out of funds, down, rate-limited or timed out) and what is
  * kept doesn't cover the scanned searches: a compiled brief would go out without its prices, so it
  * is not made, and no brief credit is spent.

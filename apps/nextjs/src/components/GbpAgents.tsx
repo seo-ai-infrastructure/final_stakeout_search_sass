@@ -49,9 +49,17 @@ export default function GbpAgents({ admin, addon = false }: { admin: boolean; ad
   };
   // How many scan credits this account's agents may spend in a month, and how many they have.
   type Budget = { cap: number; used: number; left: number; month: string };
+  type ProspectBudget = { monthlyLimit: number; usedThisMonth: number; left: number };
   const [budget, setBudget] = useState<Budget | null>(null);
   const [cap, setCap] = useState('');
-  useEffect(() => { call<Budget>('/api/agent/limits').then((b) => { setBudget(b); setCap(String(b.cap)); }).catch(() => {}); }, []);
+  // Prospect Briefs an agent may unlock a month: shown where prospecting is open (the answer carries it only then).
+  const [pb, setPb] = useState<ProspectBudget | null>(null);
+  const [pcap, setPcap] = useState('');
+  const savePcap = async () => {
+    setBusy(true); setError('');
+    try { const b = await call<{ prospects?: ProspectBudget }>('/api/agent/limits', 'POST', { prospectCap: Number(pcap) }); if (b.prospects) { setPb(b.prospects); setPcap(String(b.prospects.monthlyLimit)); } setCopied('pcap'); setTimeout(() => setCopied(''), 1500); } catch (e) { setError(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); }
+  };
+  useEffect(() => { call<Budget & { prospects?: ProspectBudget }>('/api/agent/limits').then((b) => { setBudget(b); setCap(String(b.cap)); if (b.prospects) { setPb(b.prospects); setPcap(String(b.prospects.monthlyLimit)); } }).catch(() => {}); }, []);
   const saveCap = async () => {
     setBusy(true); setError('');
     try { const b = await call<Budget>('/api/agent/limits', 'POST', { cap: Number(cap) }); setBudget(b); setCap(String(b.cap)); setCopied('cap'); setTimeout(() => setCopied(''), 1500); } catch (e) { setError(e instanceof Error ? e.message : 'The limit was not saved.'); } finally { setBusy(false); }
@@ -175,6 +183,12 @@ export default function GbpAgents({ admin, addon = false }: { admin: boolean; ad
           <button type="button" onClick={saveCap} disabled={busy || cap === '' || Number(cap) === budget.cap} className={btn}>{copied === 'cap' ? 'Saved' : 'Save'}</button>
           <span className="text-xs text-slate-500">{budget.used} used so far this month · {budget.left} left · 0 stops agent scans</span>
         </div>
+        {pb && <div className="mt-3 flex flex-wrap items-center gap-2">
+          <label htmlFor="agent-pcap" className="text-sm text-slate-300">Prospect Briefs agents may unlock a month</label>
+          <input id="agent-pcap" type="number" min={0} max={5000} step={1} inputMode="numeric" value={pcap} onChange={(e) => setPcap(e.target.value)} className="w-28 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-slate-400" />
+          <button type="button" onClick={savePcap} disabled={busy || pcap === '' || Number(pcap) === pb.monthlyLimit} className={btn}>{copied === 'pcap' ? 'Saved' : 'Save'}</button>
+          <span className="text-xs text-slate-500">{pb.usedThisMonth} used so far this month · {pb.left} left · 0 stops agent unlocks · ones you unlock yourself don’t count</span>
+        </div>}
       </div>}
 
       {open && <AgentActivity />}

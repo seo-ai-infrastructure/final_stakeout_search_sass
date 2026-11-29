@@ -4,6 +4,8 @@ import { rpcAnswer, rpcError, rpcResult, type Rpc } from '@stakeout/core/agentTo
 import { accountOfKey } from '@/lib/apiKeys';
 import { runTool } from '@/lib/agent';
 import { logCall } from '@/lib/agentLog';
+import { PROSPECT_PLAYBOOK, PROSPECT_TOOLS, PROSPECT_WRITES } from '@/lib/prospectAgent';
+import { playbookText } from '@stakeout/core/agentTools';
 import type { ActingUser } from '@/lib/acting';
 import { AGENT_CLOSED, agentOpen } from '@/lib/gbpAccess';
 import { challenge } from '@stakeout/core/oauth';
@@ -47,6 +49,17 @@ export async function POST(req: Request) {
   const user = account.user as unknown as ActingUser;
 
   const one = async (m: Rpc): Promise<object | null> => {
+    // Prospecting's tools and playbook are listed only for accounts it is open to (the admin account, for now).
+    if (user.role === 'ADMIN' && m.id !== undefined && m.jsonrpc === '2.0') {
+      const listed = rpcAnswer(m) as { result?: { tools?: object[]; prompts?: object[] } } | null | 'call';
+      if (m.method === 'tools/list' && listed && listed !== 'call' && listed.result?.tools)
+        return { ...listed, result: { ...listed.result, tools: [...listed.result.tools, ...PROSPECT_TOOLS.map((t) => ({ ...t, annotations: PROSPECT_WRITES.has(t.name) ? { readOnlyHint: false, destructiveHint: t.name === 'unlock_prospect_brief', openWorldHint: true } : { readOnlyHint: true, destructiveHint: false, openWorldHint: true } }))] } };
+      if (m.method === 'prompts/list' && listed && listed !== 'call' && listed.result?.prompts)
+        return { ...listed, result: { ...listed.result, prompts: [...listed.result.prompts, { name: PROSPECT_PLAYBOOK.name, title: PROSPECT_PLAYBOOK.title, description: PROSPECT_PLAYBOOK.description, arguments: [{ name: 'business', description: 'The business whose scan to prospect from.', required: false }] }] } };
+      const pp = (m.params && typeof m.params === 'object' ? m.params : {}) as { name?: unknown; arguments?: { business?: unknown } };
+      if (m.method === 'prompts/get' && pp.name === PROSPECT_PLAYBOOK.name)
+        return rpcResult(m.id, { description: PROSPECT_PLAYBOOK.description, messages: [{ role: 'user', content: { type: 'text', text: playbookText(PROSPECT_PLAYBOOK, typeof pp.arguments?.business === 'string' ? pp.arguments.business : undefined) } }] });
+    }
     const a = rpcAnswer(m);
     if (a !== 'call') return a;
     const p = (m.params && typeof m.params === 'object' ? m.params : {}) as { name?: unknown; arguments?: unknown };

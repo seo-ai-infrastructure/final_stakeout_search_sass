@@ -9,6 +9,7 @@ import { changeBack } from '@stakeout/core/gbpWatch';
 import type { FieldChange, GbpLocation } from '@stakeout/core/gbp';
 import { activity } from '@/lib/agentLog';
 import { createEmbed, embedFor } from '@/lib/embeds';
+import { isProspectTool, runProspectTool } from '@/lib/prospectAgent';
 import { acting, type ActingUser } from '@/lib/acting';
 import { GET as listings } from '@/app/api/admin/gbp/route';
 import { GET as location } from '@/app/api/admin/gbp/location/route';
@@ -393,6 +394,8 @@ async function undoChange(user: ActingUser, invoke: Invoke, id: string) {
 
 /** Runs one tool for this account and returns its answer, or throws what went wrong in plain words. */
 export async function runTool(user: ActingUser, name: string, args: Record<string, unknown>, origin: string): Promise<unknown> {
+  // Prospecting has its own tools, kept apart while it is open to few accounts.
+  if (isProspectTool(name)) return acting.run({ user }, async () => trim(await runProspectTool(user, name, args)));
   const call: Call | string = toolCall(name, args);
   if (typeof call === 'string') throw new InputError(call);
   return acting.run({ user }, async () => {

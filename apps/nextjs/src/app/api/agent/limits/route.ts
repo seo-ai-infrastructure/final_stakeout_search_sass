@@ -3,6 +3,7 @@ import { getAuthenticatedUser } from '@/lib/auth';
 import { errorResponse } from '@/lib/api';
 import { isAgent } from '@/lib/acting';
 import { agentBudget, setAgentCap } from '@/lib/agentLimits';
+import { agentProspectBudget, setAgentProspectCap } from '@/lib/prospects';
 
 /** The limit is read and set by a person signed in on the site, never by an agent holding a key. */
 async function person() {
@@ -13,7 +14,8 @@ async function person() {
 /** GET /api/agent/limits: how many scan credits this account's agents may spend this month, and how many they have. */
 export async function GET() {
   try {
-    return Response.json(await agentBudget((await person()).id));
+    const u = await person();
+    return Response.json({ ...(await agentBudget(u.id)), ...(u.role === 'ADMIN' ? { prospects: await agentProspectBudget(u.id) } : {}) });
   } catch (e) {
     return errorResponse(e);
   }
@@ -23,8 +25,11 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const u = await person();
-    await setAgentCap(u.id, ((await req.json().catch(() => ({}))) as { cap?: unknown }).cap);
-    return Response.json(await agentBudget(u.id));
+    const b = (await req.json().catch(() => ({}))) as { cap?: unknown; prospectCap?: unknown };
+    // The Prospect Brief limit is set with prospecting itself: on the accounts it is open to.
+    if (b.prospectCap !== undefined && u.role === 'ADMIN') await setAgentProspectCap(u.id, b.prospectCap);
+    if (b.cap !== undefined) await setAgentCap(u.id, b.cap);
+    return Response.json({ ...(await agentBudget(u.id)), ...(u.role === 'ADMIN' ? { prospects: await agentProspectBudget(u.id) } : {}) });
   } catch (e) {
     return errorResponse(e);
   }

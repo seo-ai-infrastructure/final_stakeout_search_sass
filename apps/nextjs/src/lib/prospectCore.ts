@@ -1,0 +1,184 @@
+/**
+ * Prospecting from an account's own scans: which businesses in a finished scan are worth a pitch.
+ * Everything here is worked out from what the scan already holds (the businesses at each point in
+ * order, the ads seen there and of which kind, ratings and review counts), so looking costs nothing.
+ *
+ * Two lists: businesses that average position 4 to 10 ("contenders"), and businesses seen
+ * advertising that barely rank ("spenders": worse than position 10, or absent from the local list).
+ */
+export type ProspectPoint = {
+  status: string;
+  /** The businesses on the page, in order (ads left out). */
+  businesses?: string[] | null;
+  /** The full local list, when the point has one: rating and reviews come from here. */
+  finder?: { name: string; ad?: boolean; rating?: number | null; reviews?: number | null }[] | null;
+  /** Ads seen at the point: Local Services Ads apart from every other Google ad. */
+  ads?: { name: string; where: string }[] | null;
+};
+export type ProspectRow = {
+  key: string; name: string;
+  /** Points where it is in the results, and its average position there (null: never in them). */
+  points: number; averagePosition: number | null; inTop3: number;
+  rating: number | null; reviews: number | null;
+  lsaPoints: number; adPoints: number;
+  list: 'contender' | 'spender' | null;
+};
+export type ProspectCase = 'contender_ads' | 'contender_organic' | 'spender';
+
+/** One spelling for a business: "True Plumbers & AC" and "True Plumbers & Ac" are the same one. */
+export const prospectKey = (name: string) => name.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
+
+/** Every business a scan saw, with where it ranks and what it pays for, and the list it belongs on. */
+export function prospectRows(points: ProspectPoint[], scanned: string): ProspectRow[] {
+  const done = points.filter((p) => p.status === 'COMPLETED');
+  type Acc = { names: Map<string, number>; pos: number[]; rating: number | null; reviews: number | null; lsa: number; ads: number };
+  const by = new Map<string, Acc>();
+  const at = (name: string) => {
+    const key = prospectKey(name);
+    if (!key) return null;
+    let a = by.get(key);
+    if (!a) by.set(key, (a = { names: new Map(), pos: [], rating: null, reviews: null, lsa: 0, ads: 0 }));
+    a.names.set(name, (a.names.get(name) ?? 0) + 1);
+    return a;
+  };
+  for (const p of done) {
+    const seen = new Set<string>();
+    (p.businesses ?? []).forEach((name, i) => {
+      const k = prospectKey(String(name));
+      if (!k || seen.has(k)) return;
+      seen.add(k);
+      at(String(name))?.pos.push(i + 1);
+    });
+    for (const f of p.finder ?? []) {
+      if (f.ad) continue;
+      const a = at(f.name);
+      if (!a) continue;
+      if (typeof f.reviews === 'number' && (a.reviews === null || f.reviews > a.reviews)) { a.reviews = f.reviews; a.rating = typeof f.rating === 'number' ? f.rating : a.rating; }
+    }
+    // A point counts once for each kind, however many of its ads were there.
+    const lsa = new Set<string>(), other = new Set<string>();
+    for (const ad of p.ads ?? []) (ad.where === 'local_services' ? lsa : other).add(prospectKey(ad.name));
+    for (const k of lsa) { const a = k ? by.get(k) ?? at([...(p.ads ?? [])].find((x) => prospectKey(x.name) === k)!.name) : null; if (a) a.lsa++; }
+    for (const k of other) { const a = k ? by.get(k) ?? at([...(p.ads ?? [])].find((x) => prospectKey(x.name) === k)!.name) : null; if (a) a.ads++; }
+  }
+  const own = prospectKey(scanned);
+  const rows: ProspectRow[] = [];
+  for (const [key, a] of by) {
+    // The scanned business itself is never its own prospect.
+    if (key === own || (own && (key.includes(own) || own.includes(key)))) continue;
+    const name = [...a.names.entries()].sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1))[0][0];
+    const avg = a.pos.length ? Math.round((a.pos.reduce((n, x) => n + x, 0) / a.pos.length) * 10) / 10 : null;
+    const paying = a.lsa + a.ads > 0;
+    // A contender is in the results at a fair share of the scan; a spender pays and barely shows.
+    const enough = a.pos.length >= Math.max(3, Math.ceil(done.length * 0.1));
+    const list = avg !== null && enough && avg >= 4 && avg <= 10 ? 'contender' : paying && (avg === null || avg > 10 || !enough) ? 'spender' : null;
+    rows.push({ key, name, points: a.pos.length, averagePosition: avg, inTop3: a.pos.filter((x) => x <= 3).length, rating: a.rating, reviews: a.reviews, lsaPoints: a.lsa, adPoints: a.ads, list });
+  }
+  return rows.sort((x, y) => y.points - x.points || y.lsaPoints + y.adPoints - (x.lsaPoints + x.adPoints) || (x.name < y.name ? -1 : 1));
+}
+
+/** Which pitch fits a prospect. */
+export const prospectCase = (r: Pick<ProspectRow, 'list' | 'lsaPoints' | 'adPoints'>): ProspectCase => (r.list === 'spender' ? 'spender' : r.lsaPoints + r.adPoints > 0 ? 'contender_ads' : 'contender_organic');
+
+/* ───────────── National chains: a seed list, and an account's own tags over it ───────────── */
+
+/** Franchise and national brand names in home and local services. Matched on whole words anywhere in the name. */
+export const CHAIN_SEED = [
+  'roto rooter', 'mr rooter', 'benjamin franklin plumbing', 'one hour heating', 'mister sparky', 'mr electric', 'mr handyman', 'mr appliance', 'aire serv',
+  'rainbow restoration', 'rainbow international', 'servpro', 'servicemaster', 'paul davis', 'puroclean', '1 800 water damage', 'molly maid', 'merry maids', 'the maids',
+  'two men and a truck', 'college hunks', '1 800 got junk', 'junk king', 'trugreen', 'lawn doctor', 'weed man', 'terminix', 'orkin', 'rentokil', 'aptive', 'mosquito joe',
+  'mosquito squad', 'window genie', 'glass doctor', 'safelite', 'the grounds guys', 'five star painting', 'certapro', 'chem dry', 'stanley steemer', 'zerorez', 'sears home services',
+  'home depot', 'lowe s', 'ace handyman', 'handyman connection', 'leaffilter', 'leafguard', 'renewal by andersen', 'bath fitter', 're bath', 'budget blinds', 'the ups store',
+  'jiffy lube', 'midas', 'meineke', 'firestone complete auto care', 'pep boys', 'valvoline', 'maaco', 'aamco', 'h and r block', 'jackson hewitt', 'liberty tax',
+  'great clips', 'supercuts', 'sport clips', 'massage envy', 'aspen dental', 'western dental', 'heartland dental', 'banfield', 'vca animal', 'public storage', 'extra space storage',
+  'u haul', 'penske', 'ars rescue rooter', 'service experts', 'horizon services', 'michael and son', 'len the plumber', 'neighborly',
+];
+const SEEDED = CHAIN_SEED.map((s) => ' ' + prospectKey(s) + ' ');
+/** A chain by the seed list, unless the account tagged it otherwise (`tag` true or false). */
+export const isChain = (name: string, tag?: boolean | null) => (typeof tag === 'boolean' ? tag : SEEDED.some((s) => (' ' + prospectKey(name) + ' ').includes(s)));
+
+/* ───────────── The 90-day projection: modeled ranges, never a single promised figure ───────────── */
+
+export type Assumptions = { callRate: number; closeRate: number; jobValue: number };
+export const SAMPLE_ASSUMPTIONS: Assumptions = { callRate: 0.15, closeRate: 0.33, jobValue: 450 };
+/** The share of searches that click a local result, low to high, by its position. An assumption, said so wherever it is shown. */
+export function clickShare(position: number | null): { low: number; high: number } {
+  if (position === null || position > 20) return { low: 0, high: 0.002 };
+  if (position <= 1.5) return { low: 0.12, high: 0.2 };
+  if (position <= 3) return { low: 0.07, high: 0.12 };
+  if (position <= 5) return { low: 0.02, high: 0.045 };
+  if (position <= 10) return { low: 0.008, high: 0.022 };
+  return { low: 0.002, high: 0.008 };
+}
+export function cleanAssumptions(v: unknown): Assumptions {
+  const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+  const n = (x: unknown, d: number, lo: number, hi: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d);
+  return { callRate: n(o.callRate, SAMPLE_ASSUMPTIONS.callRate, 0.005, 0.9), closeRate: n(o.closeRate, SAMPLE_ASSUMPTIONS.closeRate, 0.01, 1), jobValue: n(o.jobValue, SAMPLE_ASSUMPTIONS.jobValue, 1, 1000000) };
+}
+type Range = { low: number; high: number };
+export type Projection = { days: 90; searches: number; cpc: number | null; visitsNow: Range; visitsTop3: Range; extraVisits: Range; extraCalls: Range; extraJobs: Range; extraRevenue: Range; adCost: Range | null; assumptions: Assumptions };
+/** What reaching the top three would be worth over 90 days, from monthly searches and the local cost per click. Null without search figures. */
+export function projection(o: { monthlySearches: number | null; cpc: number | null; averagePosition: number | null; assumptions?: unknown }): Projection | null {
+  if (!o.monthlySearches || o.monthlySearches <= 0) return null;
+  const a = cleanAssumptions(o.assumptions), searches = Math.round(o.monthlySearches * 3);
+  const now = clickShare(o.averagePosition), top = clickShare(2);
+  const r = (lo: number, hi: number): Range => ({ low: Math.round(lo), high: Math.round(hi) });
+  const visitsNow = r(searches * now.low, searches * now.high), visitsTop3 = r(searches * top.low, searches * top.high);
+  // The cautious end sets the top-three low against today's high, and the other way round.
+  const extraVisits = r(Math.max(0, visitsTop3.low - visitsNow.high), Math.max(0, visitsTop3.high - visitsNow.low));
+  const extraCalls = r(extraVisits.low * a.callRate, extraVisits.high * a.callRate);
+  const extraJobs = r(extraCalls.low * a.closeRate, extraCalls.high * a.closeRate);
+  return {
+    days: 90, searches, cpc: o.cpc, visitsNow, visitsTop3, extraVisits, extraCalls, extraJobs,
+    extraRevenue: r(extraJobs.low * a.jobValue, extraJobs.high * a.jobValue),
+    adCost: typeof o.cpc === 'number' && o.cpc > 0 ? r(extraVisits.low * o.cpc, extraVisits.high * o.cpc) : null,
+    assumptions: a,
+  };
+}
+
+/* ───────────── The website check: what one fetch of a homepage shows ───────────── */
+
+export type SiteCheck = { url: string; reachable: boolean; https: boolean; mobileViewport: boolean; tapToCall: boolean; email: string | null; adTags: boolean; note: string | null };
+export function readSite(url: string, finalUrl: string, status: number, html: string): SiteCheck {
+  const ok = status >= 200 && status < 400;
+  const mail = html.match(/mailto:([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/i)?.[1] ?? html.match(/\b([A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:com|net|org|us|biz|co|info))\b/i)?.[1] ?? null;
+  return {
+    url, reachable: ok, https: /^https:\/\//i.test(finalUrl),
+    mobileViewport: /<meta[^>]+name=["']viewport["']/i.test(html),
+    tapToCall: /href=["']tel:/i.test(html),
+    email: mail && !/\.(png|jpe?g|gif|webp|svg)$/i.test(mail) && !/@(sentry|example|wixpress)\./i.test(mail) ? mail.toLowerCase() : null,
+    adTags: /googleadservices\.com|gtag\(\s*['"]config['"]\s*,\s*['"]AW-|connect\.facebook\.net\/[^"']+\/fbevents\.js|fbq\(/i.test(html),
+    note: ok ? null : status ? 'The site answered with an error (' + status + ').' : 'The site did not answer.',
+  };
+}
+
+/* ───────────── The draft: three pitches, each from what the scan saw ───────────── */
+
+const money = (n: number) => '$' + Math.round(n).toLocaleString('en-US');
+const span = (r: Range, f: (n: number) => string = (n) => n.toLocaleString('en-US')) => (r.low === r.high ? f(r.low) : f(r.low) + ' to ' + f(r.high));
+const ordinal = (p: number) => { const n = Math.round(p), s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
+
+export function draftMessage(o: { row: ProspectRow; keyword: string; place: string; totalPoints: number; when: string; link: string | null; projection: Projection | null; site: SiteCheck | null }): { subject: string; body: string; variant: ProspectCase } {
+  const { row: r } = o, variant = prospectCase(r), area = o.place || 'your area';
+  const paid = [r.lsaPoints ? `a Local Services Ad at ${r.lsaPoints}` : '', r.adPoints ? `a Google Ad at ${r.adPoints}` : ''].filter(Boolean).join(' and ');
+  const lines: string[] = ['Hi [NAME],', ''];
+  lines.push(`I searched “${o.keyword}” from ${o.totalPoints} spots around ${area} on real phones ${o.when}.`);
+  if (variant === 'spender') {
+    lines.push(r.points ? `${r.name} came up in the local results at only ${r.points} of them.` : `${r.name} did not come up in the local results at any of them.`);
+    lines.push(`At the same time you were paying for ${paid} of those spots. Every one of those calls is rented: the day the ads stop, so do the calls.`);
+  } else {
+    lines.push(`${r.name} came up in the local results at ${r.points} of them, on average around ${ordinal(r.averagePosition ?? 0)}${r.inTop3 ? `, and in the top three at ${r.inTop3}` : ', and never in the top three'}.`);
+    if (variant === 'contender_ads') lines.push(`At some of those spots you were also paying for ${paid}. You are close enough to the top three that ranking there would replace clicks you pay for now.`);
+    else lines.push('That is close: the businesses in the top three take most of the calls, and you are one step outside it.');
+  }
+  if (o.projection) {
+    const p = o.projection;
+    lines.push('', `Ranking in the top three for this search would bring an estimated ${span(p.extraVisits)} more visits over 90 days${p.adCost ? `, visits that would cost roughly ${span(p.adCost, money)} to buy as ad clicks` : ''}. Those are estimates from Google’s own keyword figures, not a promise.`);
+  }
+  if (o.link) lines.push('', `Here is the map of where you show up, spot by spot: ${o.link}`);
+  const fixes = o.site && o.site.reachable ? [!o.site.tapToCall ? 'there is no tap-to-call link on a phone' : '', !o.site.https ? 'the site does not load securely (https)' : '', !o.site.mobileViewport ? 'the pages are not set up for a phone screen' : ''].filter(Boolean) : [];
+  if (fixes.length) lines.push('', `One thing I noticed on your site: ${fixes.slice(0, 2).join(', and ')}.`);
+  lines.push('', 'Worth a ten-minute call this week?', '[YOUR NAME]');
+  const subject = variant === 'spender' ? `${r.name}: paying for “${o.keyword}” calls around ${area}` : `Where ${r.name} shows up for “${o.keyword}” around ${area}`;
+  return { subject, body: lines.join('\n'), variant };
+}
