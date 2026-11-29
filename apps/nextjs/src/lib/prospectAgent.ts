@@ -1,6 +1,6 @@
 import { InputError } from '@stakeout/core/grid';
 import type { Tool } from '@stakeout/core/agentTools';
-import { STATUSES, agentProspectBudget, getProspect, prospectLists, unlock, updateProspect } from '@/lib/prospects';
+import { STATUSES, agentProspectBudget, getProspect, prospectLists, prospectOverview, unlock, updateProspect } from '@/lib/prospects';
 
 /**
  * Prospecting for an account's AI agent: list a scan's prospects (free), unlock a Prospect Brief
@@ -10,6 +10,7 @@ import { STATUSES, agentProspectBudget, getProspect, prospectLists, unlock, upda
  */
 const str = (description: string) => ({ type: 'string', description });
 import { canProspect } from '@/lib/prospectAccess';
+import { PIPELINE_FILTERS, inPipeline, type PipelineFilter } from '@/lib/prospectCore';
 export const PROSPECT_TOOLS: Tool[] = [
   { name: 'list_scan_prospects', description: 'Businesses worth a pitch in one of this account’s own finished scans, from what the scan saw: free. Two lists: "contenders" average position 4 to 10; "spenders" were seen advertising but barely rank. Each has its average position, the points it was seen at, rating and reviews where recorded, and at how many points it ran Local Services Ads and Google Ads. A scan marked as a client’s returns nothing: its competitors are hidden from prospecting.', inputSchema: { type: 'object', properties: {
     scanId: str('The scan’s `id` from list_scans.'), list: { type: 'string', enum: ['contenders', 'spenders'], description: 'Default contenders.' },
@@ -23,6 +24,9 @@ export const PROSPECT_TOOLS: Tool[] = [
   { name: 'update_prospect_status', description: 'Records what happened with an unlocked prospect: its status (unlocked, contacted, replied, won, skip) and a note, e.g. who was emailed and when. Free. Mark a prospect contacted only after the message has actually gone.', inputSchema: { type: 'object', properties: {
     id: str('The prospect’s `id` from unlock_prospect_brief.'), status: { type: 'string', enum: STATUSES }, notes: str('Replaces the prospect’s notes. Up to 4,000 characters.'),
   }, required: ['id'] } },
+  { name: 'get_prospecting_pipeline', description: 'Every prospect this account has unlocked, across all its scans, with its status and what its brief link has seen: times opened, whether a recording was played, and the latest activity (visits, not people). Free. Use `filter` for a call sheet: "hot" is opened or watched with no reply yet; "watched" played a recording; "not_sent" is unlocked and not yet contacted; "contacted" and "replied" follow the status set on each prospect. Also returns the totals.', inputSchema: { type: 'object', properties: {
+    filter: { type: 'string', enum: [...PIPELINE_FILTERS], description: 'Default all.' },
+  } } },
 ];
 export const PROSPECT_WRITES = new Set(['unlock_prospect_brief', 'update_prospect_status']);
 export const isProspectTool = (name: string) => PROSPECT_TOOLS.some((t) => t.name === name);
@@ -56,6 +60,10 @@ export async function runProspectTool(u: User, name: string, a: Record<string, u
     const got = await unlock(u, s(a.scanId), s(a.prospect), { agent: true });
     const p = s(a.website) && !got.prospect.website ? await updateProspect(u, got.prospect.id, { website: s(a.website) }) : got.prospect;
     return { charged: got.charged, prospect: p, agentProspectBriefs: await agentProspectBudget(u.id), sending: 'Stakeout sends nothing. Draft from this, send to an address in `contact.emails` through the person’s own mail connector after they approve, then call update_prospect_status. With no email there, look one up by `rootDomain` with an email-finder connector if the person has one, or give them the contact page, Facebook page and phone.' };
+  }
+  if (name === 'get_prospecting_pipeline') {
+    const o = await prospectOverview(u), f = (PIPELINE_FILTERS as readonly string[]).includes(s(a.filter)) ? (s(a.filter) as PipelineFilter) : 'all';
+    return { filter: f, totals: o.totals, prospects: o.prospects.filter((p) => inPipeline(p, f)).slice(0, 100).map(({ scanId, updatedAt, hasEmail, ...p }) => ({ ...p, scan: scanId })), latest: o.recent.slice(0, 10).map((e) => ({ name: e.name, did: e.kind === 'play' ? 'played a recording' : e.kind === 'read' ? 'read the brief to the end' : 'opened the brief', at: e.at })), note: 'Opens and plays count visits to the brief’s link, not people.' };
   }
   if (name === 'update_prospect_status') {
     if (!s(a.id)) throw new InputError('Give the prospect’s id.');

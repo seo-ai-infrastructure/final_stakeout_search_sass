@@ -220,6 +220,18 @@ export function overviewTotals(ps: { status: string; opens: number; reads: numbe
   };
 }
 
+/** The dashboard's views of the pipeline, and which prospects each holds. "hot" is opened or watched with no reply yet. */
+export const PIPELINE_FILTERS = ['all', 'hot', 'watched', 'not_sent', 'contacted', 'replied'] as const;
+export type PipelineFilter = (typeof PIPELINE_FILTERS)[number];
+export function inPipeline(p: { status: string; opens: number; plays: number }, f: PipelineFilter): boolean {
+  if (f === 'hot') return (p.opens > 0 || p.plays > 0) && ['unlocked', 'contacted'].includes(p.status);
+  if (f === 'watched') return p.plays > 0;
+  if (f === 'not_sent') return p.status === 'unlocked';
+  if (f === 'contacted') return ['contacted', 'replied', 'won'].includes(p.status);
+  if (f === 'replied') return ['replied', 'won'].includes(p.status);
+  return true;
+}
+
 /** Whether a request looks like a person's browser rather than a mail scanner, a link preview or a script. */
 export const looksHuman = (ua: string | null) => Boolean(ua) && !/bot|crawl|spider|preview|slack|facebookexternalhit|whatsapp|telegram|discord|skype|curl|wget|python|node-fetch|axios|headless|phantom|scanner|proofpoint|mimecast|barracuda|safelinks|googleimageproxy|monitor|lighthouse|pingdom|uptime/i.test(ua!);
 

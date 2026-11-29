@@ -112,6 +112,7 @@ const PROSPECTING = { name: 'Prospecting', listing: false, tools: [
   ['list_scan_prospects', 'The businesses one of your scans saw that are worth pitching: those ranking 4 to 10, and those paying for ads while barely ranking. Free.'],
   ['unlock_prospect_brief', 'Unlocks one prospect for 1 Prospect Brief: its 90-day brief, a draft message, and the emails and contact pages found on its website.'],
   ['update_prospect_status', 'Marks a prospect contacted, replied, won or skipped, with notes.'],
+  ['get_prospecting_pipeline', 'Every unlocked prospect across your scans, with its status and whether its brief was opened or a recording played. Free.'],
 ] as [string, string][] };
 
 export default function McpPage({ pocket, prospecting = false }: { pocket: boolean; prospecting?: boolean }) {
