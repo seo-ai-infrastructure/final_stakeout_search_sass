@@ -7,7 +7,7 @@ type Scan = { id: string; keyword: string; targetBusiness: string; city: string 
 type Range = { low: number; high: number };
 type Site = { url: string; reachable: boolean; https: boolean; mobileViewport: boolean; tapToCall: boolean; email: string | null; adTags: boolean; note: string | null };
 type Prospect = {
-  id: string; key: string; name: string; status: string; notes: string; website: string | null; link: string | null; unlockedAt: string;
+  id: string; key: string; name: string; status: string; notes: string; website: string | null; link: string | null; unlockedAt: string; mapLink: string | null; fullBriefAt: string | null;
   row: Row; figures: { searches: number | null; cpc: number | null; via: string } | null; site: Site | null;
   assumptions: { callRate: number; closeRate: number; jobValue: number };
   projection: { searches: number; cpc: number | null; visitsNow: Range; visitsTop3: Range; extraVisits: Range; extraCalls: Range; extraJobs: Range; extraRevenue: Range; adCost: Range | null } | null;
@@ -193,7 +193,7 @@ export default function Prospects() {
                 <button type="button" className={btn} disabled={open.status === 'contacted'} onClick={() => patch({ status: 'contacted' })}>Mark as contacted</button>
               </div>
             </div>
-            <p className="mt-1 text-xs text-slate-400">Nothing is sent from here. {open.link && <>The link in it opens <a className="text-[#ff8a52] underline" href={open.link} target="_blank" rel="noopener">a page about this business alone</a>, which names no other business as anyone’s client.</>}</p>
+            <p className="mt-1 text-xs text-slate-400">Nothing is sent from here. {open.link && <>The link in it opens <a className="text-[#ff8a52] underline" href={open.link} target="_blank" rel="noopener">the full brief for this business</a>{open.fullBriefAt ? `, compiled ${day(open.fullBriefAt)}` : ', not compiled yet'}. Other businesses appear in it only as competitors.</>} <button type="button" className="text-[#ff8a52] underline disabled:opacity-40" disabled={busy === 'fig'} onClick={() => patch({ recheck: true }, 'fig')}>{busy === 'fig' ? 'Compiling…' : 'Compile it again'}</button></p>
             <div className="mt-3 max-w-[78ch] rounded-lg border border-slate-800 bg-slate-950 p-4">
               <p className="text-xs text-slate-500">Subject</p><p className="mb-3 font-semibold text-slate-100">{open.draft.subject}</p>
               <p className="whitespace-pre-line text-slate-200">{open.draft.body}</p>

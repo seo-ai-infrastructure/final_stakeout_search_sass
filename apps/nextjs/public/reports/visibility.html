@@ -381,8 +381,10 @@ const dayET = (iso) => DAY.format(new Date(iso));
 
 /* ---- Data: exactly what Stakeout stores for this business's scans ---- */
 const params = new URLSearchParams(location.search);
-{ const bl = document.getElementById('brieflink'); if (bl && !window.__REPORT_DATA__ && (params.get('scan') || params.get('share'))) { bl.href = '/reports/brief.html?' + (params.get('scan') ? 'scan=' + encodeURIComponent(params.get('scan')) : 'share=' + encodeURIComponent(params.get('share'))); bl.hidden = false; } }
+{ const bl = document.getElementById('brieflink'); if (bl && !window.__REPORT_DATA__ && (params.get('scan') || params.get('share') || params.get('prospect'))) { bl.href = '/reports/brief.html?' + (params.get('prospect') ? 'prospect=' + encodeURIComponent(params.get('prospect')) : params.get('scan') ? 'scan=' + encodeURIComponent(params.get('scan')) : 'share=' + encodeURIComponent(params.get('share'))); bl.hidden = false; } }
 const scanId = params.get('scan'), shareId = params.get('share');
+// A prospect's own report: the scan made over for a business it saw (see /admin/prospects).
+const prospectId = params.get('prospect');
 const status = (html) => {
   const el = $('#status');
   el.hidden = false;
@@ -391,10 +393,10 @@ const status = (html) => {
 let DATA = window.__REPORT_DATA__ || null;
 if (DATA) {
   // A saved copy: its data is inside the file.
-} else if (!scanId && !shareId) status('<b>No scan chosen.</b> Open this report from a scan, or from its share link.');
+} else if (!scanId && !shareId && !prospectId) status('<b>No scan chosen.</b> Open this report from a scan, or from its share link.');
 else {
   try {
-    const url = shareId ? '/api/share/' + encodeURIComponent(shareId) + '/visibility' : '/api/scans/' + encodeURIComponent(scanId) + '/visibility';
+    const url = prospectId ? '/api/prospects/view/' + encodeURIComponent(prospectId) : shareId ? '/api/share/' + encodeURIComponent(shareId) + '/visibility' : '/api/scans/' + encodeURIComponent(scanId) + '/visibility';
     const r = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
     if (r.status === 401) status('<b>Sign in</b> to see this report. <a href="/login?next=' + encodeURIComponent(location.pathname + location.search) + '">Sign in</a>');
     else if (!r.ok) status('<b>This report isn’t available.</b> The link may have been revoked, or the scan removed.');

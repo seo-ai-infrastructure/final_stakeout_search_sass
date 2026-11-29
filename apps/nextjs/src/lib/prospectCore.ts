@@ -176,7 +176,7 @@ export function draftMessage(o: { row: ProspectRow; keyword: string; place: stri
     const p = o.projection;
     lines.push('', `Ranking in the top three for this search would bring an estimated ${span(p.extraVisits)} more visits over 90 days${p.adCost ? `, visits that would cost roughly ${span(p.adCost, money)} to buy as ad clicks` : ''}. Those are estimates from Google’s own keyword figures, not a promise.`);
   }
-  if (o.link) lines.push('', `Here is the map of where you show up, spot by spot: ${o.link}`);
+  if (o.link) lines.push('', `I put the full brief together for you, with the map of every spot and what the top three is worth: ${o.link}`);
   const fixes = o.site && o.site.reachable ? [!o.site.tapToCall ? 'there is no tap-to-call link on a phone' : '', !o.site.https ? 'the site does not load securely (https)' : '', !o.site.mobileViewport ? 'the pages are not set up for a phone screen' : ''].filter(Boolean) : [];
   if (fixes.length) lines.push('', `One thing I noticed on your site: ${fixes.slice(0, 2).join(', and ')}.`);
   lines.push('', 'Worth a ten-minute call this week?', '[YOUR NAME]');

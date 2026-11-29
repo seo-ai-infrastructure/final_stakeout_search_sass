@@ -3,6 +3,9 @@ import { db } from '@stakeout/db';
 import { pinAi } from '@stakeout/core/aiFlags';
 import { oneBoxOf } from '@stakeout/core/localRank';
 import { report } from './reports';
+import { metrics } from '@stakeout/core/grid';
+import { noLocalResults } from '@stakeout/core/localRank';
+import { prospectKey } from './prospectCore';
 import { searchShare } from './reportSummary';
 import type { InsightPin } from './marketInsights';
 import { clientsFor } from './services';
@@ -395,4 +398,45 @@ export async function visibilityForShare(token: string, brand: { name: string; a
   const on = await shareGoogleOn(main.id);
   const data = await build(main, more, '/share/' + token, owner, brand, on);
   return on ? data : { ...data, google: null };
+}
+
+/**
+ * A scan's report made over for another business the scan saw: a prospect. Everything the report
+ * says about "the business" is worked out again for that one from what each point recorded (the
+ * businesses in order, the full local list, the AI answer's names), so its ranks, shares and scores
+ * are the prospect's own. The business the scan was run for stays in the lists as any other
+ * business there would: it is never the subject and never marked as anyone's client. No Google
+ * account figures (they are the scanned business's), and no other scans.
+ */
+export async function visibilityForProspect(o: { scanId: string; userId: string; name: string; website: string | null; link: string }, brand: { name: string; accent: string | null; logo: string | null } | null) {
+  const main = await report({ id: o.scanId, userId: o.userId });
+  const raw = await db.gridPin.findMany({ where: { scanId: o.scanId }, select: { id: true, topCompetitors: true, insights: true, proxyMeta: true } });
+  const byId = new Map(raw.map((r: { id: string; topCompetitors: unknown; insights: unknown; proxyMeta: unknown }) => [r.id, r]));
+  const key = prospectKey(o.name), is = (n: unknown) => prospectKey(String(n ?? '')) === key;
+  const pins = main.pins.map((p) => {
+    const r = byId.get(p.id) as { topCompetitors: unknown; insights: unknown; proxyMeta: unknown } | undefined;
+    const list = Array.isArray(r?.topCompetitors) ? (r!.topCompetitors as unknown[]) : [];
+    const at = list.findIndex(is), noLocal = noLocalResults(r?.proxyMeta);
+    const ins = (r?.insights && typeof r.insights === 'object' ? r.insights : null) as { finder?: { name: string; pos: number; ad?: boolean; distance?: unknown; miles?: number | null }[]; ai?: { named?: unknown[]; presence?: unknown } & Record<string, unknown> } | null;
+    const finder = Array.isArray(ins?.finder) ? ins!.finder! : [];
+    const youAt = finder.findIndex((l) => !l.ad && is(l.name));
+    const shown = p.insights as (Record<string, unknown> & { ai?: Record<string, unknown> }) | null;
+    // The role-aware read of the AI answer is about the scanned business: it is dropped, and the answer is read by the names in it.
+    const { presence: _drop, ...ai } = (shown?.ai ?? {}) as Record<string, unknown>;
+    void _drop;
+    return {
+      ...p,
+      rankFound: p.status === 'COMPLETED' && !noLocal && at >= 0 ? at + 1 : null,
+      matchedDumpIdx: null,
+      targetCitedInAi: p.hasAiOverview && Array.isArray(ins?.ai?.named) ? ins!.ai!.named!.some(is) : false,
+      insights: shown ? { ...shown, you: youAt >= 0 ? { pos: finder[youAt].pos, miles: finder[youAt].miles ?? null } : { pos: null, miles: null }, adsAboveYou: youAt >= 0 ? finder.slice(0, youAt).filter((l) => l.ad).length : null, ai } : null,
+      proxyMeta: p.proxyMeta ? { ...p.proxyMeta, aiPosition: null, aiLead: false } : null,
+    };
+  });
+  const done = pins.filter((p) => p.status === 'COMPLETED');
+  const totals = done.length ? metrics(done.map((p) => ({ rankFound: p.rankFound, hasAiOverview: p.hasAiOverview, targetCitedInAi: p.targetCitedInAi, noLocal: p.proxyMeta?.noLocal === true, aiUnknown: false }))) : null;
+  const site = (o.website ?? '').replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/.*$/, '').toLowerCase() || null;
+  const made = { ...main, targetBusiness: o.name, targetDomain: site, targetKgmid: null, pins, ...(totals ? { arp: totals.arp, atrp: totals.atrp, solv: totals.solv, aioCitationRate: totals.aioCitationRate } : {}) } as unknown as Report;
+  const data = await build(made, [], o.link, null, brand, false, null);
+  return { ...data, google: null };
 }

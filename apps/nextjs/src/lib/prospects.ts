@@ -2,7 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { db } from '@stakeout/db';
 import { InputError } from '@stakeout/core/grid';
 import { sameBusiness } from '@stakeout/core/businessSite';
-import { searchFigures } from '@/lib/brief';
+import { buildBrief, searchFigures } from '@/lib/brief';
+import { visibilityForProspect } from '@/lib/visibilityReport';
 import { appUrl } from '@/lib/mailer';
 import { getAuthenticatedUser } from '@/lib/auth';
 import { isAgent } from '@/lib/acting';
@@ -79,7 +80,20 @@ async function reserveAgentProspect(userId: string) {
 
 export const balanceOf = async (u: User) => (u.role === 'ADMIN' ? null : (await db.$queryRaw<{ remaining: number }[]>`SELECT remaining FROM prospect_balances WHERE user_id = ${u.id}`)[0]?.remaining ?? 0);
 
-const shown = (p: Stored) => ({ id: p.id, key: p.key, name: p.name, status: p.status, notes: p.notes, website: p.website, unlockedAt: p.created_at, link: p.share_token ? appUrl('/prospect/' + p.share_token) : null, ...(p.data as object) });
+/** Where a prospect's brief is read: the full brief, about that business alone. */
+const briefUrl = (token: string) => appUrl('/reports/brief.html?prospect=' + token);
+const shown = (p: Stored) => { const { fullBrief, ...data } = p.data as { fullBrief?: { at?: string } } & Record<string, unknown>; return { id: p.id, key: p.key, name: p.name, status: p.status, notes: p.notes, website: p.website, unlockedAt: p.created_at, link: p.share_token ? briefUrl(p.share_token) : null, mapLink: p.share_token ? appUrl('/prospect/' + p.share_token) : null, fullBriefAt: fullBrief?.at ?? null, ...data }; };
+
+/**
+ * The prospect's own visibility report and revenue brief, compiled once and kept with the prospect:
+ * the scan's report made over with the prospect as its subject, then the brief built from it with
+ * live local ad prices. Opening the link never pays for a lookup; compiling again is the owner's call.
+ */
+async function compileBrief(o: { scanId: string; userId: string; name: string; website: string | null; token: string }) {
+  const v = await visibilityForProspect({ scanId: o.scanId, userId: o.userId, name: o.name, website: o.website, link: '/reports/visibility.html?prospect=' + o.token }, null);
+  const brief = await buildBrief(v, { lookUp: true, assumptions: null, link: { report: '/reports/visibility.html?prospect=' + encodeURIComponent(o.token) } });
+  return { at: new Date().toISOString(), brief: JSON.parse(JSON.stringify(brief)) };
+}
 
 /** The scans an account can prospect from, newest first. */
 export const prospectScans = (u: User) => db.gridScan.findMany({ where: { userId: u.id, status: { in: ['COMPLETED', 'PARTIAL'] } }, orderBy: { createdAt: 'desc' }, take: 60, select: { id: true, keyword: true, targetBusiness: true, city: true, stateCode: true, totalPins: true, createdAt: true } });
@@ -150,7 +164,10 @@ export async function unlock(u: User, scanId: string, key: string, o: { agent?: 
   // The one lookup a Prospect Brief may make; a failure leaves the projection out rather than stopping the unlock.
   const figures = await figuresFor(scan);
   const token = randomBytes(18).toString('base64url'), id = 'pr_' + randomBytes(12).toString('hex');
-  const data = build(row, scan, done, figures, null, null, appUrl('/prospect/' + token));
+  const built = build(row, scan, done, figures, null, null, briefUrl(token));
+  // The full brief is compiled now, by the owner's unlock; if it cannot be, the prospect is still unlocked and it can be compiled again later.
+  const fullBrief = await compileBrief({ scanId: scan.id, userId: u.id, name: row.name, website: null, token }).catch((e) => { console.warn('[prospects] brief not compiled:', e instanceof Error ? e.message : e); return null; });
+  const data = { ...built, ...(fullBrief ? { fullBrief } : {}) };
   try {
     await db.$transaction(async (tx) => {
       // The record first: a second click meets the one-per-scan constraint here, before anything is taken.
@@ -176,7 +193,7 @@ export async function unlock(u: User, scanId: string, key: string, o: { agent?: 
 export async function updateProspect(u: User, id: string, b: { status?: unknown; notes?: unknown; website?: unknown; assumptions?: unknown; recheck?: unknown }) {
   const p = (await db.$queryRaw<Stored[]>`SELECT * FROM prospects WHERE id = ${id} AND user_id = ${u.id}`)[0];
   if (!p) throw new InputError('Unknown prospect.', 404);
-  let status = p.status, notes = p.notes, website = p.website, data = p.data as ReturnType<typeof build>;
+  let status = p.status, notes = p.notes, website = p.website, data = p.data as ReturnType<typeof build> & { fullBrief?: unknown };
   if (typeof b.status === 'string') { if (!STATUSES.includes(b.status)) throw new InputError('Unknown status.'); status = b.status; }
   if (typeof b.notes === 'string') notes = b.notes.slice(0, 4000);
   const site = typeof b.website === 'string' && b.website.trim() ? await checkSite(b.website) : b.recheck === true && website ? await checkSite(website) : undefined;
@@ -184,7 +201,13 @@ export async function updateProspect(u: User, id: string, b: { status?: unknown;
   if (site !== undefined || b.assumptions !== undefined || b.recheck === true || (typeof b.website === 'string' && !b.website.trim())) {
     const scan = await scanOf(u, p.scan_id);
     // Figures that could not be had when it was unlocked are asked for again (the same single, kept lookup).
-    data = build(data.row, scan, data.totalPoints, data.figures ?? (await figuresFor(scan)), typeof b.website === 'string' && !b.website.trim() ? null : site ?? data.site, b.assumptions ?? data.assumptions, p.share_token ? appUrl('/prospect/' + p.share_token) : null);
+    const kept = data.fullBrief;
+    data = { ...build(data.row, scan, data.totalPoints, data.figures ?? (await figuresFor(scan)), typeof b.website === 'string' && !b.website.trim() ? null : site ?? data.site, b.assumptions ?? data.assumptions, p.share_token ? briefUrl(p.share_token) : null), ...(kept ? { fullBrief: kept } : {}) };
+    // Compiled again when asked, when there is none yet, or when the website (which decides whose site an AI answer cited) changed.
+    if (p.share_token && (b.recheck === true || !kept || website !== p.website)) {
+      const again = await compileBrief({ scanId: p.scan_id, userId: u.id, name: p.name, website, token: p.share_token }).catch((e) => { console.warn('[prospects] brief not compiled:', e instanceof Error ? e.message : e); return null; });
+      if (again) data = { ...data, fullBrief: again };
+    }
   }
   await db.$executeRaw`UPDATE prospects SET status = ${status}, notes = ${notes}, website = ${website}, data = ${JSON.stringify(data)}::jsonb, updated_at = now() WHERE id = ${id} AND user_id = ${u.id}`;
   return shown({ ...p, status, notes, website, data: data as unknown as Record<string, unknown> });
@@ -214,3 +237,16 @@ export async function prospectView(token: string) {
   const at = (list: unknown) => { const i = (Array.isArray(list) ? (list as string[]) : []).findIndex((n) => prospectKey(String(n)) === p.key); return i < 0 ? null : i + 1; };
   return { name: p.name, userId: p.user_id, website: p.website, data: p.data as ReturnType<typeof build>, scan, pins: pins.map((x: { rowIdx: number; colIdx: number; lat: number; lng: number; status: string; topCompetitors: unknown }) => ({ rowIdx: x.rowIdx, colIdx: x.colIdx, lat: x.lat, lng: x.lng, status: x.status, rankFound: at(x.topCompetitors), targetCitedInAi: null, hasAiOverview: null })) };
 }
+
+/** What the prospect's public pages read: the report made over for it, and its compiled brief. Never a paid lookup. */
+export async function prospectReport(token: string, brand: { name: string; accent: string | null; logo: string | null } | null, want: 'visibility' | 'brief') {
+  if (!/^[A-Za-z0-9_-]{16,40}$/.test(token)) throw new InputError('Report unavailable.', 404);
+  const p = (await db.$queryRaw<Stored[]>`SELECT * FROM prospects WHERE share_token = ${token}`)[0];
+  if (!p) throw new InputError('Report unavailable.', 404);
+  const kept = (p.data as { fullBrief?: { brief?: Record<string, unknown> } }).fullBrief?.brief;
+  if (want === 'brief' && kept) return { ...kept, brand, canEdit: false };
+  const v = await visibilityForProspect({ scanId: p.scan_id, userId: p.user_id, name: p.name, website: p.website, link: '/reports/visibility.html?prospect=' + token }, brand);
+  if (want === 'visibility') return v;
+  return { ...(await buildBrief(v, { lookUp: false, assumptions: null, link: { report: '/reports/visibility.html?prospect=' + encodeURIComponent(token) } })), canEdit: false };
+}
+export const prospectOwner = async (token: string) => (/^[A-Za-z0-9_-]{16,40}$/.test(token) ? (await db.$queryRaw<{ user_id: string }[]>`SELECT user_id FROM prospects WHERE share_token = ${token}`)[0]?.user_id ?? null : null);

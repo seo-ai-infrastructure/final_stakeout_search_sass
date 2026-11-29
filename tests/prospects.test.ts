@@ -77,7 +77,7 @@ test('the draft switches wording for the three cases and never names another bus
   assert.equal(spender.variant, 'spender');
   assert.match(spender.body, /did not come up in the local results at any of them/);
   assert.match(spender.subject, /^Frank Gay Services: paying for/);
-  assert.doesNotMatch(spender.body, /estimated|map of where/);
+  assert.doesNotMatch(spender.body, /estimated|full brief/);
   for (const d of [organic, ads, spender]) assert.doesNotMatch(d.subject + d.body, /Stuart/);
   const site = draftMessage({ ...base, row: row({}), projection: null, site: readSite('https://t.com', 'https://t.com', 200, '<meta name="viewport" content="x">') });
   assert.match(site.body, /no tap-to-call link on a phone/);
