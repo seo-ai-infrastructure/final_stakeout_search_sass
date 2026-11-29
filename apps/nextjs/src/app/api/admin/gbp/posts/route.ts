@@ -154,7 +154,8 @@ export async function POST(req: Request) {
     if (own.length && b.queue !== undefined) throw new InputError('A queued post goes out with one text. For different wording on each network, use create_post with a time.');
     const shared: ListingOutlets = Object.fromEntries(Object.entries(send).filter(([o]) => !own.includes(o as (typeof own)[number])));
     const main = google || Object.keys(shared).length > 0;
-    const problem = main ? draftProblem(draft, google, shared) : null;
+    // With nowhere to go at all, the usual check says so; a post that only goes out in its own wording skips the shared one.
+    const problem = main || !own.length ? draftProblem(draft, google, shared) : null;
     if (problem) throw new InputError(problem);
     const apart = own.map((o) => ({ outlet: o, draft: { ...draft, format: 'standard' as const, body: (worded[o] as string).trim() }, to: { [o]: send[o] } as ListingOutlets }));
     for (const x of apart) {
