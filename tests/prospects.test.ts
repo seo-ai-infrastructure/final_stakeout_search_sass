@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, projection, prospectCase, prospectKey, prospectRows, readSite, type ProspectPoint } from '../apps/nextjs/src/lib/prospectCore';
+import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, marketSeeds, projection, prospectCase, prospectKey, prospectRows, readSite, type ProspectPoint } from '../apps/nextjs/src/lib/prospectCore';
 
 const pt = (businesses: string[], ads: [string, string][] = [], finder: [string, number, number][] = []): ProspectPoint => ({ status: 'COMPLETED', businesses, ads: ads.map(([name, where]) => ({ name, where })), finder: finder.map(([name, rating, reviews]) => ({ name, rating, reviews })) });
 
@@ -93,6 +93,9 @@ test('the market group takes the most searched and the most expensive, a family 
   assert.deepEqual(g.map((k) => [k.keyword, k.why]), [['emergency plumber near me', 'scanned'], ['plumber near me', 'most searched'], ['plumber lakeland', 'most searched'], ['slab leak repair', 'highest cost'], ['sewer line replacement', 'highest cost']]);
   assert.equal(g.some((k) => k.keyword === 'plumbers near me'), false, 'the same figures twice are one family');
   assert.equal(g.some((k) => k.keyword === 'rare thing'), false, 'too few searches to count');
+  assert.deepEqual(marketSeeds('Emergency plumber near me'), ['emergency plumber near me', 'plumber']);
+  assert.deepEqual(marketSeeds('best roofing contractor in lakeland fl'), ['best roofing contractor in lakeland fl', 'roofing contractor']);
+  assert.deepEqual(marketSeeds('dentist'), ['dentist']);
   const p = groupProjection({ keywords: g, averagePosition: 6.4 })!;
   assert.equal(p.searches, (260 + 5400 + 1300 + 90 + 70) * 3);
   const alone = projection({ monthlySearches: 260, cpc: null, averagePosition: 6.4 })!;

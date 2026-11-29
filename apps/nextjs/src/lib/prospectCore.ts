@@ -139,6 +139,17 @@ export function projection(o: { monthlySearches: number | null; cpc: number | nu
 
 /* ───────────── The market's searches: the most searched and the most expensive, as one group ───────────── */
 
+/**
+ * What to ask Google's related searches about: the scanned search, and the trade inside it with the
+ * urgency, quality and place words taken off ("emergency plumber near me" gives "plumber"), so the
+ * group covers the whole market and not only one corner of it.
+ */
+export function marketSeeds(keyword: string): string[] {
+  const k = keyword.toLowerCase().replace(/\s+/g, ' ').trim();
+  const head = k.replace(/\b(near me|in my area|nearby|around me|close to me|open now)\b/g, ' ').replace(/\b(emergency|24 ?\/? ?7|24 ?(hour|hr)s?|same day|after hours|best|top|cheap|affordable|local|licensed|professional|residential|commercial)\b/g, ' ').replace(/\s+(in|near)\s+[a-z .]+$/, ' ').replace(/\s+/g, ' ').trim();
+  return [...new Set([k, head].filter((x) => x.length >= 3))];
+}
+
 export type MarketKeyword = { keyword: string; searches: number; cpc: number | null; why: 'scanned' | 'most searched' | 'highest cost' };
 /**
  * The searches a prospect's 90-day range is built on: the scanned search, then the most searched
@@ -155,7 +166,9 @@ export function marketGroup(scanned: { keyword: string; searches: number | null;
     out.push({ keyword: k.keyword, searches: k.searches, cpc: k.cpc && k.cpc > 0 ? k.cpc : null, why });
   };
   if (scanned) add(scanned, 'scanned');
-  const usable = ideas.filter((k) => k.searches && k.searches >= 10);
+  // A search with a handful of lookups a month adds nothing but noise: keep those with real volume, unless that leaves too few.
+  const top = Math.max(0, ...ideas.map((k) => k.searches ?? 0)), floor = Math.max(30, Math.round(top * 0.01));
+  const real = ideas.filter((k) => (k.searches ?? 0) >= floor), usable = real.length >= 3 ? real : ideas.filter((k) => (k.searches ?? 0) >= 10);
   for (const k of [...usable].sort((a, b) => (b.searches ?? 0) - (a.searches ?? 0)).slice(0, each * 3)) if (out.filter((o) => o.why === 'most searched').length < each) add(k, 'most searched');
   for (const k of [...usable].filter((k) => k.cpc).sort((a, b) => (b.cpc ?? 0) - (a.cpc ?? 0)).slice(0, each * 3)) if (out.filter((o) => o.why === 'highest cost').length < each) add(k, 'highest cost');
   return out;

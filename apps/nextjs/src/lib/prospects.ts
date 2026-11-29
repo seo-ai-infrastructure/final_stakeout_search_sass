@@ -9,7 +9,7 @@ import { redis } from '@stakeout/core/redis';
 import { appUrl } from '@/lib/mailer';
 import { getAuthenticatedUser } from '@/lib/auth';
 import { isAgent } from '@/lib/acting';
-import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, projection, prospectKey, prospectRows, readSite, type MarketKeyword, type ProspectPoint, type ProspectRow, type SiteCheck } from '@/lib/prospectCore';
+import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, marketSeeds, projection, prospectKey, prospectRows, readSite, type MarketKeyword, type ProspectPoint, type ProspectRow, type SiteCheck } from '@/lib/prospectCore';
 
 /**
  * Prospecting from an account's own scans. Every read and write here is for one account and names
@@ -104,10 +104,10 @@ async function scoreFor(o: { scanId: string; userId: string; name: string; websi
 async function marketFor(scan: { id: string; keyword: string }, figures: { searches: number | null; cpc: number | null; code?: number } | null): Promise<MarketKeyword[]> {
   const scanned = figures ? { keyword: scan.keyword.toLowerCase(), searches: figures.searches, cpc: figures.cpc } : null;
   if (!figures?.code) return marketGroup(scanned, []);
-  const key = 'stakeout:prospect:market:v1:' + scan.id;
+  const key = 'stakeout:prospect:market:v2:' + scan.id;
   const kept = await redis().get(key).catch(() => null);
   if (kept) return JSON.parse(kept) as MarketKeyword[];
-  const ideas = await keywordIdeas([scan.keyword.toLowerCase()], { location_code: figures.code }, 'en', 200).catch((e) => { console.warn('[prospects] related searches not had:', e instanceof Error ? e.message : e); return null; });
+  const ideas = await keywordIdeas(marketSeeds(scan.keyword), { location_code: figures.code }, 'en', 200).catch((e) => { console.warn('[prospects] related searches not had:', e instanceof Error ? e.message : e); return null; });
   const group = marketGroup(scanned, (ideas?.results ?? []).map((k) => ({ keyword: k.keyword, searches: k.searches, cpc: k.cpc })));
   if (ideas) await redis().set(key, JSON.stringify(group), 'EX', 45 * 86400).catch(() => null);
   return group;
