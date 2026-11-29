@@ -40,7 +40,7 @@ async function lookUp(name: string, lat: number, lng: number): Promise<Record<st
 export async function listingContact(name: string, lat: number, lng: number): Promise<{ title: string; website: string | null; phone: string | null } | null> {
   if (!rivalsConfigured()) return null;
   const it = await lookUp(name, lat, lng);
-  console.info(`[dataforseo] my_business_info/live · listing for a prospect · ${it ? 'found' : 'not found'}`);
+  console.info(`[dataforseo] my_business_info/live · listing for a prospect · "${name.slice(0, 60)}" · ${it ? 'found "' + String(it.title ?? '').slice(0, 60) + '"' : 'not found'}`);
   if (!it) return null;
   const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
   return { title: str(it.title) ?? '', website: str(it.url) ?? (str(it.domain) ? 'https://' + str(it.domain) : null), phone: str(it.phone) };

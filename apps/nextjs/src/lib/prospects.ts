@@ -166,9 +166,13 @@ export async function checkSite(raw: string): Promise<SiteCheck> {
  * A prospect's website, when nobody has typed one: from its Google listing, found by name near the
  * scan's centre, and taken only when the listing's name is the prospect's. Then the site is read.
  */
-async function findSite(name: string, scan: { centerLat: number; centerLng: number }): Promise<{ website: string; site: SiteCheck; phone: string | null } | null> {
-  const l = await listingContact(name, scan.centerLat, scan.centerLng).catch((e) => { console.warn('[prospects] listing not had:', e instanceof Error ? e.message : e); return null; });
-  if (!l?.website || !sameBusiness(name, l.title)) return null;
+async function findSite(name: string, scan: { centerLat: number; centerLng: number; city?: string | null; stateCode?: string | null }): Promise<{ website: string; site: SiteCheck; phone: string | null } | null> {
+  const ask = (q: string) => listingContact(q, scan.centerLat, scan.centerLng).catch((e) => { console.warn('[prospects] listing not had:', e instanceof Error ? e.message : e); return null; });
+  const right = (x: Awaited<ReturnType<typeof ask>>) => (x?.website && sameBusiness(name, x.title) ? x : null);
+  // By its name alone, then with the town: Google answers a bare name with nothing when it reads it as a kind of business.
+  const town = [scan.city, scan.stateCode].filter(Boolean).join(' ');
+  const l = right(await ask(name)) ?? (town ? right(await ask(name + ' ' + town)) : null);
+  if (!l?.website) return null;
   const site = await checkSite(l.website).catch(() => null);
   if (!site) return null;
   return { website: site.url, site: { ...site, phone: site.phone ?? l.phone, foundBy: 'listing' }, phone: l.phone };
