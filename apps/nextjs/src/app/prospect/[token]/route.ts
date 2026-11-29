@@ -26,6 +26,8 @@ const CSS = `<style>
 .facts li::before{content:"";position:absolute;left:4px;top:17px;width:7px;height:7px;border-radius:50%;background:var(--accent)}
 .kw{width:100%;border-collapse:collapse;margin-top:10px;text-align:left}.kw th{font-size:12.5px;font-weight:600;color:var(--muted);padding:8px 10px 8px 0;border-bottom:1px solid var(--line)}.kw td{padding:10px 10px 10px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}.kw td:first-child{font-weight:600}
 .why{display:inline-block;font-size:12px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:1px 9px;white-space:nowrap}
+.vids{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-top:14px}.vid{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card,transparent)}.vid video{display:block;width:100%;max-height:520px;background:#000}.vid figcaption{padding:12px 14px}.vid figcaption b{display:block;font-size:15px}.vid figcaption span{display:block;margin-top:3px;font-size:13px;color:var(--muted)}.vid a{display:inline-block;margin-top:8px;font-size:13px}
+.px{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 .assume{display:flex;flex-wrap:wrap;gap:8px 22px;margin:12px 0 0;padding:12px 14px;background:var(--tile);border:1px solid var(--line);border-radius:10px;font-size:13.5px;color:var(--muted)}.assume b{color:var(--ink)}
 @media print{.mapbox{break-inside:avoid}.sec{break-inside:avoid}}
 </style>`;
@@ -96,7 +98,16 @@ ${p.adCost ? row('Cost to buy those visits as ad clicks', span(p.adCost, '$'), b
   const after = `${projection}<section class="sec"><h2>What the searches showed</h2><ul class="facts">${facts.map((x) => `<li>${x}</li>`).join('')}</ul></section>
 <section class="sec"><h2>How this was measured</h2><p class="muted">Each pin on the map is one search for “${esc(v.scan.keyword)}” made on a real Android phone at that spot${v.scan.completedAt ? ' on ' + v.scan.completedAt.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' }) : ''}. The number on a pin is where ${esc(v.name)} came up in the local results there; NF means it did not. Rankings change from day to day and from spot to spot, so this is one day’s picture.</p></section>`;
 
+  const token = (await c.params).token, base = '/prospect/' + encodeURIComponent(token);
+  const vids = v.recordings.length ? `<section class="sec"><h2>Watch the searches</h2><p class="muted">Screen recordings from the phone, exactly as each search ran. Nothing is edited.</p><div class="vids">${v.recordings.map((x) => {
+    const where = x.city ? ' in ' + esc(x.city) : '';
+    const head = x.kind === 'best' ? `Strongest spot: #${x.rank}${where}` : x.rank === null ? `Weakest spot: not in the results${where}` : `Weakest spot: #${x.rank}${where}`;
+    const src = `${base}/video/${encodeURIComponent(x.pinId)}`;
+    return `<figure class="vid"><video controls preload="none" playsinline src="${src}"></video><figcaption><b>${head}</b><span>Search: “${esc(v.scan.keyword)}”</span><a href="${src}" target="_blank" rel="noopener">Open the recording in a new tab</a></figcaption></figure>`;
+  }).join('')}</div></section>` : '';
+  // One-pixel images: the first says the brief was opened; the last loads only when the page is scrolled to its end.
+  const seenTop = `<img class="px" alt="" width="1" height="1" src="${base}/seen?k=open">`, seenEnd = `<img class="px" alt="" width="1" height="1" loading="lazy" src="${base}/seen?k=read">`;
   const hero = `<div class="hero">${typeof score === 'number' ? `<div><b>${score.toFixed(1)} <span style="font-size:15px;font-weight:500">of 100</span></b><span>Local search visibility score today</span></div>` : ''}<div><b>${r.averagePosition === null ? 'Not found' : r.averagePosition.toFixed(1)}</b><span>Average position where it came up</span></div><div><b>${r.inTop3} of ${done}</b><span>Points in the top three</span></div><div><b>${paying ? `${r.lsaPoints} and ${r.adPoints}` : 'None seen'}</b><span>${paying ? 'Points with a Local Services Ad, and with a Google Ad' : 'Ads on this search'}</span></div></div>`;
   const title = `${v.name}: 90-day prospecting brief for “${v.scan.keyword}”${place ? ', ' + place : ''}`;
-  return embedPage(200, embedReport(s, v.pins, brand, null, layout, { stats: [], rankOnly: true, foot: 'Each pin is one real-phone search at that spot.', lead: lead, after: hero + after }), dark, title, layout?.map);
+  return embedPage(200, embedReport(s, v.pins, brand, null, layout, { stats: [], rankOnly: true, foot: 'Each pin is one real-phone search at that spot.', lead: lead + seenTop, after: hero + vids + after + seenEnd }), dark, title, layout?.map, v.recordings.length > 0);
 }

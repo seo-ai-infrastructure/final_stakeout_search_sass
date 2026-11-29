@@ -12,7 +12,7 @@ import { redis } from '@stakeout/core/redis';
 import { appUrl } from '@/lib/mailer';
 import { getAuthenticatedUser } from '@/lib/auth';
 import { isAgent } from '@/lib/acting';
-import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, marketSeeds, projection, prospectKey, prospectRows, contactPaths, readSite, type MarketKeyword, type ProspectPoint, type ProspectRow, type SiteCheck } from '@/lib/prospectCore';
+import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, marketSeeds, projection, prospectKey, prospectRows, contactPaths, looksHuman, pickRecordings, readSite, type MarketKeyword, type ProspectPoint, type ProspectRow, type SiteCheck } from '@/lib/prospectCore';
 
 /**
  * Prospecting from an account's own scans. Every read and write here is for one account and names
@@ -91,11 +91,48 @@ export const balanceOf = async (u: User) => (u.role === 'ADMIN' ? null : (await 
 
 /** Where a prospect's brief is read: the full brief, about that business alone. */
 const briefUrl = (token: string) => appUrl('/prospect/' + token);
+/* ───────────── Whether the brief was opened, read and its recordings played ───────────── */
+
+export type Activity = { opens: number; firstOpened: string | null; lastOpened: string | null; reads: number; plays: number; lastPlayed: string | null };
+/** What a prospect's brief link has seen. Counts visits, not people: a link forwarded on looks the same. */
+export async function activityOf(prospectId: string): Promise<Activity> {
+  const rows = await db.$queryRaw<{ kind: string; n: bigint; first: Date | null; last: Date | null }[]>`SELECT kind, count(*) AS n, min(at) AS first, max(at) AS last FROM prospect_events WHERE prospect_id = ${prospectId} GROUP BY kind`.catch(() => []);
+  const of = (k: string) => rows.find((r) => r.kind === k);
+  return { opens: Number(of('open')?.n ?? 0), firstOpened: of('open')?.first?.toISOString() ?? null, lastOpened: of('open')?.last?.toISOString() ?? null, reads: Number(of('read')?.n ?? 0), plays: Number(of('play')?.n ?? 0), lastPlayed: of('play')?.last?.toISOString() ?? null };
+}
+/**
+ * Notes one visit to a prospect's brief: opened, scrolled through ("read"), or a recording played.
+ * Not counted: a scanner or link preview, the account that owns the prospect, and a repeat of the
+ * same thing within 30 minutes (so a count is of visits). Keeps the time and phone or desktop; no
+ * address, no cookie. Never throws.
+ */
+export async function noteVisit(v: { id: string; userId: string }, kind: 'open' | 'read' | 'play', req: Request, pinId: string | null = null) {
+  try {
+    const ua = req.headers.get('user-agent');
+    if (!looksHuman(ua)) return;
+    const me = await getAuthenticatedUser().catch(() => null);
+    if (me && (me.id === v.userId || me.role === 'ADMIN')) return;
+    const device = /Mobi|Android|iPhone|iPad/i.test(ua ?? '') ? 'phone' : 'desktop';
+    await db.$executeRaw`INSERT INTO prospect_events (prospect_id, kind, pin_id, device) SELECT ${v.id}, ${kind}, ${pinId}, ${device} WHERE NOT EXISTS (SELECT 1 FROM prospect_events WHERE prospect_id = ${v.id} AND kind = ${kind} AND pin_id IS NOT DISTINCT FROM ${pinId} AND at > now() - interval '30 minutes')`;
+  } catch (e) { console.warn('[prospects] visit not noted:', e instanceof Error ? e.message : e); }
+}
+const shown = async (p: Stored) => ({ ...shownBase(p), activity: await activityOf(p.id) });
+
+/** The stored recording behind one of a prospect's chosen points (its key in storage), or null: only the points picked for that brief can be played with its link. */
+export async function recordingKey(token: string, pinId: string): Promise<{ view: NonNullable<Awaited<ReturnType<typeof prospectView>>>; key: string } | null> {
+  const view = await prospectView(token);
+  if (!view || !view.recordings.some((r) => r.pinId === pinId)) return null;
+  const pin = await db.gridPin.findFirst({ where: { id: pinId, scanId: view.scan.id }, select: { videoUrl: true, scanId: true } });
+  if (!pin?.videoUrl) return null;
+  const key = pin.videoUrl.startsWith('https://') ? decodeURIComponent(new URL(pin.videoUrl).pathname.slice(1)) : pin.videoUrl;
+  return key.startsWith('scans/' + pin.scanId + '/') ? { view, key } : null;
+}
+
 /** The site's bare domain ("trueplumbers.com"), for an email finder to search by. */
 const rootOf = (website: string | null) => { try { return website ? new URL(website).hostname.toLowerCase().replace(/^www\./, '') : null; } catch { return null; } };
 /** Every way found to reach the business, in one place. */
 const contactOf = (site: SiteCheck | null | undefined) => (site ? { emails: site.emails ?? (site.email ? [site.email] : []), contactPage: site.contactForm ?? null, facebook: site.facebook ?? null, instagram: site.instagram ?? null, phone: site.phone ?? null } : null);
-const shown = (p: Stored) => { const { fullBrief: _old, ...data } = p.data as { fullBrief?: unknown } & Record<string, unknown>; void _old; return { id: p.id, key: p.key, name: p.name, status: p.status, notes: p.notes, website: p.website, unlockedAt: p.created_at, link: p.share_token ? briefUrl(p.share_token) : null, rootDomain: rootOf(p.website), contact: contactOf(data.site as SiteCheck | null | undefined), ...data }; };
+const shownBase = (p: Stored) => { const { fullBrief: _old, ...data } = p.data as { fullBrief?: unknown } & Record<string, unknown>; void _old; return { id: p.id, key: p.key, name: p.name, status: p.status, notes: p.notes, website: p.website, unlockedAt: p.created_at, link: p.share_token ? briefUrl(p.share_token) : null, rootDomain: rootOf(p.website), contact: contactOf(data.site as SiteCheck | null | undefined), ...data }; };
 
 /**
  * The prospect's own visibility score: the scan's report made over with the prospect as its subject,
@@ -206,7 +243,7 @@ function build(row: ProspectRow, scan: Awaited<ReturnType<typeof scanOf>>, done:
 export async function unlock(u: User, scanId: string, key: string, o: { agent?: boolean } = {}) {
   const scan = await scanOf(u, scanId);
   const had = (await db.$queryRaw<Stored[]>`SELECT * FROM prospects WHERE user_id = ${u.id} AND scan_id = ${scan.id} AND key = ${key}`)[0];
-  if (had) return { prospect: shown(had), charged: false };
+  if (had) return { prospect: await shown(had), charged: false };
   if ((await prospectLists(u, scanId)).client) throw new InputError('This scan is marked as your client’s, so its competitors are hidden from prospecting.', 409);
   const { rows, done } = await rowsOf(scan.id, scan.targetBusiness);
   const row = rows.find((r) => r.key === key && r.list);
@@ -236,11 +273,11 @@ export async function unlock(u: User, scanId: string, key: string, o: { agent?: 
     if (e instanceof InputError) throw e;
     // Someone got there first (a double click): what they made is returned, and nothing more is taken.
     const now = (await db.$queryRaw<Stored[]>`SELECT * FROM prospects WHERE user_id = ${u.id} AND scan_id = ${scan.id} AND key = ${key}`)[0];
-    if (now) return { prospect: shown(now), charged: false };
+    if (now) return { prospect: await shown(now), charged: false };
     throw e;
   }
   const made = (await db.$queryRaw<Stored[]>`SELECT * FROM prospects WHERE id = ${id}`)[0];
-  return { prospect: shown(made), charged: u.role !== 'ADMIN' };
+  return { prospect: await shown(made), charged: u.role !== 'ADMIN' };
 }
 
 /** Changes to an unlocked prospect: its status, notes, website (checked when given), or the projection's assumptions. All free. */
@@ -262,13 +299,13 @@ export async function updateProspect(u: User, id: string, b: { status?: unknown;
     data = { ...build(data.row, scan, data.totalPoints, figures, typeof b.website === 'string' && !b.website.trim() ? null : site ?? data.site, b.assumptions ?? data.assumptions, p.share_token ? briefUrl(p.share_token) : null, market), ...(score ?? data.visibility ? { visibility: score ?? data.visibility } : {}) };
   }
   await db.$executeRaw`UPDATE prospects SET status = ${status}, notes = ${notes}, website = ${website}, data = ${JSON.stringify(data)}::jsonb, updated_at = now() WHERE id = ${id} AND user_id = ${u.id}`;
-  return shown({ ...p, status, notes, website, data: data as unknown as Record<string, unknown> });
+  return await shown({ ...p, status, notes, website, data: data as unknown as Record<string, unknown> });
 }
 
 export async function getProspect(u: User, id: string) {
   const p = (await db.$queryRaw<Stored[]>`SELECT * FROM prospects WHERE id = ${id} AND user_id = ${u.id}`)[0];
   if (!p) throw new InputError('Unknown prospect.', 404);
-  return shown(p);
+  return await shown(p);
 }
 
 /** An account's own settings: a chain tag on a business name, or the client switch on a scan. */
@@ -285,8 +322,9 @@ export async function prospectView(token: string) {
   if (!p) return null;
   const scan = await db.gridScan.findFirst({ where: { id: p.scan_id, userId: p.user_id }, select: { id: true, keyword: true, city: true, stateCode: true, gridSize: true, completedAt: true, centerLat: true, centerLng: true, spacingKm: true } });
   if (!scan) return null;
-  const pins = await db.gridPin.findMany({ where: { scanId: scan.id }, orderBy: [{ rowIdx: 'asc' }, { colIdx: 'asc' }], select: { rowIdx: true, colIdx: true, lat: true, lng: true, status: true, topCompetitors: true } });
+  const pins = await db.gridPin.findMany({ where: { scanId: scan.id }, orderBy: [{ rowIdx: 'asc' }, { colIdx: 'asc' }], select: { id: true, city: true, videoUrl: true, rowIdx: true, colIdx: true, lat: true, lng: true, status: true, topCompetitors: true } });
   const at = (list: unknown) => { const i = (Array.isArray(list) ? (list as string[]) : []).findIndex((n) => prospectKey(String(n)) === p.key); return i < 0 ? null : i + 1; };
-  return { name: p.name, userId: p.user_id, website: p.website, data: p.data as ReturnType<typeof build>, scan, pins: pins.map((x: { rowIdx: number; colIdx: number; lat: number; lng: number; status: string; topCompetitors: unknown }) => ({ rowIdx: x.rowIdx, colIdx: x.colIdx, lat: x.lat, lng: x.lng, status: x.status, rankFound: at(x.topCompetitors), targetCitedInAi: null, hasAiOverview: null })) };
+  const recordings = pickRecordings(pins.map((x: { id: string; city: string | null; videoUrl: string | null; status: string; topCompetitors: unknown }) => ({ id: x.id, rank: at(x.topCompetitors), done: x.status === 'COMPLETED', recorded: Boolean(x.videoUrl), city: x.city })));
+  return { id: p.id, name: p.name, userId: p.user_id, website: p.website, recordings, data: p.data as ReturnType<typeof build>, scan, pins: pins.map((x: { rowIdx: number; colIdx: number; lat: number; lng: number; status: string; topCompetitors: unknown }) => ({ rowIdx: x.rowIdx, colIdx: x.colIdx, lat: x.lat, lng: x.lng, status: x.status, rankFound: at(x.topCompetitors), targetCitedInAi: null, hasAiOverview: null })) };
 }
 

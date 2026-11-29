@@ -7,7 +7,7 @@ type Scan = { id: string; keyword: string; targetBusiness: string; city: string 
 type Range = { low: number; high: number };
 type Site = { url: string; reachable: boolean; https: boolean; mobileViewport: boolean; tapToCall: boolean; email: string | null; adTags: boolean; note: string | null; emails?: string[]; facebook?: string | null; instagram?: string | null; contactForm?: string | null; phone?: string | null; pagesRead?: number; foundBy?: string };
 type Prospect = {
-  id: string; key: string; name: string; status: string; notes: string; website: string | null; link: string | null; unlockedAt: string; market?: { keyword: string; searches: number; cpc: number | null; why: string }[]; visibility?: { score: number } | null;
+  id: string; key: string; name: string; status: string; notes: string; website: string | null; link: string | null; unlockedAt: string; activity?: { opens: number; firstOpened: string | null; lastOpened: string | null; reads: number; plays: number; lastPlayed: string | null }; market?: { keyword: string; searches: number; cpc: number | null; why: string }[]; visibility?: { score: number } | null;
   row: Row; figures: { searches: number | null; cpc: number | null; via: string } | null; site: Site | null;
   assumptions: { callRate: number; closeRate: number; jobValue: number };
   projection: { searches: number; cpc: number | null; visitsNow: Range; visitsTop3: Range; extraVisits: Range; extraCalls: Range; extraJobs: Range; extraRevenue: Range; adCost: Range | null } | null;
@@ -227,6 +227,11 @@ export default function Prospects({ live = false }: { live?: boolean }) {
               </div>
             </div>
             <p className="mt-1 text-xs text-slate-400">Nothing is sent from here. {open.link && <>The link in it opens <a className="text-[#ff8a52] underline" href={open.link} target="_blank" rel="noopener">this prospect’s 90-day brief</a>. Other businesses appear in it only as competitors.</>} <button type="button" className="text-[#ff8a52] underline disabled:opacity-40" disabled={busy === 'fig'} onClick={() => patch({ recheck: true }, 'fig')}>{busy === 'fig' ? 'Rebuilding…' : 'Rebuild the brief'}</button></p>
+            {open.activity && (() => { const a = open.activity!, when = (d: string | null) => (d ? new Date(d).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''); return (
+              <p className="mt-2 rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-slate-300">
+                {a.opens === 0 ? 'Their brief has not been opened yet.' : <>Brief opened <b className="text-slate-100">{a.opens} time{a.opens === 1 ? '' : 's'}</b>{a.opens > 1 ? `, first ${when(a.firstOpened)}, last ${when(a.lastOpened)}` : `, ${when(a.lastOpened)}`}. {a.reads ? `Scrolled to the end ${a.reads} time${a.reads === 1 ? '' : 's'}. ` : ''}{a.plays ? `A recording was played ${a.plays} time${a.plays === 1 ? '' : 's'}, last ${when(a.lastPlayed)}.` : 'No recording played yet.'}</>}
+                <span className="block text-xs text-slate-500">Counts visits to the link, not people. Your own views while signed in are left out, and so are mail scanners where we can tell.</span>
+              </p>); })()}
             <div className="mt-3 max-w-[78ch] rounded-lg border border-slate-800 bg-slate-950 p-4">
               <p className="text-xs text-slate-500">Subject</p><p className="mb-3 font-semibold text-slate-100">{open.draft.subject}</p>
               <p className="whitespace-pre-line text-slate-200">{open.draft.body}</p>

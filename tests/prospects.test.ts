@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, marketSeeds, projection, contactPaths, decodeCfEmail, readContacts, prospectCase, prospectKey, prospectRows, readSite, type ProspectPoint } from '../apps/nextjs/src/lib/prospectCore';
+import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, marketSeeds, projection, looksHuman, pickRecordings, contactPaths, decodeCfEmail, readContacts, prospectCase, prospectKey, prospectRows, readSite, type ProspectPoint } from '../apps/nextjs/src/lib/prospectCore';
 
 const pt = (businesses: string[], ads: [string, string][] = [], finder: [string, number, number][] = []): ProspectPoint => ({ status: 'COMPLETED', businesses, ads: ads.map(([name, where]) => ({ name, where })), finder: finder.map(([name, rating, reviews]) => ({ name, rating, reviews })) });
 
@@ -135,4 +135,15 @@ test('Prospect Briefs are sold at a dollar each, in five packs, and say so when 
   assert.equal(itemByKey('briefs-1')?.cents, 900, 'Audit Briefs are untouched');
   assert.equal(itemByKey('briefs-5')?.cents, 3500);
   assert.equal(paidMessage({ item: 'pbriefs-50', prospectBriefs: 50 }), 'Payment received: 50 Prospect Briefs added. They never expire.');
+});
+
+test('a prospect is shown its best search and its worst, from recorded points only', () => {
+  const pin = (id: string, rank: number | null, o: { done?: boolean; recorded?: boolean } = {}) => ({ id, rank, done: o.done ?? true, recorded: o.recorded ?? true, city: 'Lakeland' });
+  assert.deepEqual(pickRecordings([pin('a', 6), pin('b', 2), pin('c', null), pin('d', 9), pin('e', 1, { recorded: false })]).map((r) => [r.pinId, r.kind, r.rank]), [['b', 'best', 2], ['c', 'worst', null]], 'left out of the results is the worst there is');
+  assert.deepEqual(pickRecordings([pin('a', 6), pin('b', 2), pin('d', 9)]).map((r) => [r.pinId, r.kind]), [['b', 'best'], ['d', 'worst']]);
+  assert.deepEqual(pickRecordings([pin('a', 4), pin('b', 4)]).map((r) => r.pinId), ['a'], 'the same position twice is one recording');
+  assert.deepEqual(pickRecordings([pin('a', null), pin('b', null)]).map((r) => [r.pinId, r.kind]), [['a', 'worst']]);
+  assert.deepEqual(pickRecordings([pin('a', 3, { done: false }), pin('b', 5, { recorded: false })]), []);
+  assert.equal(looksHuman('Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'), true);
+  for (const ua of [null, '', 'Slackbot-LinkExpanding 1.0', 'Mozilla/5.0 (compatible; Googlebot/2.1)', 'curl/8.4.0', 'Mozilla/5.0 GoogleImageProxy', 'WhatsApp/2.23']) assert.equal(looksHuman(ua), false, String(ua));
 });

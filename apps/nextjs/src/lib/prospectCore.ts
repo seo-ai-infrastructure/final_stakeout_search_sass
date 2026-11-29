@@ -186,6 +186,28 @@ export function groupProjection(o: { keywords: MarketKeyword[]; averagePosition:
   return { days: 90, searches: parts.reduce((n, x) => n + x.p.searches, 0), cpc: null, visitsNow: sum((p) => p.visitsNow), visitsTop3: sum((p) => p.visitsTop3), extraVisits, extraCalls, extraJobs, extraRevenue: r(extraJobs.low * a.jobValue, extraJobs.high * a.jobValue), adCost: adCost.high > 0 ? adCost : null, assumptions: a };
 }
 
+/* ───────────── The recordings a prospect is shown: its best spot and its worst ───────────── */
+
+export type Recording = { pinId: string; kind: 'best' | 'worst'; rank: number | null; city: string | null };
+/**
+ * The two screen recordings worth a prospect's time: the search where it ranked best, and the one
+ * where it did worst (left out of the results altogether, when that happened anywhere). Only
+ * finished points that kept a recording; one of each at most, and never the same point twice.
+ */
+export function pickRecordings(pins: { id: string; rank: number | null; done: boolean; recorded: boolean; city?: string | null }[]): Recording[] {
+  const have = pins.filter((p) => p.done && p.recorded);
+  const ranked = have.filter((p) => p.rank !== null).sort((a, b) => a.rank! - b.rank!);
+  const best = ranked[0] ?? null;
+  const worst = have.find((p) => p.rank === null) ?? (ranked.length > 1 ? ranked[ranked.length - 1] : null);
+  const out: Recording[] = [];
+  if (best) out.push({ pinId: best.id, kind: 'best', rank: best.rank, city: best.city ?? null });
+  if (worst && worst.id !== best?.id && (worst.rank === null || worst.rank !== best?.rank)) out.push({ pinId: worst.id, kind: 'worst', rank: worst.rank, city: worst.city ?? null });
+  return out;
+}
+
+/** Whether a request looks like a person's browser rather than a mail scanner, a link preview or a script. */
+export const looksHuman = (ua: string | null) => Boolean(ua) && !/bot|crawl|spider|preview|slack|facebookexternalhit|whatsapp|telegram|discord|skype|curl|wget|python|node-fetch|axios|headless|phantom|scanner|proofpoint|mimecast|barracuda|safelinks|googleimageproxy|monitor|lighthouse|pingdom|uptime/i.test(ua!);
+
 /* ───────────── The website check: what one fetch of a homepage shows ───────────── */
 
 export type SiteCheck = { url: string; reachable: boolean; https: boolean; mobileViewport: boolean; tapToCall: boolean; email: string | null; adTags: boolean; note: string | null; emails?: string[]; facebook?: string | null; instagram?: string | null; contactForm?: string | null; phone?: string | null; pagesRead?: number; foundBy?: 'listing' | 'typed' };

@@ -60,7 +60,7 @@ const SCRIPT = [
 const SCRIPT_HASH = createHash('sha256').update(SCRIPT).digest('base64');
 
 /** The page around an embed's content, with the headers that let any site frame it. `map`: the report has one to draw. */
-export function embedPage(status: number, body: string, dark: boolean, title = 'Local rankings', map?: EmbedMap): Response {
+export function embedPage(status: number, body: string, dark: boolean, title = 'Local rankings', map?: EmbedMap, /** The page plays recordings: video from storage is let through. */ media = false): Response {
   // The map's tiles, fonts and style come from its own host; nothing else is fetched.
   const hosts = map ? [...new Set([new URL(map.style).origin, 'https://tiles.openfreemap.org'])].join(' ') : '';
   const json = map ? JSON.stringify(map).replace(/</g, '\\u003c') : '';
@@ -92,8 +92,8 @@ a{color:var(--accent);font-weight:600}a:focus-visible{outline:2px solid var(--ac
 </style></head><body><main>${body}</main>${map ? `<script type="application/json" id="d">${json}</script><script type="module">${SCRIPT}</script>` : ''}</body></html>`;
   // With a map: our own script by its hash, the map library and its worker from here, tiles from the map's host.
   const csp = map
-    ? `frame-ancestors *; default-src 'none'; script-src 'self' 'sha256-${SCRIPT_HASH}'; worker-src 'self' blob:; child-src 'self' blob:; connect-src 'self' ${hosts}; img-src 'self' data: blob: ${hosts}; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'`
-    : "frame-ancestors *; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
+    ? `frame-ancestors *; default-src 'none'; script-src 'self' 'sha256-${SCRIPT_HASH}'; worker-src 'self' blob:; child-src 'self' blob:; connect-src 'self' ${hosts}; img-src 'self' data: blob: ${hosts}; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'${media ? "; media-src 'self' https:" : ''}`
+    : `frame-ancestors *; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'${media ? "; media-src 'self' https:" : ''}`;
   return new Response(html, {
     status,
     headers: {
