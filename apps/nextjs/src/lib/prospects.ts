@@ -12,7 +12,7 @@ import { redis } from '@stakeout/core/redis';
 import { appUrl } from '@/lib/mailer';
 import { getAuthenticatedUser } from '@/lib/auth';
 import { isAgent } from '@/lib/acting';
-import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, marketSeeds, projection, prospectKey, prospectRows, contactPaths, looksHuman, pickRecordings, readSite, type MarketKeyword, type ProspectPoint, type ProspectRow, type SiteCheck } from '@/lib/prospectCore';
+import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, marketSeeds, projection, prospectKey, prospectRows, contactPaths, looksHuman, overviewTotals, pickRecordings, readSite, type MarketKeyword, type ProspectPoint, type ProspectRow, type SiteCheck } from '@/lib/prospectCore';
 
 /**
  * Prospecting from an account's own scans. Every read and write here is for one account and names
@@ -126,6 +126,23 @@ export async function recordingKey(token: string, pinId: string): Promise<{ view
   if (!pin?.videoUrl) return null;
   const key = pin.videoUrl.startsWith('https://') ? decodeURIComponent(new URL(pin.videoUrl).pathname.slice(1)) : pin.videoUrl;
   return key.startsWith('scans/' + pin.scanId + '/') ? { view, key } : null;
+}
+
+/**
+ * The account's prospecting at a glance: every prospect it has unlocked, across all its scans, with
+ * what each brief's link has seen, the totals, and the latest visits. The account's own only.
+ */
+export async function prospectOverview(u: User) {
+  const rows = await db.$queryRaw<{ id: string; name: string; status: string; scan_id: string; created_at: Date; updated_at: Date; website: string | null; email: string | null; opens: bigint; reads: bigint; plays: bigint; last_open: Date | null; last_play: Date | null }[]>`
+    SELECT p.id, p.name, p.status, p.scan_id, p.created_at, p.updated_at, p.website, p.data->'site'->'emails'->>0 AS email,
+      count(e.id) FILTER (WHERE e.kind = 'open') AS opens, count(e.id) FILTER (WHERE e.kind = 'read') AS reads, count(e.id) FILTER (WHERE e.kind = 'play') AS plays,
+      max(e.at) FILTER (WHERE e.kind = 'open') AS last_open, max(e.at) FILTER (WHERE e.kind = 'play') AS last_play
+    FROM prospects p LEFT JOIN prospect_events e ON e.prospect_id = p.id WHERE p.user_id = ${u.id} GROUP BY p.id ORDER BY greatest(max(e.at), p.updated_at) DESC LIMIT 500`;
+  const scans = rows.length ? await db.gridScan.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.scan_id))] }, userId: u.id }, select: { id: true, keyword: true, city: true, stateCode: true } }) : [];
+  const scanOfId = new Map(scans.map((s: { id: string; keyword: string; city: string | null; stateCode: string | null }) => [s.id, s] as const));
+  const recent = rows.length ? await db.$queryRaw<{ name: string; kind: string; device: string | null; at: Date }[]>`SELECT p.name, e.kind, e.device, e.at FROM prospect_events e JOIN prospects p ON p.id = e.prospect_id WHERE p.user_id = ${u.id} ORDER BY e.at DESC LIMIT 20` : [];
+  const prospects = rows.map((r) => { const s = scanOfId.get(r.scan_id); return { id: r.id, name: r.name, status: r.status, scanId: r.scan_id, keyword: s?.keyword ?? '', place: [s?.city, s?.stateCode].filter(Boolean).join(', '), unlockedAt: r.created_at.toISOString(), updatedAt: r.updated_at.toISOString(), hasEmail: Boolean(r.email), opens: Number(r.opens), reads: Number(r.reads), plays: Number(r.plays), lastOpened: r.last_open?.toISOString() ?? null, lastPlayed: r.last_play?.toISOString() ?? null }; });
+  return { totals: overviewTotals(prospects), prospects, recent: recent.map((e) => ({ name: e.name, kind: e.kind, device: e.device, at: e.at.toISOString() })) };
 }
 
 /** The site's bare domain ("trueplumbers.com"), for an email finder to search by. */

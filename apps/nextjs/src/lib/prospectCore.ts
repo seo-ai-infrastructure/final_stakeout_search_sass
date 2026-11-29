@@ -205,6 +205,21 @@ export function pickRecordings(pins: { id: string; rank: number | null; done: bo
   return out;
 }
 
+/**
+ * The headline counts of an account's prospecting. A prospect counts as contacted once it is marked
+ * contacted, replied or won; as replied once replied or won. Views are of the brief's link.
+ */
+export function overviewTotals(ps: { status: string; opens: number; reads: number; plays: number; hasEmail?: boolean }[]) {
+  const n = (f: (p: (typeof ps)[number]) => boolean) => ps.filter(f).length;
+  return {
+    unlocked: ps.length, withEmail: n((p) => Boolean(p.hasEmail)),
+    contacted: n((p) => ['contacted', 'replied', 'won'].includes(p.status)),
+    opened: n((p) => p.opens > 0), read: n((p) => p.reads > 0), watched: n((p) => p.plays > 0),
+    replied: n((p) => ['replied', 'won'].includes(p.status)), won: n((p) => p.status === 'won'), skipped: n((p) => p.status === 'skip'),
+    views: ps.reduce((t, p) => t + p.opens, 0), plays: ps.reduce((t, p) => t + p.plays, 0),
+  };
+}
+
 /** Whether a request looks like a person's browser rather than a mail scanner, a link preview or a script. */
 export const looksHuman = (ua: string | null) => Boolean(ua) && !/bot|crawl|spider|preview|slack|facebookexternalhit|whatsapp|telegram|discord|skype|curl|wget|python|node-fetch|axios|headless|phantom|scanner|proofpoint|mimecast|barracuda|safelinks|googleimageproxy|monitor|lighthouse|pingdom|uptime/i.test(ua!);
 

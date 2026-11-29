@@ -30,12 +30,16 @@ async function call<T>(url: string, method = 'GET', body?: unknown): Promise<T> 
 }
 
 /** Prospecting from the account's own scans: two free lists, and a brief for each prospect unlocked. */
+import ProspectDashboard from '@/components/ProspectDashboard';
+
 type Pack = { key: string; briefs: number; cents: number };
 
 export default function Prospects({ live = false }: { live?: boolean }) {
   const [packs, setPacks] = useState<Pack[]>([]);
   const [held, setHeld] = useState<{ n: number; admin: boolean } | null>(null);
   const [buying, setBuying] = useState(false);
+  const [view, setView] = useState<'find' | 'dashboard'>('find');
+  const [stamp, setStamp] = useState(0);
   const [scans, setScans] = useState<Scan[] | null>(null);
   const [scanId, setScanId] = useState('');
   const [lists, setLists] = useState<Lists | null>(null);
@@ -63,7 +67,7 @@ export default function Prospects({ live = false }: { live?: boolean }) {
     const got = r.prospectId ? await call<Prospect>('/api/prospects/' + r.prospectId) : (await call<{ prospect: Prospect }>('/api/prospects', 'POST', { scanId, key: r.key })).prospect;
     setOpen(got); await read(scanId);
   });
-  const patch = (body: Record<string, unknown>, what = 'save') => act(what, async () => { if (!open) return; setOpen(await call<Prospect>('/api/prospects/' + open.id, 'PATCH', body)); await read(scanId); });
+  const patch = (body: Record<string, unknown>, what = 'save') => act(what, async () => { if (!open) return; setOpen(await call<Prospect>('/api/prospects/' + open.id, 'PATCH', body)); setStamp((n) => n + 1); await read(scanId); });
   const tag = (body: Record<string, unknown>) => act('tag', async () => { await call('/api/prospects', 'POST', body); await read(scanId); });
 
   const buy = (key: string) => act('buy:' + key, async () => { const r = await call<{ url: string }>('/api/billing/checkout', 'POST', { item: key, returnTo: '/prospects' }); window.location.href = r.url; });
@@ -88,17 +92,21 @@ export default function Prospects({ live = false }: { live?: boolean }) {
           <p className="mt-3 text-xs text-slate-500">Paid by card on Stripe’s page. Your balance updates when you come back.</p>
         </div>
       )}
+      <div role="tablist" aria-label="Prospects" className="inline-flex gap-1 rounded-xl border border-slate-800 bg-slate-900 p-1">
+        {([['find', 'Find prospects'], ['dashboard', 'Dashboard']] as const).map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)} className={`min-h-[44px] rounded-lg px-4 py-2 text-sm font-semibold ${view === k ? 'bg-[#FF6A28] text-[#1a0d05]' : 'text-slate-300 hover:text-slate-100'}`}>{label}</button>)}
+      </div>
       {error && <p role="alert" className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-rose-200">{error}</p>}
-      {scans !== null && !scans.length && <p className={card}>No finished scans yet. Run a scan in the market you want to prospect, then come back here.</p>}
-      {scans !== null && scans.length > 0 && (
+      {view === 'dashboard' && <ProspectDashboard stamp={stamp} onOpen={(id, sid) => act('u:' + id, async () => { if (sid !== scanId) setScanId(sid); const got = await call<Prospect>('/api/prospects/' + id); setTimeout(() => { setOpen(got); setTimeout(() => document.getElementById('prospect-open')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); }, sid !== scanId ? 80 : 0); })} />}
+      {view === 'find' && scans !== null && !scans.length && <p className={card}>No finished scans yet. Run a scan in the market you want to prospect, then come back here.</p>}
+      {view === 'find' && scans !== null && scans.length > 0 && (
         <label className="flex flex-col gap-1.5 text-xs text-slate-400">From the scan
           <select value={scanId} onChange={(e) => setScanId(e.target.value)} className={field + ' max-w-2xl'}>
             {scans.map((s) => <option key={s.id} value={s.id}>{`“${s.keyword}” · ${s.targetBusiness} · ${[s.city, s.stateCode].filter(Boolean).join(', ')} · ${s.totalPins} points · ${day(s.createdAt)}`}</option>)}
           </select>
         </label>
       )}
-      {scanId && !lists && !error && <p className="text-slate-500">Reading the scan…</p>}
-      {lists && (
+      {view === 'find' && scanId && !lists && !error && <p className="text-slate-500">Reading the scan…</p>}
+      {view === 'find' && lists && (
         <>
           <div className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 ${lists.client ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-200' : 'border-amber-500/60 bg-amber-500/5 text-amber-100'}`}>
             <span>{lists.client ? 'Marked as your client. Competitors from this scan are hidden from prospecting.' : 'This scan isn’t linked to a managed client, so all competing businesses from the scan are shown.'}</span>
@@ -160,7 +168,7 @@ export default function Prospects({ live = false }: { live?: boolean }) {
         </>
       )}
       {open && (
-        <div className="space-y-5 border-t border-slate-800 pt-5">
+        <div id="prospect-open" className="scroll-mt-4 space-y-5 border-t border-slate-800 pt-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><h2 className="text-xl font-bold text-slate-100">{open.name}</h2><p className="text-slate-400">Unlocked {day(open.unlockedAt)}. Opening it again is free.</p></div>
             <div className="flex flex-wrap items-center gap-2">

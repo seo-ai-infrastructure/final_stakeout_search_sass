@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, marketSeeds, projection, looksHuman, pickRecordings, contactPaths, decodeCfEmail, readContacts, prospectCase, prospectKey, prospectRows, readSite, type ProspectPoint } from '../apps/nextjs/src/lib/prospectCore';
+import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, marketSeeds, projection, overviewTotals, looksHuman, pickRecordings, contactPaths, decodeCfEmail, readContacts, prospectCase, prospectKey, prospectRows, readSite, type ProspectPoint } from '../apps/nextjs/src/lib/prospectCore';
 
 const pt = (businesses: string[], ads: [string, string][] = [], finder: [string, number, number][] = []): ProspectPoint => ({ status: 'COMPLETED', businesses, ads: ads.map(([name, where]) => ({ name, where })), finder: finder.map(([name, rating, reviews]) => ({ name, rating, reviews })) });
 
@@ -146,4 +146,11 @@ test('a prospect is shown its best search and its worst, from recorded points on
   assert.deepEqual(pickRecordings([pin('a', 3, { done: false }), pin('b', 5, { recorded: false })]), []);
   assert.equal(looksHuman('Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'), true);
   for (const ua of [null, '', 'Slackbot-LinkExpanding 1.0', 'Mozilla/5.0 (compatible; Googlebot/2.1)', 'curl/8.4.0', 'Mozilla/5.0 GoogleImageProxy', 'WhatsApp/2.23']) assert.equal(looksHuman(ua), false, String(ua));
+});
+
+test('the dashboard counts each prospect once at every stage it has reached', () => {
+  const p = (status: string, opens = 0, reads = 0, plays = 0, hasEmail = true) => ({ status, opens, reads, plays, hasEmail });
+  const t = overviewTotals([p('unlocked'), p('unlocked', 2, 1, 0, false), p('contacted', 3, 1, 2), p('contacted'), p('replied', 1), p('won', 4, 2, 1), p('skip')]);
+  assert.deepEqual(t, { unlocked: 7, withEmail: 6, contacted: 4, opened: 4, read: 3, watched: 2, replied: 2, won: 1, skipped: 1, views: 10, plays: 3 });
+  assert.deepEqual(overviewTotals([]), { unlocked: 0, withEmail: 0, contacted: 0, opened: 0, read: 0, watched: 0, replied: 0, won: 0, skipped: 0, views: 0, plays: 0 });
 });

@@ -1,6 +1,6 @@
 import { InputError } from '@stakeout/core/grid';
 import { errorResponse } from '@/lib/api';
-import { heldOf, prospectLists, prospectPacks, prospectScans, prospector, setTag, unlock } from '@/lib/prospects';
+import { heldOf, prospectLists, prospectOverview, prospectPacks, prospectScans, prospector, setTag, unlock } from '@/lib/prospects';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -10,6 +10,7 @@ export async function GET(req: Request) {
   try {
     const u = await prospector();
     const scan = new URL(req.url).searchParams.get('scan');
+    if (new URL(req.url).searchParams.get('overview')) return Response.json(await prospectOverview(u));
     return Response.json(scan ? await prospectLists(u, scan) : { scans: await prospectScans(u), packs: prospectPacks(), held: await heldOf(u.id), admin: u.role === 'ADMIN' });
   } catch (e) {
     return errorResponse(e);
