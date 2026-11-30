@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, marketSeeds, projection, inPipeline, overviewTotals, looksHuman, pickRecordings, contactPaths, decodeCfEmail, readContacts, prospectCase, prospectKey, prospectRows, readSite, type ProspectPoint } from '../apps/nextjs/src/lib/prospectCore';
+import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, marketSeeds, projection, tradeAssumptions, inPipeline, overviewTotals, looksHuman, pickRecordings, contactPaths, decodeCfEmail, readContacts, prospectCase, prospectKey, prospectRows, readSite, type ProspectPoint } from '../apps/nextjs/src/lib/prospectCore';
 
 const pt = (businesses: string[], ads: [string, string][] = [], finder: [string, number, number][] = []): ProspectPoint => ({ status: 'COMPLETED', businesses, ads: ads.map(([name, where]) => ({ name, where })), finder: finder.map(([name, rating, reviews]) => ({ name, rating, reviews })) });
 
@@ -160,4 +160,14 @@ test('the pipeline views: warm is opened or watched with no reply yet', () => {
   const all = [p('unlocked'), p('unlocked', 1), p('contacted', 2, 1), p('contacted'), p('replied', 3, 1), p('won', 1), p('skip', 1)];
   const n = (f: Parameters<typeof inPipeline>[1]) => all.filter((x) => inPipeline(x, f)).length;
   assert.deepEqual([n('all'), n('hot'), n('watched'), n('not_sent'), n('contacted'), n('replied')], [7, 2, 2, 2, 4, 2]);
+});
+
+test('searches with no price are one family only when they are the same words', () => {
+  // A small market: everything rounds to the same figure and nothing is priced. They are still different searches.
+  const ideas = ['personal injury lawyer', 'car accident attorney', 'injury lawyers', 'lawyer personal injury', 'personal injury lawyers', 'truck accident lawyer'].map((keyword) => ({ keyword, searches: 40, cpc: null }));
+  const g = marketGroup({ keyword: 'car accident lawyer', searches: 40, cpc: null }, ideas, 5);
+  assert.deepEqual(g.map((k) => k.keyword), ['car accident lawyer', 'personal injury lawyer', 'car accident attorney', 'injury lawyers', 'truck accident lawyer']);
+  assert.equal(tradeAssumptions('Car Accident Lawyer').jobValue, 5000);
+  assert.equal(tradeAssumptions('emergency plumber near me').jobValue, 450);
+  assert.equal(tradeAssumptions('window replacement tucson').jobValue, 6000);
 });

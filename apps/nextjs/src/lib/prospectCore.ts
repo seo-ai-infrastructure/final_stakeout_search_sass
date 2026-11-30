@@ -102,6 +102,20 @@ export const isChain = (name: string, tag?: boolean | null) => (typeof tag === '
 
 export type Assumptions = { callRate: number; closeRate: number; jobValue: number };
 export const SAMPLE_ASSUMPTIONS: Assumptions = { callRate: 0.15, closeRate: 0.33, jobValue: 450 };
+/**
+ * Starting assumptions by trade, read from the scanned search: what a job or a case is worth and
+ * how many calls become one differ a great deal between a plumber and a law firm. They are starting
+ * points only, shown on the brief and editable for each prospect.
+ */
+const TRADES: [RegExp, Assumptions][] = [
+  [/lawyer|attorney|law firm|injury|accident|legal|dui|divorce|bankruptcy/, { callRate: 0.1, closeRate: 0.15, jobValue: 5000 }],
+  [/roof/, { callRate: 0.12, closeRate: 0.25, jobValue: 9000 }],
+  [/window|door|siding|remodel|kitchen|bathroom|fence|deck|solar|foundation|paving|concrete/, { callRate: 0.12, closeRate: 0.25, jobValue: 6000 }],
+  [/hvac|air condition|ac repair|furnace|heating|cooling/, { callRate: 0.15, closeRate: 0.33, jobValue: 900 }],
+  [/dent|orthodont|implant/, { callRate: 0.12, closeRate: 0.4, jobValue: 1200 }],
+  [/tree|landscap|pest|electric|garage door|water damage|restoration/, { callRate: 0.15, closeRate: 0.33, jobValue: 800 }],
+];
+export const tradeAssumptions = (keyword: string): Assumptions => TRADES.find(([re]) => re.test(keyword.toLowerCase()))?.[1] ?? SAMPLE_ASSUMPTIONS;
 /** The share of searches that click a local result, low to high, by its position. An assumption, said so wherever it is shown. */
 export function clickShare(position: number | null): { low: number; high: number } {
   if (position === null || position > 20) return { low: 0, high: 0.002 };
@@ -159,7 +173,9 @@ export type MarketKeyword = { keyword: string; searches: number; cpc: number | n
  */
 export function marketGroup(scanned: { keyword: string; searches: number | null; cpc: number | null } | null, ideas: { keyword: string; searches: number | null; cpc: number | null }[], each = 5): MarketKeyword[] {
   const seen = new Set<string>(), out: MarketKeyword[] = [];
-  const fig = (k: { searches: number | null; cpc: number | null }) => k.searches + '|' + (k.cpc ?? '');
+  // A family shares its searches AND its price to the cent. With no price to go by, only searches that are the same words (in another order, or plural) are one family: two different searches that both round to 10 a month are not.
+  const words = (kw: string) => kw.toLowerCase().split(/\s+/).map((w) => w.replace(/(?<=[a-z]{3})s$/, '')).sort().join(' ');
+  const fig = (k: { keyword: string; searches: number | null; cpc: number | null }) => k.searches + '|' + (k.cpc ?? 'w:' + words(k.keyword));
   const add = (k: { keyword: string; searches: number | null; cpc: number | null }, why: MarketKeyword['why']) => {
     if (!k.searches || k.searches <= 0 || seen.has(fig(k)) || out.some((o) => o.keyword === k.keyword)) return;
     seen.add(fig(k));

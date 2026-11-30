@@ -274,12 +274,13 @@ async function figures(keywords: string[], location: string, lookUp: boolean, al
  * The search and its close variants go in one request (one paid task), kept 45 days for the place,
  * so every prospect on the same scan reuses it. Null when Google has no figures or the lookup failed.
  */
-export async function searchFigures(keyword: string, towns: (string | null | undefined)[], stateCode: string | null): Promise<{ searches: number | null; cpc: number | null; via: string; place: string; code: number } | null> {
+export async function searchFigures(keyword: string, towns: (string | null | undefined)[], stateCode: string | null, /** The county most of the scan sits in: counted there when Google Ads lists it, since one small town's figures are too thin to mean anything. */ county: string | null = null): Promise<{ searches: number | null; cpc: number | null; via: string; place: string; code: number } | null> {
   const kw = keyword.trim().toLowerCase(), state = STATES[(stateCode ?? '').toUpperCase()];
   if (!kw || !state || !pricesConfigured()) return null;
   // The scan's own town first; a town Google Ads does not list falls to the next one its points are in.
   let place: { code: number; name: string } | null = null;
-  for (const town of [...new Set(towns.filter((t): t is string => Boolean(t)))].slice(0, 4)) {
+  if (county) { const c = await findPlace(county, state, 'county').catch(() => 'unknown' as const); if (typeof c === 'object') place = c; }
+  if (!place) for (const town of [...new Set(towns.filter((t): t is string => Boolean(t)))].slice(0, 4)) {
     const found = await findPlace(town, state, 'city').catch(() => 'unknown' as const);
     if (typeof found === 'object') { place = found; break; }
   }

@@ -12,7 +12,7 @@ import { redis } from '@stakeout/core/redis';
 import { appUrl } from '@/lib/mailer';
 import { getAuthenticatedUser } from '@/lib/auth';
 import { isAgent } from '@/lib/acting';
-import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, marketSeeds, projection, prospectKey, prospectRows, contactPaths, looksHuman, overviewTotals, pickRecordings, readSite, type MarketKeyword, type ProspectPoint, type ProspectRow, type SiteCheck } from '@/lib/prospectCore';
+import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, tradeAssumptions, SAMPLE_ASSUMPTIONS, marketSeeds, projection, prospectKey, prospectRows, contactPaths, looksHuman, overviewTotals, pickRecordings, readSite, type MarketKeyword, type ProspectPoint, type ProspectRow, type SiteCheck } from '@/lib/prospectCore';
 
 /**
  * Prospecting from an account's own scans. Every read and write here is for one account and names
@@ -184,7 +184,7 @@ async function scoreFor(o: { scanId: string; userId: string; name: string; websi
 async function marketFor(scan: { id: string; keyword: string }, figures: { searches: number | null; cpc: number | null; code?: number } | null): Promise<MarketKeyword[]> {
   const scanned = figures ? { keyword: scan.keyword.toLowerCase(), searches: figures.searches, cpc: figures.cpc } : null;
   if (!figures?.code) return marketGroup(scanned, []);
-  const key = 'stakeout:prospect:market:v2:' + scan.id;
+  const key = 'stakeout:prospect:market:v3:' + scan.id + ':' + figures.code;
   const kept = await redis().get(key).catch(() => null);
   if (kept) return JSON.parse(kept) as MarketKeyword[];
   const ideas = await keywordIdeas(marketSeeds(scan.keyword), { location_code: figures.code }, 'en', 200).catch((e) => { console.warn('[prospects] related searches not had:', e instanceof Error ? e.message : e); return null; });
@@ -263,12 +263,21 @@ async function findSite(name: string, scan: { centerLat: number; centerLng: numb
 /** The scan's keyword figures: its own town, else the town most of its points are in. One lookup, kept for the whole scan. */
 async function figuresFor(scan: { id: string; keyword: string; city: string | null; stateCode: string | null }) {
   const towns = await db.gridPin.groupBy({ by: ['city'], where: { scanId: scan.id }, _count: { city: true }, orderBy: { _count: { city: 'desc' } }, take: 3 }).catch(() => []);
-  return searchFigures(scan.keyword, [scan.city, ...towns.map((t: { city: string }) => t.city)], scan.stateCode).catch(() => null);
+  // The county most points sit in, from each point's census tract ("Census Tract 104.01, Polk County").
+  const census = await db.gridPin.findMany({ where: { scanId: scan.id }, select: { census: true } }).catch(() => []);
+  const counties = census.map((p: { census: unknown }) => /,\s*([^,]+ (?:County|Parish|Borough))\s*$/i.exec(String((p.census as { tract?: { nm?: unknown } } | null)?.tract?.nm ?? ''))?.[1]).filter((x: string | undefined): x is string => Boolean(x));
+  const tally = new Map<string, number>(); for (const c of counties) tally.set(c, (tally.get(c) ?? 0) + 1);
+  const county = [...tally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  return searchFigures(scan.keyword, [scan.city, ...towns.map((t: { city: string }) => t.city)], scan.stateCode, county).catch(() => null);
 }
 
 function build(row: ProspectRow, scan: Awaited<ReturnType<typeof scanOf>>, done: number, figures: { searches: number | null; cpc: number | null; via: string; place?: string; code?: number } | null, site: SiteCheck | null, assumptions: unknown, link: string | null, market: MarketKeyword[] = []) {
+  // Starting assumptions fit the trade (a case is not a drain repair) until the account sets its own.
+  assumptions = assumptions ?? tradeAssumptions(scan.keyword);
   // The range is built on the market's group of searches when there is one; otherwise on the scanned search alone.
-  const proj = (market.length ? groupProjection({ keywords: market, averagePosition: row.averagePosition, assumptions }) : null) ?? projection({ monthlySearches: figures?.searches ?? null, cpc: figures?.cpc ?? null, averagePosition: row.averagePosition, assumptions });
+  const built0 = (market.length ? groupProjection({ keywords: market, averagePosition: row.averagePosition, assumptions }) : null) ?? projection({ monthlySearches: figures?.searches ?? null, cpc: figures?.cpc ?? null, averagePosition: row.averagePosition, assumptions });
+  // A market too small to be worth a dollar figure gets no range at all, rather than a brief that pitches $0.
+  const proj = built0 && built0.extraRevenue.high > 0 ? built0 : null;
   const when = 'on ' + (scan.completedAt ?? scan.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' });
   const draft = draftMessage({ row, keyword: scan.keyword, place: [scan.city, scan.stateCode].filter(Boolean).join(', '), totalPoints: done, when, link, projection: proj, site });
   return { row, figures, market, site, assumptions: cleanAssumptions(assumptions), projection: proj, draft, keyword: scan.keyword, place: [scan.city, scan.stateCode].filter(Boolean).join(', '), totalPoints: done };
@@ -328,10 +337,10 @@ export async function updateProspect(u: User, id: string, b: { status?: unknown;
   if (site !== undefined || b.assumptions !== undefined || b.recheck === true || (typeof b.website === 'string' && !b.website.trim())) {
     const scan = await scanOf(u, p.scan_id);
     // Figures that could not be had when it was unlocked are asked for again (the same single, kept lookup).
-    const figures = data.figures?.code ? data.figures : (await figuresFor(scan)) ?? data.figures;
+    const figures = data.figures?.code && b.recheck !== true ? data.figures : (await figuresFor(scan)) ?? data.figures;
     const market = data.market?.length && b.recheck !== true ? data.market : await marketFor(scan, figures);
     const score = b.recheck === true || !data.visibility || website !== p.website ? await scoreFor({ scanId: p.scan_id, userId: u.id, name: p.name, website, token: p.share_token ?? '' }).catch(() => null) : null;
-    data = { ...build(data.row, scan, data.totalPoints, figures, typeof b.website === 'string' && !b.website.trim() ? null : site ?? data.site, b.assumptions ?? data.assumptions, p.share_token ? briefUrl(p.share_token) : null, market), ...(score ?? data.visibility ? { visibility: score ?? data.visibility } : {}) };
+    data = { ...build(data.row, scan, data.totalPoints, figures, typeof b.website === 'string' && !b.website.trim() ? null : site ?? data.site, b.assumptions ?? (JSON.stringify(data.assumptions) === JSON.stringify(SAMPLE_ASSUMPTIONS) ? null : data.assumptions), p.share_token ? briefUrl(p.share_token) : null, market), ...(score ?? data.visibility ? { visibility: score ?? data.visibility } : {}) };
   }
   await db.$executeRaw`UPDATE prospects SET status = ${status}, notes = ${notes}, website = ${website}, data = ${JSON.stringify(data)}::jsonb, updated_at = now() WHERE id = ${id} AND user_id = ${u.id}`;
   return await shown({ ...p, status, notes, website, data: data as unknown as Record<string, unknown> });
