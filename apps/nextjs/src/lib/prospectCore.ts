@@ -117,26 +117,32 @@ const TRADES: [RegExp, Assumptions][] = [
 ];
 export const tradeAssumptions = (keyword: string): Assumptions => TRADES.find(([re]) => re.test(keyword.toLowerCase()))?.[1] ?? SAMPLE_ASSUMPTIONS;
 /** The share of searches that click a local result, low to high, by its position. An assumption, said so wherever it is shown. */
-export function clickShare(position: number | null): { low: number; high: number } {
-  if (position === null || position > 20) return { low: 0, high: 0.002 };
-  if (position <= 1.5) return { low: 0.12, high: 0.2 };
-  if (position <= 3) return { low: 0.07, high: 0.12 };
-  if (position <= 5) return { low: 0.02, high: 0.045 };
-  if (position <= 10) return { low: 0.008, high: 0.022 };
-  return { low: 0.002, high: 0.008 };
+export function clickShare(position: number | null, adHeavy = false): { low: number; high: number } {
+  // Where Local Services Ads and paid results sit above the local results (law, emergency trades), a local listing gets about half the clicks it would otherwise: 3% to 6% for the top three.
+  const k = adHeavy ? 0.5 : 1, at = (low: number, high: number) => ({ low: +(low * k).toFixed(4), high: +(high * k).toFixed(4) });
+  if (position === null || position > 20) return at(0, 0.002);
+  if (position <= 1.5) return at(0.12, 0.2);
+  if (position <= 3) return adHeavy ? { low: 0.03, high: 0.06 } : at(0.07, 0.12);
+  if (position <= 5) return at(0.02, 0.045);
+  if (position <= 10) return at(0.008, 0.022);
+  return at(0.002, 0.008);
 }
+/** Searches where ads take much of the page above the local results. */
+export const adHeavy = (keyword: string) => /lawyer|attorney|law firm|injury|accident|legal|dui|bankruptcy|emergency|24 ?(hour|hr)|plumb|locksmith|towing|water damage|restoration|hvac|ac repair|air condition|furnace|garage door|roof/i.test(keyword);
+/** How much of each related search is counted beside the largest one: many are the same people searching again in other words. */
+export const OVERLAP = 0.4;
 export function cleanAssumptions(v: unknown): Assumptions {
   const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
   const n = (x: unknown, d: number, lo: number, hi: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d);
   return { callRate: n(o.callRate, SAMPLE_ASSUMPTIONS.callRate, 0.005, 0.9), closeRate: n(o.closeRate, SAMPLE_ASSUMPTIONS.closeRate, 0.01, 1), jobValue: n(o.jobValue, SAMPLE_ASSUMPTIONS.jobValue, 1, 1000000) };
 }
 type Range = { low: number; high: number };
-export type Projection = { days: 90; searches: number; cpc: number | null; visitsNow: Range; visitsTop3: Range; extraVisits: Range; extraCalls: Range; extraJobs: Range; extraRevenue: Range; adCost: Range | null; assumptions: Assumptions };
+export type Projection = { /** The share of searches a top-three listing is taken to get. */ topShare?: Range; /** Related searches beside the largest are counted at this fraction. */ overlap?: number; days: 90; searches: number; cpc: number | null; visitsNow: Range; visitsTop3: Range; extraVisits: Range; extraCalls: Range; extraJobs: Range; extraRevenue: Range; adCost: Range | null; assumptions: Assumptions };
 /** What reaching the top three would be worth over 90 days, from monthly searches and the local cost per click. Null without search figures. */
-export function projection(o: { monthlySearches: number | null; cpc: number | null; averagePosition: number | null; assumptions?: unknown }): Projection | null {
+export function projection(o: { monthlySearches: number | null; cpc: number | null; averagePosition: number | null; assumptions?: unknown; adHeavy?: boolean }): Projection | null {
   if (!o.monthlySearches || o.monthlySearches <= 0) return null;
   const a = cleanAssumptions(o.assumptions), searches = Math.round(o.monthlySearches * 3);
-  const now = clickShare(o.averagePosition), top = clickShare(2);
+  const now = clickShare(o.averagePosition, o.adHeavy), top = clickShare(2, o.adHeavy);
   const r = (lo: number, hi: number): Range => ({ low: Math.round(lo), high: Math.round(hi) });
   const visitsNow = r(searches * now.low, searches * now.high), visitsTop3 = r(searches * top.low, searches * top.high);
   // The cautious end sets the top-three low against today's high, and the other way round.
@@ -144,7 +150,7 @@ export function projection(o: { monthlySearches: number | null; cpc: number | nu
   const extraCalls = r(extraVisits.low * a.callRate, extraVisits.high * a.callRate);
   const extraJobs = r(extraCalls.low * a.closeRate, extraCalls.high * a.closeRate);
   return {
-    days: 90, searches, cpc: o.cpc, visitsNow, visitsTop3, extraVisits, extraCalls, extraJobs,
+    topShare: top, days: 90, searches, cpc: o.cpc, visitsNow, visitsTop3, extraVisits, extraCalls, extraJobs,
     extraRevenue: r(extraJobs.low * a.jobValue, extraJobs.high * a.jobValue),
     adCost: typeof o.cpc === 'number' && o.cpc > 0 ? r(extraVisits.low * o.cpc, extraVisits.high * o.cpc) : null,
     assumptions: a,
@@ -203,15 +209,17 @@ export function marketGroup(scanned: { keyword: string; searches: number | null;
 }
 
 /** The 90-day range across a group of searches, each priced at its own cost per click. The prospect's position is measured for the scanned search only; the others are assumed to sit where it does. */
-export function groupProjection(o: { keywords: MarketKeyword[]; averagePosition: number | null; assumptions?: unknown }): Projection | null {
-  const parts = o.keywords.map((k) => ({ k, p: projection({ monthlySearches: k.searches, cpc: k.cpc, averagePosition: o.averagePosition, assumptions: o.assumptions }) })).filter((x): x is { k: MarketKeyword; p: Projection } => Boolean(x.p));
+export function groupProjection(o: { keywords: MarketKeyword[]; averagePosition: number | null; assumptions?: unknown; adHeavy?: boolean }): Projection | null {
+  // The largest search in full; each other at OVERLAP, so the same searcher is not counted once for every way of wording it.
+  const biggest = o.keywords.reduce((m, k) => (k.searches > (m?.searches ?? 0) ? k : m), null as MarketKeyword | null);
+  const parts = o.keywords.map((k) => ({ k, p: projection({ monthlySearches: k === biggest ? k.searches : k.searches * OVERLAP, cpc: k.cpc, averagePosition: o.averagePosition, assumptions: o.assumptions, adHeavy: o.adHeavy }) })).filter((x): x is { k: MarketKeyword; p: Projection } => Boolean(x.p));
   if (!parts.length) return null;
   const sum = (f: (p: Projection) => Range | null): Range => parts.reduce((t, x) => { const r = f(x.p); return r ? { low: t.low + r.low, high: t.high + r.high } : t; }, { low: 0, high: 0 });
   const a = cleanAssumptions(o.assumptions), extraVisits = sum((p) => p.extraVisits);
   const r = (lo: number, hi: number): Range => ({ low: Math.round(lo), high: Math.round(hi) });
   const extraCalls = r(extraVisits.low * a.callRate, extraVisits.high * a.callRate), extraJobs = r(extraCalls.low * a.closeRate, extraCalls.high * a.closeRate);
   const adCost = sum((p) => p.adCost);
-  return { days: 90, searches: parts.reduce((n, x) => n + x.p.searches, 0), cpc: null, visitsNow: sum((p) => p.visitsNow), visitsTop3: sum((p) => p.visitsTop3), extraVisits, extraCalls, extraJobs, extraRevenue: r(extraJobs.low * a.jobValue, extraJobs.high * a.jobValue), adCost: adCost.high > 0 ? adCost : null, assumptions: a };
+  return { topShare: clickShare(2, o.adHeavy), overlap: OVERLAP, days: 90, searches: parts.reduce((n, x) => n + x.p.searches, 0), cpc: null, visitsNow: sum((p) => p.visitsNow), visitsTop3: sum((p) => p.visitsTop3), extraVisits, extraCalls, extraJobs, extraRevenue: r(extraJobs.low * a.jobValue, extraJobs.high * a.jobValue), adCost: adCost.high > 0 ? adCost : null, assumptions: a };
 }
 
 /* ───────────── The recordings a prospect is shown: its best spot and its worst ───────────── */

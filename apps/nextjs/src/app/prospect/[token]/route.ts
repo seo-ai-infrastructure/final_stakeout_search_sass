@@ -70,7 +70,7 @@ export async function GET(req: Request, c: { params: Promise<{ token: string }> 
 ${market.map((k) => `<tr><td>${esc(k.keyword)}</td><td>${num(k.searches)}</td><td>${k.cpc ? '$' + k.cpc.toFixed(2) : '–'}</td><td><span class="why">${k.why === 'scanned' ? 'Scanned' : k.why === 'most searched' ? 'Most searched' : 'Highest cost'}</span></td></tr>`).join('')}
 </tbody></table></section>` : '';
     projection = `${group}<section class="sec"><h2>What ranking in the top three could bring in 90 days<span class="tag">Modeled estimate</span></h2>
-<p class="muted">${market.length > 1 ? `Across the ${market.length} searches above` : `For this search${f?.searches ? ' (' + num(f.searches) + ' searches a month)' : ''}`} in ${where}, with the assumptions below. Position was measured for the scanned search; the others are assumed to sit where it does today. These are ranges, not a forecast or a promise.</p>
+<p class="muted">${market.length > 1 ? `Across the ${market.length} searches above` : `For this search${f?.searches ? ' (' + num(f.searches) + ' searches a month)' : ''}`} in ${where}, with the assumptions below. ${market.length > 1 && p.overlap ? `The largest search is counted in full and each of the others at ${Math.round(p.overlap * 100)}%, since many are the same people searching again in other words. ` : ''}Position was measured for the scanned search; the others are assumed to sit where it does today. These are ranges, not a forecast or a promise.</p>
 <div class="rows">
 ${row('Searches in 90 days', num(p.searches), '<span></span>')}
 ${row('Visits at today’s position', span(p.visitsNow), bar(p.visitsNow, vMax, true))}
@@ -80,7 +80,7 @@ ${row('Extra jobs', span(p.extraJobs), '<span></span>')}
 ${row('Extra revenue', span(p.extraRevenue, '$'), bar(p.extraRevenue, mMax))}
 ${p.adCost ? row('Cost to buy those visits as ad clicks', span(p.adCost, '$'), bar(p.adCost, mMax, true)) : ''}
 </div>
-<div class="assume"><span>Assumes <b>${+(a.callRate * 100).toFixed(1)} calls</b> per 100 visits</span><span><b>${+(a.closeRate * 100).toFixed(0)} jobs</b> per 100 calls</span><span><b>$${num(a.jobValue)}</b> an average job</span><span>Click share by position is an estimate</span></div></section>`;
+<div class="assume"><span>Assumes <b>${+(a.callRate * 100).toFixed(1)} calls</b> per 100 visits</span><span><b>${+(a.closeRate * 100).toFixed(0)} jobs</b> per 100 calls</span><span><b>$${num(a.jobValue)}</b> an average job</span><span>${p.topShare ? `A top-three listing is taken to get <b>${+(p.topShare.low * 100).toFixed(1)}% to ${+(p.topShare.high * 100).toFixed(1)}%</b> of searches` : 'Click share by position is an estimate'}</span></div></section>`;
   }
 
   const facts: string[] = [];

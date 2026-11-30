@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, marketSeeds, projection, tradeAssumptions, inPipeline, overviewTotals, looksHuman, pickRecordings, contactPaths, decodeCfEmail, readContacts, prospectCase, prospectKey, prospectRows, readSite, type ProspectPoint } from '../apps/nextjs/src/lib/prospectCore';
+import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, marketSeeds, projection, adHeavy, clickShare, tradeAssumptions, inPipeline, overviewTotals, looksHuman, pickRecordings, contactPaths, decodeCfEmail, readContacts, prospectCase, prospectKey, prospectRows, readSite, type ProspectPoint } from '../apps/nextjs/src/lib/prospectCore';
 
 const pt = (businesses: string[], ads: [string, string][] = [], finder: [string, number, number][] = []): ProspectPoint => ({ status: 'COMPLETED', businesses, ads: ads.map(([name, where]) => ({ name, where })), finder: finder.map(([name, rating, reviews]) => ({ name, rating, reviews })) });
 
@@ -99,7 +99,7 @@ test('the market group takes the most searched and the most expensive, a family 
   assert.deepEqual(marketSeeds('window installation tucson', 'Tucson'), ['window installation tucson', 'window installation', 'window installation near me', 'window replacement', 'best window installation']);
   assert.deepEqual(marketSeeds('car accident lawyer', 'Centerport'), ['car accident lawyer', 'car accident lawyer near me', 'car accident attorney', 'best car accident lawyer']);
   const p = groupProjection({ keywords: g, averagePosition: 6.4 })!;
-  assert.equal(p.searches, (260 + 5400 + 1300 + 90 + 70) * 3);
+  assert.equal(p.searches, 18264, 'the largest in full, the others at 40%: (5400 + 0.4 * (260 + 1300 + 90 + 70)) * 3');
   const alone = projection({ monthlySearches: 260, cpc: null, averagePosition: 6.4 })!;
   assert.ok(p.extraVisits.high > alone.extraVisits.high && p.adCost !== null && p.adCost.low <= p.adCost.high);
   assert.equal(groupProjection({ keywords: [], averagePosition: 6 }), null);
@@ -172,4 +172,17 @@ test('searches with no price are one family only when they are the same words', 
   assert.equal(tradeAssumptions('Car Accident Lawyer').jobValue, 5000);
   assert.equal(tradeAssumptions('emergency plumber near me').jobValue, 450);
   assert.equal(tradeAssumptions('window replacement tucson').jobValue, 6000);
+});
+
+test('related searches are counted at 40% beside the largest, and ad-heavy trades get half the click share', () => {
+  const kws = [{ keyword: 'a', searches: 1000, cpc: 10, why: 'scanned' as const }, { keyword: 'b', searches: 500, cpc: 10, why: 'most searched' as const }, { keyword: 'c', searches: 500, cpc: null, why: 'most searched' as const }];
+  const g = groupProjection({ keywords: kws, averagePosition: 8 })!;
+  assert.equal(g.searches, (1000 + 200 + 200) * 3);
+  assert.equal(g.overlap, 0.4);
+  assert.deepEqual(clickShare(2), { low: 0.07, high: 0.12 });
+  assert.deepEqual(clickShare(2, true), { low: 0.03, high: 0.06 });
+  assert.deepEqual([adHeavy('car accident lawyer'), adHeavy('emergency plumber near me'), adHeavy('window replacement tucson'), adHeavy('dentist')], [true, true, false, false]);
+  const heavy = groupProjection({ keywords: kws, averagePosition: 8, adHeavy: true })!;
+  assert.deepEqual(heavy.topShare, { low: 0.03, high: 0.06 });
+  assert.ok(heavy.visitsTop3.high < g.visitsTop3.high && heavy.visitsTop3.high === Math.round(3000 * 0.06) + 2 * Math.round(600 * 0.06));
 });

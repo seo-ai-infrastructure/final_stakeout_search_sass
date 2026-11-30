@@ -12,7 +12,7 @@ import { redis } from '@stakeout/core/redis';
 import { appUrl } from '@/lib/mailer';
 import { getAuthenticatedUser } from '@/lib/auth';
 import { isAgent } from '@/lib/acting';
-import { cleanAssumptions, draftMessage, groupProjection, isChain, marketGroup, tradeAssumptions, SAMPLE_ASSUMPTIONS, marketSeeds, projection, prospectKey, prospectRows, contactPaths, looksHuman, overviewTotals, pickRecordings, readSite, type MarketKeyword, type ProspectPoint, type ProspectRow, type SiteCheck } from '@/lib/prospectCore';
+import { cleanAssumptions, draftMessage, adHeavy, groupProjection, isChain, marketGroup, tradeAssumptions, SAMPLE_ASSUMPTIONS, marketSeeds, projection, prospectKey, prospectRows, contactPaths, looksHuman, overviewTotals, pickRecordings, readSite, type MarketKeyword, type ProspectPoint, type ProspectRow, type SiteCheck } from '@/lib/prospectCore';
 
 /**
  * Prospecting from an account's own scans. Every read and write here is for one account and names
@@ -277,7 +277,7 @@ function build(row: ProspectRow, scan: Awaited<ReturnType<typeof scanOf>>, done:
   // Starting assumptions fit the trade (a case is not a drain repair) until the account sets its own.
   assumptions = assumptions ?? tradeAssumptions(scan.keyword);
   // The range is built on the market's group of searches when there is one; otherwise on the scanned search alone.
-  const built0 = (market.length ? groupProjection({ keywords: market, averagePosition: row.averagePosition, assumptions }) : null) ?? projection({ monthlySearches: figures?.searches ?? null, cpc: figures?.cpc ?? null, averagePosition: row.averagePosition, assumptions });
+  const built0 = (market.length ? groupProjection({ keywords: market, averagePosition: row.averagePosition, assumptions, adHeavy: adHeavy(scan.keyword) }) : null) ?? projection({ monthlySearches: figures?.searches ?? null, cpc: figures?.cpc ?? null, averagePosition: row.averagePosition, assumptions, adHeavy: adHeavy(scan.keyword) });
   // A market too small to be worth a dollar figure gets no range at all, rather than a brief that pitches $0.
   const proj = built0 && built0.extraRevenue.high > 0 ? built0 : null;
   const when = 'on ' + (scan.completedAt ?? scan.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' });
