@@ -158,10 +158,12 @@ export function projection(o: { monthlySearches: number | null; cpc: number | nu
  * urgency, quality and place words taken off ("emergency plumber near me" gives "plumber"), so the
  * group covers the whole market and not only one corner of it.
  */
-export function marketSeeds(keyword: string): string[] {
+export function marketSeeds(keyword: string, city: string | null = null): string[] {
   const k = keyword.toLowerCase().replace(/\s+/g, ' ').trim();
-  const head = k.replace(/\b(near me|in my area|nearby|around me|close to me|open now)\b/g, ' ').replace(/\b(emergency|24 ?\/? ?7|24 ?(hour|hr)s?|same day|after hours|best|top|cheap|affordable|local|licensed|professional|residential|commercial)\b/g, ' ').replace(/\s+(in|near)\s+[a-z .]+$/, ' ').replace(/\s+/g, ' ').trim();
-  return [...new Set([k, head].filter((x) => x.length >= 3))];
+  // The town's own name comes off too ("window installation tucson"): the place is given to Google separately.
+  const town = (city ?? '').toLowerCase().replace(/[^a-z ]/g, '').trim(), noTown = town && k.includes(town) ? k.replace(town, ' ').replace(/\s+(az|fl|ny|tx|ca|[a-z]{2})$/, (m) => (m.trim().length === 2 ? ' ' : m)).replace(/\s+/g, ' ').trim() : k;
+  const head = noTown.replace(/\b(near me|in my area|nearby|around me|close to me|open now)\b/g, ' ').replace(/\b(emergency|24 ?\/? ?7|24 ?(hour|hr)s?|same day|after hours|best|top|cheap|affordable|local|licensed|professional|residential|commercial)\b/g, ' ').replace(/\s+(in|near)\s+[a-z .]+$/, ' ').replace(/\s+/g, ' ').trim();
+  return [...new Set([k, noTown, head].filter((x) => x.length >= 3))];
 }
 
 export type MarketKeyword = { keyword: string; searches: number; cpc: number | null; why: 'scanned' | 'most searched' | 'highest cost' };

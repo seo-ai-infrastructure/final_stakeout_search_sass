@@ -96,6 +96,8 @@ test('the market group takes the most searched and the most expensive, a family 
   assert.deepEqual(marketSeeds('Emergency plumber near me'), ['emergency plumber near me', 'plumber']);
   assert.deepEqual(marketSeeds('best roofing contractor in lakeland fl'), ['best roofing contractor in lakeland fl', 'roofing contractor']);
   assert.deepEqual(marketSeeds('dentist'), ['dentist']);
+  assert.deepEqual(marketSeeds('window installation tucson', 'Tucson'), ['window installation tucson', 'window installation']);
+  assert.deepEqual(marketSeeds('car accident lawyer', 'Centerport'), ['car accident lawyer']);
   const p = groupProjection({ keywords: g, averagePosition: 6.4 })!;
   assert.equal(p.searches, (260 + 5400 + 1300 + 90 + 70) * 3);
   const alone = projection({ monthlySearches: 260, cpc: null, averagePosition: 6.4 })!;

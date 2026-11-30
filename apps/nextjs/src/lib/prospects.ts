@@ -181,15 +181,17 @@ async function scoreFor(o: { scanId: string; userId: string; name: string; websi
  * place, as one group of the most searched and the most expensive. One paid request, kept 45 days
  * for the scan, so every prospect on it shares it.
  */
-async function marketFor(scan: { id: string; keyword: string }, figures: { searches: number | null; cpc: number | null; code?: number } | null): Promise<MarketKeyword[]> {
+async function marketFor(scan: { id: string; keyword: string; city?: string | null }, figures: { searches: number | null; cpc: number | null; code?: number } | null): Promise<MarketKeyword[]> {
   const scanned = figures ? { keyword: scan.keyword.toLowerCase(), searches: figures.searches, cpc: figures.cpc } : null;
   if (!figures?.code) return marketGroup(scanned, []);
-  const key = 'stakeout:prospect:market:v3:' + scan.id + ':' + figures.code;
+  const key = 'stakeout:prospect:market:v4:' + scan.id + ':' + figures.code;
   const kept = await redis().get(key).catch(() => null);
   if (kept) return JSON.parse(kept) as MarketKeyword[];
-  const ideas = await keywordIdeas(marketSeeds(scan.keyword), { location_code: figures.code }, 'en', 200).catch((e) => { console.warn('[prospects] related searches not had:', e instanceof Error ? e.message : e); return null; });
+  const ideas = await keywordIdeas(marketSeeds(scan.keyword, scan.city), { location_code: figures.code }, 'en', 200).catch((e) => { console.warn('[prospects] related searches not had:', e instanceof Error ? e.message : e); return null; });
   const group = marketGroup(scanned, (ideas?.results ?? []).map((k) => ({ keyword: k.keyword, searches: k.searches, cpc: k.cpc })));
-  if (ideas) await redis().set(key, JSON.stringify(group), 'EX', 45 * 86400).catch(() => null);
+  console.info(`[prospects] related searches for "${scan.keyword}" · seeds ${JSON.stringify(marketSeeds(scan.keyword, scan.city))} · ${ideas ? ideas.found + ' found, ' + ideas.results.length + ' read' : 'none had'} · top ${JSON.stringify((ideas?.results ?? []).slice(0, 4).map((k) => [k.keyword, k.searches, k.cpc]))} · ${group.length} kept`);
+  // A group of one is not kept: the next unlock asks again rather than living with a thin answer for 45 days.
+  if (ideas && group.length > 1) await redis().set(key, JSON.stringify(group), 'EX', 45 * 86400).catch(() => null);
   return group;
 }
 
@@ -340,7 +342,7 @@ export async function updateProspect(u: User, id: string, b: { status?: unknown;
     const figures = data.figures?.code && b.recheck !== true ? data.figures : (await figuresFor(scan)) ?? data.figures;
     const market = data.market?.length && b.recheck !== true ? data.market : await marketFor(scan, figures);
     const score = b.recheck === true || !data.visibility || website !== p.website ? await scoreFor({ scanId: p.scan_id, userId: u.id, name: p.name, website, token: p.share_token ?? '' }).catch(() => null) : null;
-    data = { ...build(data.row, scan, data.totalPoints, figures, typeof b.website === 'string' && !b.website.trim() ? null : site ?? data.site, b.assumptions ?? (JSON.stringify(data.assumptions) === JSON.stringify(SAMPLE_ASSUMPTIONS) ? null : data.assumptions), p.share_token ? briefUrl(p.share_token) : null, market), ...(score ?? data.visibility ? { visibility: score ?? data.visibility } : {}) };
+    data = { ...build(data.row, scan, data.totalPoints, figures, typeof b.website === 'string' && !b.website.trim() ? null : site ?? data.site, b.assumptions ?? ((['callRate', 'closeRate', 'jobValue'] as const).every((k) => data.assumptions?.[k] === SAMPLE_ASSUMPTIONS[k]) ? null : data.assumptions), p.share_token ? briefUrl(p.share_token) : null, market), ...(score ?? data.visibility ? { visibility: score ?? data.visibility } : {}) };
   }
   await db.$executeRaw`UPDATE prospects SET status = ${status}, notes = ${notes}, website = ${website}, data = ${JSON.stringify(data)}::jsonb, updated_at = now() WHERE id = ${id} AND user_id = ${u.id}`;
   return await shown({ ...p, status, notes, website, data: data as unknown as Record<string, unknown> });
