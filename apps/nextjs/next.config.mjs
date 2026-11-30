@@ -6,6 +6,8 @@ export default {
   async rewrites() {
     return [
       { source: '/agency', destination: '/agency/index.html' },
+      // The Wall of Shame benchmarks page is a static page kept in public/wall-of-shame/.
+      { source: '/wall-of-shame', destination: '/wall-of-shame/index.html' },
       // How an AI app finds the sign-in for the MCP server (RFC 9728 and RFC 8414). Each is served at
       // the root and with the MCP server's path after it, since apps look in both places.
       { source: '/.well-known/oauth-protected-resource', destination: '/api/oauth/resource' },
