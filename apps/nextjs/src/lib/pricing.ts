@@ -112,8 +112,13 @@ const WELCOME_25: PriceItem = { ...WELCOME, key: 'welcome', credits: 25 };
 export const POCKET: PriceItem = { key: 'pocket', name: 'Pocket Test', credits: 0, cents: 100, blurb: 'One live phone search at your exact spot, with its video.' };
 export const POCKET_COUPON = 'stakeout_pocket_test_1';
 
-/** Prospect Briefs: $1 each, in packs. One unlocks one prospect's brief, draft and contacts. Sold from the Prospects page. */
-export const PROSPECT_BRIEF_PACKS: PriceItem[] = [25, 50, 100, 500, 1000].map((n) => ({ key: 'pbriefs-' + n, name: n.toLocaleString('en-US') + ' Prospect Briefs', credits: 0, prospectBriefs: n, cents: n * 100, blurb: '$1 each. One Prospect Brief unlocks one prospect: its 90-day brief, a draft message and the contacts found on its website. They never expire.' }));
+/**
+ * Prospect Briefs, in packs: $1 each in the smallest, less in each bigger one (90, 80, 70 and 60
+ * cents). One unlocks one prospect's brief, draft and contacts, whatever pack it came from. Sold
+ * from the Prospects page.
+ */
+const PROSPECT_PACK_CENTS: [briefs: number, cents: number][] = [[25, 2500], [50, 4500], [100, 8000], [500, 35000], [1000, 60000]];
+export const PROSPECT_BRIEF_PACKS: PriceItem[] = PROSPECT_PACK_CENTS.map(([n, cents]) => ({ key: 'pbriefs-' + n, name: n.toLocaleString('en-US') + ' Prospect Briefs', credits: 0, prospectBriefs: n, cents, blurb: `$${(cents / n / 100).toFixed(2)} each. One Prospect Brief unlocks one prospect: its 90-day brief, a draft message and the contacts found on its website. They never expire.` }));
 
 export const ALL_ITEMS: PriceItem[] = [POCKET, WELCOME, ...PROSPECT_PACKS, TOPUP, WHITE_LABEL_ITEM, ADMIN_TEST, ONBOARDING, ...PACKS, ...PLANS, ...PREPAID, ...TOPUPS, CLOSER, ...SESSION_PACKS, PLAN_TOPUP, BOOST, ...BRIEF_PACKS, ...PROSPECT_BRIEF_PACKS];
 /** The item a key names, for what a paid order brings. */

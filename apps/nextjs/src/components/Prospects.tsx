@@ -85,9 +85,14 @@ export default function Prospects({ live = false }: { live?: boolean }) {
       {buying && (
         <div className={card}>
           <h2 className="font-semibold text-slate-100">Add Prospect Briefs</h2>
-          <p className="mt-1 text-slate-400">$1 each. One unlocks one prospect: its 90-day brief, a draft message and the contacts found on its website. Looking at the lists is free, opening a prospect again is free, and they never expire.</p>
+          <p className="mt-1 text-slate-400">$1 each in the smallest pack, less in each bigger one. One unlocks one prospect: its 90-day brief, a draft message and the contacts found on its website. Looking at the lists is free, opening a prospect again is free, and they never expire.</p>
           <div className="mt-4 flex flex-wrap gap-2">
-            {packs.map((p) => <button key={p.key} type="button" className={primary} disabled={busy.startsWith('buy:')} onClick={() => buy(p.key)}>{busy === 'buy:' + p.key ? 'Opening checkout…' : `${p.briefs.toLocaleString('en-US')} for $${(p.cents / 100).toLocaleString('en-US')}`}</button>)}
+            {packs.map((p) => { const each = p.cents / p.briefs / 100, off = Math.round((1 - each) * 100), top = p.briefs === 100; return (
+              <button key={p.key} type="button" disabled={busy.startsWith('buy:')} onClick={() => buy(p.key)} className={`min-h-[44px] rounded-xl border px-4 py-3 text-left hover:border-[#FF6A28] disabled:opacity-50 ${top ? 'border-[#FF6A28] bg-[#FF6A28]/10' : 'border-slate-700 bg-slate-950'}`}>
+                {top && <span className="mb-1 block text-xs font-semibold text-[#ffb08a]">Most popular</span>}
+                <span className="block font-semibold text-slate-100">{busy === 'buy:' + p.key ? 'Opening checkout…' : `${p.briefs.toLocaleString('en-US')} for $${(p.cents / 100).toLocaleString('en-US')}`}</span>
+                <span className="block text-xs text-slate-400">${each.toFixed(2)} each{off > 0 ? ` · save ${off}%` : ''}</span>
+              </button>); })}
           </div>
           <p className="mt-3 text-xs text-slate-500">Paid by card on Stripe’s page. Your balance updates when you come back.</p>
         </div>
