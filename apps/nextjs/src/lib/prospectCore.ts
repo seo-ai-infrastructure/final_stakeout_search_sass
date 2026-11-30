@@ -163,7 +163,17 @@ export function marketSeeds(keyword: string, city: string | null = null): string
   // The town's own name comes off too ("window installation tucson"): the place is given to Google separately.
   const town = (city ?? '').toLowerCase().replace(/[^a-z ]/g, '').trim(), noTown = town && k.includes(town) ? k.replace(town, ' ').replace(/\s+(az|fl|ny|tx|ca|[a-z]{2})$/, (m) => (m.trim().length === 2 ? ' ' : m)).replace(/\s+/g, ' ').trim() : k;
   const head = noTown.replace(/\b(near me|in my area|nearby|around me|close to me|open now)\b/g, ' ').replace(/\b(emergency|24 ?\/? ?7|24 ?(hour|hr)s?|same day|after hours|best|top|cheap|affordable|local|licensed|professional|residential|commercial)\b/g, ' ').replace(/\s+(in|near)\s+[a-z .]+$/, ' ').replace(/\s+/g, ' ').trim();
-  return [...new Set([k, noTown, head].filter((x) => x.length >= 3))];
+  // Google answers one seed with nothing often enough that a single seed is never sent: each is given its "near me" form and its
+  // close twin (lawyer and attorney, repair and service), which also widens what comes back to the whole trade.
+  const TWINS: [RegExp, string][] = [[/\blawyers?\b/, 'attorney'], [/\battorneys?\b/, 'lawyer'], [/\brepair\b/, 'service'], [/\binstallation\b/, 'replacement'], [/\breplacement\b/, 'installation'], [/\bdentist\b/, 'dental office'], [/\bcompany\b/, 'contractor'], [/\bcontractors?\b/, 'company']];
+  const base = [...new Set([k, noTown, head].filter((x) => x.length >= 3))], out = new Set(base);
+  for (const b of [head, noTown]) {
+    if (b.length < 3) continue;
+    if (!/near me$/.test(b)) out.add(b + ' near me');
+    for (const [re, to] of TWINS) if (re.test(b)) { out.add(b.replace(re, to)); break; }
+    out.add('best ' + b.replace(/^best /, ''));
+  }
+  return [...out].slice(0, 8);
 }
 
 export type MarketKeyword = { keyword: string; searches: number; cpc: number | null; why: 'scanned' | 'most searched' | 'highest cost' };

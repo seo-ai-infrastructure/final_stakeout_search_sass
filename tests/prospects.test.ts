@@ -93,11 +93,11 @@ test('the market group takes the most searched and the most expensive, a family 
   assert.deepEqual(g.map((k) => [k.keyword, k.why]), [['emergency plumber near me', 'scanned'], ['plumber near me', 'most searched'], ['plumber lakeland', 'most searched'], ['slab leak repair', 'highest cost'], ['sewer line replacement', 'highest cost']]);
   assert.equal(g.some((k) => k.keyword === 'plumbers near me'), false, 'the same figures twice are one family');
   assert.equal(g.some((k) => k.keyword === 'rare thing'), false, 'too few searches to count');
-  assert.deepEqual(marketSeeds('Emergency plumber near me'), ['emergency plumber near me', 'plumber']);
-  assert.deepEqual(marketSeeds('best roofing contractor in lakeland fl'), ['best roofing contractor in lakeland fl', 'roofing contractor']);
-  assert.deepEqual(marketSeeds('dentist'), ['dentist']);
-  assert.deepEqual(marketSeeds('window installation tucson', 'Tucson'), ['window installation tucson', 'window installation']);
-  assert.deepEqual(marketSeeds('car accident lawyer', 'Centerport'), ['car accident lawyer']);
+  assert.deepEqual(marketSeeds('Emergency plumber near me').slice(0, 4), ['emergency plumber near me', 'plumber', 'plumber near me', 'best plumber']);
+  assert.deepEqual(marketSeeds('best roofing contractor in lakeland fl').slice(0, 2), ['best roofing contractor in lakeland fl', 'roofing contractor']);
+  assert.deepEqual(marketSeeds('dentist'), ['dentist', 'dentist near me', 'dental office', 'best dentist']);
+  assert.deepEqual(marketSeeds('window installation tucson', 'Tucson'), ['window installation tucson', 'window installation', 'window installation near me', 'window replacement', 'best window installation']);
+  assert.deepEqual(marketSeeds('car accident lawyer', 'Centerport'), ['car accident lawyer', 'car accident lawyer near me', 'car accident attorney', 'best car accident lawyer']);
   const p = groupProjection({ keywords: g, averagePosition: 6.4 })!;
   assert.equal(p.searches, (260 + 5400 + 1300 + 90 + 70) * 3);
   const alone = projection({ monthlySearches: 260, cpc: null, averagePosition: 6.4 })!;

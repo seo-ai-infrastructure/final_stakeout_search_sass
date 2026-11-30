@@ -184,7 +184,7 @@ async function scoreFor(o: { scanId: string; userId: string; name: string; websi
 async function marketFor(scan: { id: string; keyword: string; city?: string | null }, figures: { searches: number | null; cpc: number | null; code?: number } | null): Promise<MarketKeyword[]> {
   const scanned = figures ? { keyword: scan.keyword.toLowerCase(), searches: figures.searches, cpc: figures.cpc } : null;
   if (!figures?.code) return marketGroup(scanned, []);
-  const key = 'stakeout:prospect:market:v4:' + scan.id + ':' + figures.code;
+  const key = 'stakeout:prospect:market:v5:' + scan.id + ':' + figures.code;
   const kept = await redis().get(key).catch(() => null);
   if (kept) return JSON.parse(kept) as MarketKeyword[];
   const ideas = await keywordIdeas(marketSeeds(scan.keyword, scan.city), { location_code: figures.code }, 'en', 200).catch((e) => { console.warn('[prospects] related searches not had:', e instanceof Error ? e.message : e); return null; });
