@@ -197,8 +197,8 @@ export function marketGroup(scanned: { keyword: string; searches: number | null;
   // A search with a handful of lookups a month adds nothing but noise: keep those with real volume, unless that leaves too few.
   const top = Math.max(0, ...ideas.map((k) => k.searches ?? 0)), floor = Math.max(30, Math.round(top * 0.01));
   const real = ideas.filter((k) => (k.searches ?? 0) >= floor), usable = real.length >= 3 ? real : ideas.filter((k) => (k.searches ?? 0) >= 10);
-  for (const k of [...usable].sort((a, b) => (b.searches ?? 0) - (a.searches ?? 0)).slice(0, each * 3)) if (out.filter((o) => o.why === 'most searched').length < each) add(k, 'most searched');
-  for (const k of [...usable].filter((k) => k.cpc).sort((a, b) => (b.cpc ?? 0) - (a.cpc ?? 0)).slice(0, each * 3)) if (out.filter((o) => o.why === 'highest cost').length < each) add(k, 'highest cost');
+  for (const k of [...usable].sort((a, b) => (b.searches ?? 0) - (a.searches ?? 0))) if (out.filter((o) => o.why === 'most searched').length < each) add(k, 'most searched');
+  for (const k of [...usable].filter((k) => k.cpc).sort((a, b) => (b.cpc ?? 0) - (a.cpc ?? 0))) if (out.filter((o) => o.why === 'highest cost').length < each) add(k, 'highest cost');
   return out;
 }
 
