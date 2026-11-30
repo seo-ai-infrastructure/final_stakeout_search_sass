@@ -459,6 +459,7 @@ async function start() {
   const map = new lib.Map({ container: box, style: 'https://tiles.openfreemap.org/styles/dark', bounds: B, fitBoundsOptions: { padding: 0 }, interactive: false, attributionControl: { compact: true } });
   map.on('load', async () => {
     wall.classList.add('has-map');
+    const at = box.querySelector('.maplibregl-ctrl-attrib'); if (at) { at.classList.remove('maplibregl-compact-show'); at.removeAttribute('open'); }
     const fit = () => { map.resize(); map.fitBounds(B, { padding: 0, animate: false }); };
     new ResizeObserver(fit).observe(box);
     const labels = (map.getStyle().layers.find((l) => l.type === 'symbol') || {}).id;
