@@ -31,6 +31,7 @@ html{scroll-padding-top:76px}
 .gh-row.gh-q{color:#9aa7b8}
 .gh-foot{padding:14px 16px 16px;display:flex;flex-direction:column}
 .gh-foot .gh-cta{min-height:48px;border-radius:12px;font-size:16px}
+.gh-foot>*{width:100%;justify-content:center;text-align:center;min-height:48px}
 @media (max-width:1020px){.gh-in{padding:8px 12px 8px 16px}.gh-wide{display:none!important}.gh-m{display:block}.gh-logo img{width:36px;height:36px}.gh-logo span{font-size:16px}}
 `;
 
