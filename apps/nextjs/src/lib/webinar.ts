@@ -17,7 +17,7 @@ export const WEBINARS: Record<string, { title: string; short: string; startsAt: 
     short: 'Green Grids, Dead Phones',
     startsAt: '2026-12-03T14:00:00-05:00',
     when: 'Thursday, December 3 · 2:00 PM ET',
-    minutes: 45,
+    minutes: 90,
   },
 };
 export type Stage = 'before' | 'live' | 'replay';
