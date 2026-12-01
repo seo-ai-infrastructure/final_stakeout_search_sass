@@ -259,6 +259,47 @@ export async function idleProxyTick(busy: (imageId: string) => boolean = () => f
 }
 
 /**
+ * A phone has just finished its point: it goes to its idle proxy now, without waiting for the
+ * next check. Held (like a point holds it) only while it switches; a point that has already taken
+ * it is left alone. Where it really comes out is checked as in the regular check: if that is still
+ * its search exit it is not marked as moved, so the regular check moves it again.
+ */
+export async function idleNow(imageId: string): Promise<boolean> {
+  if (!idleProxyGroup()) return false;
+  const idle = await redis().hget(IDLE_MAP_KEY, imageId).catch(() => null);
+  if (!idle) return false;
+  const lock = 'lock:duoplus:' + imageId, token = 'idle|' + randomUUID();
+  if (!(await redis().set(lock, token, 'PX', 60000, 'NX').catch(() => null))) return false;
+  try {
+    const res = await duoplusPost('/api/v1/cloudPhone/update', { images: [{ image_id: imageId, proxy: { id: idle, dns: 1 } }] });
+    const f = res?.data?.fail;
+    if (Array.isArray(f) && f.map((y: any) => String(y?.id ?? y?.image_id ?? y)).includes(imageId)) throw new Error('DuoPlus did not apply it');
+    let verdict = 'unknown';
+    if (exitCheckOn()) {
+      await sleep(5000);
+      const d = await db.devicePool.findUnique({ where: { imageId }, select: { imageId: true, adbAddr: true } }).catch(() => null);
+      const paid = await redis().get(paidExitKey(imageId)).catch(() => null);
+      if (d) verdict = idleExitVerdict(await exitOf(d), paid);
+    }
+    if (verdict === 'paid') {
+      console.warn('[idle] after its point:', imageId, 'was moved to idle proxy', idle, 'but still comes out of its search exit: moved again at the next check');
+      return false;
+    }
+    await redis().set(idleBoundKey(imageId), idle, 'EX', 7 * 86400).catch(() => {});
+    refusedUntil.delete(imageId);
+    console.log('[idle] after its point: moved', imageId + '→' + idle, 'to its idle proxy');
+    return true;
+  } catch (e) {
+    console.warn('[idle] after its point:', imageId, 'not moved (' + (e instanceof Error ? e.message : String(e)).slice(0, 120) + '): the regular check moves it');
+    return false;
+  } finally {
+    await redis()
+      .eval("if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) end return 0", 1, lock, token)
+      .catch(() => 0);
+  }
+}
+
+/**
  * Shutting down with points still running (they did not finish in the time a restart allows):
  * the phones this worker holds are bound to their idle proxies now, so none is left on a paid
  * proxy with nobody watching it. The points themselves go back in the queue.

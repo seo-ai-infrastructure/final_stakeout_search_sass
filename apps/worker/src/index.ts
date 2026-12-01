@@ -31,7 +31,7 @@ import { logDataHistory } from './dataHistory';
 import { evidencePeek } from './evidencePeek';
 import { rerankScans } from './insightsBackfill';
 import { powerTick, powerReport } from './power';
-import { forceIdle, idleProxyReport, idleProxyTick, leftIdle } from './idleProxy';
+import { forceIdle, idleNow, idleProxyReport, idleProxyTick, leftIdle } from './idleProxy';
 import { phoneTailKey } from '@stakeout/core/idleProxy';
 import { enterLane, laneExit, laneNote, lanesOn, laneWave, leaveLane } from './lane';
 import { laneConfigs, spillTo } from '@stakeout/core/lane';
@@ -147,6 +147,23 @@ async function execute(job: Job, token?: string) {
         throw new DelayedError();
       }
     }
+    // The 5G lines are switched off (MOBILE_LANES=off): a mobile point goes out on Proxy-Seller's
+    // prepaid home internet while that lasts (the scan's town set up for it), and otherwise on
+    // metered mobile data. An admin's own run never uses metered data: it waits for home internet.
+    // A Live 5G Proof audit runs on the lines only, so it waits for them to come back.
+    if (!lanesOn() && !closing && pinNetwork(pin.scan.network, pin.rowIdx, pin.colIdx) === 'mobile') {
+      const laneOnly = Boolean(pin.scan.laneOnly);
+      if (!laneOnly && (await homeOverflowReady(pin.scan))) {
+        pin.scan = { ...pin.scan, network: 'residential' };
+        console.log('[lane] lines off: point', pin.id, 'goes out on home internet (Proxy-Seller)');
+      } else if (laneOnly || (await internalScan(pin.scan.userId))) {
+        await job.moveToDelayed(Date.now() + 60000 + Math.floor(Math.random() * 20000), token);
+        throw new DelayedError();
+      } else {
+        onMetered = true;
+        console.log('[lane] lines off: point', pin.id, 'goes out on metered mobile data');
+      }
+    }
     // Out of the wait (a place on a line, or a spill-over): a later try of this point waits afresh.
     if (job.data.laneWaitSince) await job.updateData({ ...job.data, laneWaitSince: undefined });
     // A phone already on this point's Proxy-Seller list is preferred (home internet only).
@@ -249,6 +266,9 @@ async function execute(job: Job, token?: string) {
       }
       held.delete(d.imageId);
       await d.release().catch(() => {});
+      // Straight back to its idle proxy: at once, or as soon as its evidence has been pulled. A
+      // paid proxy carries the search and nothing after it.
+      if (!closing) void Promise.resolve(phoneTails.get(d.imageId)).then(() => idleNow(d.imageId)).catch(() => {});
     };
     try {
       const capAt = attemptStart + POINT_CAP_MS;
@@ -660,7 +680,8 @@ let templatesReadAt = Date.now(),
 const homeOverflowReady = async (scan: { proxyRegion: string | null }) =>
   // Off unless MOBILE_HOME_OVERFLOW=on: on 24 Nov 2026 its exits kept changing mid-search, and the
   // failed tries held the phones the 5G lines needed.
-  process.env.MOBILE_HOME_OVERFLOW === 'on' && Boolean(scan.proxyRegion) && listsEnabled() && homeHasRoom(traffic) && !(await proxyOutageSince(scan.proxyRegion as string));
+  // With the lines switched off there is nothing for it to hold phones from: it is used.
+  (process.env.MOBILE_HOME_OVERFLOW === 'on' || !lanesOn()) && Boolean(scan.proxyRegion) && listsEnabled() && homeHasRoom(traffic) && !(await proxyOutageSince(scan.proxyRegion as string));
 
 /**
  * How long a customer's mobile point waits for a place on an unlimited line before it goes out on
@@ -762,6 +783,8 @@ async function reportHealth() {
     // Mobile data scans need a VoidMob package (or the Decodo mobile login) on the worker.
     mobileData: Boolean(mobileProvider()) || lanesOn(),
     mobileLanes: laneNote() || null,
+    // The lines are off and Proxy-Seller's prepaid home internet takes the points instead.
+    homeFirst: !lanesOn() && listsEnabled() && homeHasRoom(traffic),
     mobileProvider: mobileProvider(),
     // Where the VoidMob login comes from: "package prx_..." (read from VoidMob) or "VOIDMOB_USERNAME".
     mobileLogin: mobileProvider() === 'voidmob' ? voidmobLoginNote() || null : null,
