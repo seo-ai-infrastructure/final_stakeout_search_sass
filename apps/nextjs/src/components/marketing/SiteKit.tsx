@@ -1,4 +1,5 @@
 'use client';
+import GlobalHeader from './GlobalHeader';
 import { useState, type ReactNode } from 'react';
 import { HREF } from './links';
 export { HREF } from './links';
@@ -82,67 +83,14 @@ const ctaQuiet = { ...ctaSmall, background: '#131a24', color: '#f1f5f9', border:
 /** The sticky header. On the home page its links scroll; elsewhere they lead to the home page. */
 /** `quiet` turns the header's own button into a dark outline, for pages whose $1 bar under it carries the one orange button. */
 export function SiteNav({ page, plans, quiet }: { page: 'home' | 'pricing'; plans?: boolean; quiet?: boolean }) {
-  const [open, setOpen] = useState(false);
-  const home = page === 'home';
-  const links = NAV.map(([id, label]) => ({
-    id,
-    label,
-    href: (home ? '' : '/') + '#' + id,
-    onClick: () => setOpen(false),
-  }));
-  const pricingLink = { padding: '13px 0', ...(page === 'pricing' ? { color: '#F1F5F9', fontWeight: 700, boxShadow: `inset 0 -2px 0 ${ACCENT}` } : {}) };
   return (
-    <header style={{ position: 'sticky', top: 0, zIndex: 30, background: 'rgba(11, 16, 23, 0.94)', backdropFilter: 'blur(10px)', WebkitBackdropFilter: 'blur(10px)', borderBottom: '1px solid rgba(255, 255, 255, 0.08)' }}>
-      <div style={{ maxWidth: 1240, margin: '0 auto', padding: '8px clamp(16px, 2vw, 24px)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px 28px' }}>
-        <a href={home ? '#top' : '/'} aria-label="Stakeout Search home" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '5px 0' }}>
-          <img src="/brand/stakeout-mark.png" alt="" width={34} height={34} style={{ width: 34, height: 34 }} />
-          <Wordmark size={18} />
-        </a>
-        <nav aria-label="Main" className="so-wide" style={{ flex: '1 1 auto', display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '0 20px', fontSize: 14, lineHeight: 1.4, color: '#CBD5E1' }}>
-          {links.map((l) => (
-            <a key={l.id} href={l.href} onClick={l.onClick} style={{ padding: '13px 0' }}>{l.label}</a>
-          ))}
-          <a href={HREF.pricing} aria-current={page === 'pricing' ? 'page' : undefined} style={pricingLink}>Pricing</a>
-        </nav>
-        <div className="so-wide" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <a href={HREF.login} style={{ padding: '13px 14px', fontSize: 14, lineHeight: 1.4, color: '#CBD5E1' }}>Log in</a>
-          {/* On the pricing page the plans come first: the Proof Pack is a link under them. */}
-          <a className="so-btn" href={plans ? (page === 'pricing' ? HREF.plans : HREF.closer) : HREF.firstAudit} style={quiet ? ctaQuiet : ctaSmall}>{plans ? (page === 'pricing' ? 'Choose a plan' : `Live 5G Proof · ${usd(CLOSER.cents)}`) : `Run my ${usd(WELCOME.cents)} audit`}</a>
-        </div>
-        {home && (plans
-          ? <a className={'lp-mobile-audit so-btn' + (quiet ? ' is-quiet' : '')} href={HREF.closer} aria-label={CLOSER.name + ', ' + usd(CLOSER.cents)}>{usd(CLOSER.cents)} proof</a>
-          : <a className={'lp-mobile-audit so-btn' + (quiet ? ' is-quiet' : '')} href={HREF.firstAudit} aria-label={'Run my ' + usd(WELCOME.cents) + ' audit'}>{usd(WELCOME.cents)} audit</a>)}
-        <button
-          type="button"
-          className="so-burger"
-          aria-expanded={open}
-          aria-controls="so-menu"
-          aria-label={open ? 'Close menu' : 'Open menu'}
-          onClick={() => setOpen(!open)}
-          style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', background: 'transparent', border: '1px solid rgba(255, 255, 255, 0.16)', borderRadius: 10, color: '#F1F5F9' }}
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-            {open ? <path d="M6 6l12 12M18 6 6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
-          </svg>
-        </button>
-      </div>
-      <nav id="so-menu" aria-label="Menu" className="so-menu" data-open={open} style={{ borderTop: '1px solid rgba(255, 255, 255, 0.08)', padding: '8px clamp(16px, 2vw, 24px) 18px' }}>
-        <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', fontSize: 16, lineHeight: 1.4 }}>
-          {links.map((l) => (
-            <li key={l.id}>
-              <a href={l.href} onClick={l.onClick} style={{ display: 'block', padding: '12px 0', color: '#CBD5E1' }}>{l.label}</a>
-            </li>
-          ))}
-          <li>
-            <a href={HREF.pricing} onClick={() => setOpen(false)} aria-current={page === 'pricing' ? 'page' : undefined} style={{ display: 'block', padding: '12px 0', color: page === 'pricing' ? '#F1F5F9' : '#CBD5E1', fontWeight: page === 'pricing' ? 700 : 400 }}>Pricing</a>
-          </li>
-          <li>
-            <a href={HREF.login} style={{ display: 'block', padding: '12px 0', color: '#CBD5E1' }}>Log in</a>
-          </li>
-        </ul>
-        <a className="so-btn" href={plans ? (page === 'pricing' ? HREF.plans : HREF.closer) : HREF.firstAudit} style={{ ...ctaSmall, marginTop: 10, width: '100%', justifyContent: 'center', minHeight: 48, fontSize: 16 }}>{plans ? (page === 'pricing' ? 'Choose a plan' : `Get the ${CLOSER.name} · ${usd(CLOSER.cents)}`) : `Run my ${usd(WELCOME.cents)} audit`}</a>
-      </nav>
-    </header>
+    <GlobalHeader
+      current={page === 'pricing' ? 'pricing' : 'home'}
+      home={page === 'home'}
+      cta={/* On the pricing page the plans come first: the Proof Pack is a link under them. */
+        <a className="so-btn" href={plans ? (page === 'pricing' ? HREF.plans : HREF.closer) : HREF.firstAudit} style={quiet ? ctaQuiet : ctaSmall}>{plans ? (page === 'pricing' ? 'Choose a plan' : `Live 5G Proof · ${usd(CLOSER.cents)}`) : `Run my ${usd(WELCOME.cents)} audit`}</a>
+      }
+    />
   );
 }
 

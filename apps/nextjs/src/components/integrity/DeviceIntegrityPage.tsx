@@ -1,3 +1,4 @@
+import GlobalHeader from '@/components/marketing/GlobalHeader';
 import { ArrowRight, ArrowUpRight, Check, ShieldCheck, X } from 'lucide-react';
 import { Bet } from '../home/Bet';
 import { SiteFoot } from '../marketing/SiteKit';
@@ -9,7 +10,6 @@ import { SHOTS } from './shots';
 
 const FONT = "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 const SO = { minHeight: 0, background: 'transparent' } as const;
-const NAV = [['why-trackers-lie', 'Why Trackers Lie'], ['client-reports', 'Client & AI Reports'], ['mcp', 'AI Agents & MCP'], ['founder-proof', 'Founder Proof'], ['pricing', 'Pricing']] as const;
 const VERDICTS_URL = 'https://developer.android.com/google/play/integrity/verdicts';
 
 const TILES = [
@@ -42,27 +42,12 @@ export default function DeviceIntegrityPage({ pocket }: { pocket: boolean }) {
   const orange = 'inline-flex items-center justify-center gap-2 bg-[#FF6A28] hover:bg-[#ff7b40] text-white font-bold shadow-xl shadow-[#FF6A28]/25 transition-all cursor-pointer';
   return (
     <div className="min-h-screen bg-[#090E14] text-slate-100 antialiased selection:bg-[#FF6A28]/30 selection:text-white overflow-x-clip" style={{ fontFamily: FONT }}>
-      <header className="sticky top-0 z-40 bg-[#090E14]/90 backdrop-blur-md border-b border-[#1E2B38]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-          <a href="/" aria-label="Stakeout Search home" className="flex items-center gap-2.5 group">
-            <img src="/brand/stakeout-mark.png" alt="" width={28} height={28} className="w-7 h-7 group-hover:scale-105 transition-transform" />
-            <div className="leading-none">
-              <span className="font-extrabold tracking-tight text-white text-[17px]">STAKEOUT</span>
-              <span className="block font-mono text-[8.5px] tracking-[0.38em] text-[#FF8A4F] font-bold mt-0.5">SEARCH</span>
-            </div>
-          </a>
-          <nav aria-label="Sections" className="hidden lg:flex items-center gap-6 text-[13.5px] font-medium text-slate-300">
-            {NAV.map(([id, label]) => <a key={id} href={id === 'mcp' ? HREF.mcp : '/#' + id} className="hover:text-white transition-colors">{label}</a>)}
-          </nav>
-          <div className="flex items-center gap-4">
-            <a href={HREF.login} className="hidden sm:inline-block text-[13px] font-medium text-slate-400 hover:text-white transition-colors">Log in</a>
+      <GlobalHeader current="integrity" cta={
             <Bet pocket={pocket} href="/#pricing" off={<>See plans</>} className="inline-flex items-center gap-1.5 bg-[#FF6A28] hover:bg-[#ff7b40] text-white font-semibold text-[13px] px-4 py-2 min-h-[40px] rounded-lg shadow-lg shadow-[#FF6A28]/25 transition-all active:scale-[0.99] cursor-pointer whitespace-nowrap">
               <span>Test Your Pocket · $1</span>
               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </Bet>
-          </div>
-        </div>
-      </header>
+      } />
 
       <main>
         <section className="relative pt-12 pb-14 lg:pt-20 lg:pb-20 overflow-hidden border-b border-[#1E2B38]">

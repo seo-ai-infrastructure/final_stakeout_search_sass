@@ -1,3 +1,4 @@
+import GlobalHeader from '@/components/marketing/GlobalHeader';
 import { ArrowRight, Check, Radio, X } from 'lucide-react';
 import { ACCOUNT_PLANS, type AccountPlan } from '@stakeout/core/gbpPlans';
 import { CLOSER, usd } from '@/lib/pricing';
@@ -20,7 +21,6 @@ const FONT = "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 /** A wrapper for the shared pieces styled under .so (the footer, the offer strip, the pocket test's panel) that adds nothing of its own. */
 const SO = { minHeight: 0, background: 'transparent' } as const;
 
-const NAV = [['why-trackers-lie', 'Why Trackers Lie'], ['client-reports', 'Client & AI Reports'], ['ai-agents', 'AI Agents & MCP'], ['founder-proof', 'Founder Proof'], ['pricing', 'Pricing']] as const;
 const STACK = [
   { px: '0 – 320px', tag: 'LSAs', text: 'Google Guaranteed Carousel (Roto-Rooter, Nest)', row: 'p-3 bg-[#090E14] border-[#243444]', pxText: 'text-slate-400', badge: 'bg-amber-500/20 text-amber-300 border border-amber-500/30', body: 'text-slate-200 font-medium' },
   { px: '320 – 580px', tag: 'ADS', text: 'Sponsored Mobile Call-Only & Search Ads', row: 'p-3 bg-[#090E14] border-[#243444]', pxText: 'text-slate-400', badge: 'bg-sky-500/20 text-sky-300 border border-sky-500/30', body: 'text-slate-200 font-medium' },
@@ -83,27 +83,12 @@ export default function HomePage({ live, pocket }: { live: boolean; pocket: bool
         </div>
       )}
 
-      <header className="sticky top-0 z-40 bg-[#090E14]/90 backdrop-blur-md border-b border-[#1E2B38]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-          <a href="#top" aria-label="Stakeout Search home" className="flex items-center gap-2.5 group">
-            <img src="/brand/stakeout-mark.png" alt="" width={28} height={28} className="w-7 h-7 group-hover:scale-105 transition-transform" />
-            <div className="leading-none">
-              <span className="font-extrabold tracking-tight text-white text-[17px]">STAKEOUT</span>
-              <span className="block font-mono text-[8.5px] tracking-[0.38em] text-[#FF8A4F] font-bold mt-0.5">SEARCH</span>
-            </div>
-          </a>
-          <nav aria-label="Sections" className="hidden lg:flex items-center gap-6 text-[13.5px] font-medium text-slate-300">
-            {NAV.map(([id, label]) => <a key={id} href={id === 'ai-agents' ? HREF.mcp : '#' + id} className="inline-flex items-center gap-1.5 hover:text-white transition-colors">{label}{id === 'ai-agents' && <span className="rounded bg-[#FF6A28] px-1 py-px font-mono text-[9px] font-bold uppercase tracking-wider text-white">New</span>}</a>)}
-          </nav>
-          <div className="flex items-center gap-4">
-            <a href={HREF.login} className="hidden sm:inline-block text-[13px] font-medium text-slate-400 hover:text-white transition-colors">Log in</a>
+      <GlobalHeader current="home" home cta={
             <Bet pocket={pocket} href={HREF.closer} off={<>Live 5G Proof · {usd(CLOSER.cents)}</>} className="inline-flex items-center gap-1.5 bg-[#FF6A28] hover:bg-[#ff7b40] text-white font-semibold text-[13px] px-4 py-2 min-h-[40px] rounded-lg shadow-lg shadow-[#FF6A28]/25 transition-all active:scale-[0.99] cursor-pointer whitespace-nowrap">
               <span>Test Your Pocket · $1</span>
               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </Bet>
-          </div>
-        </div>
-      </header>
+      } />
 
       <main>
         <section id="top" className="relative pt-8 pb-16 lg:pt-14 lg:pb-24 overflow-hidden border-b border-[#1E2B38]">

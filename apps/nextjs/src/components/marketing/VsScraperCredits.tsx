@@ -1,3 +1,4 @@
+import GlobalHeader from './GlobalHeader';
 import '@fontsource/instrument-serif/latin-400.css';
 import '@fontsource/jetbrains-mono/latin-500.css';
 import '@fontsource/jetbrains-mono/latin-600.css';
@@ -64,18 +65,7 @@ export default function VsScraperCredits({ ag }: { ag?: string }) {
 
   return (
     <div className="vs">
-      <header className="vs-head">
-        <div className="wrap masthead">
-          <a href="/" className="brand" aria-label="Stakeout Search home">
-            <Mark />
-            <span>STAKEOUT <em>SEARCH</em></span>
-          </a>
-          <div className="masthead-meta">
-            <span className="rule-pill">1 PIN = 1 REAL ANDROID SESSION · NO MULTIPLIERS</span>
-            <a href={HREF.closer} className="btn"><span className="long">Get the {price} {CLOSER.name} →</span><span className="short">Proof Pack · {price}</span></a>
-          </div>
-        </div>
-      </header>
+      <GlobalHeader cta={<a className="gh-cta" href={HREF.closer}>Get the {price} {CLOSER.name}</a>} />
 
       <main>
         <section className="hero">
