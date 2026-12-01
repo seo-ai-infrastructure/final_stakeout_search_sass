@@ -32,13 +32,13 @@ export async function sendLinkEmail(to: string, subject: string, intro: string, 
 }
 
 /** A plain notice: a few lines of text and, optionally, one link. Nothing about expiring links. */
-export async function sendNoticeEmail(to: string, subject: string, lines: string[], link?: { label: string; url: string }) {
+export async function sendNoticeEmail(to: string, subject: string, lines: string[], link?: { label: string; url: string }, /** A sender other than the site's usual one; its domain must be verified with Resend. */ from?: string) {
   if (!mailerConfigured()) throw new Error('MAILER_NOT_CONFIGURED');
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + process.env.RESEND_API_KEY, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      from: process.env.EMAIL_FROM,
+      from: from || process.env.EMAIL_FROM,
       to: [to],
       subject,
       text: lines.join('\n\n') + (link ? '\n\n' + link.label + ': ' + link.url : ''),

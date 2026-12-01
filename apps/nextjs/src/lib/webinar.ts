@@ -20,6 +20,8 @@ export const WEBINARS: Record<string, { title: string; short: string; startsAt: 
     minutes: 90,
   },
 };
+/** Webinar emails go out from an address nobody reads, on the site's own verified domain. */
+const FROM = 'Stakeout Search <no-reply@stakeoutsearch.com>';
 export type Stage = 'before' | 'live' | 'replay';
 export type WebinarState = { stage: Stage; youtubeId: string | null };
 
@@ -127,9 +129,9 @@ export async function register(slug: string, body: Record<string, unknown>, req:
         `Your seat is saved for ${w.title}.`,
         `${w.when} · ${w.minutes} minutes plus live Q&A.`,
         'It plays in your browser on the page below. No download.',
-        ...(url ? ['We have your business or URL on the list to run live. Reply to this email to add another.'] : []),
+        ...(url ? ['We have your business or URL on the list to run live.'] : []),
         'You are getting this because you registered for this webinar at stakeoutsearch.com.',
-      ], { label: 'Open the webinar page', url: pageUrl(slug) });
+      ], { label: 'Open the webinar page', url: pageUrl(slug) }, FROM);
       await db.$executeRaw`UPDATE webinar_signups SET confirm_sent_at = now() WHERE id = ${row.id}`;
       emailed = true;
     } catch (e) {
@@ -223,7 +225,7 @@ export async function sendBatch(slug: string, kind: unknown) {
   let sent = 0, failed = 0;
   for (const p of next) {
     try {
-      await sendNoticeEmail(p.email, m.subject(w), [`Hi${p.name ? ' ' + p.name : ''},`, ...m.lines(w), 'You are getting this because you registered for this webinar at stakeoutsearch.com.'], { label: m.label, url: pageUrl(slug) });
+      await sendNoticeEmail(p.email, m.subject(w), [`Hi${p.name ? ' ' + p.name : ''},`, ...m.lines(w), 'You are getting this because you registered for this webinar at stakeoutsearch.com.'], { label: m.label, url: pageUrl(slug) }, FROM);
       if (kind === 'reminder') await db.$executeRaw`UPDATE webinar_signups SET reminder_sent_at = now() WHERE id = ${p.id}`;
       else if (kind === 'live') await db.$executeRaw`UPDATE webinar_signups SET live_sent_at = now() WHERE id = ${p.id}`;
       else await db.$executeRaw`UPDATE webinar_signups SET replay_sent_at = now() WHERE id = ${p.id}`;
