@@ -1,4 +1,5 @@
 'use client';
+import { FooterLogo } from './FooterLogo';
 import GlobalHeader from './GlobalHeader';
 import { useState, type ReactNode } from 'react';
 import { HREF } from './links';
@@ -43,14 +44,6 @@ export function Arrow({ size = 18 }: { size?: number }) {
     </svg>
   );
 }
-function Wordmark({ size }: { size: number }) {
-  return (
-    <span style={{ fontWeight: 800, fontSize: size, lineHeight: 1.2, letterSpacing: '0.08em', whiteSpace: 'nowrap' }}>
-      STAKEOUT <span style={{ color: '#E8590C' }}>SEARCH</span>
-    </span>
-  );
-}
-
 /** The bar above the header: Black Friday while it lasts, then the way in (the Closer Pack with the plans, the $5 first audit before them). */
 export function OfferBanner({ live, href, plans }: { live: boolean; href: string; plans?: boolean }) {
   return (
@@ -101,11 +94,8 @@ export function SiteFoot({ note }: { note: ReactNode }) {
     <footer style={{ borderTop: '1px solid rgba(255, 255, 255, 0.08)' }}>
       <div style={{ maxWidth: 1240, margin: '0 auto', padding: '40px clamp(16px, 2vw, 24px) 48px', display: 'flex', flexWrap: 'wrap', gap: '24px 48px', justifyContent: 'space-between' }}>
         <div style={{ flex: '1 1 360px', minWidth: 0 }}>
-          <p style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10 }}>
-            <img src="/brand/stakeout-mark.png" alt="" width={28} height={28} style={{ width: 28, height: 28 }} />
-            <Wordmark size={16} />
-          </p>
-          <p style={{ margin: '14px 0 0', fontSize: 13.5, lineHeight: 1.65, color: '#94A3B8', maxWidth: 580 }}>{note}</p>
+          <FooterLogo />
+          <p style={{ margin: '6px 0 0', fontSize: 13.5, lineHeight: 1.65, color: '#94A3B8', maxWidth: 580 }}>{note}</p>
           <p style={{ margin: '14px 0 0', fontSize: 12.5, lineHeight: 1.6, color: '#94A3B8' }}>© 2026 Marketing Divine LLC d/b/a Stakeout Search. Not affiliated with Google LLC.</p>
         </div>
         <nav aria-label="Footer" style={{ flex: '1 1 300px', display: 'flex', flexWrap: 'wrap', alignContent: 'flex-start', gap: '0 22px', fontSize: 14, lineHeight: 1.4, color: '#CBD5E1' }}>

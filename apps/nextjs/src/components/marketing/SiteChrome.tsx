@@ -1,3 +1,4 @@
+import { FooterLogo } from './FooterLogo';
 import Link from 'next/link';
 import GlobalHeader from './GlobalHeader';
 
@@ -13,15 +14,6 @@ export function JoinLink({ className }: { className: string }) {
   );
 }
 
-function Logo() {
-  return (
-    <Link href="/" className="flex items-center gap-2.5" aria-label="Stakeout Search home">
-      <img src="/brand/stakeout-mark.png" alt="" width={44} height={44} className="h-11 w-11" />
-      <span className="mk-display text-lg font-semibold tracking-wide">Stakeout Search</span>
-    </Link>
-  );
-}
-
 /** The public header, shared by every page (GlobalHeader). */
 export function SiteHeader({ current }: { current?: string }) {
   return <GlobalHeader current={current} />;
@@ -31,7 +23,7 @@ export function SiteFooter({ note }: { note?: string }) {
   return (
     <footer className="border-t border-[#1b2431]">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-8 text-sm text-[#9aa7b8] sm:px-8">
-        <Logo />
+        <FooterLogo width={260} />
         <nav className="flex flex-wrap gap-5" aria-label="Footer">
           <Link href="/truth" className="hover:text-white">The truth about grids</Link>
           <Link href="/demo" className="hover:text-white">Live demo</Link>
