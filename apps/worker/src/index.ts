@@ -147,21 +147,21 @@ async function execute(job: Job, token?: string) {
         throw new DelayedError();
       }
     }
-    // The 5G lines are switched off (MOBILE_LANES=off): a mobile point goes out on Proxy-Seller's
-    // prepaid home internet while that lasts (the scan's town set up for it), and otherwise on
-    // metered mobile data. An admin's own run never uses metered data: it waits for home internet.
-    // A Live 5G Proof audit runs on the lines only, so it waits for them to come back.
+    // The 5G lines are switched off (MOBILE_LANES=off): a mobile point goes out on metered mobile
+    // data (an admin's own run too, while the lines are off), and on Proxy-Seller's prepaid home
+    // internet only when metered data is nearly used up or has no exit for the state. Home internet
+    // changes its exit mid-search too often to come first. A Live 5G Proof audit runs on the lines
+    // only, so it waits for them to come back.
     if (!lanesOn() && !closing && pinNetwork(pin.scan.network, pin.rowIdx, pin.colIdx) === 'mobile') {
-      const laneOnly = Boolean(pin.scan.laneOnly);
-      if (!laneOnly && (await homeOverflowReady(pin.scan))) {
-        pin.scan = { ...pin.scan, network: 'residential' };
-        console.log('[lane] lines off: point', pin.id, 'goes out on home internet (Proxy-Seller)');
-      } else if (laneOnly || (await internalScan(pin.scan.userId))) {
-        await job.moveToDelayed(Date.now() + 60000 + Math.floor(Math.random() * 20000), token);
-        throw new DelayedError();
-      } else {
+      if (!pin.scan.laneOnly && overflowReady() && !(await meteredRefused(pin.scan.stateCode))) {
         onMetered = true;
         console.log('[lane] lines off: point', pin.id, 'goes out on metered mobile data');
+      } else if (!pin.scan.laneOnly && (await homeOverflowReady(pin.scan))) {
+        pin.scan = { ...pin.scan, network: 'residential' };
+        console.log('[lane] lines off: point', pin.id, 'goes out on home internet (Proxy-Seller)');
+      } else {
+        await job.moveToDelayed(Date.now() + 60000 + Math.floor(Math.random() * 20000), token);
+        throw new DelayedError();
       }
     }
     // Out of the wait (a place on a line, or a spill-over): a later try of this point waits afresh.
@@ -785,6 +785,8 @@ async function reportHealth() {
     mobileLanes: laneNote() || null,
     // The lines are off and Proxy-Seller's prepaid home internet takes the points instead.
     homeFirst: !lanesOn() && listsEnabled() && homeHasRoom(traffic),
+    // The lines are off and metered mobile data takes every run, an admin's own included.
+    meteredForAll: !lanesOn() && overflowReady(),
     mobileProvider: mobileProvider(),
     // Where the VoidMob login comes from: "package prx_..." (read from VoidMob) or "VOIDMOB_USERNAME".
     mobileLogin: mobileProvider() === 'voidmob' ? voidmobLoginNote() || null : null,

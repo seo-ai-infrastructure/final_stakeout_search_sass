@@ -75,7 +75,7 @@ export async function POST(req: Request) {
         const health = await redis().get('stakeout:health').then((h) => (h ? JSON.parse(h) : null)).catch(() => null);
         // An admin's own runs never use metered mobile data: they need a line, or (while the lines are
         // switched off) Proxy-Seller's prepaid home internet.
-        if (u.role === 'ADMIN' ? !health?.mobileLanes && !health?.homeFirst : !health?.mobileData && !health?.homeFirst) throw new InputError('Scans are paused for a few minutes while our 5G lines reconnect. Try again shortly.', 503);
+        if (u.role === 'ADMIN' ? !health?.mobileLanes && !health?.homeFirst && !health?.meteredForAll : !health?.mobileData && !health?.homeFirst) throw new InputError('Scans are paused for a few minutes while our 5G lines reconnect. Try again shortly.', 503);
       }
     const key = req.headers.get('Idempotency-Key') ?? randomUUID();
     if (!requestKeyValid(key))
