@@ -19,7 +19,7 @@ export function gaEvent(name: string, params: Record<string, unknown> = {}) {
  * custom dimensions), so a rename here must be made there too:
  *   key events:  purchase, sign_up, generate_lead, pocket_test_completed, upgrade_clicked
  *   other events: begin_checkout, view_pricing, map_scan_run, gsc_gbp_connected, mcp_agent_connected, prospecting_brief_generated
- *   custom dimensions: checkout_category, lead_type, integration_type, grid_size, include_aio (event); user_plan_tier (user)
+ *   custom dimensions: checkout_category, lead_type, integration_type, scan_grid_size, include_aio (event); user_plan_tier (user)
  */
 export type CheckoutCategory = 'tripwire' | 'saas_plan' | 'gbp_addon' | 'bulk_briefs' | 'one_time' | 'whitelabel' | 'webinar_replay';
 export type PlanTier = 'free_account' | 'scout_97' | 'agency_197' | 'scale_297' | 'max_497';
@@ -41,7 +41,7 @@ export const gaSignUp = () => gaEvent('sign_up', { method: 'email', user_plan_ti
 export const gaLead = (leadType: 'webinar_green_grids') => gaEvent('generate_lead', { lead_type: leadType });
 export const gaViewPricing = () => gaEvent('view_pricing');
 export const gaUpgradeClicked = () => gaEvent('upgrade_clicked', { checkout_category: 'saas_plan' });
-export const gaScanRun = (gridSize: number, aio: boolean, scans = 1) => gaEvent('map_scan_run', { grid_size: `${gridSize}x${gridSize}`, include_aio: aio ? 'true' : 'false', value: scans });
+export const gaScanRun = (gridSize: number, aio: boolean, scans = 1) => gaEvent('map_scan_run', { scan_grid_size: `${gridSize}x${gridSize}`, include_aio: aio ? 'true' : 'false', value: scans });
 export const gaConnected = (integration: 'gbp' | 'gsc_ga4') => gaEvent('gsc_gbp_connected', { integration_type: integration });
 export const gaAgentConnected = () => gaEvent('mcp_agent_connected', { integration_type: 'mcp_key' });
 export const gaBrief = () => gaEvent('prospecting_brief_generated', { value: 1 });

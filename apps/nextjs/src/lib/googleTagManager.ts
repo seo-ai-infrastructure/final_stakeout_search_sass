@@ -8,7 +8,7 @@
  * under an agency's own name: shared reports and briefs, prospect pages, embeds, password links and
  * the sign-in an app sends its person through. On an agency's own domain nothing loads at all.
  */
-export const GTM_ID = 'GTM-PLRMNQ2K';
+export const GTM_ID = 'GTM-TMSKZHN8';
 /** Paths the tag stays off (prefix match). Static pages listed here are exempt from the test too. */
 export const GTM_OFF = ['/share', '/prospect', '/embed', '/set-password', '/oauth', '/reports/', '/report-inspection'];
 
