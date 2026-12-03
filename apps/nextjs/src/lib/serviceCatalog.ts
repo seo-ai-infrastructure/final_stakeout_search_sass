@@ -64,6 +64,9 @@ export const SERVICES: Record<ServiceType, Service> = {
     blurb: 'Sixty minutes, one-to-one, on a high-stakes client account or your own agency’s offer stack. Bring a 5G scan and we work through what a real customer’s phone shows, what to change first, and exactly how to pitch and close the retainer.',
   },
 };
+/** Where a paid consultation is booked (the host's Calendly page). Empty until set: the order form then asks for preferred times. */
+export const CONSULT_BOOKING_URL = '';
+
 /** The option an order is for: the one named, which a service with options must have. Null for a service sold one way. */
 export function optionOf(svc: Service, key: unknown): Option | null {
   if (!svc.options) return null;
@@ -148,7 +151,7 @@ export function intakeOf(type: ServiceType, raw: unknown): CitationIntake | Traf
   }
   if (type === 'consultation') {
     const i: ConsultIntake = { business: line(b.business) || 'Agency consultation', times: block(b.times, 600), notes: block(b.notes, 1500) };
-    if (i.times.length < 5) throw new InputError('Give two or three times that suit you, with your time zone.');
+    if (!CONSULT_BOOKING_URL && i.times.length < 5) throw new InputError('Give two or three times that suit you, with your time zone.');
     return i;
   }
   if (type === 'citation_sync') {
@@ -188,7 +191,7 @@ export function intakeOf(type: ServiceType, raw: unknown): CitationIntake | Traf
 export function intakeLines(type: string, i: Record<string, unknown>): string[] {
   const s = (v: unknown) => (Array.isArray(v) ? v.join(', ') : String(v ?? '')).trim() || '(not given)';
   if (type === 'aio_package') return [...(i.option ? [`Package: ${s(i.option)}`] : []), `Business: ${s(i.business)}`, `Buyer keywords and prompts: ${s(i.keywords)}`, `Website: ${s(i.website)}`, `Notes: ${s(i.notes)}`];
-  if (type === 'consultation') return [`About: ${s(i.business)}`, `Preferred times: ${s(i.times)}`, `Notes: ${s(i.notes)}`];
+  if (type === 'consultation') return [`About: ${s(i.business)}`, CONSULT_BOOKING_URL ? 'Time: booked by the buyer on the calendar page' : `Preferred times: ${s(i.times)}`, `Notes: ${s(i.notes)}`];
   if (type === 'citation_sync') {
     const photos = Array.isArray(i.photos) ? i.photos.map((p) => String(p ?? '').trim()).filter(Boolean) : [];
     return [

@@ -7,6 +7,7 @@ import { postproxy, postproxyConfigured } from './postproxy';
 import { readLocation } from './gbpAdmin';
 import { get as gbpGet } from './gbpExtras';
 import { stripe } from './stripe';
+import { pocketCustomer } from './pocket';
 import { appUrl, mailerConfigured, sendNoticeEmail } from './mailer';
 import { paymentAlertRecipients } from './billing';
 import { usd } from './pricing';
@@ -185,46 +186,73 @@ function termsOf(type: string, option: unknown) {
   return { svc, opt, name: svc ? svc.name + (opt ? ' · ' + opt.name : '') : type, monthly: opt ? opt.monthly : Boolean(svc?.monthly) };
 }
 
-/** Stripe's checkout for a service: once or monthly, as the service (or the package picked) is sold. A consultation needs no client. */
-export async function startService(u: { id: string; email: string; role: string }, body: { service?: unknown; client?: unknown; intake?: unknown; option?: unknown }, origin: string): Promise<{ url: string }> {
-  if (!isService(body.service)) throw new InputError('Unknown service.');
-  const svc = SERVICES[body.service];
-  const opt = optionOf(svc, body.option);
-  const cents = opt?.cents ?? svc.cents, monthly = opt ? opt.monthly : svc.monthly, name = svc.name + (opt ? ' · ' + opt.name : '');
+type Buy = { service?: unknown; option?: unknown; intake?: unknown };
+
+/** The Stripe customer an account already has (a plan, a credit subscription or a pocket test), whose saved card checkout then offers. */
+async function knownCustomer(userId: string): Promise<string | null> {
+  const [g, c] = await Promise.all([db.gbpSub.findUnique({ where: { userId }, select: { customerId: true } }), db.creditSub.findUnique({ where: { userId }, select: { customerId: true } })]);
+  return g?.customerId ?? c?.customerId ?? (await pocketCustomer(userId).catch(() => null));
+}
+
+/**
+ * Stripe's checkout for one service, or for several at once ({ items }: the "stack"): one payment,
+ * one order per product. Every product is paid once: a monthly one covers a single month and does
+ * not renew (it is ordered again to keep it running). A consultation needs no client.
+ */
+export async function startService(u: { id: string; email: string; role: string }, body: Buy & { client?: unknown; items?: unknown }, origin: string): Promise<{ url: string }> {
+  const asked: Buy[] = Array.isArray(body.items) ? (body.items as Buy[]).slice(0, 4) : [body];
+  if (!asked.length) throw new InputError('Pick at least one product.');
   const found = (await clientsFor(u)).find((c) => c.id === body.client);
-  if (!found && svc.type !== 'consultation') throw new InputError('Pick a client first.');
-  const checked = intakeOf(svc.type, body.intake);
-  const client = found ?? { id: 'consultation', name: checked.business };
-  const intake = { ...checked, ...(opt ? { option: opt.key } : {}) };
-  const id = randomUUID();
-  const meta = { kind: 'service', orderId: id, service: svc.type, userId: u.id };
-  const session = await stripe<{ id: string; url: string }>(
-    '/checkout/sessions',
-    'POST',
-    {
-      mode: monthly ? 'subscription' : 'payment',
-      client_reference_id: u.id,
-      customer_email: u.email,
-      metadata: meta,
-      ...(monthly ? { subscription_data: { metadata: meta, description: `${name} for ${client.name}` } } : { payment_intent_data: { description: `Stakeout ${name} for ${client.name}`, metadata: meta } }),
-      line_items: [
-        {
+  const seen = new Set<string>();
+  const lines = asked.map((b) => {
+    if (!isService(b.service)) throw new InputError('Unknown service.');
+    if (seen.has(b.service)) throw new InputError('Each product can be in an order once.');
+    seen.add(b.service);
+    const svc = SERVICES[b.service], opt = optionOf(svc, b.option);
+    if (!found && svc.type !== 'consultation') throw new InputError('Pick a client first.');
+    const checked = intakeOf(svc.type, b.intake);
+    const client = svc.type === 'consultation' && !found ? { id: 'consultation', name: checked.business } : found!;
+    return { id: randomUUID(), svc, client, cents: opt?.cents ?? svc.cents, monthly: opt ? opt.monthly : svc.monthly, name: svc.name + (opt ? ' · ' + opt.name : ''), intake: { ...checked, ...(opt ? { option: opt.key } : {}) } };
+  });
+  const meta = { kind: 'service', orderId: lines[0].id, service: lines.map((l) => l.svc.type).join(','), userId: u.id };
+  const about = lines.length > 1 ? `Stakeout white-label bundle for ${lines[0].client.name}` : `Stakeout ${lines[0].name} for ${lines[0].client.name}`;
+  const session = (who: Record<string, unknown>) =>
+    stripe<{ id: string; url: string }>(
+      '/checkout/sessions',
+      'POST',
+      {
+        mode: 'payment',
+        client_reference_id: u.id,
+        ...who,
+        metadata: meta,
+        payment_intent_data: { description: about, metadata: meta },
+        line_items: lines.map((l) => ({
           quantity: 1,
           price_data: {
             currency: 'usd',
-            unit_amount: cents,
-            ...(monthly ? { recurring: { interval: 'month' } } : {}),
-            product_data: { name: `Stakeout Search · ${name}`, description: `For ${client.name}.${svc.type === 'traffic_boost' ? ' Ad spend included.' : ''}` },
+            unit_amount: l.cents,
+            product_data: { name: `Stakeout Search · ${l.name}`, description: `For ${l.client.name}.${l.monthly ? ' One month; does not renew.' : ''}${l.svc.type === 'traffic_boost' ? ' Ad spend included.' : ''}` },
           },
-        },
-      ],
-      success_url: origin + '/services?service_paid={CHECKOUT_SESSION_ID}',
-      cancel_url: origin + '/services?service_paid=cancelled',
-    },
-    'service-' + id,
-  );
-  await db.serviceOrder.create({ data: { id, userId: u.id, locationId: client.id, clientName: client.name, serviceType: svc.type, stripeRef: session.id, checkoutId: session.id, cents, intake } });
-  return { url: session.url };
+        })),
+        success_url: origin + '/services?service_paid={CHECKOUT_SESSION_ID}',
+        cancel_url: origin + '/services?service_paid=cancelled',
+      },
+      randomUUID(),
+    );
+  // The card the account already has on file is offered first; should Stripe refuse that, the usual checkout.
+  const known = await knownCustomer(u.id);
+  const made = known
+    ? await session({ customer: known, saved_payment_method_options: { allow_redisplay_filters: ['always', 'limited', 'unspecified'] } }).catch((e) => {
+        console.warn('[services] checkout without the saved card:', (e as Error).message);
+        return session({ customer_email: u.email });
+      })
+    : await session({ customer_email: u.email });
+  if (!made.url) throw new InputError('Stripe did not open a checkout page. Try again.', 502);
+  // One row per product; the first carries the checkout's own id (how a paid checkout is found), the rest hang off it.
+  await db.serviceOrder.createMany({
+    data: lines.map((l, n) => ({ id: l.id, userId: u.id, locationId: l.client.id, clientName: l.client.name, serviceType: l.svc.type, stripeRef: made.id, checkoutId: n ? made.id + '#' + n : made.id, cents: l.cents, intake: l.intake })),
+  });
+  return { url: made.url };
 }
 
 type Order = Awaited<ReturnType<typeof db.serviceOrder.findUniqueOrThrow>>;
@@ -263,16 +291,21 @@ export async function confirmService(sessionId: string, expectUser?: string): Pr
   const order = await db.serviceOrder.findUnique({ where: { checkoutId: sessionId } });
   if (!order) return null;
   if (expectUser && order.userId !== expectUser) throw new InputError('Unknown order.', 404);
-  if (order.status !== 'awaiting_payment') return order;
+  // Every product bought in this checkout (one, or a stack).
+  const all = await db.serviceOrder.findMany({ where: { OR: [{ checkoutId: sessionId }, { checkoutId: { startsWith: sessionId + '#' } }] }, orderBy: { checkoutId: 'asc' } });
+  const waiting = all.filter((o) => o.status === 'awaiting_payment');
+  if (!waiting.length) return order;
   const s = await stripe<Session>('/checkout/sessions/' + encodeURIComponent(sessionId));
   const paid = s.status === 'complete' && (s.payment_status === 'paid' || s.payment_status === 'no_payment_required');
-  if (!paid || s.metadata?.kind !== 'service' || s.metadata?.orderId !== order.id || s.client_reference_id !== order.userId || s.currency !== 'usd' || (s.amount_subtotal ?? s.amount_total) !== order.cents)
+  const total = all.reduce((n, o) => n + o.cents, 0);
+  if (!paid || s.metadata?.kind !== 'service' || s.metadata?.orderId !== order.id || s.client_reference_id !== order.userId || s.currency !== 'usd' || (s.amount_subtotal ?? s.amount_total) !== total)
     throw new InputError('Payment is pending or could not be matched to this order.', 409);
   const sub = typeof s.subscription === 'string' ? s.subscription : (s.subscription?.id ?? null);
-  const moved = await db.serviceOrder.updateMany({ where: { id: order.id, status: 'awaiting_payment' }, data: { status: 'intake_submitted', ...(sub ? { stripeRef: sub } : {}) } });
-  const now = await db.serviceOrder.findUniqueOrThrow({ where: { id: order.id } });
-  if (moved.count) await alertService(now);
-  return now;
+  for (const o of waiting) {
+    const moved = await db.serviceOrder.updateMany({ where: { id: o.id, status: 'awaiting_payment' }, data: { status: 'intake_submitted', ...(sub ? { stripeRef: sub } : {}) } });
+    if (moved.count) await alertService(await db.serviceOrder.findUniqueOrThrow({ where: { id: o.id } }));
+  }
+  return db.serviceOrder.findUniqueOrThrow({ where: { id: order.id } });
 }
 
 /** A monthly service's subscription changed: a failed card pauses it, a cancellation completes it, a fixed card resumes it. */

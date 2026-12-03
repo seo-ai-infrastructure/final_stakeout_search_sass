@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react';
 
 type ServiceType = 'citation_sync' | 'traffic_boost' | 'aio_package' | 'consultation';
 type Option = { key: string; name: string; cents: number; monthly: boolean; resaleLow: number; resaleHigh: number; badge?: string; summary?: string; deliverables: string[] };
+type Item = { service: Service; option: Option | null };
 type Service = { type: ServiceType; name: string; cents: number; monthly: boolean; resale: string; blurb?: string; includes?: { title: string; note: string }[]; options?: Option[]; deliverables?: string[]; sla?: string };
 type Client = { id: string; name: string; profile: string | null; location: string | null; placeId: string | null; source: 'listing' | 'scans' };
 type Photo = { url: string; thumb: string };
@@ -17,7 +18,7 @@ type Listing = { name: string; address: string; phone: string; website: string; 
 type Scan = { id: string; keyword: string; gridSize: number; at: string; outerPins: number; weakOuterPinsCount: number; weakZipCodes: string[]; trackedKeywords: string[]; aioCitedDomains: string[] };
 type Ctx = { client: Client; listing: Listing | null; listingProblem: string | null; scan: Scan | null };
 type Order = { id: string; createdAt: string; client: string; service: string; serviceName: string; status: string; cents: number; monthly: boolean; deliverableUrl: string | null; buyer: string | null; intake: string[] | null };
-type Data = { ready: boolean; services: Service[]; clients: Client[]; orders: Order[]; admin: boolean };
+type Data = { ready: boolean; services: Service[]; clients: Client[]; orders: Order[]; admin: boolean; bookingUrl?: string };
 
 const usd = (c: number) => '$' + (c / 100).toLocaleString('en-US', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 });
 const STATUS: Record<string, { label: string; tone: string }> = {
@@ -80,13 +81,14 @@ export default function WhiteLabelServices() {
   const [ctx, setCtx] = useState<Ctx | null>(null);
   const [ctxError, setCtxError] = useState('');
   const [loadingCtx, setLoadingCtx] = useState(false);
-  const [ordering, setOrdering] = useState<{ service: Service; option: Option | null } | null>(null);
+  const [ordering, setOrdering] = useState<Item[] | null>(null);
   const [tier, setTier] = useState('growth');
   const [aioMode, setAioMode] = useState('monthly');
   // Screen-share safe mode: wholesale prices and margins are hidden while a client is watching.
   const [safe, setSafe] = useState(false);
   const [stack, setStack] = useState({ ctr: true, aio: true, citations: false, consult: false });
   const [retainer, setRetainer] = useState(2950);
+  const [justPaid, setJustPaid] = useState(false);
 
   const load = () =>
     fetch('/api/services', { cache: 'no-store' })
@@ -108,6 +110,7 @@ export default function WhiteLabelServices() {
       .then((r) => json<{ client: string }>(r))
       .then((d) => {
         setNotice(`Order received for ${d.client}. It is set up by hand; its status and proof report show below.`);
+        setJustPaid(true);
         load();
       })
       .catch((e) => setNotice((e as Error).message));
@@ -148,6 +151,13 @@ export default function WhiteLabelServices() {
   if (stack.citations) wholesaleOnce += citeSvc.cents / 100;
   if (stack.consult) wholesaleOnce += consultSvc.cents / 100;
   const firstMonth = wholesaleMonthly + wholesaleOnce, profit = retainer - firstMonth, marginPct = retainer > 0 ? Math.round((profit / retainer) * 100) : 0;
+  const stackPicked: Item[] = [
+    ...(stack.ctr ? [{ service: ctrSvc, option: ctr }] : []),
+    ...(stack.aio ? [{ service: aioSvc, option: aio }] : []),
+    ...(stack.citations ? [{ service: citeSvc, option: null }] : []),
+    ...(stack.consult ? [{ service: consultSvc, option: null }] : []),
+  ];
+  const stackNeedsClient = stackPicked.some((i) => i.service.type !== 'consultation');
   const stackItems: { key: keyof typeof stack; label: string }[] = [
     { key: 'ctr', label: `CTR ${ctr.name} (${money(ctr.cents / 100)}/mo)` },
     { key: 'aio', label: `AI Overviews (${money(aio.cents / 100)}${aio.monthly ? '/mo' : ' once'})` },
@@ -196,6 +206,11 @@ export default function WhiteLabelServices() {
       </section>
 
       {notice && <p role="status" className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-100">{notice}</p>}
+      {justPaid && data.bookingUrl && data.orders[0]?.service === 'consultation' && (
+        <p className="rounded-lg border border-amber-400/40 bg-amber-500/10 p-3 text-sm text-amber-100">
+          Your consultation is paid. <a href={data.bookingUrl} target="_blank" rel="noreferrer" className="font-bold underline">Pick your time on Brock&apos;s calendar</a>.
+        </p>
+      )}
       {!data.ready && <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-100">Stripe is not set up, so orders cannot be paid yet.</p>}
 
       <section aria-labelledby="client-pick" className="rounded-2xl border border-white/10 bg-[#111726] p-5">
@@ -254,11 +269,11 @@ export default function WhiteLabelServices() {
           <div className="space-y-3 border-t border-white/10 pt-6">
             {!safe && (
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="text-slate-400">Wholesale: <strong className="text-sm tabular-nums text-slate-100">{money(ctr.cents / 100)}/mo</strong> (Ad spend included)</span>
+                <span className="text-slate-400">Wholesale: <strong className="text-sm tabular-nums text-slate-100">{money(ctr.cents / 100)}/mo</strong> (Ad spend included · one month per order, no auto-renewal)</span>
                 <span className="font-semibold tabular-nums text-emerald-400">Est. Profit: +{money(ctr.resaleLow - ctr.cents / 100)}–{money(ctr.resaleHigh - ctr.cents / 100)}/mo</span>
               </div>
             )}
-            <button type="button" disabled={!canOrder} onClick={() => setOrdering({ service: ctrSvc, option: ctr })} className="min-h-[48px] w-full rounded-xl bg-[#FF6A28] px-4 text-sm font-semibold text-[#1a0d05] hover:bg-[#ff7d45] disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-400">
+            <button type="button" disabled={!canOrder} onClick={() => setOrdering([{ service: ctrSvc, option: ctr }])} className="min-h-[48px] w-full rounded-xl bg-[#FF6A28] px-4 text-sm font-semibold text-[#1a0d05] hover:bg-[#ff7d45] disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-400">
               {needClient || `Start ${ctr.name} Campaign${safe ? '' : ` · ${money(ctr.cents / 100)}/mo`}`}
             </button>
           </div>
@@ -298,11 +313,11 @@ export default function WhiteLabelServices() {
           <div className="space-y-3 border-t border-white/10 pt-6">
             {!safe && (
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="text-slate-400">Wholesale: <strong className="text-sm tabular-nums text-slate-100">{money(aio.cents / 100)}{aio.monthly ? '/mo' : ' sprint'}</strong></span>
+                <span className="text-slate-400">Wholesale: <strong className="text-sm tabular-nums text-slate-100">{money(aio.cents / 100)}{aio.monthly ? '/mo' : ' sprint'}</strong>{aio.monthly ? ' (one month per order, no auto-renewal)' : ''}</span>
                 <span className="font-semibold tabular-nums text-emerald-400">Est. Profit: +{money(Math.max(0, aio.resaleLow - aio.cents / 100))}–{money(Math.max(0, aio.resaleHigh - aio.cents / 100))}{aio.monthly ? '/mo' : ''}</span>
               </div>
             )}
-            <button type="button" disabled={!canOrder} onClick={() => setOrdering({ service: aioSvc, option: aio })} className="min-h-[48px] w-full rounded-xl bg-emerald-400 px-4 text-sm font-semibold text-slate-950 hover:bg-emerald-300 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-400">
+            <button type="button" disabled={!canOrder} onClick={() => setOrdering([{ service: aioSvc, option: aio }])} className="min-h-[48px] w-full rounded-xl bg-emerald-400 px-4 text-sm font-semibold text-slate-950 hover:bg-emerald-300 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-400">
               {needClient || `Order the AI Overviews Package${safe ? '' : ` · ${money(aio.cents / 100)}${aio.monthly ? '/mo' : ''}`}`}
             </button>
           </div>
@@ -333,7 +348,7 @@ export default function WhiteLabelServices() {
               <span className="text-slate-400">{safe ? 'Turnaround: 7–10 business days' : <>Wholesale: <strong className="text-sm tabular-nums text-slate-100">{money(citeSvc.cents / 100)} once</strong></>}</span>
               <span className="font-medium text-slate-400">Zero recurring lock-in</span>
             </div>
-            <button type="button" disabled={!canOrder} onClick={() => setOrdering({ service: citeSvc, option: null })} className="min-h-[48px] w-full rounded-xl border border-white/15 bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-400">
+            <button type="button" disabled={!canOrder} onClick={() => setOrdering([{ service: citeSvc, option: null }])} className="min-h-[48px] w-full rounded-xl border border-white/15 bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-400">
               {needClient || `Order a Citation Build${safe ? '' : ` · ${money(citeSvc.cents / 100)}`}`}
             </button>
           </div>
@@ -356,14 +371,14 @@ export default function WhiteLabelServices() {
             <ul className="space-y-2.5 pt-1">
               <li className="flex items-start gap-2.5 text-sm"><Dot className="text-amber-400" /><span>Live on video with your real-device 5G grids &amp; AI scans on screen</span></li>
               <li className="flex items-start gap-2.5 text-sm"><Dot className="text-amber-400" /><span>Full HD video recording + prioritized action roadmap sent immediately after</span></li>
-              <li className="flex items-start gap-2.5 text-sm"><Dot className="text-amber-400" /><span>Give your preferred times when you order; Brock confirms one by email</span></li>
+              <li className="flex items-start gap-2.5 text-sm"><Dot className="text-amber-400" /><span>{data.bookingUrl ? 'Pick your time on Brock’s calendar right after checkout' : 'Give your preferred times when you order; Brock confirms one by email'}</span></li>
             </ul>
           </div>
           <div className="space-y-3 border-t border-white/10 pt-6">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="text-slate-400">Direct 1-on-1 Strategy: <strong className="text-sm tabular-nums text-slate-100">{money(consultSvc.cents / 100)} one hour</strong></span>
             </div>
-            <button type="button" disabled={!data.ready} onClick={() => setOrdering({ service: consultSvc, option: null })} className="min-h-[48px] w-full rounded-xl bg-amber-400 px-4 text-sm font-semibold text-slate-950 hover:bg-amber-300 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-400">
+            <button type="button" disabled={!data.ready} onClick={() => setOrdering([{ service: consultSvc, option: null }])} className="min-h-[48px] w-full rounded-xl bg-amber-400 px-4 text-sm font-semibold text-slate-950 hover:bg-amber-300 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-400">
               Book the Consultation · {money(consultSvc.cents / 100)}
             </button>
           </div>
@@ -375,7 +390,7 @@ export default function WhiteLabelServices() {
           <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
             <div className="flex-1 space-y-3">
               <h3 className="text-sm font-bold uppercase tracking-wider">Agency Retainer Stack &amp; Margin Simulator</h3>
-              <p className="text-xs text-slate-400 sm:text-sm">Combine wholesale fulfillment engines to model your net agency profit per client. Order each one from its card above.</p>
+              <p className="text-xs text-slate-400 sm:text-sm">Combine wholesale fulfillment engines to model your net agency profit per client, then launch the entire bundle in one intake.</p>
               <div className="flex flex-wrap gap-2 pt-1">
                 {stackItems.map((it) => (
                   <button key={it.key} type="button" aria-pressed={stack[it.key]} onClick={() => setStack({ ...stack, [it.key]: !stack[it.key] })} className={'flex min-h-[44px] items-center gap-2 rounded-xl border px-3 text-xs font-semibold ' + (stack[it.key] ? 'border-[#FF6A28]/40 bg-[#FF6A28]/20 text-orange-300' : 'border-white/10 bg-white/5 text-slate-300')}>
@@ -402,13 +417,16 @@ export default function WhiteLabelServices() {
                 <div className="text-[11px] font-semibold uppercase text-slate-400">Your Net Profit</div>
                 <div className={'mt-0.5 text-lg font-extrabold tabular-nums ' + (profit >= 0 ? 'text-emerald-400' : 'text-rose-400')}>{profit >= 0 ? '+' : '−'}{money(Math.abs(profit))} <span className="text-xs font-semibold">({marginPct}%)</span></div>
               </div>
+              <button type="button" disabled={!stackPicked.length || !data.ready || (stackNeedsClient && !ctx)} onClick={() => setOrdering(stackPicked)} className="min-h-[44px] shrink-0 rounded-xl bg-[#FF6A28] px-4 text-xs font-bold text-[#1a0d05] hover:bg-[#ff7d45] disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-400">
+                {stackNeedsClient && !ctx ? 'Pick a client first' : 'Launch Stack'}
+              </button>
             </div>
           </div>
         </section>
       )}
 
       <Orders orders={data.orders} admin={data.admin} safe={safe} onChanged={load} />
-      {ordering && (ctx || ordering.service.type === 'consultation') && <OrderForm service={ordering.service} option={ordering.option} ctx={ctx} safe={safe} onClose={() => setOrdering(null)} />}
+      {ordering && (ctx || ordering.every((i) => i.service.type === 'consultation')) && <OrderForm items={ordering} ctx={ctx} safe={safe} bookingUrl={data.bookingUrl ?? ''} onClose={() => setOrdering(null)} />}
     </div>
   );
 }
@@ -458,13 +476,15 @@ const input = 'mt-1 min-h-[44px] w-full rounded-lg border border-slate-700 bg-sl
 const area = 'mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500';
 
 /** The order form, filled in from the listing and the latest scan, then on to Stripe. */
-function OrderForm({ service, option, ctx, safe, onClose }: { service: Service; option: Option | null; ctx: Ctx | null; safe: boolean; onClose: () => void }) {
+function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; ctx: Ctx | null; safe: boolean; bookingUrl: string; onClose: () => void }) {
   const l = ctx?.listing ?? null;
-  const kind = service.type;
-  const citation = kind === 'citation_sync';
-  const cents = option?.cents ?? service.cents, monthly = option ? option.monthly : service.monthly;
-  const priceLabel = usd(cents) + (monthly ? '/mo' : kind === 'consultation' ? ' one hour' : ' once');
-  const title = service.name + (option ? ' · ' + option.name : '');
+  const has = (t: ServiceType) => items.some((i) => i.service.type === t);
+  const citation = has('citation_sync'), traffic = has('traffic_boost'), aioPkg = has('aio_package'), consult = has('consultation');
+  const onlyConsult = items.length === 1 && consult;
+  const termOf = (i: Item) => ({ cents: i.option?.cents ?? i.service.cents, monthly: i.option ? i.option.monthly : i.service.monthly, name: i.service.name + (i.option ? ' · ' + i.option.name : '') });
+  const total = items.reduce((n, i) => n + termOf(i).cents, 0);
+  const priceLabel = items.length > 1 ? usd(total) + ' today' : usd(total) + (termOf(items[0]).monthly ? '/mo' : onlyConsult ? ' one hour' : ' once');
+  const title = items.length > 1 ? 'Custom Agency Bundle' : termOf(items[0]).name;
   const [f, setF] = useState({
     times: '',
     notes: '',
@@ -505,14 +525,15 @@ function OrderForm({ service, option, ctx, safe, onClose }: { service: Service; 
     setProblem('');
     setBusy(true);
     try {
-      const intake = citation
-        ? { business: f.business, address: f.address, phone: f.phone, website: f.website, category: f.category, hours: f.hours, description: f.description, logo: f.logo, photos: photos.map((p) => p.url), oldNap: f.oldNap }
-        : kind === 'aio_package'
-          ? { business: f.business, keywords: f.keywords, website: f.website, notes: f.notes }
-          : kind === 'consultation'
-            ? { business: f.business, times: f.times, notes: f.notes }
-            : { business: f.business, zips: f.zips, keywords: f.keywords, destination: f.destination, url: f.url };
-      const d = await json<{ url: string }>(await fetch('/api/services', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ service: service.type, option: option?.key, client: ctx?.client.id, intake }) }));
+      const intakeFor = (t: ServiceType) =>
+        t === 'citation_sync'
+          ? { business: f.business, address: f.address, phone: f.phone, website: f.website, category: f.category, hours: f.hours, description: f.description, logo: f.logo, photos: photos.map((p) => p.url), oldNap: f.oldNap }
+          : t === 'aio_package'
+            ? { business: f.business, keywords: f.keywords, website: f.website, notes: f.notes }
+            : t === 'consultation'
+              ? { business: f.business, times: f.times, notes: f.notes }
+              : { business: f.business, zips: f.zips, keywords: f.keywords, destination: f.destination, url: f.url };
+      const d = await json<{ url: string }>(await fetch('/api/services', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client: ctx?.client.id, items: items.map((i) => ({ service: i.service.type, option: i.option?.key, intake: intakeFor(i.service.type) })) }) }));
       window.location.assign(d.url);
     } catch (err) {
       setProblem((err as Error).message);
@@ -536,39 +557,48 @@ function OrderForm({ service, option, ctx, safe, onClose }: { service: Service; 
               <span className="text-slate-400">Selected Fulfillment</span>
               <span className="font-bold tabular-nums">{safe ? 'Agency Wholesale Account' : priceLabel}</span>
             </div>
-            {ctx && <div className="flex items-center justify-between text-xs"><span className="text-slate-400">Client</span><span>{ctx.client.name}</span></div>}
-            {service.sla && <div className="flex items-center justify-between text-xs"><span className="text-slate-400">Timing</span><span>{service.sla}</span></div>}
-            <ul className="space-y-1.5 border-t border-white/5 pt-2">
-              {(option?.deliverables ?? service.deliverables ?? []).map((d) => <li key={d} className="flex items-start gap-2 text-xs"><span aria-hidden="true" className="text-emerald-400">✓</span><span>{d}</span></li>)}
-            </ul>
+            {ctx && !onlyConsult && <div className="flex items-center justify-between text-xs"><span className="text-slate-400">Client</span><span>{ctx.client.name}</span></div>}
+            {items.map((i) => (
+              <div key={i.service.type} className="space-y-1.5 border-t border-white/5 pt-2">
+                <div className="flex items-start justify-between gap-3 text-xs font-semibold">
+                  <span>{termOf(i).name}</span>
+                  {!safe && items.length > 1 && <span className="shrink-0 tabular-nums">{usd(termOf(i).cents)}{termOf(i).monthly ? ' · one month' : ''}</span>}
+                </div>
+                {i.service.sla && <div className="text-[11px] text-slate-400">{i.service.type === 'consultation' && bookingUrl ? 'You pick the time on the calendar after checkout' : i.service.sla}</div>}
+                <ul className="space-y-1">
+                  {(i.option?.deliverables ?? i.service.deliverables ?? []).map((d) => <li key={d} className="flex items-start gap-2 text-xs"><span aria-hidden="true" className="text-emerald-400">✓</span><span>{d}</span></li>)}
+                </ul>
+              </div>
+            ))}
           </div>
-          <label className="block text-sm"><span className="font-semibold">{kind === 'consultation' ? 'Client or agency this is about (optional)' : 'Business name'}</span><input required={kind !== 'consultation'} value={f.business} onChange={set('business')} className={input} /></label>
-          {kind === 'consultation' ? (
+          {items.some((i) => termOf(i).monthly) && <p className="text-xs text-slate-400">Monthly products run for one month from setup and do not renew. Order again to keep one running.</p>}
+          <label className="block text-sm"><span className="font-semibold">{onlyConsult ? 'Client or agency this is about (optional)' : 'Business name'}</span><input required={!onlyConsult} value={f.business} onChange={set('business')} className={input} /></label>
+          {consult && (
             <>
-              <label className="block text-sm">
-                <span className="font-semibold">Times that suit you</span> <span className="text-slate-400">(two or three, with your time zone)</span>
-                <textarea required rows={3} value={f.times} onChange={set('times')} placeholder="Thu Dec 4 at 2:00 PM ET, or Fri Dec 5 at 11:30 AM ET" className={area} />
-              </label>
-              <label className="block text-sm">
-                <span className="font-semibold">What you want to work through</span> <span className="text-slate-400">(optional)</span>
-                <textarea rows={3} value={f.notes} onChange={set('notes')} placeholder="The account, the offer, or the pitch you want to fix" className={area} />
-              </label>
+              {!bookingUrl && (
+                <label className="block text-sm">
+                  <span className="font-semibold">Consultation: times that suit you</span> <span className="text-slate-400">(two or three, with your time zone)</span>
+                  <textarea required rows={3} value={f.times} onChange={set('times')} placeholder="Thu Dec 4 at 2:00 PM ET, or Fri Dec 5 at 11:30 AM ET" className={area} />
+                </label>
+              )}
+              {bookingUrl && <p className="rounded-lg border border-amber-400/30 bg-amber-500/10 p-3 text-xs text-amber-100">Consultation: you pick your time on Brock&apos;s calendar right after you pay.</p>}
             </>
-          ) : kind === 'aio_package' ? (
-            <>
-              <label className="block text-sm">
-                <span className="font-semibold">Priority buyer keywords / Turn-1 prompts</span>
-                <textarea required rows={2} value={f.keywords} onChange={set('keywords')} placeholder="emergency plumber, water heater repair, slab leak detection" className={area} />
-                <span className="mt-1 block text-xs text-slate-400">We cross-check these against weak S2 cells and Turn 1–3 AI Overview triggers.</span>
-              </label>
-              <label className="block text-sm"><span className="font-semibold">Website</span> <span className="text-slate-400">(optional)</span><input value={f.website} onChange={set('website')} placeholder="https://" className={input} /></label>
-              <label className="block text-sm">
-                <span className="font-semibold">Agency fulfillment notes</span> <span className="text-slate-400">(optional)</span>
-                <textarea rows={3} value={f.notes} onChange={set('notes')} placeholder="Specific service margins, high-ticket jobs to prioritize, or GBP nuances..." className={area} />
-              </label>
-            </>
-          ) : null}
-          {kind === 'consultation' || kind === 'aio_package' ? null : citation ? (
+          )}
+          {(aioPkg || traffic) && (
+            <label className="block text-sm">
+              <span className="font-semibold">{aioPkg ? 'Priority buyer keywords / Turn-1 prompts' : 'Keywords people search'}</span>
+              <textarea required rows={2} value={f.keywords} onChange={set('keywords')} placeholder="emergency plumber near me, water heater repair" className={area} />
+              {aioPkg && <span className="mt-1 block text-xs text-slate-400">We cross-check these against weak S2 cells and Turn 1–3 AI Overview triggers.</span>}
+            </label>
+          )}
+          {aioPkg && !citation && <label className="block text-sm"><span className="font-semibold">Website</span> <span className="text-slate-400">(optional)</span><input value={f.website} onChange={set('website')} placeholder="https://" className={input} /></label>}
+          {(aioPkg || consult) && (
+            <label className="block text-sm">
+              <span className="font-semibold">{consult && !aioPkg ? 'What you want to work through' : 'Agency fulfillment notes'}</span> <span className="text-slate-400">(optional)</span>
+              <textarea rows={3} value={f.notes} onChange={set('notes')} placeholder="Specific service margins, high-ticket jobs to prioritize, or GBP nuances..." className={area} />
+            </label>
+          )}
+          {citation && (
             <>
               <label className="block text-sm"><span className="font-semibold">Address</span><input required value={f.address} onChange={set('address')} className={input} /></label>
               <div className="grid gap-4 sm:grid-cols-2">
@@ -640,15 +670,12 @@ function OrderForm({ service, option, ctx, safe, onClose }: { service: Service; 
                 <textarea rows={3} value={f.oldNap} onChange={set('oldNap')} placeholder="Directories the business is already on, and any old names, addresses or phone numbers it has used" className={area} />
               </label>
             </>
-          ) : (
+          )}
+          {traffic && (
             <>
               <label className="block text-sm">
                 <span className="font-semibold">ZIP codes to target</span> <span className="text-slate-400">(the weak outer points of the latest scan)</span>
                 <textarea required rows={2} value={f.zips} onChange={set('zips')} placeholder="33801, 33803" className={area} />
-              </label>
-              <label className="block text-sm">
-                <span className="font-semibold">Keywords people search</span>
-                <textarea required rows={2} value={f.keywords} onChange={set('keywords')} placeholder="emergency plumber near me, water heater repair" className={area} />
               </label>
               <fieldset className="text-sm">
                 <legend className="font-semibold">Where the ads send people</legend>
@@ -666,7 +693,7 @@ function OrderForm({ service, option, ctx, safe, onClose }: { service: Service; 
           {problem && <p role="alert" className="text-sm text-rose-300">{problem}</p>}
           <div className="space-y-3 border-t border-white/10 pt-5">
             <button type="submit" disabled={busy} className="min-h-[52px] w-full rounded-xl bg-[#FF6A28] px-4 text-sm font-bold text-[#1a0d05] hover:bg-[#ff7d45] disabled:opacity-60">
-              {busy ? 'Working…' : kind === 'consultation' ? `Book the Consultation · ${priceLabel}` : `Launch White-Label Order${safe ? '' : ` · ${priceLabel}`}`}
+              {busy ? 'Working…' : onlyConsult ? `Book the Consultation · ${priceLabel}` : `Launch White-Label Order${safe ? '' : ` · ${priceLabel}`}`}
             </button>
             <p className="text-center text-[11px] text-slate-400">Secure card checkout on Stripe is next. Nothing is charged until you pay there.</p>
           </div>
