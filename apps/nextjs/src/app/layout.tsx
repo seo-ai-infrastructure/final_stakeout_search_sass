@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 import '@/lib/fonts';
 import './globals.css';
 import GoogleTag from '@/components/GoogleTag';
+import { gtmInline } from '@/lib/googleTagManager';
 export const metadata: Metadata = {
   title: 'Stakeout • Real-Device Mobile Search & AI GeoGrid Intelligence',
   description:
@@ -16,6 +17,10 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" className="dark">
+      <head>
+        {/* The site's Google tag: first in <head> on every page (see lib/googleTagManager.ts for the rule and the few private pages it stays off). */}
+        <script dangerouslySetInnerHTML={{ __html: gtmInline() }} />
+      </head>
       <body className="min-h-screen bg-slate-950 text-slate-100 antialiased">
         {children}
         <GoogleTag />
