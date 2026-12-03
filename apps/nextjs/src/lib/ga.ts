@@ -30,6 +30,14 @@ function gaConversion(name: 'sign_up' | 'generate_lead' | 'purchase', params: Re
   w.dataLayer = w.dataLayer || [];
   const e = emailOk(email) || knownEmail;
   w.dataLayer.push({ event: 'so_' + name, value: undefined, ads_value: undefined, currency: undefined, transaction_id: undefined, ...params, user_data: e ? { email: e } : undefined });
+  // To Google Ads' own tag (its group only): the person's email first, which the tag hashes, then the conversion.
+  const g = function gtag() {
+    // eslint-disable-next-line prefer-rest-params
+    w.dataLayer!.push(arguments);
+  } as (...a: unknown[]) => void;
+  if (e) g('set', 'user_data', { email: e });
+  const { value, ads_value: adsValue, ...rest } = params as { value?: number; ads_value?: number } & Record<string, unknown>;
+  g('event', name, { ...rest, ...(name === 'purchase' ? { value: adsValue ?? value } : {}), send_to: 'ads' });
 }
 
 /**

@@ -24,5 +24,6 @@ test('google tag: the app layout loads it in <head>, off private paths', () => {
   assert.match(layout, /<head>[\s\S]*gtmInline\(\)[\s\S]*<\/head>/);
   const js = gtmInline();
   assert.ok(js.includes('gtm.js?id=' + GTM_ID) && js.includes('/share') && js.includes('stakeoutsearch'));
+  assert.ok(js.includes("gtag('config','AW-697968626',{groups:'ads',allow_enhanced_conversions:true})") && js.includes('gtag/js?id=AW-697968626'), 'the Google Ads tag loads beside it, in its own group');
   assert.doesNotThrow(() => new Function('location', 'document', 'window', 'dataLayer', js));
 });

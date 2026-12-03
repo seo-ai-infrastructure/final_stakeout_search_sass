@@ -22,7 +22,8 @@ test('a confirmed payment is one Google Ads purchase conversion, with its amount
   trackPurchase({ id: '', cents: 900 });
   assert.deepEqual(calls[3], ['event', 'purchase', { transaction_id: 'cs_test_1', value: 19, currency: 'USD', checkout_category: 'one_time', items: [{ item_id: 'stakeout', item_name: 'Stakeout Search', item_brand: 'Stakeout Search', item_category: 'one_time', price: 19, quantity: 1 }] }], 'analytics gets the same payment, with the amount Stripe took');
   assert.deepEqual((g.dataLayer as unknown as Record<string, unknown>[])[4], { event: 'so_purchase', value: 19, ads_value: 17.1, currency: 'USD', transaction_id: 'cs_test_1', checkout_category: 'one_time', user_data: undefined }, 'and Tag Manager gets it as so_purchase (no email known here)');
-  assert.equal(g.dataLayer?.length, 5, 'a free checkout, or one with no ID, sends nothing');
+  assert.deepEqual(Array.from(g.dataLayer![5]), ['event', 'purchase', { transaction_id: 'cs_test_1', currency: 'USD', checkout_category: 'one_time', value: 17.1, send_to: 'ads' }], 'and Google Ads’ own tag gets it once, with its bidding value');
+  assert.equal(g.dataLayer?.length, 6, 'a free checkout, or one with no ID, sends nothing');
   trackPurchase({ id: 'cs_test_3', cents: 3900 });
   assert.equal(scripts.length, 1, 'the tag loads once');
 });

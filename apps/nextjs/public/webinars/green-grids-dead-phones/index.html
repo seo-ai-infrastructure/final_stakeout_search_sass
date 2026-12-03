@@ -7,7 +7,9 @@
   window.dataLayer = window.dataLayer || [];
   function gtag(){dataLayer.push(arguments);}
   gtag('js', new Date());
+  gtag('config', 'AW-697968626', { groups: 'ads', allow_enhanced_conversions: true });
 </script>
+<script async src="https://www.googletagmanager.com/gtag/js?id=AW-697968626"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Green Grids, Dead Phones: How to Generate Calls with AI Search | Stakeout Search webinar</title>
@@ -361,7 +363,7 @@ function renderVals() {
       const email = val('wb-email').trim();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { S.formError = 'Enter your email address to save a seat.'; render(); const el = document.getElementById('wb-email'); if (el) el.focus(); return; }
       S.sending = true; S.formError = ''; render();
-      try { await api('/api/webinar/register', { slug: SLUG, email, name: val('wb-name'), url: val('wb-url'), question: val('wb-q'), company: val('wb-company') }); S.saved = true; try { gtag('event', 'generate_lead', { lead_type: 'webinar_green_grids' }); dataLayer.push({ event: 'so_generate_lead', lead_type: 'webinar_green_grids', value: undefined, ads_value: undefined, currency: undefined, transaction_id: undefined, user_data: { email: email.toLowerCase() } }); } catch (e) {} }
+      try { await api('/api/webinar/register', { slug: SLUG, email, name: val('wb-name'), url: val('wb-url'), question: val('wb-q'), company: val('wb-company') }); S.saved = true; try { gtag('event', 'generate_lead', { lead_type: 'webinar_green_grids' }); dataLayer.push({ event: 'so_generate_lead', lead_type: 'webinar_green_grids', value: undefined, ads_value: undefined, currency: undefined, transaction_id: undefined, user_data: { email: email.toLowerCase() } }); gtag('set', 'user_data', { email: email.toLowerCase() }); gtag('event', 'generate_lead', { lead_type: 'webinar_green_grids', send_to: 'ads' }); } catch (e) {} }
       catch (e) { S.formError = e.message; }
       S.sending = false; render(); if (S.saved) refresh();
     },
@@ -412,7 +414,7 @@ async function refresh() {
 render();
 (async () => {
   const paid = new URLSearchParams(location.search).get('paid');
-  if (paid) { try { await api('/api/webinar/replay', { slug: SLUG, confirm: paid }); try { if (paid !== 'cancelled' && !localStorage.getItem('so_ev_' + paid)) { localStorage.setItem('so_ev_' + paid, '1'); gtag('event', 'purchase', { transaction_id: paid, value: 97, currency: 'USD', checkout_category: 'webinar_replay', items: [{ item_id: 'webinar-replay', item_name: 'Webinar replay', item_brand: 'Stakeout Search', item_category: 'webinar_replay', price: 97, quantity: 1 }] }); dataLayer.push({ event: 'so_purchase', transaction_id: paid, value: 97, ads_value: 97, currency: 'USD', checkout_category: 'webinar_replay', user_data: undefined }); } } catch (e) {} } catch (e) {} history.replaceState(null, '', location.pathname); }
+  if (paid) { try { await api('/api/webinar/replay', { slug: SLUG, confirm: paid }); try { if (paid !== 'cancelled' && !localStorage.getItem('so_ev_' + paid)) { localStorage.setItem('so_ev_' + paid, '1'); gtag('event', 'purchase', { transaction_id: paid, value: 97, currency: 'USD', checkout_category: 'webinar_replay', items: [{ item_id: 'webinar-replay', item_name: 'Webinar replay', item_brand: 'Stakeout Search', item_category: 'webinar_replay', price: 97, quantity: 1 }] }); dataLayer.push({ event: 'so_purchase', transaction_id: paid, value: 97, ads_value: 97, currency: 'USD', checkout_category: 'webinar_replay', user_data: undefined }); gtag('event', 'purchase', { transaction_id: paid, value: 97, currency: 'USD', send_to: 'ads' }); } } catch (e) {} } catch (e) {} history.replaceState(null, '', location.pathname); }
   refresh();
 })();
 setInterval(() => { if (!document.hidden) refresh(); }, 10000);
