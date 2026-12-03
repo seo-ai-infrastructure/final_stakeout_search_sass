@@ -29,7 +29,7 @@ function gaConversion(name: 'sign_up' | 'generate_lead' | 'purchase', params: Re
   const w = window as unknown as { dataLayer?: unknown[] };
   w.dataLayer = w.dataLayer || [];
   const e = emailOk(email) || knownEmail;
-  w.dataLayer.push({ event: 'so_' + name, value: undefined, currency: undefined, transaction_id: undefined, ...params, user_data: e ? { email: e } : undefined });
+  w.dataLayer.push({ event: 'so_' + name, value: undefined, ads_value: undefined, currency: undefined, transaction_id: undefined, ...params, user_data: e ? { email: e } : undefined });
 }
 
 /**
@@ -78,7 +78,17 @@ export function gaPurchase(p: { id: string; cents: number; item?: string; catego
   if (!(p.cents > 0) || !p.id) return;
   const value = Number((p.cents / 100).toFixed(2)), category = p.category ?? categoryOf(p.item);
   gaEvent('purchase', { transaction_id: p.id, value, currency: 'USD', checkout_category: category, items: [{ item_id: p.item || 'stakeout', item_name: p.item || 'Stakeout Search', item_brand: 'Stakeout Search', item_category: category, price: value, quantity: 1 }] });
-  gaConversion('purchase', { transaction_id: p.id, value, currency: 'USD', checkout_category: category }, p.email);
+  gaConversion('purchase', { transaction_id: p.id, value, ads_value: adsValue(category, value), currency: 'USD', checkout_category: category }, p.email);
+}
+
+/**
+ * What a sale is worth to Google Ads' bidding (ads_value), which is not the cash taken (value):
+ * a $1 pocket test counts as $15, a monthly plan as four months, a listing add-on as three months,
+ * a one-time pack as 90% of its price. A yearly plan, white-label work and a replay count at cash.
+ */
+export function adsValue(category: CheckoutCategory, value: number): number {
+  const x = category === 'tripwire' ? 15 : category === 'saas_plan' ? (value >= 900 ? value : value * 4) : category === 'gbp_addon' ? value * 3 : category === 'bulk_briefs' || category === 'one_time' ? value * 0.9 : value;
+  return Number(x.toFixed(2));
 }
 
 /** Runs `send` once per browser for `key` (a page reloaded must not count a sale twice). */
