@@ -36,12 +36,14 @@ function gaConversion(name: 'sign_up' | 'generate_lead' | 'purchase', params: Re
     // eslint-disable-next-line prefer-rest-params
     w.dataLayer!.push(arguments);
   } as (...a: unknown[]) => void;
+  const to = name === 'purchase' ? ADS_PURCHASE : name === 'sign_up' ? ADS_SIGN_UP : ADS_LEAD;
+  if (!to) return; // that conversion is not set up in Google Ads yet
   if (e) g('set', 'user_data', { email: e });
   const { value, ads_value: adsValue, ...rest } = params as { value?: number; ads_value?: number } & Record<string, unknown>;
   // A purchase goes to its own conversion in Google Ads, with the bidding value and the checkout as
   // the transaction (so it is counted once); a sign-up or a lead goes to its own conversion too.
   if (name === 'purchase') g('event', 'conversion', { send_to: ADS_PURCHASE, value: adsValue ?? value, currency: rest.currency ?? 'USD', transaction_id: rest.transaction_id });
-  else g('event', 'conversion', { send_to: name === 'sign_up' ? ADS_SIGN_UP : ADS_LEAD });
+  else g('event', 'conversion', { send_to: to });
 }
 
 /**
