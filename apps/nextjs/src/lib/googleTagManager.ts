@@ -28,6 +28,7 @@ export const GTM_OFF = ['/share', '/prospect', '/embed', '/set-password', '/oaut
 export const gtmInline = () =>
   `(function(){var h=location.hostname,p=location.pathname,off=${JSON.stringify(GTM_OFF)};` +
   `if(!/(^|\\.)stakeoutsearch\\.com$/.test(h))return;for(var i=0;i<off.length;i++)if(p.indexOf(off[i])===0)return;` +
+  `window.dataLayer=window.dataLayer||[];(function(){dataLayer.push(arguments);})('set','allow_ad_personalization_signals',false);` +
   `var s=document.createElement('script');s.async=true;s.src='https://www.googletagmanager.com/gtm.js?id=${GTM_ID}';document.head.appendChild(s);` +
   `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}window.gtag=window.gtag||gtag;gtag('js',new Date());` +
-  `gtag('set','allow_ad_personalization_signals',false);gtag('config','${ADS_ID}',{groups:'${ADS_GROUP}',allow_enhanced_conversions:true,allow_ad_personalization_signals:false});var a=document.createElement('script');a.async=true;a.src='https://www.googletagmanager.com/gtag/js?id=${ADS_ID}';document.head.appendChild(a);})();`;
+  `gtag('config','${ADS_ID}',{groups:'${ADS_GROUP}',allow_enhanced_conversions:true,allow_ad_personalization_signals:false});var a=document.createElement('script');a.async=true;a.src='https://www.googletagmanager.com/gtag/js?id=${ADS_ID}';document.head.appendChild(a);})();`;
