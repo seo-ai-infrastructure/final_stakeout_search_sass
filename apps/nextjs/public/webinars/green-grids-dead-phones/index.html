@@ -66,7 +66,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,t
 <p style="margin: 0; font-size: 26px; line-height: 1.3; font-weight: 700; color: #ffb08a">How to Generate Calls with AI Search</p>
 <p style="margin: 0; font-size: 18px; line-height: 1.6; color: #cbd5e1; max-width: 56ch">Your rank grid is a wall of green ones and the phone still isn’t ringing. In this session we search on real phones, on screen, and show what your customers see when they ask Google for help: the AI answer, the single-business panel and the ads that a map grid never shows.</p>
 <div style="display: flex; flex-wrap: wrap; gap: 12px 28px; font-size: 15px; color: #e2e8f0">
-<span><b style="color: #f8fafc">Thursday, December 3</b> · 2:00 PM ET</span><span>90 minutes + live Q&amp;A</span><span>Free</span><span>Hosted by <b style="color: #f8fafc">Brock Misner</b>, Stakeout Search</span>
+<span><b style="color: #f8fafc">Thursday, December 3</b> · 2:00 PM ET</span><span>90 minutes + live Q&amp;A</span><span>Free to watch live</span><span>Replay: free if you register first, $97 after</span><span>Hosted by <b style="color: #f8fafc">Brock Misner</b>, Stakeout Search</span>
 </div>
 </div>
 
@@ -132,7 +132,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,t
 <section style="padding: 0 0 48px; display: flex; flex-direction: column; gap: 16px">
 <h2 style="margin: 0; font-size: 32px; line-height: 1.2; color: #f8fafc">Replays</h2>
 <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px">
-<div style="border: 1px solid #1e293b; background: #111823; border-radius: 16px; padding: 24px; padding: 16px; display: flex; flex-direction: column; gap: 10px"><div style="aspect-ratio: 16 / 9; border-radius: 10px; background: #0b1017; border: 1px solid #1e293b; display: flex; align-items: center; justify-content: center; color: #94a3b8; font-size: 13px">Recording appears here</div><div style="font-weight: 700; color: #f8fafc">Green Grids, Dead Phones</div><div style="font-size: 13px; color: #94a3b8">Available after the live session</div></div>
+<div style="border: 1px solid #1e293b; background: #111823; border-radius: 16px; padding: 24px; padding: 16px; display: flex; flex-direction: column; gap: 10px"><div style="aspect-ratio: 16 / 9; border-radius: 10px; background: #0b1017; border: 1px solid #1e293b; display: flex; align-items: center; justify-content: center; color: #94a3b8; font-size: 13px">Recording appears here</div><div style="font-weight: 700; color: #f8fafc">Green Grids, Dead Phones</div><div style="font-size: 13px; color: #94a3b8">After the live session: free if you registered, $97 otherwise</div></div>
 <div style="border: 1px dashed #334155; border-radius: 16px; padding: 16px; display: flex; align-items: center; justify-content: center; text-align: center; color: #94a3b8; font-size: 14px; min-height: 180px">Next session: to be announced</div>
 <div style="border: 1px dashed #334155; border-radius: 16px; padding: 16px; display: flex; align-items: center; justify-content: center; text-align: center; color: #94a3b8; font-size: 14px; min-height: 180px">Every session is recorded and added here</div>
 </div>
@@ -164,7 +164,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,t
 <p style="margin: 0; font-size: 26px; line-height: 1.3; font-weight: 700; color: #ffb08a">How to Generate Calls with AI Search</p>
 <p style="margin: 0; font-size: 18px; line-height: 1.6; color: #cbd5e1; max-width: 56ch">Your rank grid is a wall of green ones and the phone still isn’t ringing. In this session we search on real phones, on screen, and show what your customers see when they ask Google for help: the AI answer, the single-business panel and the ads that a map grid never shows.</p>
 <div style="display: flex; flex-wrap: wrap; gap: 12px 28px; font-size: 15px; color: #e2e8f0">
-<span><b style="color: #f8fafc">Thursday, December 3</b> · 2:00 PM ET</span><span>90 minutes + live Q&amp;A</span><span>Free</span><span>Hosted by <b style="color: #f8fafc">Brock Misner</b>, Stakeout Search</span>
+<span><b style="color: #f8fafc">Thursday, December 3</b> · 2:00 PM ET</span><span>90 minutes + live Q&amp;A</span><span>Free to watch live</span><span>Replay: free if you register first, $97 after</span><span>Hosted by <b style="color: #f8fafc">Brock Misner</b>, Stakeout Search</span>
 </div>
 </div>
 
@@ -208,6 +208,24 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,t
 </sc-if>
 </div>
 </section>
+
+<sc-if value="{{ showLock }}" hint-placeholder-val="{{ false }}">
+<section id="stage" style="padding: 8px 0 48px"><div style="position: relative; border-radius: 14px; border: 1px solid #293548; background: #0b1017; padding: 44px 24px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#FF6A28" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+<h2 style="margin: 0; font-size: 24px; line-height: 1.25; color: #f8fafc">Sign in to watch the replay</h2>
+<p style="margin: 0; max-width: 540px; font-size: 16px; line-height: 1.6; color: #cbd5e1">Registered for the live session? The replay is free for you: sign in with the email address you registered with. Everyone else can unlock it for $97 after signing in. A free account is enough.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 4px"><a href="/login?next=/webinars/green-grids-dead-phones" style="display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px; border-radius: 12px; background: #FF6A28; color: #1a0d05; font-weight: 700; text-decoration: none; border: 0; font-family: inherit; font-size: 16px; cursor: pointer">Sign in</a><a href="/login?mode=register&next=/webinars/green-grids-dead-phones" style="display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px; border-radius: 12px; border: 1px solid #425060; background: #131a24; color: #f1f5f9; font-weight: 650; text-decoration: none">Create a free account</a></div>
+</div></section>
+</sc-if>
+
+<sc-if value="{{ showPay }}" hint-placeholder-val="{{ false }}">
+<section id="stage" style="padding: 8px 0 48px"><div style="position: relative; border-radius: 14px; border: 1px solid #293548; background: #0b1017; padding: 44px 24px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#FF6A28" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+<h2 style="margin: 0; font-size: 24px; line-height: 1.25; color: #f8fafc">Unlock the replay for $97</h2>
+<p style="margin: 0; max-width: 540px; font-size: 16px; line-height: 1.6; color: #cbd5e1">The full 90-minute session and every question we answered, on this page, with your account. One payment, and you can watch it as often as you like.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 4px"><button type="button" onClick="{{ buyReplay }}" style="display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px; border-radius: 12px; background: #FF6A28; color: #1a0d05; font-weight: 700; text-decoration: none; border: 0; font-family: inherit; font-size: 16px; cursor: pointer">{{ payLabel }}</button></div>
+<p style="margin: 0; font-size: 14px; color: #fca5a5; display: {{ payErrDisp }}">{{ payError }}</p>
+<p style="margin: 0; max-width: 540px; font-size: 14px; line-height: 1.55; color: #94a3b8">Registered for the live session with a different email address? Sign in with that one and it is free.</p>
+</div></section>
+</sc-if>
 
 <sc-if value="{{ showStage }}" hint-placeholder-val="{{ false }}">
 <section id="stage" style="padding: 8px 0 48px; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 20px; align-items: start">
@@ -295,7 +313,7 @@ function fill(tpl, vals) {
 
 const SLUG = "green-grids-dead-phones", STARTS = Date.parse('2026-12-03T14:00:00-05:00'), MINUTES = 90;
 const CHAPTERS = [['0:00', 'The green grid problem', 0], ['0:15', 'Live phone searches', 900], ['0:35', 'Turn 2 and Turn 3', 2100], ['0:55', 'What to change this week', 3300], ['1:10', 'Q&A', 4200]];
-const S = { stage: 'before', youtubeId: null, saved: false, qs: [], formError: '', sending: false, asking: false, askNote: '', askOk: true, start: 0, plays: 0 };
+const S = { stage: 'before', youtubeId: null, locked: false, saved: false, qs: [], formError: '', sending: false, asking: false, askNote: '', askOk: true, start: 0, plays: 0 };
 const two = (n) => String(n).padStart(2, '0');
 const stamp = (ms) => { const d = new Date(ms); return d.getUTCFullYear() + two(d.getUTCMonth() + 1) + two(d.getUTCDate()) + 'T' + two(d.getUTCHours()) + two(d.getUTCMinutes()) + '00Z'; };
 const PAGE = 'https://www.stakeoutsearch.com/webinars/' + SLUG, TITLE = 'Green Grids, Dead Phones: How to Generate Calls with AI Search';
@@ -313,7 +331,8 @@ function renderVals() {
   const left = STARTS - Date.now(), d = Math.floor(left / 86400000), h = Math.floor((left % 86400000) / 3600000), m = Math.floor((left % 3600000) / 60000);
   const embed = S.youtubeId ? 'https://www.youtube.com/embed/' + S.youtubeId : 'about:blank';
   return {
-    isBefore, isLive, isReplay, showStage: (isLive || isReplay) && !!S.youtubeId, saved: S.saved, notSaved: !S.saved,
+    isBefore, isLive, isReplay, showStage: (isLive || isReplay) && !!S.youtubeId, showLock: isReplay && S.locked === 'signin', showPay: isReplay && S.locked === 'pay', payLabel: S.paying ? 'Opening checkout…' : 'Unlock the replay · $97', payError: S.payError || '', payErrDisp: S.payError ? 'block' : 'none',
+    buyReplay: async () => { if (S.paying) return; S.paying = true; S.payError = ''; render(); try { const j = await api('/api/webinar/replay', { slug: SLUG }); if (j.url) { location.href = j.url; return; } S.paying = false; await refresh(); } catch (e) { S.paying = false; S.payError = e.message; render(); } }, saved: S.saved, notSaved: !S.saved,
     navCta: isBefore ? (S.saved ? 'Your seat is saved' : 'Save my seat') : isLive ? 'Watch live' : 'Watch the replay',
     pillText: isBefore ? 'Live webinar · Free · 90 minutes + Q&A' : isLive ? 'Live now · Join in your browser' : 'Replay · Recorded live with Q&A',
     pillBorder: isLive ? '#dc2626' : '#FF6A28', pillColor: isLive ? '#fca5a5' : '#ffb08a',
@@ -324,7 +343,7 @@ function renderVals() {
     qaTitle: isReplay ? 'Questions we answered' : 'Live Q&A',
     askLabel: S.asking ? 'Sending…' : 'Send question', askNote: S.askNote, askDisp: S.askNote ? 'block' : 'none', askColor: S.askOk ? '#86efac' : '#fca5a5',
     noQs: isReplay ? 'No questions were recorded for this session.' : 'No questions yet. Ask the first one.', noQsDisp: S.qs.length ? 'none' : 'block',
-    replayThumb: isReplay ? 'Replay available above' : 'Recording appears here', replayNote: isReplay ? 'Recorded December 3, 2026 · with chapters and Q&A' : 'Available after the live session',
+    replayThumb: isReplay ? 'Replay available above' : 'Recording appears here', replayNote: isReplay ? 'Recorded December 3, 2026 · with chapters and Q&A' : 'After the live session: free if you registered, $97 otherwise',
     chapters: CHAPTERS.map(([t, h2, s]) => ({ t, h: h2, go: () => { S.start = s; S.plays++; render(); const st = document.getElementById('stage'); if (st) st.scrollIntoView({ behavior: 'smooth', block: 'start' }); } })),
     qs: S.qs.map((q) => ({ text: q.body, n: q.votes, meta: (q.answered ? 'Answered' : q.own ? 'Your question' : q.name ? 'From ' + q.name : 'From an attendee'), bd: q.mine ? '#FF6A28' : '#334155', bg: q.mine ? '#2a160b' : '#0b1017', aria: (q.mine ? 'Take back your vote, ' : 'Vote for this question, ') + q.votes + (q.votes === 1 ? ' vote' : ' votes'),
       up: () => api('/api/webinar/questions', { slug: SLUG, vote: q.id }).then((j) => { S.qs = j.questions; render(); }).catch(() => {}) })),
@@ -376,12 +395,17 @@ async function refresh() {
   try {
     const j = await api('/api/webinar?slug=' + SLUG);
     const was = S.stage;
-    S.stage = j.stage; S.youtubeId = j.youtubeId; S.saved = S.saved || j.saved; S.qs = j.questions || [];
+    S.stage = j.stage; S.youtubeId = j.youtubeId; S.locked = j.locked || false; S.saved = S.saved || j.saved; S.qs = j.questions || [];
     render();
     if (was !== S.stage && S.stage !== 'before') { const st = document.getElementById('stage'); if (st) st.scrollIntoView({ block: 'start' }); }
   } catch (e) {}
 }
-render(); refresh();
+render();
+(async () => {
+  const paid = new URLSearchParams(location.search).get('paid');
+  if (paid) { try { await api('/api/webinar/replay', { slug: SLUG, confirm: paid }); } catch (e) {} history.replaceState(null, '', location.pathname); }
+  refresh();
+})();
 setInterval(() => { if (!document.hidden) refresh(); }, 10000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 </script>

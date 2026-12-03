@@ -3,7 +3,9 @@ import { cookies } from 'next/headers';
 import { db } from '@stakeout/db';
 import { InputError } from '@stakeout/core/grid';
 import { redis } from '@stakeout/core/redis';
+import { getAuthenticatedUser } from '@/lib/auth';
 import { appUrl, mailerConfigured, sendNoticeEmail } from '@/lib/mailer';
+import { stripe, stripeConfigured } from '@/lib/stripe';
 
 /**
  * Webinars: a public page per session (public/webinars/<slug>/index.html) with sign-up, the YouTube
@@ -129,6 +131,7 @@ export async function register(slug: string, body: Record<string, unknown>, req:
         `Your seat is saved for ${w.title}.`,
         `${w.when} · ${w.minutes} minutes plus live Q&A.`,
         'It plays in your browser on the page below. No download.',
+        'Because you registered, the replay is free for you afterwards (it is $97 otherwise). You will sign in with this email address to watch it.',
         ...(url ? ['We have your business or URL on the list to run live.'] : []),
         'You are getting this because you registered for this webinar at stakeoutsearch.com.',
       ], { label: 'Open the webinar page', url: pageUrl(slug) }, FROM);
@@ -148,7 +151,69 @@ export async function publicView(slug: string) {
     if (state.stage === 'live') await db.$executeRaw`UPDATE webinar_signups SET seen_live_at = coalesce(seen_live_at, now()) WHERE slug = ${slug} AND token = ${seat}`.catch(() => {});
     else await db.$executeRaw`UPDATE webinar_signups SET seen_replay_at = coalesce(seen_replay_at, now()) WHERE slug = ${slug} AND token = ${seat}`.catch(() => {});
   }
-  return { slug, title: w.title, startsAt: w.startsAt, when: w.when, minutes: w.minutes, stage: state.stage, youtubeId: state.stage === 'before' ? null : state.youtubeId, saved, questions: await questionsOf(slug, voter) };
+  // A replay is for a signed-in Stakeout Search account that either registered before the live
+  // session ended (free) or bought it. The recording's address is sent to nobody else. The live
+  // stream stays open to everyone.
+  let locked: false | 'signin' | 'pay' = false;
+  if (state.stage === 'replay') {
+    const u = await getAuthenticatedUser().catch(() => null);
+    locked = !u ? 'signin' : (await replayOpenTo(slug, u, seat)) ? false : 'pay';
+  }
+  return { slug, title: w.title, startsAt: w.startsAt, when: w.when, minutes: w.minutes, stage: state.stage, youtubeId: state.stage === 'before' || locked ? null : state.youtubeId, locked, replayPrice: REPLAY_CENTS / 100, saved, questions: await questionsOf(slug, voter) };
+}
+
+/** What a replay costs someone who did not register for the live session. */
+export const REPLAY_CENTS = 9700;
+
+/** This account may watch the replay: an admin, a buyer, or someone who registered before the live session ended. */
+async function replayOpenTo(slug: string, u: { id: string; email: string; role: string }, seat: string | null | undefined) {
+  if (u.role === 'ADMIN') return true;
+  const w = webinarOf(slug), ends = new Date(Date.parse(w.startsAt) + w.minutes * 60000);
+  const rows = await db.$queryRaw<{ ok: boolean }[]>`
+    SELECT (EXISTS (SELECT 1 FROM webinar_replay_access a WHERE a.slug = ${slug} AND a.user_id = ${u.id} AND a.paid_at IS NOT NULL)
+      OR EXISTS (SELECT 1 FROM webinar_signups s WHERE s.slug = ${slug} AND s.created_at <= ${ends} AND (s.email = ${u.email.toLowerCase()} OR s.token = ${seat ?? ''}))) AS ok`.catch(() => []);
+  return Boolean(rows[0]?.ok);
+}
+
+type ReplaySession = { id: string; url?: string; status?: string; payment_status?: string; currency?: string; amount_total?: number; client_reference_id?: string; payment_intent?: string | { id: string } | null; metadata?: Record<string, string> };
+
+/** Starts the $97 checkout for a replay. The price comes from here, never the browser. */
+export async function replayCheckout(slug: string, u: { id: string; email: string; role: string }, origin: string) {
+  const w = webinarOf(slug), { seat } = await visitor(false);
+  if (await replayOpenTo(slug, u, seat)) return { open: true };
+  if (!stripeConfigured()) throw new InputError('Checkout is not switched on yet.', 503);
+  const meta = { kind: 'webinar_replay', slug, userId: u.id };
+  const page = origin + '/webinars/' + slug;
+  const session = await stripe<ReplaySession>('/checkout/sessions', 'POST', {
+    mode: 'payment',
+    client_reference_id: u.id,
+    customer_email: u.email,
+    metadata: meta,
+    payment_intent_data: { description: 'Stakeout webinar replay: ' + w.short, metadata: meta },
+    line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: REPLAY_CENTS, product_data: { name: 'Stakeout Search · Webinar replay', description: w.title + '. The full recorded session, to watch on stakeoutsearch.com with your account.' } } }],
+    success_url: page + '?paid={CHECKOUT_SESSION_ID}',
+    cancel_url: page,
+  }, randomBytes(16).toString('hex'));
+  if (!session.url) throw new InputError('Stripe did not open a checkout page. Try again.', 502);
+  await db.$executeRaw`INSERT INTO webinar_replay_access (slug, user_id, checkout_id) VALUES (${slug}, ${u.id}, ${session.id})
+    ON CONFLICT (slug, user_id) DO UPDATE SET checkout_id = EXCLUDED.checkout_id WHERE webinar_replay_access.paid_at IS NULL`;
+  return { url: session.url };
+}
+
+/**
+ * A paid replay checkout opens the replay for its account, once. Called when the buyer comes back
+ * from Stripe (for their own account only) and by Stripe's webhook; safe to repeat.
+ */
+export async function fulfilReplay(sessionId: string, onlyUser?: string) {
+  if (!/^cs_[A-Za-z0-9_]{10,200}$/.test(sessionId)) throw new InputError('Unknown checkout.', 404);
+  const s = await stripe<ReplaySession>('/checkout/sessions/' + encodeURIComponent(sessionId));
+  const slug = s.metadata?.slug ?? '', userId = s.metadata?.userId ?? '';
+  if (s.metadata?.kind !== 'webinar_replay' || !WEBINARS[slug] || !userId || s.client_reference_id !== userId || (onlyUser && onlyUser !== userId)) throw new InputError('Unknown checkout.', 404);
+  if (s.status !== 'complete' || s.payment_status !== 'paid' || s.currency !== 'usd') throw new InputError('Payment is still pending.', 409);
+  const pay = typeof s.payment_intent === 'string' ? s.payment_intent : s.payment_intent?.id ?? null;
+  await db.$executeRaw`INSERT INTO webinar_replay_access (slug, user_id, checkout_id, payment_id, paid_at) VALUES (${slug}, ${userId}, ${sessionId}, ${pay}, now())
+    ON CONFLICT (slug, user_id) DO UPDATE SET checkout_id = EXCLUDED.checkout_id, payment_id = EXCLUDED.payment_id, paid_at = coalesce(webinar_replay_access.paid_at, now())`;
+  return { open: true, slug };
 }
 
 export async function questionsOf(slug: string, voter: string, all = false) {
@@ -207,7 +272,7 @@ export async function moderate(slug: string, id: unknown, patch: { hidden?: unkn
 const MAILS = {
   reminder: { col: 'reminder_sent_at', subject: (w: { short: string }) => `Today at 2 PM ET: ${w.short}`, lines: (w: { when: string }) => ['We go live today at 2:00 PM ET. The page opens ten minutes early.', 'Have a question ready. The most wanted ones get answered first.'], label: 'Join at 2 PM' },
   live: { col: 'live_sent_at', subject: () => 'We’re live now', lines: () => ['The stream has started. Join on the page and ask your question beside the video.'], label: 'Watch live' },
-  replay: { col: 'replay_sent_at', subject: (w: { short: string }) => `The replay: ${w.short}`, lines: () => ['Here is the full session, plus every question we answered.'], label: 'Watch the replay' },
+  replay: { col: 'replay_sent_at', subject: (w: { short: string }) => `The replay: ${w.short}`, lines: () => ['Here is the full session, plus every question we answered.', 'It is free for you because you registered. Sign in to Stakeout Search with this email address to watch it (a free account is enough; make one with this address if you have none).'], label: 'Watch the replay' },
 } as const;
 export type MailKind = keyof typeof MAILS;
 
