@@ -10,6 +10,10 @@ import type { FieldChange, GbpLocation } from '@stakeout/core/gbp';
 import { activity } from '@/lib/agentLog';
 import { createEmbed, embedFor } from '@/lib/embeds';
 import { isProspectTool, runProspectTool } from '@/lib/prospectAgent';
+import { isInsightTool } from '@/lib/insightTools';
+import { canProspect } from '@/lib/prospectAccess';
+import { prospectLists, unlock, agentProspectBudget } from '@/lib/prospects';
+import { brandForUser } from '@stakeout/core/brands';
 import { acting, type ActingUser } from '@/lib/acting';
 import { GET as listings } from '@/app/api/admin/gbp/route';
 import { GET as location } from '@/app/api/admin/gbp/location/route';
@@ -284,6 +288,185 @@ async function scanPoint(user: ActingUser, q: { scanId: string; row: string; col
   });
 }
 
+const miles = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
+  const R = 3958.8, d = (x: number) => (x * Math.PI) / 180, dLat = d(b.lat - a.lat), dLng = d(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(d(a.lat)) * Math.cos(d(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return Math.round(2 * R * Math.asin(Math.sqrt(h)) * 10) / 10;
+};
+type PointInsights = { you?: { pos?: number | null; miles?: number | null }; ads?: { name?: string; where?: string }[]; finder?: { ad?: boolean; pos?: number | null; name?: string; miles?: number | null; rating?: number | null; reviews?: number | null }[]; ai?: { shown?: boolean; named?: unknown[]; presence?: { named?: boolean; featured?: unknown; websiteCited?: boolean; listingCitedAsSource?: boolean; citedSites?: string[] } } };
+
+/**
+ * Why the business ranks where it does at one point: the page as the phone saw it there, read for
+ * what pushed the business down (a single-business panel, ads, distance, an AI answer that named
+ * others). With no row and col it takes the point where the business did worst.
+ */
+async function explainPoint(user: ActingUser, a: Record<string, unknown>) {
+  const id = String(a.scanId ?? '');
+  const scan = await db.gridScan.findFirst({ where: { id, ...own(user) }, select: { id: true, keyword: true, targetBusiness: true, centerLat: true, centerLng: true, targetType: true } });
+  if (!scan) throw new InputError('Unknown scan.', 404);
+  const pins = await db.gridPin.findMany({ where: { scanId: scan.id }, select: { rowIdx: true, colIdx: true, lat: true, lng: true, city: true, stateCode: true, status: true, rankFound: true, topCompetitors: true, hasAiOverview: true, targetCitedInAi: true, aiCitations: true, proxyMeta: true, insights: true } });
+  const done = pins.filter((p) => p.status === 'COMPLETED');
+  if (!done.length) throw new InputError('This scan has no finished points yet. wait_for_scan waits for it.');
+  const rankOf = (p: (typeof pins)[number]) => localRankOf(p.proxyMeta, p.rankFound);
+  const given = a.row !== undefined && a.row !== null && a.col !== undefined && a.col !== null;
+  const p = given
+    ? pins.find((x) => x.rowIdx === Number(a.row) && x.colIdx === Number(a.col))
+    : [...done].sort((x, y) => (rankOf(y) ?? 99) - (rankOf(x) ?? 99) || miles({ lat: scan.centerLat, lng: scan.centerLng }, y) - miles({ lat: scan.centerLat, lng: scan.centerLng }, x))[0];
+  if (!p) throw new InputError('This scan has no point at that row and col. get_scan lists its points.', 404);
+  if (p.status !== 'COMPLETED') throw new InputError('That point has no reading (' + p.status.toLowerCase() + '). Pick another, or leave row and col out.');
+  const ins = (p.insights ?? {}) as PointInsights;
+  const rank = rankOf(p), noLocal = noLocalResults(p.proxyMeta);
+  const order = (Array.isArray(p.topCompetitors) ? p.topCompetitors : []) as string[];
+  const organic = (ins.finder ?? []).filter((f) => !f.ad);
+  const ads = ins.ads ?? [];
+  const adsAbove = ads.filter((x) => x.where === 'local_services' || x.where === 'results');
+  const away = miles({ lat: scan.centerLat, lng: scan.centerLng }, p);
+  const first = order[0] && order[0] !== scan.targetBusiness ? order[0] : order[1];
+  const firstRow = organic.find((f) => f.name === first);
+  const better = done.filter((x) => { const r = rankOf(x); return r !== null && r <= 3; }).length;
+  const reasons: string[] = [];
+  if (noLocal) reasons.push('Google showed no map pack on this page, so there was no local list to be in.');
+  else if (rank === null) reasons.push(`The business was not among the local results the phone saw here${order.length ? ` (${order.length} businesses were listed)` : ''}.`);
+  else if (rank === 1) reasons.push('The business was first in the local results here.');
+  else reasons.push(`The business was ${rank}${rank === 2 ? 'nd' : rank === 3 ? 'rd' : 'th'} in the local results here${first ? `, behind ${first}` : ''}.`);
+  if (order.length === 1 && first) reasons.push(`One business took the whole screen: Google showed a single-business panel for ${first} and no list of three.`);
+  if (rank !== 1 && firstRow?.miles != null && ins.you?.miles != null && firstRow.miles + 0.3 < ins.you.miles) reasons.push(`${first} is closer to this point (${firstRow.miles} mi) than the business is (${ins.you.miles} mi), and distance weighs heavily in local results.`);
+  else if (rank !== 1 && away >= 3) reasons.push(`This point is ${away} miles from the centre of the scan; rankings usually fall with distance from the business.`);
+  if (rank !== 1 && firstRow?.reviews != null) reasons.push(`${first} shows ${firstRow.rating ?? '?'} stars from ${firstRow.reviews} reviews.`);
+  if (adsAbove.length) reasons.push(`${adsAbove.length} ad${adsAbove.length === 1 ? '' : 's'} ran above the results (${[...new Set(adsAbove.map((x) => x.name))].slice(0, 4).join(', ')}), pushing every unpaid result down the screen.`);
+  if (scan.targetType !== 'mobile_maps') {
+    if (!p.hasAiOverview) reasons.push('Google gave no AI answer on this page.');
+    else if (p.targetCitedInAi || ins.ai?.presence?.named) reasons.push('Google’s AI answer named the business here.');
+    else reasons.push('Google gave an AI answer here and it did not name the business' + (ins.ai?.presence?.citedSites?.length ? `; it drew on ${ins.ai.presence.citedSites.slice(0, 5).join(', ')}.` : '.'));
+  }
+  return {
+    scanId: scan.id, keyword: scan.keyword, business: scan.targetBusiness, row: p.rowIdx, col: p.colIdx, pickedBecause: given ? 'asked for' : 'the point where the business did worst',
+    searchedFrom: { town: [p.city, p.stateCode].filter(Boolean).join(', '), milesFromScanCentre: away },
+    rank, businessesInOrder: order.slice(0, 10),
+    localResults: organic.slice(0, 10).map((f) => ({ position: f.pos, name: f.name, miles: f.miles, rating: f.rating, reviews: f.reviews })),
+    ads: ads.map((x) => ({ name: x.name, kind: x.where === 'local_services' ? 'Local Services Ad' : x.where === 'finder' ? 'ad in the local list' : 'search ad' })),
+    aiAnswer: scan.targetType === 'mobile_maps' ? 'Not applicable in the Maps app.' : p.hasAiOverview ? { namedTheBusiness: Boolean(p.targetCitedInAi || ins.ai?.presence?.named), ownWebsiteCited: Boolean(ins.ai?.presence?.websiteCited), citedSites: ins.ai?.presence?.citedSites ?? [] } : 'None on this page.',
+    acrossTheScan: `In the top three at ${better} of ${done.length} points.`,
+    reasons,
+    more: 'get_scan_point gives the AI answer’s full text and the screen recording for this point. These reasons are read from one search on one phone at one moment; a repeat scan shows whether they hold.',
+  };
+}
+
+/** The AI-answer figures of a scan's finished points. */
+async function aiFigures(scanId: string) {
+  const pins = await db.gridPin.findMany({ where: { scanId, status: 'COMPLETED' }, select: { hasAiOverview: true, targetCitedInAi: true } });
+  const withAnswer = pins.filter((p) => p.hasAiOverview);
+  return { pointsRead: pins.length, pointsWithAnAnswer: withAnswer.length, pointsNamingTheBusiness: withAnswer.filter((p) => p.targetCitedInAi).length };
+}
+
+/** A month in review for one client: the newest scan against one of the same grid about a month before, AI answers, reviews and the agency's brand. */
+async function clientReport(user: ActingUser, a: Record<string, unknown>, invoke: Invoke) {
+  const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const days = Math.min(120, Math.max(7, Math.round(Number(a.days)) || 30));
+  const fields = { id: true, keyword: true, targetBusiness: true, gridSize: true, spacingKm: true, centerLat: true, centerLng: true, targetType: true, createdAt: true, trackAiOverviews: true } as const;
+  const finished = { status: { in: ['COMPLETED', 'PARTIAL'] } };
+  const after = str(a.scanId)
+    ? await db.gridScan.findFirst({ where: { id: str(a.scanId), ...own(user) }, select: fields })
+    : str(a.business)
+      ? await db.gridScan.findFirst({ where: { ...own(user), ...finished, targetBusiness: { equals: str(a.business), mode: 'insensitive' } }, orderBy: { createdAt: 'desc' }, select: fields })
+      : null;
+  if (!after) throw new InputError(str(a.scanId) ? 'Unknown scan.' : str(a.business) ? 'No finished scan of that business on this account. list_scans shows the names as scanned.' : 'Give the scan’s id or the business name.', 404);
+  // The "before": the one asked for, or the scan of the same grid closest to `days` earlier (at least a week back).
+  let before = str(a.compareTo) ? await db.gridScan.findFirst({ where: { id: str(a.compareTo), ...own(user) }, select: fields }) : null;
+  if (str(a.compareTo) && !before) throw new InputError('Unknown scan to compare with.', 404);
+  if (!before) {
+    const want = after.createdAt.getTime() - days * 86400000;
+    const earlier = await db.gridScan.findMany({
+      where: { ...own(user), ...finished, id: { not: after.id }, targetBusiness: after.targetBusiness, keyword: after.keyword, gridSize: after.gridSize, targetType: after.targetType, createdAt: { lt: new Date(after.createdAt.getTime() - 7 * 86400000) } },
+      orderBy: { createdAt: 'desc' }, take: 60, select: fields,
+    });
+    before = earlier.filter((e) => Math.abs(e.spacingKm - after.spacingKm) < 0.01).sort((x, y) => Math.abs(x.createdAt.getTime() - want) - Math.abs(y.createdAt.getTime() - want))[0] ?? null;
+  }
+  const brand = await brandForUser(user.id).catch(() => null);
+  const agency = brand ? { name: brand.name, accentColour: brand.accent, hasLogo: brand.hasLogo, note: 'Put this agency’s name on the report, not Stakeout’s.' } : { note: 'No agency brand is set on this account (Plan and billing has it). Leave the report unbranded rather than putting Stakeout’s name on it.' };
+  const latest = { ...(await scanSummary(user, after.id)) } as Record<string, unknown>;
+  delete latest.points;
+  const out: Record<string, unknown> = { agency, business: after.targetBusiness, keyword: after.keyword, latestScan: { id: after.id, ranAt: after.createdAt, ...latest } };
+  if (before) {
+    const compared = await compare(user, { a: before.id, b: after.id, timezone: str(a.timezone) || 'UTC' }).catch((e) => ({ problem: (e as Error).message }));
+    out.before = { id: before.id, ranAt: before.createdAt, daysEarlier: Math.round((after.createdAt.getTime() - before.createdAt.getTime()) / 86400000) };
+    out.comparison = compared;
+    if (after.targetType !== 'mobile_maps') {
+      const [was, now] = await Promise.all([aiFigures(before.id), aiFigures(after.id)]);
+      out.aiAnswers = { before: was, after: now, change: { pointsWithAnAnswer: now.pointsWithAnAnswer - was.pointsWithAnAnswer, pointsNamingTheBusiness: now.pointsNamingTheBusiness - was.pointsNamingTheBusiness } };
+    }
+  } else {
+    out.before = null;
+    out.note = `There is no earlier finished scan of the same grid and keyword at least a week before this one, so there is nothing to compare it with yet. Report the latest scan as a starting point; a repeating scan (start_scan with repeat) gives next month its "before".`;
+    if (after.targetType !== 'mobile_maps') out.aiAnswers = { latest: await aiFigures(after.id) };
+  }
+  if (str(a.profile) && str(a.location)) {
+    out.reviews = await invoke<{ reviews?: { stars: number | null; postedAt: string | null; reply: unknown; deleted?: boolean; text?: string; author?: string }[]; total?: number }>('reviews', 'GET', { query: { profile: str(a.profile), location: str(a.location), page: '1' } })
+      .then((r) => {
+        const since = after.createdAt.getTime() - days * 86400000;
+        const fresh = (r.reviews ?? []).filter((x) => !x.deleted && x.postedAt && Date.parse(x.postedAt) >= since);
+        const rated = fresh.filter((x) => typeof x.stars === 'number');
+        return { totalOnGoogle: r.total ?? null, newInThePeriod: fresh.length, averageOfTheNew: rated.length ? Math.round((rated.reduce((n, x) => n + (x.stars ?? 0), 0) / rated.length) * 10) / 10 : null, newWithoutAReply: fresh.filter((x) => !x.reply).length, newest: fresh.slice(0, 5).map((x) => ({ author: x.author, stars: x.stars, postedAt: x.postedAt, text: (x.text ?? '').slice(0, 300) })), note: 'Counted from the newest page of reviews (the most recent ones).' };
+      })
+      .catch((e) => ({ unavailable: (e as Error).message }));
+  } else out.reviews = { unavailable: 'Give the listing’s profile and location (from list_listings) to include reviews.' };
+  out.writing = 'Write the report from these figures only, in plain English, under the agency’s name. Lead with what changed for the client. Say what a rank or a point means the first time. Where something got worse, say so. Promise nothing about future rankings. share_scan gives a link to the latest scan’s report to include.';
+  return out;
+}
+
+/** A shortlist of prospects from the account's own scans of a trade in a place; with `unlock`, each one's brief too. */
+async function findProspects(user: ActingUser, a: Record<string, unknown>) {
+  if (!(await canProspect(user))) throw new InputError('Prospecting is not open on this account yet.', 403);
+  const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const words = str(a.keyword).toLowerCase().split(/\s+/).filter((w) => w.length > 2 && !['near', 'the', 'and', 'for'].includes(w));
+  if (!words.length) throw new InputError('Give the trade or search, e.g. "plumber".');
+  const place = str(a.place).toLowerCase();
+  const count = Math.min(10, Math.max(1, Math.round(Number(a.count)) || 5));
+  const scans = await db.gridScan.findMany({ where: { userId: user.id, status: { in: ['COMPLETED', 'PARTIAL'] } }, orderBy: { createdAt: 'desc' }, take: 300, select: { id: true, keyword: true, targetBusiness: true, city: true, stateCode: true, gridSize: true, createdAt: true } });
+  // A word matches a keyword with or without its plural: "plumbers" finds "emergency plumber near me".
+  const stem = (w: string) => w.replace(/s$/, '');
+  const onTrade = scans.filter((sc) => words.every((w) => sc.keyword.toLowerCase().includes(stem(w))));
+  const inPlace = place ? onTrade.filter((sc) => [sc.city, sc.stateCode].filter(Boolean).join(', ').toLowerCase().includes(place) || place.includes((sc.city ?? '').toLowerCase() || '\u0000')) : onTrade;
+  if (!inPlace.length) {
+    const have = [...new Set(scans.slice(0, 40).map((sc) => `"${sc.keyword}" in ${[sc.city, sc.stateCode].filter(Boolean).join(', ') || 'an unnamed place'}`))].slice(0, 8);
+    return { prospects: [], note: `No finished scan on this account covers "${str(a.keyword)}"${place ? ' in ' + str(a.place) : ''}. Prospects come from what a scan saw, so one is needed first: start_scan with that keyword, centred on the town, for any business there (25 phone sessions for a 5×5; ask the person first).`, scansThisAccountHas: have };
+  }
+  const seen = new Map<string, Record<string, unknown> & { score: number; scanId: string; key: string }>();
+  const skipped: string[] = [];
+  for (const sc of inPlace.slice(0, 4)) {
+    const l = await prospectLists(user, sc.id).catch(() => null);
+    if (!l) continue;
+    if (l.client) { skipped.push(`"${sc.keyword}" for ${sc.targetBusiness}: marked as a client’s scan, so its competitors are hidden from prospecting.`); continue; }
+    const rows = [...l.contenders.map((r) => ({ r, list: 'ranks 4 to 10 on average' })), ...l.spenders.map((r) => ({ r, list: 'pays for ads but barely ranks' }))];
+    for (const { r, list } of rows) {
+      if (a.includeChains !== true && r.chain) continue;
+      if (r.reviews !== null && r.reviews < (Math.max(0, Math.round(Number(a.minReviews)) || 0))) continue;
+      const k = r.name.toLowerCase();
+      if (seen.has(k)) continue;
+      // Worth a pitch: seen at many points, far from the top three, and already paying for attention.
+      const score = r.points * 2 + (r.lsaPoints + r.adPoints) * 3 - r.inTop3 * 2 + (r.averagePosition ?? 10);
+      seen.set(k, { key: r.key, scanId: sc.id, score, name: r.name, why: list, averagePosition: r.averagePosition, seenAtPoints: r.points, pointsInTop3: r.inTop3, rating: r.rating, reviews: r.reviews, localServicesAdPoints: r.lsaPoints, googleAdPoints: r.adPoints, status: r.status, ...(r.prospectId ? { id: r.prospectId } : {}), fromScan: `"${sc.keyword}" around ${[sc.city, sc.stateCode].filter(Boolean).join(', ')}, ${sc.createdAt.toISOString().slice(0, 10)}` });
+    }
+  }
+  const best = [...seen.values()].sort((x, y) => y.score - x.score).slice(0, count);
+  const out: Record<string, unknown>[] = [];
+  for (const b of best) {
+    const { score: _score, ...row } = b;
+    if (a.unlock === true) {
+      const got = await unlock(user, b.scanId, b.key, { agent: true }).catch((e) => ({ problem: (e as Error).message }));
+      out.push('problem' in got ? { ...row, brief: { unavailable: got.problem } } : { ...row, charged: got.charged, brief: got.prospect });
+    } else out.push(row);
+  }
+  return {
+    prospects: out,
+    ...(skipped.length ? { skipped } : {}),
+    agentProspectBriefs: await agentProspectBudget(user.id),
+    next: a.unlock === true
+      ? 'Draft each message from its brief. Its range is a modeled estimate, never a promise. Never call the scanned business a client of the agency. Stakeout sends nothing: send through the person’s own mail connector after they approve, then update_prospect_status.'
+      : 'This list is free. To draft outreach, call this again with unlock: true (1 Prospect Brief each for those not already unlocked): ask the person first.',
+  };
+}
+
 /** Waits (a little under a minute at most) for a scan to end, and says how far it has got. */
 async function scanWait(user: ActingUser, q: { scanId: string; seconds: string }) {
   const until = Date.now() + Math.min(50, Math.max(5, Number(q.seconds) || 40)) * 1000;
@@ -396,7 +579,8 @@ async function undoChange(user: ActingUser, invoke: Invoke, id: string) {
 export async function runTool(user: ActingUser, name: string, args: Record<string, unknown>, origin: string): Promise<unknown> {
   // Prospecting has its own tools, kept apart while it is open to few accounts.
   if (isProspectTool(name)) return acting.run({ user }, async () => trim(await runProspectTool(user, name, args)));
-  const call: Call | string = toolCall(name, args);
+  const insight = isInsightTool(name);
+  const call: Call | string = insight ? { route: 'insight', method: 'OP' } : toolCall(name, args);
   if (typeof call === 'string') throw new InputError(call);
   return acting.run({ user }, async () => {
     const invoke: Invoke = async <T,>(route: string, method: string, o: { query?: Record<string, string>; body?: Record<string, unknown> } = {}) => {
@@ -409,6 +593,7 @@ export async function runTool(user: ActingUser, name: string, args: Record<strin
       if (!res.ok) throw new InputError(data?.error ?? 'That did not work.', res.status);
       return data as T;
     };
+    if (insight) return trim(name === 'explain_scan_point' ? await explainPoint(user, args) : name === 'draft_client_report' ? await clientReport(user, args, invoke) : await findProspects(user, args));
     if (args.preview === true && PREVIEWS.has(name)) return previewOf(user, name, args, call, invoke);
     if (call.route === 'scan') return scanSummary(user, String(call.query?.scanId));
     if (call.route === 'scan-point') return scanPoint(user, call.query as { scanId: string; row: string; col: string });

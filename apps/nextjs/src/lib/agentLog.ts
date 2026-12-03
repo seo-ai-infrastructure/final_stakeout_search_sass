@@ -1,6 +1,7 @@
 import { db } from '@stakeout/db';
 import { WRITES, callSummary, undoOf } from '@stakeout/core/agentTools';
 import { PROSPECT_WRITES, prospectSummary } from '@/lib/prospectAgent';
+import { INSIGHT_WRITES } from '@/lib/insightTools';
 
 /**
  * The record of what an account's AI agents did: one row a call, written after it ends. A read is
@@ -15,7 +16,7 @@ export async function logCall(o: { userId: string; via: string; tool: string; ar
     const text = (v: unknown, max: number) => (typeof v === 'string' && v ? v.slice(0, max) : null);
     await db.agentCall.create({
       data: {
-        userId: o.userId, via: o.via.slice(0, 80), tool: o.tool.slice(0, 60), write: WRITES.has(o.tool) || PROSPECT_WRITES.has(o.tool), preview, ok,
+        userId: o.userId, via: o.via.slice(0, 80), tool: o.tool.slice(0, 60), write: WRITES.has(o.tool) || PROSPECT_WRITES.has(o.tool) || (INSIGHT_WRITES.has(o.tool) && (o.args as { unlock?: unknown } | undefined)?.unlock === true), preview, ok,
         error: ok ? null : String(o.error).slice(0, 400),
         summary: ok ? (preview ? 'Asked what it would do; nothing was changed' : callSummary(o.tool, a, o.out) ?? prospectSummary(o.tool, a, o.out)) : null,
         profileId: text(a.profile, 80), locationId: text(a.location, 120),

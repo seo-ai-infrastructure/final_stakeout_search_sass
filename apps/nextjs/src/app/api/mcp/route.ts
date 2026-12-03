@@ -6,6 +6,7 @@ import { runTool } from '@/lib/agent';
 import { logCall } from '@/lib/agentLog';
 import { canProspect } from '@/lib/prospectAccess';
 import { PROSPECT_PLAYBOOK, PROSPECT_TOOLS, PROSPECT_WRITES } from '@/lib/prospectAgent';
+import { INSIGHT_TOOLS, INSIGHT_WRITES } from '@/lib/insightTools';
 import { playbookText } from '@stakeout/core/agentTools';
 import type { ActingUser } from '@/lib/acting';
 import { AGENT_CLOSED, agentOpen } from '@/lib/gbpAccess';
@@ -54,14 +55,23 @@ export async function POST(req: Request) {
     if (m.id !== undefined && m.jsonrpc === '2.0' && (m.method === 'tools/list' || m.method === 'prompts/list' || m.method === 'prompts/get') && (await canProspect(user)) && m.id !== undefined && m.jsonrpc === '2.0') {
       const listed = rpcAnswer(m) as { result?: { tools?: object[]; prompts?: object[] } } | null | 'call';
       if (m.method === 'tools/list' && listed && listed !== 'call' && listed.result?.tools)
-        return { ...listed, result: { ...listed.result, tools: [...listed.result.tools, ...PROSPECT_TOOLS.map((t) => ({ ...t, annotations: PROSPECT_WRITES.has(t.name) ? { readOnlyHint: false, destructiveHint: t.name === 'unlock_prospect_brief', openWorldHint: true } : { readOnlyHint: true, destructiveHint: false, openWorldHint: true } }))] } };
+        return { ...listed, result: { ...listed.result, tools: [...listed.result.tools, ...INSIGHT_TOOLS.map((t) => ({ ...t, annotations: INSIGHT_WRITES.has(t.name) ? { readOnlyHint: false, destructiveHint: false, openWorldHint: true } : { readOnlyHint: true, destructiveHint: false, openWorldHint: true } })), ...PROSPECT_TOOLS.map((t) => ({ ...t, annotations: PROSPECT_WRITES.has(t.name) ? { readOnlyHint: false, destructiveHint: t.name === 'unlock_prospect_brief', openWorldHint: true } : { readOnlyHint: true, destructiveHint: false, openWorldHint: true } }))] } };
       if (m.method === 'prompts/list' && listed && listed !== 'call' && listed.result?.prompts)
         return { ...listed, result: { ...listed.result, prompts: [...listed.result.prompts, { name: PROSPECT_PLAYBOOK.name, title: PROSPECT_PLAYBOOK.title, description: PROSPECT_PLAYBOOK.description, arguments: [{ name: 'business', description: 'The business whose scan to prospect from.', required: false }] }] } };
       const pp = (m.params && typeof m.params === 'object' ? m.params : {}) as { name?: unknown; arguments?: { business?: unknown } };
       if (m.method === 'prompts/get' && pp.name === PROSPECT_PLAYBOOK.name)
         return rpcResult(m.id, { description: PROSPECT_PLAYBOOK.description, messages: [{ role: 'user', content: { type: 'text', text: playbookText(PROSPECT_PLAYBOOK, typeof pp.arguments?.business === 'string' ? pp.arguments.business : undefined) } }] });
     }
-    const a = rpcAnswer(m);
+    const a0 = rpcAnswer(m);
+    // The insight tools go on every account's list; find_prospects only where prospecting is open.
+    const a = m.method === 'tools/list' && a0 && a0 !== 'call' && (a0 as { result?: { tools?: object[] } }).result?.tools
+      ? await (async () => {
+          const prospecting = await canProspect(user).catch(() => false);
+          const extra = INSIGHT_TOOLS.filter((t) => t.name !== 'find_prospects' || prospecting).map((t) => ({ ...t, annotations: INSIGHT_WRITES.has(t.name) ? { readOnlyHint: false, destructiveHint: false, openWorldHint: true } : { readOnlyHint: true, destructiveHint: false, openWorldHint: true } }));
+          const l = a0 as { result: { tools: object[] } };
+          return { ...l, result: { ...l.result, tools: [...l.result.tools, ...extra] } };
+        })()
+      : a0;
     if (a !== 'call') return a;
     const p = (m.params && typeof m.params === 'object' ? m.params : {}) as { name?: unknown; arguments?: unknown };
     const args = (p.arguments && typeof p.arguments === 'object' && !Array.isArray(p.arguments) ? p.arguments : {}) as Record<string, unknown>;
