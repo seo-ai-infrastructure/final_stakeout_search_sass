@@ -425,7 +425,7 @@ export default function WhiteLabelServices() {
         </section>
       )}
 
-      <Orders orders={data.orders} admin={data.admin} safe={safe} onChanged={load} />
+      <Orders orders={data.orders} admin={data.admin} safe={safe} bookingUrl={data.bookingUrl ?? ''} onChanged={load} />
       {ordering && (ctx || ordering.every((i) => i.service.type === 'consultation')) && <OrderForm items={ordering} ctx={ctx} safe={safe} bookingUrl={data.bookingUrl ?? ''} onClose={() => setOrdering(null)} />}
     </div>
   );
@@ -704,7 +704,7 @@ function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; c
 }
 
 /** Paid orders with their status and proof report. An admin can move each one along and attach the report. */
-function Orders({ orders, admin, safe, onChanged }: { orders: Order[]; admin: boolean; safe: boolean; onChanged: () => void }) {
+function Orders({ orders, admin, safe, bookingUrl, onChanged }: { orders: Order[]; admin: boolean; safe: boolean; bookingUrl: string; onChanged: () => void }) {
   const [filter, setFilter] = useState<'all' | 'live' | 'progress'>('all');
   const [q, setQ] = useState('');
   const live = orders.filter((o) => o.status === 'live').length;
@@ -749,7 +749,7 @@ function Orders({ orders, admin, safe, onChanged }: { orders: Order[]; admin: bo
               </tr>
             </thead>
             <tbody>
-              {shown.map((o) => <OrderRow key={o.id} o={o} admin={admin} safe={safe} onChanged={onChanged} />)}
+              {shown.map((o) => <OrderRow key={o.id} o={o} admin={admin} safe={safe} bookingUrl={bookingUrl} onChanged={onChanged} />)}
             </tbody>
           </table>
         </div>
@@ -772,7 +772,7 @@ function IntakeLine({ text }: { text: string }) {
   );
 }
 
-function OrderRow({ o, admin, safe, onChanged }: { o: Order; admin: boolean; safe: boolean; onChanged: () => void }) {
+function OrderRow({ o, admin, safe, bookingUrl, onChanged }: { o: Order; admin: boolean; safe: boolean; bookingUrl: string; onChanged: () => void }) {
   const [status, setStatus] = useState(o.status);
   const [link, setLink] = useState(o.deliverableUrl ?? '');
   const [busy, setBusy] = useState(false);
@@ -825,6 +825,8 @@ function OrderRow({ o, admin, safe, onChanged }: { o: Order; admin: boolean; saf
           </div>
         ) : o.deliverableUrl ? (
           <a href={o.deliverableUrl} target="_blank" rel="noreferrer" className="font-semibold text-emerald-300 hover:underline">Download</a>
+        ) : o.service === 'consultation' && bookingUrl && o.status !== 'completed' ? (
+          <a href={bookingUrl} target="_blank" rel="noreferrer" className="font-semibold text-amber-300 hover:underline">Pick your time</a>
         ) : (
           <span className="text-slate-500">Not ready yet</span>
         )}

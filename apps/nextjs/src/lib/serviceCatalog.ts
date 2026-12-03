@@ -64,8 +64,8 @@ export const SERVICES: Record<ServiceType, Service> = {
     blurb: 'Sixty minutes, one-to-one, on a high-stakes client account or your own agency’s offer stack. Bring a 5G scan and we work through what a real customer’s phone shows, what to change first, and exactly how to pitch and close the retainer.',
   },
 };
-/** Where a paid consultation is booked (the host's Calendly page). Empty until set: the order form then asks for preferred times. */
-export const CONSULT_BOOKING_URL = '';
+/** Where a paid consultation is booked (the host's Calendly page), shown only after payment. Were it empty, the order form would ask for preferred times. */
+export const CONSULT_BOOKING_URL = 'https://calendly.com/brock-misner/1hr-paid-consultation';
 
 /** The option an order is for: the one named, which a service with options must have. Null for a service sold one way. */
 export function optionOf(svc: Service, key: unknown): Option | null {

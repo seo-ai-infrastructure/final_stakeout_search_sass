@@ -87,6 +87,6 @@ test('white-label services: the campaign tiers, the AI Overviews package and the
   assert.ok(isService('aio_package') && isService('consultation'));
   assert.throws(() => intakeOf('aio_package', { business: 'X Co', keywords: '' }), /keyword/);
   assert.deepEqual((intakeOf('aio_package', { business: 'X Co', keywords: 'a, b' }) as { keywords: string[] }).keywords, ['a', 'b']);
-  assert.throws(() => intakeOf('consultation', { times: '' }), /times/);
-  assert.ok(intakeLines('consultation', intakeOf('consultation', { times: 'Thu 2pm ET or Fri 11am ET' }) as Record<string, unknown>).includes('Preferred times: Thu 2pm ET or Fri 11am ET'));
+  // The time is picked on the calendar page after payment, so the form asks for none.
+  assert.ok(intakeLines('consultation', intakeOf('consultation', { times: '' }) as Record<string, unknown>).includes('Time: booked by the buyer on the calendar page'));
 });
