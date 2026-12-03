@@ -23,3 +23,14 @@
 .menuOut { margin-top: 2px; border-top: 1px solid #232b36; border-radius: 0 0 9px 9px; color: #9ca7b6; }
 .session :is(a, button):focus-visible { outline: 2px solid #ff945e; outline-offset: 3px; }
 @media (max-width: 440px) { .newScan span { display: none; }.newScan { padding: 0 10px; } }
+
+.points svg { color: #fbbf24; }
+.usage { width: 300px; padding: 14px; gap: 0; }
+.usageTop { display: flex; align-items: center; justify-content: space-between; font-size: 13.5px; color: #f4f5f7; }
+.planTag { padding: 2px 7px; border-radius: 6px; background: rgba(16,185,129,.15); color: #6ee7b7; font-size: 11.5px; font-weight: 700; }
+.usageLine { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 12px; color: #9ca7b6; font-size: 12.5px; }.usageLine b { color: #f4f5f7; font-size: 15px; }
+.meter { height: 8px; margin-top: 8px; border-radius: 4px; background: #1f2937; overflow: hidden; }.meter span { display: block; height: 100%; background: #34d399; }.meter span[data-low=true] { background: #fbbf24; }
+.usageNote { margin: 10px 0 0; color: #9ca7b6; font-size: 12.5px; line-height: 1.5; }
+.usageActions { display: flex; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #232b36; }
+.usageActions button { flex: 1 1 auto; min-height: 44px; border: 0; border-radius: 10px; background: #10b981; color: #03241a; font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.usageActions a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 14px; border-radius: 10px; background: rgba(255,255,255,.07); color: #f4f5f7; font-size: 13.5px; font-weight: 600; text-decoration: none; }

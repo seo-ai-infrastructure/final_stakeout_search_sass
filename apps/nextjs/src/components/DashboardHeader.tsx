@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { LockKeyhole, Menu, X } from 'lucide-react';
 import { UserSessionBadge } from './UserSessionBadge';
+import { AlertsBell, ClientSwitcher, JumpTo, useHeaderData } from './HeaderTools';
 import styles from './DashboardHeader.module.css';
 
 type Props = {
@@ -20,6 +21,7 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
+  const header = useHeaderData();
   // Places only: New scan is the button on the right; plan and sign-out are in the account menu. Listings and AI agents are two tabs of the same page.
   const [profileTab, setProfileTab] = useState('');
   useEffect(() => { setProfileTab(new URLSearchParams(window.location.search).get('tab') ?? ''); }, [pathname]);
@@ -33,7 +35,7 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
     ] : []),
     { href: '/learn', label: 'Learning Center' },
     { href: '/webinars/green-grids-dead-phones', label: 'Webinar', hard: true, on: false },
-    { href: '/services', label: 'White-Label Services' },
+    { href: '/services', label: 'White-Label' },
   ];
 
   useEffect(() => setMenuOpen(false), [pathname]);
@@ -69,7 +71,9 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
         <img src="/brand/stakeout-precision.svg" alt="" width={34} height={48} className={styles.brandMark} />
         <span className={styles.wordmark} aria-hidden="true"><span>STAKEOUT</span><span className={styles.search}>{'SEARCH'.split('').map((letter) => <span key={letter}>{letter}</span>)}</span></span>
       </Link>
+      <ClientSwitcher clients={header.clients} />
       <nav className={styles.desktopNav} aria-label="Workspace">{renderLinks()}</nav>
+      <div className={styles.tools}><JumpTo clients={header.clients} /><AlertsBell alerts={header.alerts} /></div>
       <div className={styles.account}><UserSessionBadge initialUser={user} admin={isAdmin} /></div>
       <button ref={toggleRef} type="button" className={styles.menuToggle} aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'} aria-expanded={menuOpen} aria-controls="workspace-navigation" onClick={() => setMenuOpen((value) => !value)}>
         {menuOpen ? <X size={19} aria-hidden="true" /> : <Menu size={19} aria-hidden="true" />}

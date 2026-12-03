@@ -3,13 +3,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { gaUser } from '@/lib/ga';
 import { useRouter } from 'next/navigation';
-import { ChevronDown, Coins, CreditCard, Link2, List, LogOut, Plus, Smartphone, X } from 'lucide-react';
+import { ChevronDown, CreditCard, Link2, List, LogOut, Plus, Smartphone, X, Zap } from 'lucide-react';
 import Link from 'next/link';
 import { CreditTopUpModal } from '@/components/CreditTopUpModal';
 import { paidMessage } from '@/lib/pricing';
 import { trackPurchase } from '@/lib/googleTag';
 import styles from './UserSessionBadge.module.css';
-type SessionUser = { email: string; name?: string | null; creditBalance: number; /** A plan nearly used up this month (see /api/user/me). */ boost?: { due: boolean; left: number; monthly: number; month: number } | null; /** Signed in as a team member: who, and whose account (paused: no seat for them now). */ team?: { email: string; owner: string | null; paused: boolean } | null };
+type SessionUser = { email: string; name?: string | null; creditBalance: number; /** This month on the plan (see /api/user/me); null without a plan. */ usage?: { plan: string; monthly: number; left: number; resetsAt: string | null } | null; /** A plan nearly used up this month (see /api/user/me). */ boost?: { due: boolean; left: number; monthly: number; month: number } | null; /** Signed in as a team member: who, and whose account (paused: no seat for them now). */ team?: { email: string; owner: string | null; paused: boolean } | null };
 /** The Boost offer is shown once per billing month in this browser (storage can be missing or refuse: then once per visit). */
 const offerKey = (month: number) => 'stakeout:boost-offer:' + month;
 function offerSeen(month: number) { try { return window.localStorage.getItem(offerKey(month)) === '1'; } catch { return false; } }
@@ -64,6 +64,17 @@ export function UserSessionBadge({ initialUser, admin = false }: { initialUser?:
     window.addEventListener('balance-change', update);
     return () => window.removeEventListener('balance-change', update);
   }, []);
+  // The session panel, closed the same way.
+  const [usageOpen, setUsageOpen] = useState(false);
+  const usageRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!usageOpen) return;
+    const away = (e: MouseEvent) => { if (usageRef.current && !usageRef.current.contains(e.target as Node)) setUsageOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setUsageOpen(false); };
+    document.addEventListener('mousedown', away);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); };
+  }, [usageOpen]);
   // The account menu closes on a click outside it and on Escape.
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -89,16 +100,38 @@ export function UserSessionBadge({ initialUser, admin = false }: { initialUser?:
           <button type="button" onClick={() => setPaid('')} aria-label="Dismiss"><X size={15} aria-hidden="true" /></button>
         </p>
       )}
-      <button
-        type="button"
-        onClick={() => setBuying(true)}
-        title="Phone sessions: what they cost and how to get more"
-        aria-label={user.creditBalance.toLocaleString() + ' phone sessions. See prices and get more'}
-        className={styles.points}
-      >
-        <Coins className="h-3.5 w-3.5" />
-        <span>{user.creditBalance.toLocaleString()}<span className={styles.unit}>sessions</span></span>
-      </button>
+      <div className={styles.menuWrap} ref={usageRef}>
+        <button
+          type="button"
+          onClick={() => setUsageOpen((v) => !v)}
+          title="Phone sessions: what is left and how to get more"
+          aria-haspopup="dialog"
+          aria-expanded={usageOpen}
+          aria-label={user.creditBalance.toLocaleString() + ' phone sessions. See what is left and get more'}
+          className={styles.points}
+        >
+          <Zap className="h-3.5 w-3.5" />
+          <span>{user.creditBalance.toLocaleString()}<span className={styles.unit}>sessions</span></span>
+        </button>
+        {usageOpen && (
+          <div role="dialog" aria-label="Phone sessions" className={styles.menu + ' ' + styles.usage}>
+            <div className={styles.usageTop}><b>Phone sessions</b>{user.usage && <span className={styles.planTag}>{user.usage.plan}</span>}</div>
+            {user.usage && user.usage.monthly > 0 ? (
+              <>
+                <div className={styles.usageLine}><span><b>{user.usage.left.toLocaleString()}</b> of {user.usage.monthly.toLocaleString()} left this month</span>{user.usage.resetsAt && <span>Resets {new Date(user.usage.resetsAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>}</div>
+                <div className={styles.meter}><span style={{ width: Math.max(2, Math.min(100, (user.usage.left / user.usage.monthly) * 100)) + '%' }} data-low={user.usage.left < user.usage.monthly * 0.2 ? true : undefined} /></div>
+              </>
+            ) : (
+              <div className={styles.usageLine}><span><b>{user.creditBalance.toLocaleString()}</b> in your balance</span></div>
+            )}
+            <p className={styles.usageNote}>One grid point uses one phone session, so a 5×5 scan uses 25.</p>
+            <div className={styles.usageActions}>
+              <button type="button" onClick={() => { setUsageOpen(false); setBuying(true); }}>Add sessions</button>
+              <a href="/profiles?tab=plan">{user.usage ? 'Upgrade' : 'See plans'}</a>
+            </div>
+          </div>
+        )}
+      </div>
       {offer && !buying && (
         <section role="dialog" aria-label="Running low on phone sessions" className="fixed bottom-4 right-4 z-40 w-[min(92vw,360px)] space-y-3 rounded-xl border border-emerald-500/40 bg-slate-900 p-4 text-sm text-slate-200 shadow-2xl">
           <p className="text-base font-bold text-white">Running low on phone sessions</p>

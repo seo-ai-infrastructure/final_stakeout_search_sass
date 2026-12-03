@@ -4,7 +4,8 @@ import { accountPlanNow } from '@/lib/gbpBilling';
 import { getAuthenticatedUser, teamSession } from '@/lib/auth';
 import { db } from '@stakeout/db';
 import { settleIfDue } from '@/lib/creditSub';
-import { boostOffer, catchUpPlanMonths } from '@/lib/gbpBilling';
+import { boostOffer, catchUpPlanMonths, planMonth } from '@/lib/gbpBilling';
+import { ACCOUNT_PLANS } from '@stakeout/core/gbpPlans';
 import { getSettings } from '@stakeout/core/settings';
 import { redis } from '@stakeout/core/redis';
 export async function GET() {
@@ -38,6 +39,8 @@ export async function GET() {
       emailVerified: Boolean(user.emailVerifiedAt),
       // The account's plan (its key), for analytics' plan-tier breakdown.
       plan: await accountPlanNow(user.id).catch(() => null),
+      // This month on the plan, for the header's session panel (null without a plan).
+      usage: await planMonth(user.id).then((m) => (m ? { plan: ACCOUNT_PLANS[m.plan].name, monthly: m.monthly, left: m.left, resetsAt: m.monthTo ? new Date(m.monthTo * 1000).toISOString() : null } : null)).catch(() => null),
       recentLedger,
       mobileData,
       // A plan nearly used up this month: the app offers the Boost once per billing month (month: when that month began).

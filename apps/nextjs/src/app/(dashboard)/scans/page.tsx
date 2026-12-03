@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { usePolling } from '@/lib/usePolling';
 import { clientKey } from '@stakeout/core/clientNames';
 
@@ -95,6 +95,8 @@ export default function ScanList() {
   }
 
   // Clients, newest activity first: one per business name (capitals and spacing ignored, merges applied).
+  // From the header's client switcher or Jump to (?client=<key>): open on that client.
+  useEffect(() => { const c = new URLSearchParams(window.location.search).get('client'); if (c) setClient(c); }, []);
   const clients = useMemo(() => {
     const map = new Map<string, { key: string; name: string; scans: Run[] }>();
     for (const s of runs) {
