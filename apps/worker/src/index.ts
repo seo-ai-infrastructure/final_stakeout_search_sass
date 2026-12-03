@@ -150,10 +150,11 @@ async function execute(job: Job, token?: string) {
     // The 5G lines are switched off (MOBILE_LANES=off): a mobile point goes out on metered mobile
     // data (an admin's own run too, while the lines are off), and on Proxy-Seller's prepaid home
     // internet only when metered data is nearly used up or has no exit for the state. Home internet
-    // changes its exit mid-search too often to come first. A Live 5G Proof audit runs on the lines
-    // only, so it waits for them to come back.
+    // changes its exit mid-search too often to come first. A lines-only search (a pocket test) goes
+    // out on metered mobile data too while the lines are off, so a buyer is not left waiting; it
+    // never falls back to home internet, and waits if metered data has no exit for its state.
     if (!lanesOn() && !closing && pinNetwork(pin.scan.network, pin.rowIdx, pin.colIdx) === 'mobile') {
-      if (!pin.scan.laneOnly && overflowReady() && !(await meteredRefused(pin.scan.stateCode))) {
+      if (overflowReady() && !(await meteredRefused(pin.scan.stateCode))) {
         onMetered = true;
         console.log('[lane] lines off: point', pin.id, 'goes out on metered mobile data');
       } else if (!pin.scan.laneOnly && (await homeOverflowReady(pin.scan))) {

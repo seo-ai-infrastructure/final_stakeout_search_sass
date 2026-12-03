@@ -810,7 +810,7 @@ async function provision(device: LeasedDevice, p: Pin) {
     }
     // Internal (admin) runs never use metered mobile data, and a Live 5G Proof audit runs on the 5G
     // lines only: without a place on a line the point waits for one (a proxy problem, so it is tried again).
-    if (p.scan.laneOnly) throw new Error('PROXY_MOBILE_LANE_ONLY a Live 5G Proof audit runs on the 5G lines only');
+    if (lanesOn() && p.scan.laneOnly) throw new Error('PROXY_MOBILE_LANE_ONLY a Live 5G Proof audit runs on the 5G lines only');
     // (While the lines are switched off, MOBILE_LANES=off, an admin's run uses metered data like any other.)
     if (lanesOn() && (await internalScan(p.scan.userId))) throw new Error('PROXY_MOBILE_LANE_ONLY admin test runs use only the unlimited mobile line');
     const provider = mobileProvider();
