@@ -1,13 +1,16 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Montserrat } from 'next/font/google';
 import { goPay } from '@/lib/ga';
 
 /**
- * White-Label Services: an agency picks a client, sees what its listing and latest scan say, and
- * orders a citation build or a local traffic campaign with the form already filled in. Below,
- * every paid order with its status and proof report. Admins only for now. Nothing here appears on
- * scan reports, share links or embeds.
+ * White-Label Services ("Fulfillment" in the header): three services on cards, a resale calculator,
+ * the consultation, and every paid order with its status and proof report. An agency picks a
+ * client, and the order form opens filled in from the listing and the latest scan. Open to every
+ * account. Nothing here appears on scan reports, share links or embeds.
  */
+
+const montserrat = Montserrat({ subsets: ['latin'], weight: ['500', '600', '700', '800'], display: 'swap' });
 
 type ServiceType = 'citation_sync' | 'traffic_boost' | 'aio_package' | 'consultation';
 type Option = { key: string; name: string; cents: number; monthly: boolean; resaleLow: number; resaleHigh: number; badge?: string; summary?: string; deliverables: string[] };
@@ -47,30 +50,57 @@ async function json<T>(r: Response): Promise<T> {
   return d as T;
 }
 
-function Lock() {
-  return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-slate-600 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-slate-300">
-      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <rect x="5" y="11" width="14" height="10" rx="2" />
-        <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-      </svg>
-      Admin only
-    </span>
-  );
-}
-
 const money = (n: number) => '$' + n.toLocaleString('en-US');
-const pillNeutral = 'inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-300';
-const tag = 'rounded-md border px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider';
-const resaleTag = 'rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold tabular-nums text-emerald-400';
-const cardBase = 'flex flex-col justify-between gap-6 rounded-2xl border p-6';
+const ORANGE = '#FF7A1A';
+const wrap = 'mx-auto w-full max-w-[1120px] px-5';
+const card = 'rounded-[14px] border border-white/[0.12] bg-[#0F131B]';
+const cta = 'flex min-h-[50px] w-full items-center justify-center rounded-[10px] bg-[#FF7A1A] px-5 text-base font-extrabold text-[#1A0B02] hover:bg-[#FF8F3D] disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-400';
+const seg = 'flex gap-1 rounded-[10px] border border-white/[0.12] bg-[#0A0D13] p-1';
+const segBtn = (on: boolean) => 'min-h-[44px] flex-1 rounded-[7px] px-2 text-sm font-bold ' + (on ? 'bg-[#FF7A1A] text-[#1A0B02]' : 'text-[#F4F5F7] hover:bg-white/5');
+const field = 'min-h-[46px] w-full rounded-[9px] border border-white/[0.12] bg-[#0A0D13] px-3 text-base font-semibold text-[#F4F5F7]';
+const muted = 'text-[#B8C0CC]';
+/** The short lines on each card; the full scope is under "See deliverables" and on the order form. */
+const CTR_LINES: Record<string, [string, string]> = {
+  starter: ['1–2 weak ZIP clusters targeted', 'Monthly before-and-after phone scan'],
+  growth: ['3–5 weak ZIP and S2 cells targeted', 'Monthly before-and-after phone scan'],
+  dominate: ['Full-metro S2 cell coverage', 'Before-and-after phone scans every two weeks'],
+};
 
-function Dot({ className }: { className: string }) {
+function Tick() {
   return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={'mt-0.5 shrink-0 ' + className}>
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={ORANGE} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mt-0.5 shrink-0">
       <circle cx="12" cy="12" r="9" />
       <path d="M8.5 12.5l2.5 2.5 4.5-5" />
     </svg>
+  );
+}
+
+/** One service card: picture, name, one line, a way to buy it, three short points, the order button and the full scope. */
+function ServiceCard({ img, alt, name, line, pick, price, unit, note, points, full, featured, onOrder, disabled }: { img: string; alt: string; name: string; line: string; pick: React.ReactNode; price: string; unit: string; note?: string; points: string[]; full: string[]; featured?: boolean; onOrder: () => void; disabled: boolean }) {
+  return (
+    <article className={card + ' flex flex-col p-3.5 pb-5 ' + (featured ? '!border-[#FF7A1A]' : '')}>
+      <img src={img} alt={alt} width={1280} height={720} loading="lazy" className="aspect-video w-full rounded-[10px] object-cover" />
+      <div className="flex flex-1 flex-col gap-3 px-2 pt-[18px]">
+        <h2 className="text-[25px] font-extrabold leading-[1.15]">{name}</h2>
+        <p className={'text-base leading-[1.45] ' + muted}>{line}</p>
+        {pick}
+        <p>
+          <span className="text-[38px] font-extrabold tabular-nums">{price}</span>
+          <span className={'text-lg ' + muted}> {unit}</span>
+          {note && <span className="mt-0.5 block text-[13.5px] text-[#939DAC]">{note}</span>}
+        </p>
+        <ul className="flex flex-col gap-2.5 border-t border-white/[0.12] pt-3.5">
+          {points.map((p) => <li key={p} className="flex gap-2.5 text-[15px] leading-normal"><Tick /><span>{p}</span></li>)}
+        </ul>
+        <button type="button" disabled={disabled} onClick={onOrder} className={cta + ' mt-auto'}>Order now</button>
+        <details className="text-center text-[14.5px]">
+          <summary className={'inline-flex min-h-[44px] cursor-pointer list-none items-center underline underline-offset-4 hover:text-white ' + muted}>See deliverables</summary>
+          <ul className="mt-1 flex flex-col gap-2 text-left">
+            {full.map((d) => <li key={d} className="flex gap-2.5 text-sm leading-normal text-[#D6DBE3]"><Tick /><span>{d}</span></li>)}
+          </ul>
+        </details>
+      </div>
+    </article>
   );
 }
 
@@ -85,11 +115,13 @@ export default function WhiteLabelServices() {
   const [ordering, setOrdering] = useState<Item[] | null>(null);
   const [tier, setTier] = useState('growth');
   const [aioMode, setAioMode] = useState('monthly');
-  // Screen-share safe mode: wholesale prices and margins are hidden while a client is watching.
-  const [safe, setSafe] = useState(false);
-  const [stack, setStack] = useState({ ctr: true, aio: true, citations: false, consult: false });
-  const [retainer, setRetainer] = useState(2950);
+  const [calcSvc, setCalcSvc] = useState<'ai' | 'ctr' | 'cit'>('ai');
+  const [fee, setFee] = useState(1997);
+  const [askClient, setAskClient] = useState(false);
   const [justPaid, setJustPaid] = useState(false);
+  const clientRef = useRef<HTMLSelectElement>(null);
+  // Wholesale prices always show: the screen-share mode went with the old page.
+  const safe = false;
 
   const load = () =>
     fetch('/api/services', { cache: 'no-store' })
@@ -121,6 +153,7 @@ export default function WhiteLabelServices() {
     setCtx(null);
     setCtxError('');
     if (!clientId) return;
+    setAskClient(false);
     let live = true;
     setLoadingCtx(true);
     fetch('/api/services/context?client=' + encodeURIComponent(clientId), { cache: 'no-store' })
@@ -133,305 +166,201 @@ export default function WhiteLabelServices() {
     };
   }, [clientId]);
 
-  if (error) return <div className="mx-auto max-w-7xl p-5"><p role="alert" className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-4 text-rose-100">{error}</p></div>;
-  if (!data) return <div className="mx-auto max-w-7xl p-5 text-slate-400">Loading…</div>;
+  if (error) return <div className={wrap + ' py-5'}><p role="alert" className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-4 text-rose-100">{error}</p></div>;
+  if (!data) return <div className={wrap + ' py-5 text-slate-400'}>Loading…</div>;
   const listings = data.clients.filter((c) => c.source === 'listing');
   const scanned = data.clients.filter((c) => c.source === 'scans');
   const svc = (t: ServiceType) => data.services.find((s) => s.type === t)!;
   const ctrSvc = svc('traffic_boost'), aioSvc = svc('aio_package'), citeSvc = svc('citation_sync'), consultSvc = svc('consultation');
   const ctr = ctrSvc.options?.find((o) => o.key === tier) ?? ctrSvc.options![0];
   const aio = aioSvc.options?.find((o) => o.key === aioMode) ?? aioSvc.options![0];
-  const needClient = !clientId ? 'Pick a client first' : !ctx ? 'Loading the client…' : '';
-  const canOrder = Boolean(ctx) && data.ready;
+  const aioOnce = aioSvc.options?.find((o) => !o.monthly);
+  const ctrLines = CTR_LINES[ctr.key] ?? [ctr.summary ?? '', ctr.deliverables[2] ?? ''];
+  const oneMonth = 'One month per order. It does not renew.';
 
-  // The margin simulator: what the picked products cost against what the agency charges its client.
-  let wholesaleMonthly = 0, wholesaleOnce = 0;
-  if (stack.ctr) wholesaleMonthly += ctr.cents / 100;
-  if (stack.aio && aio.monthly) wholesaleMonthly += aio.cents / 100;
-  if (stack.aio && !aio.monthly) wholesaleOnce += aio.cents / 100;
-  if (stack.citations) wholesaleOnce += citeSvc.cents / 100;
-  if (stack.consult) wholesaleOnce += consultSvc.cents / 100;
-  const firstMonth = wholesaleMonthly + wholesaleOnce, profit = retainer - firstMonth, marginPct = retainer > 0 ? Math.round((profit / retainer) * 100) : 0;
-  const stackPicked: Item[] = [
-    ...(stack.ctr ? [{ service: ctrSvc, option: ctr }] : []),
-    ...(stack.aio ? [{ service: aioSvc, option: aio }] : []),
-    ...(stack.citations ? [{ service: citeSvc, option: null }] : []),
-    ...(stack.consult ? [{ service: consultSvc, option: null }] : []),
-  ];
-  const stackNeedsClient = stackPicked.some((i) => i.service.type !== 'consultation');
-  const stackItems: { key: keyof typeof stack; label: string }[] = [
-    { key: 'ctr', label: `CTR ${ctr.name} (${money(ctr.cents / 100)}/mo)` },
-    { key: 'aio', label: `AI Overviews (${money(aio.cents / 100)}${aio.monthly ? '/mo' : ' once'})` },
-    { key: 'citations', label: `100 Citations (${money(citeSvc.cents / 100)} once)` },
-    { key: 'consult', label: `Brock 1-Hr Call (${money(consultSvc.cents / 100)})` },
-  ];
+  // An order for a client needs the client: without one, the picker is shown and asks.
+  const order = (items: Item[]) => {
+    if (ctx) return setOrdering(items);
+    setAskClient(true);
+    clientRef.current?.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    clientRef.current?.focus({ preventScroll: true });
+  };
+
+  // The calculator: what the agency charges its client against what the picked service costs it.
+  const calc = calcSvc === 'ctr' ? { cents: ctr.cents, monthly: true } : calcSvc === 'cit' ? { cents: citeSvc.cents, monthly: false } : { cents: aio.cents, monthly: aio.monthly };
+  const wholesale = calc.cents / 100;
+  const spread = Math.max(0, fee - wholesale);
 
   return (
-    <div className="mx-auto max-w-7xl space-y-8 px-4 py-7 sm:px-6 lg:px-8">
-      <section className="space-y-4">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div className="max-w-3xl space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-2 rounded-full border border-[#FF6A28]/20 bg-[#FF6A28]/10 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-[#FF6A28]">100% Unbranded Wholesale Execution</span>
-              <Lock />
-            </div>
-            <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">White-Label Services</h1>
-            <p className="text-sm leading-relaxed text-slate-400 sm:text-base">
-              Done-for-you execution you can sell under your own agency&apos;s name. Pick a fulfillment engine, assign a client scan, and we deliver with your logo on every report—nothing here ever appears on scan reports, share links, or embeds.
+    <div className={montserrat.className + ' bg-[#07090E] pb-12 text-[#F4F5F7]'}>
+      <nav aria-label="On this page" className={wrap + ' flex flex-wrap justify-end gap-x-6 border-b border-white/[0.12] text-[14.5px] font-semibold'}>
+        {[['#services', 'Services'], ['#calc', 'Resale calculator'], ['#orders', 'Your orders']].map(([href, label]) => <a key={href} href={href} className="inline-flex min-h-[48px] items-center text-[#F4F5F7] hover:text-[#FDBA74]">{label}</a>)}
+      </nav>
+
+      <section className={wrap + ' pb-10 pt-[52px] text-center'}>
+        <h1 className="text-[clamp(38px,6vw,64px)] font-extrabold leading-[1.05] tracking-[-0.02em]">Your brand. <span className="text-[#FF7A1A]">Our execution.</span></h1>
+        <p className="mt-3.5 text-[clamp(19px,2.4vw,27px)] leading-[1.3]">White-label services for the clients you want to keep.</p>
+        <p className={'mt-3 text-[17px] ' + muted}>Local ads, AI visibility, and citations. Clear scopes. Tangible deliverables.</p>
+        <a href="#services" className={cta + ' mt-[26px] !inline-flex !w-auto !px-[30px]'}>Explore services</a>
+      </section>
+
+      {(notice || !data.ready || (justPaid && data.bookingUrl && data.orders[0]?.service === 'consultation')) && (
+        <div className={wrap + ' mb-6 space-y-3'}>
+          {notice && <p role="status" className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-100">{notice}</p>}
+          {justPaid && data.bookingUrl && data.orders[0]?.service === 'consultation' && (
+            <p className="rounded-lg border border-amber-400/40 bg-amber-500/10 p-3 text-sm text-amber-100">
+              Your consultation is paid. <a href={data.bookingUrl} target="_blank" rel="noreferrer" className="font-bold underline">Pick your time on Brock&apos;s calendar</a>.
             </p>
-          </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-3">
-            {!safe && (
-              <div className="flex items-center gap-4 rounded-2xl border border-white/10 bg-[#111726] px-4 py-3">
-                <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Avg. Partner Markup</div>
-                  <div className="text-lg font-bold tabular-nums text-emerald-400">2.4× – 3.8× ROI</div>
-                </div>
-                <div className="h-8 w-px bg-white/10" />
-                <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Active Orders</div>
-                  <div className="text-lg font-bold tabular-nums">{data.orders.length}</div>
-                </div>
-              </div>
-            )}
-            <button type="button" onClick={() => setSafe(!safe)} aria-pressed={safe} title="Hide wholesale pricing and reseller profit margins while screen-sharing with clients" className={'min-h-[44px] rounded-lg border px-3 text-xs font-semibold ' + (safe ? 'border-amber-400/40 bg-amber-500/20 text-amber-300' : 'border-white/10 bg-white/5 text-slate-300')}>
-              {safe ? 'Screen-Share Safe: ON' : 'Screen-Share Safe Mode'}
-            </button>
-          </div>
+          )}
+          {!data.ready && <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-100">Stripe is not set up, so orders cannot be paid yet.</p>}
         </div>
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          <span className={pillNeutral}>Zero Stakeout Branding on Share Links &amp; Embeds</span>
-          <span className={pillNeutral}>Real 5G Android Before/After MP4 Proof</span>
-          <span className={pillNeutral}>Strict Non-Circumvention · Client Poaching Prohibited</span>
-        </div>
-      </section>
-
-      {notice && <p role="status" className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-100">{notice}</p>}
-      {justPaid && data.bookingUrl && data.orders[0]?.service === 'consultation' && (
-        <p className="rounded-lg border border-amber-400/40 bg-amber-500/10 p-3 text-sm text-amber-100">
-          Your consultation is paid. <a href={data.bookingUrl} target="_blank" rel="noreferrer" className="font-bold underline">Pick your time on Brock&apos;s calendar</a>.
-        </p>
       )}
-      {!data.ready && <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-100">Stripe is not set up, so orders cannot be paid yet.</p>}
 
-      <section aria-labelledby="client-pick" className="rounded-2xl border border-white/10 bg-[#111726] p-5">
-        <label id="client-pick" htmlFor="client" className="block text-sm font-semibold">Client</label>
-        <select id="client" value={clientId} onChange={(e) => setClientId(e.target.value)} className="mt-2 min-h-[44px] w-full max-w-xl rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm">
-          <option value="">Pick a client…</option>
-          {listings.length > 0 && (
-            <optgroup label="Google listings">
-              {listings.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </optgroup>
-          )}
-          {scanned.length > 0 && (
-            <optgroup label="From your scans (no listing connected)">
-              {scanned.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </optgroup>
-          )}
-        </select>
-        {loadingCtx && <p className="mt-3 text-sm text-slate-400">Reading the listing and its latest scan…</p>}
-        {ctxError && <p role="alert" className="mt-3 text-sm text-rose-300">{ctxError}</p>}
-        {ctx && <ClientSummary ctx={ctx} />}
+      <section aria-labelledby="client-pick" className={wrap + ' mb-4'}>
+        <div className={card + ' p-5 ' + (askClient ? '!border-[#FF7A1A]' : '')}>
+          <label id="client-pick" htmlFor="client" className="block text-base font-bold">Which client is this for?</label>
+          <p className={'mt-1 text-sm ' + muted}>Their listing and latest scan fill in the order form for you.</p>
+          <select ref={clientRef} id="client" value={clientId} onChange={(e) => setClientId(e.target.value)} className={field + ' mt-3 max-w-xl'}>
+            <option value="">Pick a client…</option>
+            {listings.length > 0 && (
+              <optgroup label="Google listings">
+                {listings.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </optgroup>
+            )}
+            {scanned.length > 0 && (
+              <optgroup label="From your scans (no listing connected)">
+                {scanned.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </optgroup>
+            )}
+          </select>
+          {askClient && !clientId && <p role="alert" className="mt-3 text-sm font-semibold text-[#FDBA74]">{data.clients.length ? 'Pick a client here, then press Order now.' : 'Run a scan for the client first: clients come from your scans and connected listings.'}</p>}
+          {loadingCtx && <p className={'mt-3 text-sm ' + muted}>Reading the listing and its latest scan…</p>}
+          {ctxError && <p role="alert" className="mt-3 text-sm text-rose-300">{ctxError}</p>}
+          {ctx && <ClientSummary ctx={ctx} />}
+        </div>
       </section>
 
-      <section aria-label="Services" className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-2">
-        {/* Google Ads CTR Traffic Campaign */}
-        <article className={cardBase + ' border-[#FF6A28]/30 bg-[#17120E]'}>
-          <div className="space-y-5">
-            <img src="/services/ctr-campaign-orange.webp" alt="Google Ads CTR Traffic Campaign: hyper-targeted ZIP codes and S2 cells, ad spend included, a verified before-and-after 5G scan every month." width={1280} height={714} loading="lazy" className="aspect-[1280/714] w-full rounded-xl border border-white/10 object-cover" />
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className={tag + ' border-[#FF6A28]/30 bg-[#FF6A28]/20 text-orange-300'}>Monthly</span>
-                <span className={tag + ' border-emerald-400/30 bg-emerald-500/20 text-emerald-300'}>Most Ordered</span>
-              </div>
-              {!safe && <span className={resaleTag}>Resale: {money(ctr.resaleLow)}–{money(ctr.resaleHigh)}/mo</span>}
+      <section id="services" aria-label="Services" className={wrap + ' grid scroll-mt-4 grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3'}>
+        <ServiceCard
+          img="/services/wl-ctr.webp"
+          alt="A targeted neighbourhood on a map and a phone showing a sponsored local result"
+          name="Local Ads & CTR"
+          line="Reach the right market with a focused local campaign."
+          pick={
+            <div role="group" aria-label="Package" className={seg}>
+              {ctrSvc.options!.map((o) => <button key={o.key} type="button" aria-pressed={o.key === ctr.key} onClick={() => setTier(o.key)} className={segBtn(o.key === ctr.key)}>{o.name}</button>)}
             </div>
-            <div className="space-y-2">
-              <h2 className="text-xl font-bold tracking-tight">{ctrSvc.name}</h2>
-              <p className="text-sm leading-relaxed text-slate-400">{ctrSvc.blurb}</p>
+          }
+          price={money(ctr.cents / 100)}
+          unit="/ month"
+          note={oneMonth}
+          points={[ctrLines[0], 'Ad spend included', ctrLines[1]]}
+          full={[...ctr.deliverables, ...(ctrSvc.sla ? [ctrSvc.sla] : [])]}
+          disabled={!data.ready || loadingCtx}
+          onOrder={() => order([{ service: ctrSvc, option: ctr }])}
+        />
+        <ServiceCard
+          featured
+          img="/services/wl-ai.webp"
+          alt="AI search answers leading to your client"
+          name="AI Search Visibility"
+          line="Build your client’s presence in local AI discovery."
+          pick={
+            <div role="group" aria-label="Billing" className={seg}>
+              {aioSvc.options!.map((o) => <button key={o.key} type="button" aria-pressed={o.key === aio.key} onClick={() => setAioMode(o.key)} className={segBtn(o.key === aio.key)}>{o.monthly ? 'Monthly' : '30-day setup'}</button>)}
             </div>
-            <div role="group" aria-label="Campaign tier" className="grid grid-cols-3 gap-1.5 rounded-xl border border-white/5 bg-[#0B101B] p-1.5">
-              {ctrSvc.options!.map((o) => (
-                <button key={o.key} type="button" onClick={() => setTier(o.key)} aria-pressed={o.key === ctr.key} className={'min-h-[56px] rounded-lg border px-2.5 py-2 text-left ' + (o.key === ctr.key ? 'border-[#FF6A28]/40 bg-[#2A1A10] text-white' : 'border-transparent text-slate-400 hover:text-slate-200')}>
-                  <span className="flex items-center justify-between gap-1">
-                    <span className="text-xs font-bold">{o.name}</span>
-                    {o.badge && <span className="rounded bg-[#FF6A28]/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-orange-300">{o.badge}</span>}
-                  </span>
-                  <span className="mt-1 block text-sm font-extrabold tabular-nums">{safe ? 'Included' : <>{money(o.cents / 100)}<span className="text-[11px] font-normal text-slate-400">/mo</span></>}</span>
-                </button>
-              ))}
-            </div>
-            <div className="space-y-2.5 pt-1">
-              <div className="text-xs font-semibold text-slate-400">{ctr.name} Tier Fulfillment ({ctr.summary}):</div>
-              <ul className="space-y-2">
-                {ctr.deliverables.map((d) => <li key={d} className="flex items-start gap-2.5 text-sm"><Dot className="text-[#FF6A28]" /><span>{d}</span></li>)}
-              </ul>
-            </div>
-          </div>
-          <div className="space-y-3 border-t border-white/10 pt-6">
-            {!safe && (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="text-slate-400">Wholesale: <strong className="text-sm tabular-nums text-slate-100">{money(ctr.cents / 100)}/mo</strong> (Ad spend included · one month per order, no auto-renewal)</span>
-                <span className="font-semibold tabular-nums text-emerald-400">Est. Profit: +{money(ctr.resaleLow - ctr.cents / 100)}–{money(ctr.resaleHigh - ctr.cents / 100)}/mo</span>
-              </div>
-            )}
-            <button type="button" disabled={!canOrder} onClick={() => setOrdering([{ service: ctrSvc, option: ctr }])} className="min-h-[48px] w-full rounded-xl bg-[#FF6A28] px-4 text-sm font-semibold text-[#1a0d05] hover:bg-[#ff7d45] disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-400">
-              {needClient || `Start ${ctr.name} Campaign${safe ? '' : ` · ${money(ctr.cents / 100)}/mo`}`}
-            </button>
-          </div>
-        </article>
-
-        {/* AI Overviews Recommendation Package */}
-        <article className={cardBase + ' border-emerald-400/30 bg-[#111D27]'}>
-          <div className="space-y-5">
-            {/* This image carries the wholesale price and the margin, so it is not shown in screen-share safe mode. */}
-            {!safe && <img src="/services/aio-package-orange.webp" alt="AI Overviews Recommendation Package: get your client named and recommended when AI answers a local buyer search, across Turn 1, Turn 2 and Turn 3." width={1280} height={714} loading="lazy" className="aspect-[1280/714] w-full rounded-xl border border-white/10 object-cover" />}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className={tag + ' border-emerald-400/30 bg-emerald-500/20 text-emerald-300'}>Done For You</span>
-                <span className={tag + ' border-[#FF6A28]/30 bg-[#FF6A28]/15 text-orange-300'}>Turn 1–3 AI Loops</span>
-              </div>
-              {!safe && <span className={resaleTag}>Resale: {money(aio.resaleLow)}–{money(aio.resaleHigh)}/mo</span>}
-            </div>
-            <div className="space-y-2">
-              <h2 className="text-xl font-bold tracking-tight">{aioSvc.name}</h2>
-              <p className="text-sm leading-relaxed text-slate-400">{aioSvc.blurb}</p>
-            </div>
-            <div role="group" aria-label="Billing" className="grid grid-cols-2 gap-1.5 rounded-xl border border-white/5 bg-[#0B101B] p-1.5">
-              {aioSvc.options!.map((o) => (
-                <button key={o.key} type="button" onClick={() => setAioMode(o.key)} aria-pressed={o.key === aio.key} className={'min-h-[56px] rounded-lg border px-3 py-2 text-left ' + (o.key === aio.key ? 'border-emerald-400/40 bg-[#142929] text-white' : 'border-transparent text-slate-400 hover:text-slate-200')}>
-                  <span className="flex items-center justify-between gap-1">
-                    <span className="text-xs font-bold">{o.name}</span>
-                    {o.badge && <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-emerald-300">{o.badge}</span>}
-                  </span>
-                  <span className="mt-0.5 block text-sm font-extrabold tabular-nums">{safe ? (o.monthly ? 'Recurring' : 'One-Time') : money(o.cents / 100) + (o.monthly ? '/mo' : ' once')}</span>
-                </button>
-              ))}
-            </div>
-            <ul className="space-y-2.5 pt-1">
-              <li className="flex items-start gap-2.5 text-sm"><Dot className="text-emerald-400" /><span><strong>Turn 1–3 Facet Architecture &amp; JSON-LD Entity Schema</strong> engineered for clickable phone numbers and non-commodity snippet grounding</span></li>
-              <li className="flex items-start gap-2.5 text-sm"><Dot className="text-emerald-400" /><span><strong>External AI Citation Source Seeding</strong> across the exact third-party directories, review hubs, and local lists feeding Google &amp; ChatGPT in their city</span></li>
-              <li className="flex items-start gap-2.5 text-sm"><Dot className="text-emerald-400" /><span><strong>Before-and-after AI Overview &amp; Turn-2/3 video scans</strong> captured on real physical 5G phones</span></li>
-            </ul>
-          </div>
-          <div className="space-y-3 border-t border-white/10 pt-6">
-            {!safe && (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="text-slate-400">Wholesale: <strong className="text-sm tabular-nums text-slate-100">{money(aio.cents / 100)}{aio.monthly ? '/mo' : ' sprint'}</strong>{aio.monthly ? ' (one month per order, no auto-renewal)' : ''}</span>
-                <span className="font-semibold tabular-nums text-emerald-400">Est. Profit: +{money(Math.max(0, aio.resaleLow - aio.cents / 100))}–{money(Math.max(0, aio.resaleHigh - aio.cents / 100))}{aio.monthly ? '/mo' : ''}</span>
-              </div>
-            )}
-            <button type="button" disabled={!canOrder} onClick={() => setOrdering([{ service: aioSvc, option: aio }])} className="min-h-[48px] w-full rounded-xl bg-emerald-400 px-4 text-sm font-semibold text-slate-950 hover:bg-emerald-300 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-400">
-              {needClient || `Order the AI Overviews Package${safe ? '' : ` · ${money(aio.cents / 100)}${aio.monthly ? '/mo' : ''}`}`}
-            </button>
-          </div>
-        </article>
-
-        {/* Niche & Geo-Targeted Citations */}
-        <article className={cardBase + ' border-white/10 bg-[#111726]'}>
-          <div className="space-y-4">
-            <img src="/services/citations-orange.webp" alt="Niche &amp; Geo-Targeted Citations: existing listings audited first, then 100 manual listings with logo, geo-tagged photos, hours and unique descriptions." width={1280} height={714} loading="lazy" className="aspect-[1280/714] w-full rounded-xl border border-white/10 object-cover" />
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className={tag + ' border-white/10 bg-white/5 text-slate-300'}>One-Time Build</span>
-                <span className="rounded-md border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-slate-300">100 Manual Listings</span>
-              </div>
-              {!safe && <span className={resaleTag}>Resale: $397–$500 (+$200–$303 profit)</span>}
-            </div>
-            <div className="space-y-2">
-              <h2 className="text-xl font-bold tracking-tight">Niche &amp; Geo-Targeted Citations</h2>
-              <p className="text-sm leading-relaxed text-slate-400">100 manual directory listings chosen for the client&apos;s exact trade and city, complete with logo, geo-tagged photos, hours, and unique entity descriptions. We audit existing listings first so nothing is duplicated.</p>
-            </div>
-            <ul className="space-y-2.5 pt-1">
-              <li className="flex items-start gap-2.5 text-sm"><Dot className="text-[#FF6A28]" /><span>Dedicated indexing pass across every new directory listing</span></li>
-              <li className="flex items-start gap-2.5 text-sm"><Dot className="text-[#FF6A28]" /><span>100% white-label report with every login credential — your client owns the listings</span></li>
-              <li className="flex items-start gap-2.5 text-sm"><Dot className="text-[#FF6A28]" /><span>Delivered ready-to-send in 7–10 business days</span></li>
-            </ul>
-          </div>
-          <div className="space-y-3 border-t border-white/10 pt-6">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="text-slate-400">{safe ? 'Turnaround: 7–10 business days' : <>Wholesale: <strong className="text-sm tabular-nums text-slate-100">{money(citeSvc.cents / 100)} once</strong></>}</span>
-              <span className="font-medium text-slate-400">Zero recurring lock-in</span>
-            </div>
-            <button type="button" disabled={!canOrder} onClick={() => setOrdering([{ service: citeSvc, option: null }])} className="min-h-[48px] w-full rounded-xl border border-white/15 bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-400">
-              {needClient || `Order a Citation Build${safe ? '' : ` · ${money(citeSvc.cents / 100)}`}`}
-            </button>
-          </div>
-        </article>
-
-        {/* One-Hour Consultation with Brock Misner */}
-        <article className={cardBase + ' border-white/10 bg-[#111726]'}>
-          <div className="space-y-4">
-            <img src="/services/consultation.webp" alt="60-minute technical strategy and diagnostics session with Brock Misner." width={1280} height={714} loading="lazy" className="aspect-[1280/714] w-full rounded-xl border border-white/10 object-cover" />
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className={tag + ' border-amber-400/30 bg-amber-500/15 text-amber-300'}>One Hour With Brock</span>
-                <span className="rounded-md border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-slate-300">1-on-1 Live Diagnostic</span>
-              </div>
-              <span className="text-xs font-semibold text-amber-400">HD Recording Included</span>
-            </div>
-            <div className="space-y-2">
-              <h2 className="text-xl font-bold tracking-tight">{consultSvc.name}</h2>
-              <p className="text-sm leading-relaxed text-slate-400">{consultSvc.blurb}</p>
-            </div>
-            <ul className="space-y-2.5 pt-1">
-              <li className="flex items-start gap-2.5 text-sm"><Dot className="text-amber-400" /><span>Live on video with your real-device 5G grids &amp; AI scans on screen</span></li>
-              <li className="flex items-start gap-2.5 text-sm"><Dot className="text-amber-400" /><span>Full HD video recording + prioritized action roadmap sent immediately after</span></li>
-              <li className="flex items-start gap-2.5 text-sm"><Dot className="text-amber-400" /><span>{data.bookingUrl ? 'Pick your time on Brock’s calendar right after checkout' : 'Give your preferred times when you order; Brock confirms one by email'}</span></li>
-            </ul>
-          </div>
-          <div className="space-y-3 border-t border-white/10 pt-6">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="text-slate-400">Direct 1-on-1 Strategy: <strong className="text-sm tabular-nums text-slate-100">{money(consultSvc.cents / 100)} one hour</strong></span>
-            </div>
-            <button type="button" disabled={!data.ready} onClick={() => setOrdering([{ service: consultSvc, option: null }])} className="min-h-[48px] w-full rounded-xl bg-amber-400 px-4 text-sm font-semibold text-slate-950 hover:bg-amber-300 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-400">
-              Book the Consultation · {money(consultSvc.cents / 100)}
-            </button>
-          </div>
-        </article>
+          }
+          price={money(aio.cents / 100)}
+          unit={aio.monthly ? '/ month' : 'once'}
+          note={aio.monthly ? oneMonth : undefined}
+          points={['Turn 1–3 content and entity schema', 'External citation work', 'Before-and-after scans on real phones']}
+          full={[...aio.deliverables, ...(aioSvc.sla ? [aioSvc.sla] : [])]}
+          disabled={!data.ready || loadingCtx}
+          onOrder={() => order([{ service: aioSvc, option: aio }])}
+        />
+        <ServiceCard
+          img="/services/wl-citations.webp"
+          alt="Your client’s details linked to niche, city and industry listings"
+          name="Local Authority Citations"
+          line="Create a consistent footprint in your client’s niche and city."
+          pick={<span className="self-start rounded-full border border-white/[0.12] px-3 py-[5px] text-[13.5px] font-semibold">One-time build</span>}
+          price={money(citeSvc.cents / 100)}
+          unit="once"
+          points={['Existing listings audited first', '100 manual directory listings', 'Business details, photos and descriptions']}
+          full={[...(citeSvc.deliverables ?? []), ...(citeSvc.sla ? [citeSvc.sla] : [])]}
+          disabled={!data.ready || loadingCtx}
+          onOrder={() => order([{ service: citeSvc, option: null }])}
+        />
       </section>
 
-      {!safe && (
-        <section className="rounded-2xl border border-white/10 bg-[#111726] p-5 sm:p-6">
-          <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
-            <div className="flex-1 space-y-3">
-              <h3 className="text-sm font-bold uppercase tracking-wider">Agency Retainer Stack &amp; Margin Simulator</h3>
-              <p className="text-xs text-slate-400 sm:text-sm">Combine wholesale fulfillment engines to model your net agency profit per client, then launch the entire bundle in one intake.</p>
-              <div className="flex flex-wrap gap-2 pt-1">
-                {stackItems.map((it) => (
-                  <button key={it.key} type="button" aria-pressed={stack[it.key]} onClick={() => setStack({ ...stack, [it.key]: !stack[it.key] })} className={'flex min-h-[44px] items-center gap-2 rounded-xl border px-3 text-xs font-semibold ' + (stack[it.key] ? 'border-[#FF6A28]/40 bg-[#FF6A28]/20 text-orange-300' : 'border-white/10 bg-white/5 text-slate-300')}>
-                    <span className={'flex h-3.5 w-3.5 items-center justify-center rounded text-[10px] font-extrabold ' + (stack[it.key] ? 'bg-[#FF6A28] text-[#1a0d05]' : 'border border-slate-500')}>{stack[it.key] ? '✓' : ''}</span>
-                    {it.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="flex shrink-0 flex-col items-stretch gap-4 rounded-xl border border-white/5 bg-[#0B101B] p-4 sm:flex-row sm:items-center sm:gap-6">
-              <div>
-                <label htmlFor="wl-retainer" className="block text-[11px] font-semibold uppercase text-slate-400">Your Client Retainer</label>
-                <div className="mt-1 flex items-center gap-1">
-                  <span className="text-sm font-bold text-slate-400">$</span>
-                  <input id="wl-retainer" type="number" step={50} min={0} value={retainer} onChange={(e) => setRetainer(Number(e.target.value) || 0)} className="min-h-[40px] w-24 rounded-lg border border-white/10 bg-[#090D16] px-2 text-sm font-bold tabular-nums text-slate-100" />
-                  <span className="text-xs text-slate-400">/mo</span>
-                </div>
-              </div>
-              <div>
-                <div className="text-[11px] font-semibold uppercase text-slate-400">Wholesale Cost</div>
-                <div className="mt-0.5 text-base font-bold tabular-nums">{money(firstMonth)} <span className="text-xs font-normal text-slate-400">({money(wholesaleMonthly)}/mo ongoing)</span></div>
-              </div>
-              <div>
-                <div className="text-[11px] font-semibold uppercase text-slate-400">Your Net Profit</div>
-                <div className={'mt-0.5 text-lg font-extrabold tabular-nums ' + (profit >= 0 ? 'text-emerald-400' : 'text-rose-400')}>{profit >= 0 ? '+' : '−'}{money(Math.abs(profit))} <span className="text-xs font-semibold">({marginPct}%)</span></div>
-              </div>
-              <button type="button" disabled={!stackPicked.length || !data.ready || (stackNeedsClient && !ctx)} onClick={() => setOrdering(stackPicked)} className="min-h-[44px] shrink-0 rounded-xl bg-[#FF6A28] px-4 text-xs font-bold text-[#1a0d05] hover:bg-[#ff7d45] disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-400">
-                {stackNeedsClient && !ctx ? 'Pick a client first' : 'Launch Stack'}
-              </button>
-            </div>
+      <section id="calc" className={wrap + ' mt-11 scroll-mt-4'}>
+        <div className={card + ' flex flex-wrap items-center gap-[26px] p-[26px]'}>
+          <div className="min-w-0 flex-[1_1_240px]">
+            <h2 className="text-[30px] font-extrabold leading-tight">Price it your way.</h2>
+            <p className={'mt-2.5 text-base leading-normal ' + muted}>Model your resale spread before other agency costs.</p>
           </div>
+          <div className="flex min-w-0 flex-[2_1_420px] flex-col gap-3.5">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
+              <div>
+                <label htmlFor="wl-svc" className={'mb-1.5 block text-[13.5px] ' + muted}>Service</label>
+                <select id="wl-svc" value={calcSvc} onChange={(e) => setCalcSvc(e.target.value as 'ai' | 'ctr' | 'cit')} className={field}>
+                  <option value="ai">AI Search Visibility</option>
+                  <option value="ctr">Local Ads &amp; CTR</option>
+                  <option value="cit">Local Authority Citations</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="wl-fee" className={'mb-1.5 block text-[13.5px] ' + muted}>Your client fee</label>
+                <input id="wl-fee" type="number" min={0} step={50} inputMode="numeric" value={fee} onChange={(e) => setFee(Math.max(0, Number(e.target.value) || 0))} className={field + ' tabular-nums'} />
+              </div>
+              <div>
+                <span className={'mb-1.5 block text-[13.5px] ' + muted}>Wholesale fee</span>
+                <div className={field + ' flex items-center tabular-nums'}>{money(wholesale)}</div>
+              </div>
+            </div>
+            <div className="rounded-[10px] border border-[#FF7A1A] bg-[#FF7A1A]/10 px-4 py-3.5" aria-live="polite">
+              <p className={'text-[13.5px] ' + muted}>Illustrative resale spread</p>
+              <p className="mt-1 text-[30px] font-extrabold tabular-nums text-[#FF7A1A]">{money(spread)}{calc.monthly ? ' / month' : ''}</p>
+            </div>
+            <p className="text-[13.5px] text-[#939DAC]">Before labor, fees, taxes and other costs. Uses the package picked on the card above.</p>
+          </div>
+        </div>
+      </section>
+
+      <ol className={wrap + ' mt-11 flex flex-wrap justify-between gap-6'}>
+        {['Choose the service', 'Add the client', 'Pay and send the brief'].map((step, n) => (
+          <li key={step} className="flex flex-[1_1_180px] flex-col items-center gap-3">
+            <span aria-hidden="true" className="flex h-[38px] w-[38px] items-center justify-center rounded-full border-2 border-[#FF7A1A] font-extrabold">{n + 1}</span>
+            <span className="text-lg font-bold">{step}</span>
+          </li>
+        ))}
+      </ol>
+
+      <section className={wrap + ' mt-11'}>
+        <div className={card + ' flex flex-wrap items-stretch overflow-hidden'}>
+          <img src="/services/wl-consult.webp" alt="Brock Misner: your market, your questions, one focused hour" width={1280} height={720} loading="lazy" className="h-auto w-full min-w-0 flex-[1_1_380px] object-cover" />
+          <div className="flex min-w-0 flex-[1_1_320px] flex-col justify-center gap-3 p-[26px]">
+            <h2 className="text-[26px] font-extrabold leading-tight">Need a second set of eyes?</h2>
+            <p className={'text-base leading-normal ' + muted}>A 60-minute private strategy session with Brock Misner. Live one-to-one, an HD recording, and an action checklist.</p>
+            <p><span className="text-[34px] font-extrabold tabular-nums">{money(consultSvc.cents / 100)}</span><span className={'text-[17px] ' + muted}> once</span></p>
+            <button type="button" disabled={!data.ready} onClick={() => setOrdering([{ service: consultSvc, option: null }])} className={cta}>Book the consultation</button>
+            <p className="text-[13.5px] text-[#939DAC]">{data.bookingUrl ? 'You pick your time on the calendar right after paying.' : 'Give your preferred times when you order; Brock confirms one by email.'}</p>
+          </div>
+        </div>
+      </section>
+
+      {aioOnce && (
+        <section className={wrap + ' mt-9'}>
+          <details className="border-y border-white/[0.12] px-1 py-[18px]">
+            <summary className="flex min-h-[44px] cursor-pointer items-center text-lg font-bold">What is the AI setup option?</summary>
+            <p className={'mt-2.5 text-base leading-[1.55] ' + muted}>A one-time, 30-day setup for AI Search Visibility at {money(aioOnce.cents / 100)}, with the same deliverables as a month of the monthly option.</p>
+          </details>
         </section>
       )}
 
-      <Orders orders={data.orders} admin={data.admin} safe={safe} bookingUrl={data.bookingUrl ?? ''} onChanged={load} />
+      <div id="orders" className={wrap + ' mt-9 scroll-mt-4'}>
+        <Orders orders={data.orders} admin={data.admin} safe={safe} bookingUrl={data.bookingUrl ?? ''} onChanged={load} />
+      </div>
       {ordering && (ctx || ordering.every((i) => i.service.type === 'consultation')) && <OrderForm items={ordering} ctx={ctx} safe={safe} bookingUrl={data.bookingUrl ?? ''} onClose={() => setOrdering(null)} />}
     </div>
   );
