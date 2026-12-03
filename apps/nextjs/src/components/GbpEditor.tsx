@@ -170,7 +170,7 @@ export default function GbpEditor({ addon = false }: { addon?: boolean } = {}) {
       go(forAgents ? 'agents' : 'plan');
       api<{ on: boolean; cents?: number | null; plan?: string | null; pointsPerMonth?: number; briefs?: { perMonth?: number } }>('/api/billing/gbp', { confirm: paid })
         .then((r) => {
-          if (r.on) trackPurchase({ id: paid, cents: Number(r.cents) });
+          if (r.on) trackPurchase({ id: paid, cents: Number(r.cents), item: r.plan ?? (forAgents ? 'ai-agents' : 'listings') });
           // An account plan (Scout, Agency, Scale) says what the month brings, listing add-ons included.
           const name = r.plan ? (ACCOUNT_PLANS as Record<string, { name: string }>)[r.plan]?.name : undefined;
           const briefs = r.briefs?.perMonth ?? 0;

@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { gaEvent, gaPurchase, once } from '@/lib/ga';
 import dynamic from 'next/dynamic';
 import { DeviceIntegrityBadge } from '../integrity/DeviceIntegrityBadge';
 import './pocket.css';
@@ -47,6 +48,13 @@ export default function PocketResult({ token, paid }: { token: string; paid: str
   const [starting, setStarting] = useState('');
   const [planError, setPlanError] = useState('');
   const confirmed = useRef(false);
+
+  // Analytics, once per test: the $1 payment when it is confirmed, and the finished test.
+  useEffect(() => {
+    if (!s || s.stage === 'unpaid') return;
+    if (s.stage !== 'refunded') once('pocket_paid_' + s.ref, () => gaPurchase({ id: 'pocket_' + s.ref, cents: 100, item: 'pocket' }));
+    if (s.stage === 'done') once('pocket_done_' + s.ref, () => gaEvent('pocket_test_completed', { value: 1, currency: 'USD' }));
+  }, [s]);
 
   const load = useCallback(async () => {
     const r = await fetch('/api/pocket/' + token, { cache: 'no-store' });

@@ -44,7 +44,7 @@ const OVER = `The pocket test is ${POCKET_LIMIT} per person every ${POCKET_WINDO
 const hashIp = (ip: string | null) => (ip ? createHash('sha256').update('pocket-ip:' + ip).digest('hex') : null);
 
 /** Makes the test and Stripe's $1 checkout for it. Returns the checkout page's address. `ip`: the visitor's, when known. */
-export async function startPocket(input: PocketInput, origin: string, ip: string | null = null, browserHad = 0): Promise<{ url: string }> {
+export async function startPocket(input: PocketInput, origin: string, ip: string | null = null, browserHad = 0, adClick: string | null = null): Promise<{ url: string }> {
   if (!stripeConfigured() || process.env.POCKET_TEST === 'off') throw new InputError('The pocket test is not running right now.', 503);
   if (browserHad >= POCKET_LIMIT) throw new InputError(OVER, 429);
   // Two paid tests per email, per IP and per browser every 30 days, all checked before any payment.
@@ -65,7 +65,7 @@ export async function startPocket(input: PocketInput, origin: string, ip: string
       customer_creation: 'always',
       customer_email: input.email,
       client_reference_id: row.id,
-      metadata: meta,
+      metadata: adClick ? { ...meta, adclick: adClick } : meta,
       // The card is kept with Stripe so a plan can be started later without typing it again.
       payment_intent_data: { setup_future_usage: 'off_session', description: 'Stakeout Pocket Test: one live phone search', metadata: meta },
       custom_text: { submit: { message: 'One live phone search at your spot. Stripe keeps your card so you can start a plan later without typing it again; nothing more is charged unless you choose a plan.' } },

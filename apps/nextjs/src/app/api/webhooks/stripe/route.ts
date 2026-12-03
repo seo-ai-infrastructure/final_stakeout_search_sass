@@ -8,6 +8,7 @@ import { activate, grantPoints, subscriptionEvent } from '@/lib/gbpBilling';
 import { settle } from '@/lib/creditSub';
 import { confirmService, serviceSubEvent } from '@/lib/services';
 import { stripeSignatureValid } from '@/lib/stripe';
+import { adClickToStripe } from '@/lib/adClick';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,6 +52,11 @@ export async function POST(req: Request) {
         await fulfilPocket(id).catch((err) => {
           if (!(err instanceof InputError && (err.status === 409 || err.status === 404))) throw err;
         });
+      // The ad click that brought this buyer goes on their Stripe customer (after a pocket test's account exists).
+      {
+        const c = e.data?.object as unknown as { customer?: unknown; customer_email?: string | null; customer_details?: { email?: string | null }; metadata?: Record<string, string> } | undefined;
+        await adClickToStripe({ customer: c?.customer, userId: c?.metadata?.userId ?? null, email: c?.customer_details?.email ?? c?.customer_email ?? null, fallback: c?.metadata?.adclick ?? null });
+      }
       // A webinar replay: it opens for the account that bought it (the buyer coming back does the same).
       const replay = e.data?.object?.metadata?.kind === 'webinar_replay';
       if (typeof id === 'string' && replay)

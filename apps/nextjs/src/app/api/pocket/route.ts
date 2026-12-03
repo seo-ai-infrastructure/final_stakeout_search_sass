@@ -2,6 +2,7 @@ import { InputError } from '@stakeout/core/grid';
 import { errorResponse } from '@/lib/api';
 import { clientKey, limit, limitIp } from '@/lib/limits';
 import { cookies } from 'next/headers';
+import { adClickFrom } from '@/lib/adClick';
 import { POCKET_COOKIE, checkPocketInput, pocketTimes } from '@/lib/pocketInput';
 import { startPocket } from '@/lib/pocket';
 
@@ -20,7 +21,7 @@ export async function POST(req: Request) {
     await limitIp(req, 'pocket-start', 12, 3600);
     await limit('pocket-start-email', input.email, 6, 3600);
     const had = pocketTimes((await cookies()).get(POCKET_COOKIE)?.value).length;
-    return Response.json(await startPocket(input, new URL(req.url).origin, clientKey(req), had));
+    return Response.json(await startPocket(input, new URL(req.url).origin, clientKey(req), had, adClickFrom(req)));
   } catch (e) {
     return errorResponse(e);
   }

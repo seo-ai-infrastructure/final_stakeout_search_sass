@@ -44,7 +44,7 @@ export function UserSessionBadge({ initialUser }: { initialUser?: SessionUser } 
       .then(({ ok, d }) => {
         setPaid(ok ? paidMessage(d) : d.error || 'Your payment is still being confirmed. Your phone sessions will appear shortly.');
         // The ad conversion, once per checkout (refunds and free checkouts aren't counted).
-        if (ok && !d.refunded) trackPurchase({ id, cents: Number(d.cents) });
+        if (ok && !d.refunded) trackPurchase({ id, cents: Number(d.cents), item: typeof d.plan === 'string' ? d.plan : typeof d.key === 'string' ? d.key : undefined });
         window.dispatchEvent(new Event('balance-change'));
       })
       .catch(() => setPaid('Your payment is still being confirmed. Your phone sessions will appear shortly.'));

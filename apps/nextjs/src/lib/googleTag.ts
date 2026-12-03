@@ -8,6 +8,8 @@
  * of the app, whose addresses can carry private tokens. Ad personalization signals are off: the tag
  * counts sign-ups and purchases from ads, it doesn't build audiences (the privacy policy says so).
  */
+import { gaPurchase } from './ga';
+
 export const GOOGLE_ADS_ID = (process.env.NEXT_PUBLIC_GOOGLE_ADS_ID ?? '').trim();
 export const PURCHASE_LABEL = (process.env.NEXT_PUBLIC_GOOGLE_ADS_PURCHASE_LABEL ?? '').trim();
 export const adsReady = () => /^AW-\d{5,15}$/.test(GOOGLE_ADS_ID);
@@ -54,7 +56,13 @@ export function loadGoogleTag(pageView: boolean): Gtag | null {
  * transaction ID, so Google counts it once however often the page reports it. Free checkouts (a
  * promotion code covering the price) and refunded ones aren't sent.
  */
-export function trackPurchase(p: { id: string; cents: number }) {
+export function trackPurchase(p: { id: string; cents: number; item?: string }) {
+  adsPurchase(p);
+  // Analytics gets every payment, whether or not the ads conversion is set up.
+  gaPurchase(p);
+}
+
+function adsPurchase(p: { id: string; cents: number }) {
   if (!PURCHASE_LABEL || !(p.cents > 0) || !p.id) return;
   const gtag = loadGoogleTag(false);
   if (!gtag) return;

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { adClickFrom, saveAdClick } from '@/lib/adClick';
 import { getSettings } from '@stakeout/core/settings';
 import { db, Prisma } from '@stakeout/db';
 import {
@@ -68,6 +69,8 @@ export async function POST(req: Request) {
           creditBalance: 0,
         },
       });
+      // The ad that brought them, if one did (kept in a cookie since the click).
+      await saveAdClick(user.id, adClickFrom(req));
       if (!verificationRequired()) {
         // Disposable test instances only (EMAIL_VERIFICATION_REQUIRED=false).
         await completeVerification(user.id);
