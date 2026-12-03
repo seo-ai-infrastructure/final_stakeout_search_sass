@@ -33,8 +33,7 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
     ] : []),
     { href: '/learn', label: 'Learning Center' },
     { href: '/webinars/green-grids-dead-phones', label: 'Webinar', hard: true, on: false },
-    // Admin only until it is opened to members. (The fleet and all-scans pages are in the account menu.)
-    ...(isAdmin ? [{ href: '/services', label: 'White-Label Services', admin: true }] : []),
+    { href: '/services', label: 'White-Label Services' },
   ];
 
   useEffect(() => setMenuOpen(false), [pathname]);

@@ -15,7 +15,7 @@ import { usd } from './pricing';
 /**
  * White-label services an agency orders for a client: a citation build (once) and a local traffic
  * campaign (monthly, media included). Both are fulfilled by hand; each order is a row in
- * service_orders, from checkout to the proof report. Open to admins only until it is launched.
+ * service_orders, from checkout to the proof report. Open to every account.
  */
 
 export { SERVICES, STATUSES, isService, servicesOpen, servicesGate, intakeOf, intakeLines, optionOf } from './serviceCatalog';

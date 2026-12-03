@@ -14,7 +14,7 @@ test('services: the two wholesale prices, admins only for now', () => {
   assert.equal(isService('citation_sync'), true);
   assert.equal(isService('ads'), false);
   assert.equal(servicesOpen({ role: 'ADMIN' }), true);
-  assert.equal(servicesOpen({ role: 'USER' }), false, 'agencies do not see it yet');
+  assert.equal(servicesOpen({ role: 'AGENCY' }), true, 'open to every account');
 });
 
 test('services: the citation order form needs the name, address and phone', () => {

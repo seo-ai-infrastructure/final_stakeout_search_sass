@@ -80,7 +80,8 @@ export const STATUSES = ['awaiting_payment', 'intake_submitted', 'live', 'comple
 export type Status = (typeof STATUSES)[number];
 
 /** Who can open White-Label Services: admins only, until it opens to agencies. */
-export const servicesOpen = (u: { role: string }) => u.role === 'ADMIN';
+/** Open to every signed-in account (launched 3 Dec 2026); a closed account is refused. */
+export const servicesOpen = (u: { role: string }) => u.role !== 'BLOCKED';
 export function servicesGate(u: { role: string }) {
   if (!servicesOpen(u)) throw new InputError('White-Label Services is not open on this account yet.', 403);
 }
