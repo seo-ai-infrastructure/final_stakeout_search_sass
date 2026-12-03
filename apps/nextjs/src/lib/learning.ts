@@ -15,6 +15,8 @@ export const CTAS: Record<string, { label: string; href: string }> = {
   'new-scan': { label: 'Start a scan', href: '/new-scan' },
   scans: { label: 'Open my scans', href: '/scans' },
   profiles: { label: 'Open Connected Accounts', href: '/profiles' },
+  prospects: { label: 'Open Prospects', href: '/prospects' },
+  mcp: { label: 'Connect an AI agent', href: '/mcp' },
 };
 
 const line = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
