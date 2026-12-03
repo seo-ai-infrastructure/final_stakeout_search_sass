@@ -237,7 +237,7 @@ export default function WhiteLabelServices() {
         {/* Google Ads CTR Traffic Campaign */}
         <article className={cardBase + ' border-[#FF6A28]/30 bg-[#17120E]'}>
           <div className="space-y-5">
-            <img src="/services/ctr-campaign.webp" alt="Google Ads CTR Traffic Campaign: hyper-targeted ZIP codes and S2 cells, ad spend included, a verified before-and-after 5G scan every month." width={1280} height={714} loading="lazy" className="aspect-[1280/714] w-full rounded-xl border border-white/10 object-cover" />
+            <img src="/services/ctr-campaign-orange.webp" alt="Google Ads CTR Traffic Campaign: hyper-targeted ZIP codes and S2 cells, ad spend included, a verified before-and-after 5G scan every month." width={1280} height={714} loading="lazy" className="aspect-[1280/714] w-full rounded-xl border border-white/10 object-cover" />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className={tag + ' border-[#FF6A28]/30 bg-[#FF6A28]/20 text-orange-300'}>Monthly</span>
@@ -284,7 +284,7 @@ export default function WhiteLabelServices() {
         <article className={cardBase + ' border-emerald-400/30 bg-[#111D27]'}>
           <div className="space-y-5">
             {/* This image carries the wholesale price and the margin, so it is not shown in screen-share safe mode. */}
-            {!safe && <img src="/services/aio-package.webp" alt="AI Overviews Recommendation Package: get your client named and recommended when AI answers a local buyer search, across Turn 1, Turn 2 and Turn 3." width={1280} height={714} loading="lazy" className="aspect-[1280/714] w-full rounded-xl border border-white/10 object-cover" />}
+            {!safe && <img src="/services/aio-package-orange.webp" alt="AI Overviews Recommendation Package: get your client named and recommended when AI answers a local buyer search, across Turn 1, Turn 2 and Turn 3." width={1280} height={714} loading="lazy" className="aspect-[1280/714] w-full rounded-xl border border-white/10 object-cover" />}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className={tag + ' border-emerald-400/30 bg-emerald-500/20 text-emerald-300'}>Done For You</span>
@@ -329,7 +329,7 @@ export default function WhiteLabelServices() {
         {/* Niche & Geo-Targeted Citations */}
         <article className={cardBase + ' border-white/10 bg-[#111726]'}>
           <div className="space-y-4">
-            <img src="/services/citations.webp" alt="Niche &amp; Geo-Targeted Citations: existing listings audited first, then 100 manual listings with logo, geo-tagged photos, hours and unique descriptions." width={1280} height={714} loading="lazy" className="aspect-[1280/714] w-full rounded-xl border border-white/10 object-cover" />
+            <img src="/services/citations-orange.webp" alt="Niche &amp; Geo-Targeted Citations: existing listings audited first, then 100 manual listings with logo, geo-tagged photos, hours and unique descriptions." width={1280} height={714} loading="lazy" className="aspect-[1280/714] w-full rounded-xl border border-white/10 object-cover" />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className={tag + ' border-white/10 bg-white/5 text-slate-300'}>One-Time Build</span>
