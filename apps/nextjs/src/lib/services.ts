@@ -17,9 +17,9 @@ import { usd } from './pricing';
  * service_orders, from checkout to the proof report. Open to admins only until it is launched.
  */
 
-export { SERVICES, STATUSES, isService, servicesOpen, servicesGate, intakeOf, intakeLines } from './serviceCatalog';
+export { SERVICES, STATUSES, isService, servicesOpen, servicesGate, intakeOf, intakeLines, optionOf } from './serviceCatalog';
 export type { Service, ServiceType, Status, CitationIntake, TrafficIntake } from './serviceCatalog';
-import { SERVICES, STATUSES, isService, intakeOf, intakeLines, line, httpUrl, pickPhotos, type MediaItem } from './serviceCatalog';
+import { SERVICES, STATUSES, isService, intakeOf, intakeLines, optionOf, line, httpUrl, pickPhotos, type MediaItem } from './serviceCatalog';
 
 /** A client: one of the account's Google listings, or a business it has scanned but not connected. */
 export type Client = { id: string; name: string; profile: string | null; location: string | null; placeId: string | null; source: 'listing' | 'scans' };
@@ -178,32 +178,43 @@ export async function clientContext(u: { id: string; role: string }, clientId: s
   return { client, listing, listingProblem, scan };
 }
 
-/** Stripe's checkout for a service: once for the citation build, monthly for the traffic campaign. */
-export async function startService(u: { id: string; email: string; role: string }, body: { service?: unknown; client?: unknown; intake?: unknown }, origin: string): Promise<{ url: string }> {
+/** What an order of a service costs and how it is billed: its option's terms when it has options. */
+function termsOf(type: string, option: unknown) {
+  const svc = isService(type) ? SERVICES[type] : null;
+  const opt = svc?.options?.find((o) => o.key === option) ?? null;
+  return { svc, opt, name: svc ? svc.name + (opt ? ' · ' + opt.name : '') : type, monthly: opt ? opt.monthly : Boolean(svc?.monthly) };
+}
+
+/** Stripe's checkout for a service: once or monthly, as the service (or the package picked) is sold. A consultation needs no client. */
+export async function startService(u: { id: string; email: string; role: string }, body: { service?: unknown; client?: unknown; intake?: unknown; option?: unknown }, origin: string): Promise<{ url: string }> {
   if (!isService(body.service)) throw new InputError('Unknown service.');
   const svc = SERVICES[body.service];
-  const client = (await clientsFor(u)).find((c) => c.id === body.client);
-  if (!client) throw new InputError('Pick a client first.');
-  const intake = intakeOf(svc.type, body.intake);
+  const opt = optionOf(svc, body.option);
+  const cents = opt?.cents ?? svc.cents, monthly = opt ? opt.monthly : svc.monthly, name = svc.name + (opt ? ' · ' + opt.name : '');
+  const found = (await clientsFor(u)).find((c) => c.id === body.client);
+  if (!found && svc.type !== 'consultation') throw new InputError('Pick a client first.');
+  const checked = intakeOf(svc.type, body.intake);
+  const client = found ?? { id: 'consultation', name: checked.business };
+  const intake = { ...checked, ...(opt ? { option: opt.key } : {}) };
   const id = randomUUID();
   const meta = { kind: 'service', orderId: id, service: svc.type, userId: u.id };
   const session = await stripe<{ id: string; url: string }>(
     '/checkout/sessions',
     'POST',
     {
-      mode: svc.monthly ? 'subscription' : 'payment',
+      mode: monthly ? 'subscription' : 'payment',
       client_reference_id: u.id,
       customer_email: u.email,
       metadata: meta,
-      ...(svc.monthly ? { subscription_data: { metadata: meta, description: `${svc.name} for ${client.name}` } } : { payment_intent_data: { description: `Stakeout ${svc.name} for ${client.name}`, metadata: meta } }),
+      ...(monthly ? { subscription_data: { metadata: meta, description: `${name} for ${client.name}` } } : { payment_intent_data: { description: `Stakeout ${name} for ${client.name}`, metadata: meta } }),
       line_items: [
         {
           quantity: 1,
           price_data: {
             currency: 'usd',
-            unit_amount: svc.cents,
-            ...(svc.monthly ? { recurring: { interval: 'month' } } : {}),
-            product_data: { name: `Stakeout Search · ${svc.name}`, description: `For ${client.name}.${svc.monthly ? ' Media spend included.' : ''}` },
+            unit_amount: cents,
+            ...(monthly ? { recurring: { interval: 'month' } } : {}),
+            product_data: { name: `Stakeout Search · ${name}`, description: `For ${client.name}.${svc.type === 'traffic_boost' ? ' Ad spend included.' : ''}` },
           },
         },
       ],
@@ -212,7 +223,7 @@ export async function startService(u: { id: string; email: string; role: string 
     },
     'service-' + id,
   );
-  await db.serviceOrder.create({ data: { id, userId: u.id, locationId: client.id, clientName: client.name, serviceType: svc.type, stripeRef: session.id, checkoutId: session.id, cents: svc.cents, intake } });
+  await db.serviceOrder.create({ data: { id, userId: u.id, locationId: client.id, clientName: client.name, serviceType: svc.type, stripeRef: session.id, checkoutId: session.id, cents, intake } });
   return { url: session.url };
 }
 
@@ -223,10 +234,11 @@ async function alertService(o: Order) {
   try {
     if (!mailerConfigured()) return;
     const buyer = await db.user.findUnique({ where: { id: o.userId }, select: { email: true } });
-    const svc = isService(o.serviceType) ? SERVICES[o.serviceType] : null;
-    const price = usd(o.cents) + (svc?.monthly ? ' a month' : '');
+    const t = termsOf(o.serviceType, (o.intake as Record<string, unknown> | null)?.option);
+    const svc = { name: t.name };
+    const price = usd(o.cents) + (t.monthly ? ' a month' : '');
     const lines = [
-      `${buyer?.email ?? 'An account'} ordered ${svc?.name ?? o.serviceType} for ${o.clientName}: ${price}.`,
+      `${buyer?.email ?? 'An account'} ordered ${t.name} for ${o.clientName}: ${price}.`,
       ...intakeLines(o.serviceType, (o.intake ?? {}) as Record<string, unknown>),
       'Set it up by hand, then mark it live and add the proof link on the White-Label Services page.',
       `Stripe: ${o.stripeRef}.`,
@@ -281,16 +293,16 @@ export async function ordersFor(u: { id: string; role: string }): Promise<OrderV
   const rows = await db.serviceOrder.findMany({ where: { ...(admin ? {} : { userId: u.id }), status: { not: 'awaiting_payment' } }, orderBy: { createdAt: 'desc' }, take: 200 });
   const emails = admin ? new Map((await db.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.userId))] } }, select: { id: true, email: true } })).map((x) => [x.id, x.email])) : new Map<string, string>();
   return rows.map((r) => {
-    const svc = isService(r.serviceType) ? SERVICES[r.serviceType] : null;
+    const t = termsOf(r.serviceType, (r.intake as Record<string, unknown> | null)?.option);
     return {
       id: r.id,
       createdAt: r.createdAt.toISOString(),
       client: r.clientName,
       service: r.serviceType,
-      serviceName: svc?.name ?? r.serviceType,
+      serviceName: t.name,
       status: r.status,
       cents: r.cents,
-      monthly: Boolean(svc?.monthly),
+      monthly: t.monthly,
       deliverableUrl: r.deliverableUrl,
       buyer: emails.get(r.userId) ?? null,
       intake: admin ? intakeLines(r.serviceType, (r.intake ?? {}) as Record<string, unknown>) : null,

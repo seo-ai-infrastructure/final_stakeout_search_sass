@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SERVICES, intakeLines, intakeOf, isService, pickPhotos, servicesOpen } from '../apps/nextjs/src/lib/serviceCatalog';
+import { SERVICES, intakeLines, intakeOf, isService, optionOf, pickPhotos, servicesOpen } from '../apps/nextjs/src/lib/serviceCatalog';
 
 test('services: the two wholesale prices, admins only for now', () => {
   assert.deepEqual([SERVICES.citation_sync.cents, SERVICES.citation_sync.monthly], [19700, false], '$197 once');
-  assert.equal(SERVICES.citation_sync.name, 'Local & AI-Trusted Directory Build (100 Manual Citations)');
+  assert.equal(SERVICES.citation_sync.name, 'Niche & Geo-Targeted Citations (100 Listings)');
   assert.deepEqual(
     SERVICES.citation_sync.includes?.map((x) => x.title),
     ['Pre-Build Citation Audit & Existing Listing Check', '100 Manual High-Authority, Niche & Local Directory Submissions', 'Indexing Pass Included', 'Unbranded White-Label Report + Full Account Logins'],
@@ -75,4 +75,18 @@ test('services: the traffic order form needs ZIP codes, keywords and where the a
   assert.throws(() => intakeOf('traffic_boost', { business: 'X Co', zips: '', keywords: 'a', url: 'https://x.com' }), /ZIP/);
   assert.throws(() => intakeOf('traffic_boost', { business: 'X Co', zips: '33801', keywords: 'plumber', destination: 'landing', url: 'x.com' }), /landing page/);
   assert.ok(intakeLines('traffic_boost', ok as Record<string, unknown>).includes('ZIP codes: 33801, 33803'));
+});
+
+test('white-label services: the campaign tiers, the AI Overviews package and the consultation', () => {
+  assert.deepEqual(SERVICES.traffic_boost.options?.map((o) => [o.key, o.cents, o.monthly]), [['starter', 29700, true], ['growth', 49700, true], ['dominate', 99700, true]]);
+  assert.deepEqual(SERVICES.aio_package.options?.map((o) => [o.key, o.cents, o.monthly]), [['monthly', 79700, true], ['sprint', 99700, false]]);
+  assert.deepEqual([SERVICES.consultation.cents, SERVICES.consultation.monthly], [49700, false]);
+  assert.equal(optionOf(SERVICES.traffic_boost, 'growth')?.cents, 49700);
+  assert.throws(() => optionOf(SERVICES.traffic_boost, 'nope'), /package/);
+  assert.equal(optionOf(SERVICES.citation_sync, undefined), null);
+  assert.ok(isService('aio_package') && isService('consultation'));
+  assert.throws(() => intakeOf('aio_package', { business: 'X Co', keywords: '' }), /keyword/);
+  assert.deepEqual((intakeOf('aio_package', { business: 'X Co', keywords: 'a, b' }) as { keywords: string[] }).keywords, ['a', 'b']);
+  assert.throws(() => intakeOf('consultation', { times: '' }), /times/);
+  assert.ok(intakeLines('consultation', intakeOf('consultation', { times: 'Thu 2pm ET or Fri 11am ET' }) as Record<string, unknown>).includes('Preferred times: Thu 2pm ET or Fri 11am ET'));
 });
