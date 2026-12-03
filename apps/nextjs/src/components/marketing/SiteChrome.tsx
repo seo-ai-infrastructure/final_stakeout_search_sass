@@ -31,13 +31,10 @@ export function SiteFooter({ note }: { note?: string }) {
           <Link href="/login" className="hover:text-white">Sign in</Link>
           <Link href="/privacy" className="hover:text-white">Privacy</Link>
           <Link href="/terms" className="hover:text-white">Terms</Link>
-          <Link href="/refund-policy" className="hover:text-white">Refund policy</Link>
-          <Link href="/shipping-delivery" className="hover:text-white">Delivery</Link>
-          <Link href="/contact" className="hover:text-white">Contact</Link>
           <a href="mailto:support@stakeoutsearch.com" className="hover:text-white">support@stakeoutsearch.com</a>
         </nav>
         <p className="w-full text-xs text-[#6b7686]">
-          © 2026 Marketing Divine LLC d/b/a Stakeout Search • Lakeland, FL • support@stakeoutsearch.com. Not affiliated with Google. Google Maps is a trademark of Google LLC.{note ? ' ' + note : ''}
+          © 2026 Marketing Divine LLC d/b/a Stakeout Search. Not affiliated with Google. Google Maps is a trademark of Google LLC.{note ? ' ' + note : ''}
         </p>
       </div>
     </footer>

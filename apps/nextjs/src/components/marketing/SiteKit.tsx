@@ -96,7 +96,7 @@ export function SiteFoot({ note }: { note: ReactNode }) {
         <div style={{ flex: '1 1 360px', minWidth: 0 }}>
           <FooterLogo />
           <p style={{ margin: '6px 0 0', fontSize: 13.5, lineHeight: 1.65, color: '#94A3B8', maxWidth: 580 }}>{note}</p>
-          <p style={{ margin: '14px 0 0', fontSize: 12.5, lineHeight: 1.6, color: '#94A3B8' }}>© 2026 Marketing Divine LLC d/b/a Stakeout Search • Lakeland, FL • support@stakeoutsearch.com. Not affiliated with Google LLC.</p>
+          <p style={{ margin: '14px 0 0', fontSize: 12.5, lineHeight: 1.6, color: '#94A3B8' }}>© 2026 Marketing Divine LLC d/b/a Stakeout Search. Not affiliated with Google LLC.</p>
         </div>
         <nav aria-label="Footer" style={{ flex: '1 1 300px', display: 'flex', flexWrap: 'wrap', alignContent: 'flex-start', gap: '0 22px', fontSize: 14, lineHeight: 1.4, color: '#CBD5E1' }}>
           <a href={HREF.pricing} style={link}>Pricing</a>
@@ -106,9 +106,6 @@ export function SiteFoot({ note }: { note: ReactNode }) {
           <a href={HREF.integrity} style={link}>Device integrity</a>
           <a href={HREF.privacy} style={link}>Privacy</a>
           <a href={HREF.terms} style={link}>Terms</a>
-          <a href="/refund-policy" style={link}>Refund policy</a>
-          <a href="/shipping-delivery" style={link}>Delivery</a>
-          <a href="/contact" style={link}>Contact</a>
           <a href={HREF.login} style={link}>Log in</a>
           <a href={HREF.support} style={link}>support@stakeoutsearch.com</a>
         </nav>
