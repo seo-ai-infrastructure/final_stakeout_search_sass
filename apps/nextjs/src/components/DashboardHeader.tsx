@@ -26,16 +26,16 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
   const [profileTab, setProfileTab] = useState('');
   useEffect(() => { setProfileTab(new URLSearchParams(window.location.search).get('tab') ?? ''); }, [pathname]);
   const onProfiles = pathname === '/profiles' || pathname.startsWith('/profiles/');
-  const links: { href: string; label: string; hard?: boolean; on?: boolean; admin?: boolean; connect?: boolean }[] = [
+  const links: { href: string; label: string; hard?: boolean; on?: boolean; admin?: boolean; connect?: boolean; tone?: 'red' | 'yellow' }[] = [
     { href: '/scans', label: 'Scans' },
     ...(prospecting ? [{ href: '/prospects', label: 'Prospects' }] : []),
     ...(profilesOpen ? [
       { href: '/profiles', label: connected ? 'Locations' : 'Connect Google', connect: !connected, hard: true, on: onProfiles && profileTab !== 'agents' },
       { href: '/profiles?tab=agents', label: 'AI Agents', hard: true, on: onProfiles && profileTab === 'agents' },
     ] : []),
-    { href: '/learn', label: 'Playbooks' },
+    { href: '/learn', label: 'Playbooks', tone: 'red' },
     { href: '/webinars/green-grids-dead-phones', label: 'Webinar', hard: true, on: false },
-    { href: '/services', label: 'Fulfillment' },
+    { href: '/services', label: 'Fulfillment', tone: 'yellow' },
   ];
 
   useEffect(() => setMenuOpen(false), [pathname]);
@@ -58,7 +58,7 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
       {link.admin && <span className={styles.adminBadge} title="Only admins can see this"><LockKeyhole size={10} aria-hidden="true" />Admin only</span>}
       {link.connect && <span className={styles.free}>Free</span>}
     </>;
-    const common = { className: styles.navLink, 'aria-current': active ? ('page' as const) : undefined, 'data-connect': link.connect ? true : undefined };
+    const common = { className: styles.navLink, 'aria-current': active ? ('page' as const) : undefined, 'data-connect': link.connect ? true : undefined, 'data-tone': link.tone };
     // The two tabs of the Connected Accounts page are opened afresh, so the page shows the right one.
     return link.hard
       ? <a key={link.href} href={link.href} {...common}>{inner}</a>

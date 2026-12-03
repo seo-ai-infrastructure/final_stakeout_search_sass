@@ -11,6 +11,13 @@
 .navLink[aria-current=page] { color: #f4f5f7; background: rgba(255,255,255,.08); }
 .navLink[aria-current=page]::after { content: none; }
 .navLink[data-connect=true] { color: #edb49a; }
+/* Two places are buttons, so the row is not one run of grey words. */
+.navLink[data-tone] { padding: 6px 12px; margin: 0 3px; font-weight: 650; }
+.navLink[data-tone=red] { background: #d93a3f; color: #fff; }
+.navLink[data-tone=red]:hover { background: #e9545a; color: #fff; }
+.navLink[data-tone=yellow] { background: #f2c230; color: #1b1608; }
+.navLink[data-tone=yellow]:hover { background: #f8d255; color: #1b1608; }
+.navLink[data-tone][aria-current=page] { box-shadow: 0 0 0 2px #0b0d11, 0 0 0 4px rgba(255,255,255,.55); }
 .adminBadge { display: inline-flex; align-items: center; gap: 4px; font-size: 8px; line-height: 12px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; color: #8390a1; border: 1px solid #303844; border-radius: 20px; padding: 2px 5px; }
 .free { font-size: 9px; color: #8d9aab; }
 .account { flex: 0 0 auto; }
