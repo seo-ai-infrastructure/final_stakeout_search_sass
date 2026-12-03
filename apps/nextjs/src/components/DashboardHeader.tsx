@@ -33,9 +33,9 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
       { href: '/profiles', label: connected ? 'Locations' : 'Connect Google', connect: !connected, hard: true, on: onProfiles && profileTab !== 'agents' },
       { href: '/profiles?tab=agents', label: 'AI Agents', hard: true, on: onProfiles && profileTab === 'agents' },
     ] : []),
-    { href: '/learn', label: 'Learning Center' },
+    { href: '/learn', label: 'Playbooks' },
     { href: '/webinars/green-grids-dead-phones', label: 'Webinar', hard: true, on: false },
-    { href: '/services', label: 'White-Label' },
+    { href: '/services', label: 'Fulfillment' },
   ];
 
   useEffect(() => setMenuOpen(false), [pathname]);

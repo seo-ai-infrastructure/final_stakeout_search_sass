@@ -68,7 +68,7 @@ export function ClientSwitcher({ clients }: { clients: Client[] }) {
   );
 }
 
-const PLACES: [string, string][] = [['New scan', '/new-scan'], ['Scans', '/scans'], ['Prospects', '/prospects'], ['Locations', '/profiles'], ['AI Agents', '/profiles?tab=agents'], ['Learning Center', '/learn'], ['White-Label Services', '/services'], ['Plan and billing', '/profiles?tab=plan']];
+const PLACES: [string, string][] = [['New scan', '/new-scan'], ['Scans', '/scans'], ['Prospects', '/prospects'], ['Locations', '/profiles'], ['AI Agents', '/profiles?tab=agents'], ['Playbooks', '/learn'], ['Fulfillment', '/services'], ['Plan and billing', '/profiles?tab=plan']];
 
 /** Jump to (Ctrl K or ⌘K): a page, or a client's scans. */
 export function JumpTo({ clients }: { clients: Client[] }) {
