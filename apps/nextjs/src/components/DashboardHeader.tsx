@@ -29,6 +29,7 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
       { href: '/admin/scans', label: 'All scans' },
       { href: '/services', label: 'White-Label Services', admin: true },
     ] : []),
+    { href: '/learn', label: 'Learning Center', free: true },
     ...(profilesOpen ? [{ href: '/profiles', label: connected ? 'Connected Accounts' : 'Connect Search Console and Analytics', connect: !connected }] : []),
   ];
 
@@ -50,7 +51,7 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
     return <Link key={link.href} href={link.href} className={styles.navLink} aria-current={active ? 'page' : undefined} data-connect={'connect' in link && link.connect ? true : undefined} onClick={() => setMenuOpen(false)}>
       <span>{link.label}</span>
       {'admin' in link && link.admin && <span className={styles.adminBadge} title="Only admins can see this"><LockKeyhole size={10} aria-hidden="true" />Admin only</span>}
-      {'connect' in link && link.connect && <span className={styles.free}>Free</span>}
+      {(('connect' in link && link.connect) || ('free' in link && link.free)) && <span className={styles.free}>Free</span>}
     </Link>;
   });
 
