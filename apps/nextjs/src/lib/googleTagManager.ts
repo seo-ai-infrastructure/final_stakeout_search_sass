@@ -14,7 +14,7 @@ export const GTM_ID = 'GTM-TMSKZHN8';
  * ("ads"), so it hears only the conversions sent to it by name (lib/ga.ts: purchase, sign_up,
  * generate_lead), never the analytics events, and a sale reaches it once with its bidding value.
  */
-export const ADS_ID = 'AW-697968626';
+export const ADS_ID = 'AW-17280163819';
 export const ADS_GROUP = 'ads';
 /** Paths the tag stays off (prefix match). Static pages listed here are exempt from the test too. */
 export const GTM_OFF = ['/share', '/prospect', '/embed', '/set-password', '/oauth', '/reports/', '/report-inspection'];
