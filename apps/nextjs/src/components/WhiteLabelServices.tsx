@@ -283,6 +283,8 @@ export default function WhiteLabelServices() {
         {/* AI Overviews Recommendation Package */}
         <article className={cardBase + ' border-emerald-400/30 bg-[#111D27]'}>
           <div className="space-y-5">
+            {/* This image carries the wholesale price and the margin, so it is not shown in screen-share safe mode. */}
+            {!safe && <img src="/services/aio-package.webp" alt="AI Overviews Recommendation Package: get your client named and recommended when AI answers a local buyer search, across Turn 1, Turn 2 and Turn 3." width={1280} height={714} loading="lazy" className="aspect-[1280/714] w-full rounded-xl border border-white/10 object-cover" />}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className={tag + ' border-emerald-400/30 bg-emerald-500/20 text-emerald-300'}>Done For You</span>
@@ -327,6 +329,7 @@ export default function WhiteLabelServices() {
         {/* Niche & Geo-Targeted Citations */}
         <article className={cardBase + ' border-white/10 bg-[#111726]'}>
           <div className="space-y-4">
+            <img src="/services/citations.webp" alt="Niche &amp; Geo-Targeted Citations: existing listings audited first, then 100 manual listings with logo, geo-tagged photos, hours and unique descriptions." width={1280} height={714} loading="lazy" className="aspect-[1280/714] w-full rounded-xl border border-white/10 object-cover" />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className={tag + ' border-white/10 bg-white/5 text-slate-300'}>One-Time Build</span>
@@ -358,6 +361,7 @@ export default function WhiteLabelServices() {
         {/* One-Hour Consultation with Brock Misner */}
         <article className={cardBase + ' border-white/10 bg-[#111726]'}>
           <div className="space-y-4">
+            <img src="/services/consultation.webp" alt="60-minute technical strategy and diagnostics session with Brock Misner." width={1280} height={714} loading="lazy" className="aspect-[1280/714] w-full rounded-xl border border-white/10 object-cover" />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className={tag + ' border-amber-400/30 bg-amber-500/15 text-amber-300'}>One Hour With Brock</span>
