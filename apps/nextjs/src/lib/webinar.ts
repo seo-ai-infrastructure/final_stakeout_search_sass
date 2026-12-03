@@ -25,7 +25,13 @@ export const WEBINARS: Record<string, { title: string; short: string; startsAt: 
 /** Webinar emails go out from an address nobody reads, on the site's own verified domain. */
 const FROM = 'Stakeout Search <no-reply@stakeoutsearch.com>';
 export type Stage = 'before' | 'live' | 'replay';
-export type WebinarState = { stage: Stage; youtubeId: string | null };
+export type WebinarState = { stage: Stage; youtubeId: string | null; meetUrl?: string | null };
+
+/** A Google Meet link, when the session moved there. Null for anything else. */
+export function meetUrlOf(input: unknown): string | null {
+  const m = typeof input === 'string' ? /^https:\/\/meet\.google\.com\/[a-z0-9-]{3,60}(\?[\w=&-]{0,80})?$/i.exec(input.trim()) : null;
+  return m ? m[0] : null;
+}
 
 export function webinarOf(slug: unknown) {
   const w = typeof slug === 'string' ? WEBINARS[slug] : undefined;
@@ -50,12 +56,12 @@ export async function stateOf(slug: string): Promise<WebinarState> {
   let state: WebinarState = { stage: 'before', youtubeId: null };
   try {
     const v = raw ? (JSON.parse(raw) as Partial<WebinarState>) : {};
-    state = { stage: v.stage === 'live' || v.stage === 'replay' ? v.stage : 'before', youtubeId: youtubeIdOf(v.youtubeId) };
+    state = { stage: v.stage === 'live' || v.stage === 'replay' ? v.stage : 'before', youtubeId: youtubeIdOf(v.youtubeId), meetUrl: meetUrlOf(v.meetUrl) };
   } catch {}
   seen.set(slug, { at: Date.now(), state });
   return state;
 }
-export async function setState(slug: string, patch: { stage?: unknown; youtube?: unknown }) {
+export async function setState(slug: string, patch: { stage?: unknown; youtube?: unknown; meet?: unknown }) {
   const now = await stateOf(slug);
   const next: WebinarState = { ...now };
   if (patch.stage !== undefined) {
@@ -66,6 +72,11 @@ export async function setState(slug: string, patch: { stage?: unknown; youtube?:
     const id = patch.youtube === '' ? null : youtubeIdOf(patch.youtube);
     if (patch.youtube !== '' && !id) throw new InputError('That does not look like a YouTube link.');
     next.youtubeId = id;
+  }
+  if (patch.meet !== undefined) {
+    const url = patch.meet === '' ? null : meetUrlOf(patch.meet);
+    if (patch.meet !== '' && !url) throw new InputError('That does not look like a Google Meet link.');
+    next.meetUrl = url;
   }
   if (next.stage !== 'before' && !next.youtubeId) throw new InputError('Add the YouTube link before switching to live or replay.');
   const value = JSON.stringify(next);
@@ -159,7 +170,7 @@ export async function publicView(slug: string) {
     const u = await getAuthenticatedUser().catch(() => null);
     locked = !u ? 'signin' : (await replayOpenTo(slug, u, seat)) ? false : 'pay';
   }
-  return { slug, title: w.title, startsAt: w.startsAt, when: w.when, minutes: w.minutes, stage: state.stage, youtubeId: state.stage === 'before' || locked ? null : state.youtubeId, locked, replayPrice: REPLAY_CENTS / 100, saved, questions: await questionsOf(slug, voter) };
+  return { slug, title: w.title, startsAt: w.startsAt, when: w.when, minutes: w.minutes, stage: state.stage, youtubeId: state.stage === 'before' || locked ? null : state.youtubeId, meetUrl: state.stage === 'live' ? state.meetUrl ?? null : null, locked, replayPrice: REPLAY_CENTS / 100, saved, questions: await questionsOf(slug, voter) };
 }
 
 /** What a replay costs someone who did not register for the live session. */
@@ -276,6 +287,7 @@ const MAILS = {
   reminder: { col: 'reminder_sent_at', subject: (w: { short: string }) => `Today at 2 PM ET: ${w.short}`, lines: (w: { when: string }) => ['We go live today at 2:00 PM ET. The page opens ten minutes early.', 'Have a question ready. The most wanted ones get answered first.'], label: 'Join at 2 PM' },
   live: { col: 'live_sent_at', subject: () => 'We’re live now', lines: () => ['The stream has started. Join on the page and ask your question beside the video.'], label: 'Watch live' },
   inspector: { col: 'inspector_sent_at', subject: () => 'Your AI Inspector download', lines: () => ['Here is the Chrome extension from the webinar: the Stakeout AI Inspector.', 'Run a Google search, capture the AI answer, and it lists the URLs inside that answer that never show up in the citation list.', 'It takes about two minutes to install. The page has the four steps.', 'It works in Chrome on a desktop or laptop. Your captures stay on your computer.'], label: 'Download the extension', url: SITE_INSPECTOR },
+  meet: { col: 'meet_sent_at', subject: () => 'New link: we moved to Google Meet', lines: () => ['The YouTube stream was cancelled, so the session is on Google Meet instead. We are live now.', 'Use the link below to join. The slides and the free Chrome extension are on the webinar page: https://www.stakeoutsearch.com/webinars/green-grids-dead-phones'], label: 'Join on Google Meet', url: '' },
   replay: { col: 'replay_sent_at', subject: (w: { short: string }) => `The replay: ${w.short}`, lines: () => ['Here is the full session, plus every question we answered.', 'It is free for you because you registered. Sign in to Stakeout Search with this email address to watch it (a free account is enough; make one with this address if you have none).'], label: 'Watch the replay' },
 } as const;
 export type MailKind = keyof typeof MAILS;
@@ -283,22 +295,27 @@ export type MailKind = keyof typeof MAILS;
 /** Sends one kind of email to the next people who have not had it (60 at most a call); says how many are left. */
 export async function sendBatch(slug: string, kind: unknown) {
   const w = webinarOf(slug);
-  if (kind !== 'reminder' && kind !== 'live' && kind !== 'replay' && kind !== 'inspector') throw new InputError('Choose reminder, live, replay or inspector.');
+  if (kind !== 'reminder' && kind !== 'live' && kind !== 'replay' && kind !== 'inspector' && kind !== 'meet') throw new InputError('Choose reminder, live, replay, inspector or meet.');
+  const meetUrl = kind === 'meet' ? (await stateOf(slug)).meetUrl : null;
+  if (kind === 'meet' && !meetUrl) throw new InputError('Save the Google Meet link first.');
   if (!mailerConfigured()) throw new InputError('Email is not set up on the site.', 503);
   const m = MAILS[kind];
   const next = kind === 'reminder'
     ? await db.$queryRaw<{ id: bigint; email: string; name: string | null }[]>`SELECT id, email, name FROM webinar_signups WHERE slug = ${slug} AND reminder_sent_at IS NULL ORDER BY id LIMIT 60`
     : kind === 'live'
       ? await db.$queryRaw<{ id: bigint; email: string; name: string | null }[]>`SELECT id, email, name FROM webinar_signups WHERE slug = ${slug} AND live_sent_at IS NULL ORDER BY id LIMIT 60`
+      : kind === 'meet'
+        ? await db.$queryRaw<{ id: bigint; email: string; name: string | null }[]>`SELECT id, email, name FROM webinar_signups WHERE slug = ${slug} AND meet_sent_at IS NULL ORDER BY id LIMIT 60`
       : kind === 'inspector'
         ? await db.$queryRaw<{ id: bigint; email: string; name: string | null }[]>`SELECT id, email, name FROM webinar_signups WHERE slug = ${slug} AND inspector_sent_at IS NULL ORDER BY id LIMIT 60`
         : await db.$queryRaw<{ id: bigint; email: string; name: string | null }[]>`SELECT id, email, name FROM webinar_signups WHERE slug = ${slug} AND replay_sent_at IS NULL ORDER BY id LIMIT 60`;
   let sent = 0, failed = 0;
   for (const p of next) {
     try {
-      await sendNoticeEmail(p.email, m.subject(w), [`Hi${p.name ? ' ' + p.name : ''},`, ...m.lines(w), 'You are getting this because you registered for this webinar at stakeoutsearch.com.'], { label: m.label, url: 'url' in m ? m.url : pageUrl(slug) }, FROM);
+      await sendNoticeEmail(p.email, m.subject(w), [`Hi${p.name ? ' ' + p.name : ''},`, ...m.lines(w), 'You are getting this because you registered for this webinar at stakeoutsearch.com.'], { label: m.label, url: meetUrl ?? ('url' in m && m.url ? m.url : pageUrl(slug)) }, FROM);
       if (kind === 'reminder') await db.$executeRaw`UPDATE webinar_signups SET reminder_sent_at = now() WHERE id = ${p.id}`;
       else if (kind === 'live') await db.$executeRaw`UPDATE webinar_signups SET live_sent_at = now() WHERE id = ${p.id}`;
+      else if (kind === 'meet') await db.$executeRaw`UPDATE webinar_signups SET meet_sent_at = now() WHERE id = ${p.id}`;
       else if (kind === 'inspector') await db.$executeRaw`UPDATE webinar_signups SET inspector_sent_at = now() WHERE id = ${p.id}`;
       else await db.$executeRaw`UPDATE webinar_signups SET replay_sent_at = now() WHERE id = ${p.id}`;
       sent++;
@@ -312,6 +329,8 @@ export async function sendBatch(slug: string, kind: unknown) {
     ? await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM webinar_signups WHERE slug = ${slug} AND reminder_sent_at IS NULL`
     : kind === 'live'
       ? await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM webinar_signups WHERE slug = ${slug} AND live_sent_at IS NULL`
+      : kind === 'meet'
+        ? await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM webinar_signups WHERE slug = ${slug} AND meet_sent_at IS NULL`
       : kind === 'inspector'
         ? await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM webinar_signups WHERE slug = ${slug} AND inspector_sent_at IS NULL`
         : await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM webinar_signups WHERE slug = ${slug} AND replay_sent_at IS NULL`;

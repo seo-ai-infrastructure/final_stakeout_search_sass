@@ -32,7 +32,7 @@ export async function POST(req: Request) {
     if (b.send !== undefined) return Response.json(await sendBatch(slug, b.send));
     if (b.question !== undefined) return Response.json(await moderate(slug, b.question, b));
     await hostView(slug);
-    return Response.json(await setState(slug, { stage: b.stage, youtube: b.youtube }));
+    return Response.json(await setState(slug, { stage: b.stage, youtube: b.youtube, meet: b.meet }));
   } catch (e) {
     return errorResponse(e);
   }

@@ -245,6 +245,14 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,t
 </div></section>
 </sc-if>
 
+<sc-if value="{{ hasMeet }}" hint-placeholder-val="{{ false }}">
+<section id="stage" style="padding: 8px 0 48px"><div style="border-radius: 14px; border: 1px solid #FF6A28; background: #1a120c; padding: 32px 24px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center">
+<h2 style="margin: 0; font-size: 26px">We moved to Google Meet. We are live now.</h2>
+<p style="margin: 0; color: #cbd5e1; line-height: 1.55; max-width: 34em">The YouTube stream was cancelled. Join the session on Google Meet with the button below.</p>
+<a href="{{ meetUrl }}" target="_blank" rel="noopener" style="display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 28px; border-radius: 12px; background: #FF6A28; color: #1a0d05; font-size: 18px; font-weight: 700; text-decoration: none">Join on Google Meet</a>
+</div></section>
+</sc-if>
+
 <sc-if value="{{ showStage }}" hint-placeholder-val="{{ false }}">
 <section id="stage" style="padding: 8px 0 48px; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 20px; align-items: start">
 <div style="display: flex; flex-direction: column; gap: 12px">
@@ -354,7 +362,7 @@ function renderVals() {
   const left = STARTS - Date.now(), d = Math.floor(left / 86400000), h = Math.floor((left % 86400000) / 3600000), m = Math.floor((left % 3600000) / 60000);
   const embed = S.youtubeId ? 'https://www.youtube.com/embed/' + S.youtubeId : 'about:blank';
   return {
-    isBefore, isLive, isReplay, showStage: (isLive || isReplay) && !!S.youtubeId, showLock: isReplay && S.locked === 'signin', showPay: isReplay && S.locked === 'pay', payLabel: S.paying ? 'Opening checkout…' : 'Unlock the replay · $97', payError: S.payError || '', payErrDisp: S.payError ? 'block' : 'none',
+    isBefore, isLive, isReplay, showStage: (isLive || isReplay) && !!S.youtubeId && !(isLive && S.meetUrl), hasMeet: isLive && !!S.meetUrl, meetUrl: S.meetUrl || '#', showLock: isReplay && S.locked === 'signin', showPay: isReplay && S.locked === 'pay', payLabel: S.paying ? 'Opening checkout…' : 'Unlock the replay · $97', payError: S.payError || '', payErrDisp: S.payError ? 'block' : 'none',
     buyReplay: async () => { if (S.paying) return; S.paying = true; S.payError = ''; render(); try { const j = await api('/api/webinar/replay', { slug: SLUG }); if (j.url) { location.href = j.url; return; } S.paying = false; await refresh(); } catch (e) { S.paying = false; S.payError = e.message; render(); } }, saved: S.saved, notSaved: !S.saved,
     navCta: isBefore ? (S.saved ? 'Your seat is saved' : 'Save my seat') : isLive ? 'Watch live' : 'Watch the replay',
     pillText: isBefore ? 'Live webinar · Free · 90 minutes + Q&A' : isLive ? 'Live now · Join in your browser' : 'Replay · Recorded live with Q&A',
@@ -418,7 +426,7 @@ async function refresh() {
   try {
     const j = await api('/api/webinar?slug=' + SLUG);
     const was = S.stage;
-    S.stage = j.stage; S.youtubeId = j.youtubeId; S.locked = j.locked || false; S.saved = S.saved || j.saved; S.qs = j.questions || [];
+    S.stage = j.stage; S.youtubeId = j.youtubeId; S.meetUrl = /^https:\/\/meet\.google\.com\//.test(j.meetUrl || '') ? j.meetUrl : null; S.locked = j.locked || false; S.saved = S.saved || j.saved; S.qs = j.questions || [];
     render();
     if (was !== S.stage && S.stage !== 'before') { const st = document.getElementById('stage'); if (st) st.scrollIntoView({ block: 'start' }); }
   } catch (e) {}
