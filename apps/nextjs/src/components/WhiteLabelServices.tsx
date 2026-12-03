@@ -237,6 +237,7 @@ export default function WhiteLabelServices() {
         {/* Google Ads CTR Traffic Campaign */}
         <article className={cardBase + ' border-[#FF6A28]/30 bg-[#17120E]'}>
           <div className="space-y-5">
+            <img src="/services/ctr-campaign.webp" alt="Google Ads CTR Traffic Campaign: hyper-targeted ZIP codes and S2 cells, ad spend included, a verified before-and-after 5G scan every month." width={1280} height={714} loading="lazy" className="aspect-[1280/714] w-full rounded-xl border border-white/10 object-cover" />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className={tag + ' border-[#FF6A28]/30 bg-[#FF6A28]/20 text-orange-300'}>Monthly</span>
