@@ -25,4 +25,4 @@ export const gtmInline = () =>
   `if(!/(^|\\.)stakeoutsearch\\.com$/.test(h))return;for(var i=0;i<off.length;i++)if(p.indexOf(off[i])===0)return;` +
   `var s=document.createElement('script');s.async=true;s.src='https://www.googletagmanager.com/gtm.js?id=${GTM_ID}';document.head.appendChild(s);` +
   `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}window.gtag=window.gtag||gtag;gtag('js',new Date());` +
-  `gtag('config','${ADS_ID}',{groups:'${ADS_GROUP}',allow_enhanced_conversions:true});var a=document.createElement('script');a.async=true;a.src='https://www.googletagmanager.com/gtag/js?id=${ADS_ID}';document.head.appendChild(a);})();`;
+  `gtag('config','${ADS_ID}',{groups:'${ADS_GROUP}',allow_enhanced_conversions:true,allow_ad_personalization_signals:false});var a=document.createElement('script');a.async=true;a.src='https://www.googletagmanager.com/gtag/js?id=${ADS_ID}';document.head.appendChild(a);})();`;
