@@ -1,3 +1,4 @@
+import { ADS_LEAD, ADS_PURCHASE, ADS_SIGN_UP } from './googleTagManager';
 /**
  * Analytics events, in Google's own event format, sent through the site's Google tag (see
  * lib/googleTagManager.ts). They are pushed whether or not the tag has loaded: where it has not
@@ -37,7 +38,10 @@ function gaConversion(name: 'sign_up' | 'generate_lead' | 'purchase', params: Re
   } as (...a: unknown[]) => void;
   if (e) g('set', 'user_data', { email: e });
   const { value, ads_value: adsValue, ...rest } = params as { value?: number; ads_value?: number } & Record<string, unknown>;
-  g('event', name, { ...rest, ...(name === 'purchase' ? { value: adsValue ?? value } : {}), send_to: 'ads' });
+  // A purchase goes to its own conversion in Google Ads, with the bidding value and the checkout as
+  // the transaction (so it is counted once); a sign-up or a lead goes to its own conversion too.
+  if (name === 'purchase') g('event', 'conversion', { send_to: ADS_PURCHASE, value: adsValue ?? value, currency: rest.currency ?? 'USD', transaction_id: rest.transaction_id });
+  else g('event', 'conversion', { send_to: name === 'sign_up' ? ADS_SIGN_UP : ADS_LEAD });
 }
 
 /**

@@ -16,6 +16,11 @@ export const GTM_ID = 'GTM-TMSKZHN8';
  */
 export const ADS_ID = 'AW-17280163819';
 export const ADS_GROUP = 'ads';
+/** The Purchase conversion in Google Ads (its tag ID and label): every paid checkout is sent to it once. */
+export const ADS_PURCHASE = 'AW-17280163819/M_ZlCK73rcQdEOu_6a9A';
+/** The Sign-up and Submit lead form conversions in Google Ads. */
+export const ADS_SIGN_UP = 'AW-17280163819/kFcBCPu6rsQdEOu_6a9A';
+export const ADS_LEAD = 'AW-17280163819/ICL7CP66rsQdEOu_6a9A';
 /** Paths the tag stays off (prefix match). Static pages listed here are exempt from the test too. */
 export const GTM_OFF = ['/share', '/prospect', '/embed', '/set-password', '/oauth', '/reports/', '/report-inspection'];
 
