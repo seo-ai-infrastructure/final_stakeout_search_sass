@@ -1,9 +1,10 @@
 // apps/nextjs/src/components/UserSessionBadge.tsx
 'use client';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { gaUser } from '@/lib/ga';
 import { useRouter } from 'next/navigation';
-import { Coins, LogOut, User, X } from 'lucide-react';
+import { BookOpen, ChevronDown, Coins, CreditCard, Link2, LogOut, Plus, X } from 'lucide-react';
+import Link from 'next/link';
 import { CreditTopUpModal } from '@/components/CreditTopUpModal';
 import { paidMessage } from '@/lib/pricing';
 import { trackPurchase } from '@/lib/googleTag';
@@ -63,6 +64,17 @@ export function UserSessionBadge({ initialUser }: { initialUser?: SessionUser } 
     window.addEventListener('balance-change', update);
     return () => window.removeEventListener('balance-change', update);
   }, []);
+  // The account menu closes on a click outside it and on Escape.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const away = (e: MouseEvent) => { if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuOpen(false); };
+    document.addEventListener('mousedown', away);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); };
+  }, [menuOpen]);
   async function handleLogout() {
     await fetch('/api/auth/logout', { method: 'POST' });
     router.push('/login');
@@ -105,22 +117,22 @@ export function UserSessionBadge({ initialUser }: { initialUser?: SessionUser } 
         currentBalance={user.creditBalance}
         onBalanceUpdated={(n) => setUser((u) => (u ? { ...u, creditBalance: n } : u))}
       />
-      <div className={styles.identity}>
-        <User className="h-3.5 w-3.5 text-slate-500" />
-        <span title={user.team?.paused ? 'The account that added you has no seat for you on its plan right now.' : undefined}>
-          {user.team ? (user.team.owner && !user.team.paused ? `${user.team.email} · in ${user.team.owner}’s account` : `${user.team.email} · team access paused`) : user.name || user.email}
-        </span>
+      <Link href="/new-scan" className={styles.newScan}><Plus size={15} strokeWidth={2.6} aria-hidden="true" /><span>New scan</span></Link>
+      <div className={styles.menuWrap} ref={menuRef}>
+        <button type="button" className={styles.menuButton} aria-haspopup="menu" aria-expanded={menuOpen} aria-label="Account menu" onClick={() => setMenuOpen((v) => !v)}>
+          <span className={styles.avatar} aria-hidden="true">{(user.name || user.email).trim().charAt(0).toUpperCase()}</span>
+          <ChevronDown size={14} aria-hidden="true" />
+        </button>
+        {menuOpen && (
+          <div role="menu" className={styles.menu}>
+            <p className={styles.menuWho} title={user.team?.paused ? 'The account that added you has no seat for you on its plan right now.' : undefined}>{user.team ? (user.team.owner && !user.team.paused ? `${user.team.email} · in ${user.team.owner}’s account` : `${user.team.email} · team access paused`) : user.name || user.email}</p>
+            <a role="menuitem" href="/profiles" className={styles.menuItem}><Link2 size={15} aria-hidden="true" />Connected accounts</a>
+            <a role="menuitem" href="/profiles?tab=plan" className={styles.menuItem}><CreditCard size={15} aria-hidden="true" />Plan and billing</a>
+            <Link role="menuitem" href="/learn" className={styles.menuItem} onClick={() => setMenuOpen(false)}><BookOpen size={15} aria-hidden="true" />Learning Center<span className={styles.menuTag}>Free</span></Link>
+            <button type="button" role="menuitem" onClick={handleLogout} className={styles.menuItem + ' ' + styles.menuOut}><LogOut size={15} aria-hidden="true" />Sign out</button>
+          </div>
+        )}
       </div>
-      <button
-        type="button"
-        onClick={handleLogout}
-        className={styles.logout}
-        aria-label="Sign out"
-        title="Sign Out"
-      >
-        <LogOut className="h-3.5 w-3.5" />
-        <span>Sign out</span>
-      </button>
     </div>
   );
 }

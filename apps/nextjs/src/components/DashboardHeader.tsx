@@ -20,17 +20,23 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
-  const links = [
-    { href: '/new-scan', label: 'New scan' },
-    { href: '/scans', label: 'Scans & schedules' },
+  // Places only: New scan is the button on the right, and the Learning Center, plan and sign-out
+  // are in the account menu. Listings and AI agents are two tabs of the same page.
+  const [profileTab, setProfileTab] = useState('');
+  useEffect(() => { setProfileTab(new URLSearchParams(window.location.search).get('tab') ?? ''); }, [pathname]);
+  const onProfiles = pathname === '/profiles' || pathname.startsWith('/profiles/');
+  const links: { href: string; label: string; hard?: boolean; on?: boolean; admin?: boolean; connect?: boolean }[] = [
+    { href: '/scans', label: 'Scans' },
     ...(prospecting ? [{ href: '/prospects', label: 'Prospects' }] : []),
+    ...(profilesOpen ? [
+      { href: '/profiles', label: connected ? 'Locations' : 'Connect Google', connect: !connected, hard: true, on: onProfiles && profileTab !== 'agents' },
+      { href: '/profiles?tab=agents', label: 'AI Agents', hard: true, on: onProfiles && profileTab === 'agents' },
+    ] : []),
     ...(isAdmin ? [
       { href: '/admin/devices', label: 'Device fleet' },
       { href: '/admin/scans', label: 'All scans' },
       { href: '/services', label: 'White-Label Services', admin: true },
     ] : []),
-    { href: '/learn', label: 'Learning Center', free: true },
-    ...(profilesOpen ? [{ href: '/profiles', label: connected ? 'Connected Accounts' : 'Connect Search Console and Analytics', connect: !connected }] : []),
   ];
 
   useEffect(() => setMenuOpen(false), [pathname]);
@@ -47,12 +53,17 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
   }, [menuOpen]);
 
   const renderLinks = () => links.map((link) => {
-    const active = pathname === link.href || pathname.startsWith(link.href + '/');
-    return <Link key={link.href} href={link.href} className={styles.navLink} aria-current={active ? 'page' : undefined} data-connect={'connect' in link && link.connect ? true : undefined} onClick={() => setMenuOpen(false)}>
+    const active = link.on ?? (pathname === link.href || pathname.startsWith(link.href + '/') || (link.href === '/scans' && pathname.startsWith('/new-scan')));
+    const inner = <>
       <span>{link.label}</span>
-      {'admin' in link && link.admin && <span className={styles.adminBadge} title="Only admins can see this"><LockKeyhole size={10} aria-hidden="true" />Admin only</span>}
-      {(('connect' in link && link.connect) || ('free' in link && link.free)) && <span className={styles.free}>Free</span>}
-    </Link>;
+      {link.admin && <span className={styles.adminBadge} title="Only admins can see this"><LockKeyhole size={10} aria-hidden="true" />Admin only</span>}
+      {link.connect && <span className={styles.free}>Free</span>}
+    </>;
+    const common = { className: styles.navLink, 'aria-current': active ? ('page' as const) : undefined, 'data-connect': link.connect ? true : undefined };
+    // The two tabs of the Connected Accounts page are opened afresh, so the page shows the right one.
+    return link.hard
+      ? <a key={link.href} href={link.href} {...common}>{inner}</a>
+      : <Link key={link.href} href={link.href} {...common} onClick={() => setMenuOpen(false)}>{inner}</Link>;
   });
 
   return <header className={styles.header}>

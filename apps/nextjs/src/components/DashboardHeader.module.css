@@ -5,11 +5,11 @@
 .wordmark { display: flex; flex-direction: column; width: 130px; gap: 4px; }
 .wordmark > span:first-child { font-size: 22px; font-weight: 800; line-height: 22px; letter-spacing: -.035em; }
 .search { display: flex; justify-content: space-between; font-size: 11px; line-height: 11px; font-weight: 600; color: #ff5a1f; padding-right: 2px; }
-.desktopNav { display: flex; align-items: center; justify-content: center; flex: 1 1 auto; min-width: 0; gap: 2px; }
+.desktopNav { display: flex; align-items: center; justify-content: flex-start; flex: 1 1 auto; min-width: 0; gap: 2px; padding-left: 8px; }
 .navLink { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 9px 10px; border-radius: 8px; color: #929aa8; text-decoration: none; white-space: nowrap; font-size: 13px; font-weight: 500; line-height: 20px; letter-spacing: -.015em; transition: color .15s, background .15s; }
 .navLink:hover { color: #f4f5f7; background: rgba(255,255,255,.035); }
-.navLink[aria-current=page] { color: #f4f5f7; background: rgba(255,255,255,.045); }
-.navLink[aria-current=page]::after { position: absolute; content: ''; left: 12px; right: 12px; bottom: 2px; height: 2px; border-radius: 2px; background: #ff5a1f; }
+.navLink[aria-current=page] { color: #f4f5f7; background: rgba(255,255,255,.08); }
+.navLink[aria-current=page]::after { content: none; }
 .navLink[data-connect=true] { color: #edb49a; }
 .adminBadge { display: inline-flex; align-items: center; gap: 4px; font-size: 8px; line-height: 12px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; color: #8390a1; border: 1px solid #303844; border-radius: 20px; padding: 2px 5px; }
 .free { font-size: 9px; color: #8d9aab; }
@@ -18,8 +18,8 @@
 .menuToggle:hover { color: white; background: rgba(255,255,255,.05); }
 .mobileMenu { display: none; }
 .header :is(a, button):focus-visible { outline: 2px solid #ff945e; outline-offset: 3px; }
-@media (min-width: 1280px) and (max-width: 1399px) { .desktopNav .adminBadge { display: none; } }
-@media (max-width: 1279px) {
+@media (min-width: 1100px) and (max-width: 1399px) { .desktopNav .adminBadge { display: none; } }
+@media (max-width: 1099px) {
   .desktopNav { display: none; }.menuToggle { display: inline-flex; }.mobileMenu { display: block; }.bar { gap: 14px; }
   .backdrop { position: fixed; inset: 64px 0 0; width: 100%; border: 0; background: rgba(0,0,0,.3); cursor: default; }
   .menuPanel { position: absolute; z-index: 1; top: 72px; right: 14px; min-width: 294px; max-width: calc(100vw - 28px); display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 9px; border: 1px solid #2b333f; border-radius: 13px; background: #10151df7; backdrop-filter: blur(20px); box-shadow: 0 18px 45px #0006; }
