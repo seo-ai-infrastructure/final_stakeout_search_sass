@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { goPay } from '@/lib/ga';
 
 type Item = { key: string; name: string; credits: number; cents: number };
 const usd = (cents: number) => '$' + (cents % 100 ? (cents / 100).toFixed(2) : String(cents / 100));
@@ -54,7 +55,7 @@ export default function ScanOffer({ query, businessName, why, onClose }: { query
       const r = await fetch('/api/billing/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ item: pick, returnTo: '/new-scan' }) });
       const d = await r.json();
       if (!r.ok || !d.url) throw new Error(d.error || 'Checkout could not start.');
-      window.location.assign(d.url);
+      goPay(d.url, 'one_time');
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);

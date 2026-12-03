@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { gaEvent, gaPurchase, once } from '@/lib/ga';
+import { gaEvent, gaPurchase, goPay, once } from '@/lib/ga';
 import dynamic from 'next/dynamic';
 import { DeviceIntegrityBadge } from '../integrity/DeviceIntegrityBadge';
 import './pocket.css';
@@ -52,7 +52,7 @@ export default function PocketResult({ token, paid }: { token: string; paid: str
   // Analytics, once per test: the $1 payment when it is confirmed, and the finished test.
   useEffect(() => {
     if (!s || s.stage === 'unpaid') return;
-    if (s.stage !== 'refunded') once('pocket_paid_' + s.ref, () => gaPurchase({ id: 'pocket_' + s.ref, cents: 100, item: 'pocket' }));
+    if (s.stage !== 'refunded') once('pocket_paid_' + s.ref, () => gaPurchase({ id: 'pocket_' + s.ref, cents: 100, item: 'pocket', category: 'tripwire' }));
     if (s.stage === 'done') once('pocket_done_' + s.ref, () => gaEvent('pocket_test_completed', { value: 1, currency: 'USD' }));
   }, [s]);
 
@@ -97,7 +97,7 @@ export default function PocketResult({ token, paid }: { token: string; paid: str
       const r = await fetch('/api/pocket/' + token, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan: plan.key }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || 'The plan could not be started. Try again.');
-      window.location.assign(d.url || '/profiles?tab=plan');
+      goPay(d.url || '/profiles?tab=plan', 'saas_plan');
     } catch (e) {
       setPlanError(e instanceof Error ? e.message : 'The plan could not be started. Try again.');
       setStarting('');

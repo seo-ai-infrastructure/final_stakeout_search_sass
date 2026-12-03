@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { gaConnected } from '@/lib/ga';
 import SearchInsights from '@/components/SearchInsights';
 import GbpReviews from '@/components/GbpReviews';
 import GbpWatch from '@/components/GbpWatch';
@@ -160,8 +161,8 @@ export default function GbpEditor({ addon = false }: { addon?: boolean } = {}) {
     const go = (t: Tab) => { tabChosen.current = true; setTab(t); };
     if (['website', 'listing', 'calendar', 'changes', 'reviews', 'plan', 'agents'].includes(q.get('tab') ?? '')) go(q.get('tab') as Tab);
     const g = q.get('gbp'), paid = q.get('plan');
-    if (r) { setNotice(GOOGLE_RESULT[r] ?? ''); go('website'); }
-    if (g) { setNotice(CONNECT_RESULT[g] ?? ''); go('listing'); if (g === 'connected') setPicking(true); }
+    if (r) { setNotice(GOOGLE_RESULT[r] ?? ''); go('website'); if (r === 'connected') gaConnected('gsc_ga4'); }
+    if (g) { setNotice(CONNECT_RESULT[g] ?? ''); go('listing'); if (g === 'connected') { setPicking(true); gaConnected('gbp'); } }
     if (paid === 'cancelled') setNotice('Checkout was cancelled. Nothing was charged.');
     else if (paid) {
       // Back from Stripe: the listings switch on now (Stripe's own message does the same if this tab is closed first).

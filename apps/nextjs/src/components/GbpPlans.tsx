@@ -1,5 +1,6 @@
 'use client';
 import { ConnectNote } from '@/components/ConnectNote';
+import { goPay } from '@/lib/ga';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import TeamSeats from './TeamSeats';
 import WhiteLabelSettings from './WhiteLabelSettings';
@@ -43,7 +44,7 @@ export async function connectGoogle() {
 /** Puts one listing on a Command seat: to Stripe's checkout the first time, straight onto the subscription after that. */
 export async function upgradeListing(profile: string, location: string, plan: Plan = 'COMMAND'): Promise<boolean> {
   const r = await call<{ url?: string; done?: boolean }>('/api/billing/gbp', 'POST', { add: [{ profile, location, plan }] });
-  if (r.url) { window.location.assign(r.url); return false; }
+  if (r.url) { goPay(r.url, 'gbp_addon'); return false; }
   return true;
 }
 
@@ -132,7 +133,7 @@ export function GbpPicker({ profiles, onClose, onDone }: { profiles: Profile[]; 
     try {
       const add = all.filter((l) => picked.has(l.id)).map((l) => ({ profile: l.profile, location: l.id, plan }));
       const r = await call<{ url?: string; pay?: string | null }>('/api/billing/gbp', 'POST', { add });
-      if (r.url) { window.location.assign(r.url); return; }
+      if (r.url) { goPay(r.url, 'saas_plan'); return; }
       if (r.pay !== undefined) { setPay(r.pay); return; }
       onDone(`${add.length} listing${add.length === 1 ? ' is' : 's are'} now on ${LINES[plan].name}.`);
     } catch (e) {
@@ -231,7 +232,7 @@ export default function GbpPlans({ profiles, accounts, onChanged }: { profiles: 
   const add = () => run('add', async () => {
     const add = all.filter((l) => picked.has(l.id)).map((l) => ({ profile: l.profile, location: l.id, plan }));
     const r = await call<Billing & { url?: string; pay?: string | null }>('/api/billing/gbp', 'POST', { add });
-    if (r.url) { window.location.assign(r.url); return; }
+    if (r.url) { goPay(r.url, 'saas_plan'); return; }
     if (r.pay !== undefined) { setBilling(r); setPicked(new Set()); setPayLink(r.pay ?? ''); onChanged(); return; }
     setBilling(r); setPicked(new Set()); setNote(`${add.length} listing${add.length === 1 ? ' is' : 's are'} now on ${LINES[plan].name}.`); onChanged();
   });
@@ -239,7 +240,7 @@ export default function GbpPlans({ profiles, accounts, onChanged }: { profiles: 
     const n = Math.max(0, Math.min(500, Math.round(scoutWant)));
     if (n < counts.SCOUT && !window.confirm(`Go down to ${n} Scout seat${n === 1 ? '' : 's'}? The change is immediate and nothing is refunded; the phone sessions already added this month stay.`)) return;
     const r = await call<Billing & { url?: string; pay?: string | null }>('/api/billing/gbp', 'POST', { scout: n });
-    if (r.url) { window.location.assign(r.url); return; }
+    if (r.url) { goPay(r.url, 'saas_plan'); return; }
     if (r.pay !== undefined) { setBilling(r); setPayLink(r.pay ?? ''); return; }
     setBilling(r); setScout(r.counts.SCOUT); setNote(`You have ${r.counts.SCOUT} Scout seat${r.counts.SCOUT === 1 ? '' : 's'}.`);
   });
@@ -260,7 +261,7 @@ export default function GbpPlans({ profiles, accounts, onChanged }: { profiles: 
       : `Switch to ${ACCOUNT_PLANS[want].name} (${priced(want)})? It takes effect now; ${year ? 'the unused part of this year comes off your next renewal' : 'nothing is refunded'}.`)) return;
     if (now && !want && !window.confirm(`End your ${ACCOUNT_PLANS[now].name} plan? It keeps working until the ${year ? 'year' : 'month'} you paid for ends; nothing is refunded.`)) return;
     const r = await call<Billing & { url?: string; pay?: string | null }>('/api/billing/gbp', 'POST', { plan: want, ...(now || !want || billing?.sub?.running ? {} : { interval: yearly ? 'year' : 'month' }) });
-    if (r.url) { window.location.assign(r.url); return; }
+    if (r.url) { goPay(r.url, 'saas_plan'); return; }
     if (r.pay !== undefined) { setBilling(r); setPayLink(r.pay ?? ''); return; }
     setBilling(r); setNote(want ? `You are on ${ACCOUNT_PLANS[want].name}.` : 'Your plan ends with the month already paid for.'); onChanged();
   });

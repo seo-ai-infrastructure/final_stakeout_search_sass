@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { gaBrief, goPay } from '@/lib/ga';
 
 type Row = { opens?: number; lastOpened?: string | null; played?: boolean; key: string; name: string; points: number; averagePosition: number | null; inTop3: number; rating: number | null; reviews: number | null; lsaPoints: number; adPoints: number; list: 'contender' | 'spender'; chain: boolean; chainTagged: boolean; status: string | null; prospectId: string | null };
 type Lists = { scan: { id: string; keyword: string; business: string; place: string; points: number; pointsDone: number; at: string }; client: boolean; clientByDefault: boolean; seen: number; contenders: Row[]; spenders: Row[]; balance: number | null };
@@ -64,13 +65,13 @@ export default function Prospects({ live = false }: { live?: boolean }) {
   const act = async (what: string, fn: () => Promise<void>) => { setBusy(what); setError(''); try { await fn(); } catch (e) { fail(e); } finally { setBusy(''); } };
   const unlock = (r: Row) => act('u:' + r.key, async () => {
     if (!r.prospectId && lists?.balance !== null && !window.confirm(`Unlock ${r.name}? This uses 1 Prospect Brief.`)) return;
-    const got = r.prospectId ? await call<Prospect>('/api/prospects/' + r.prospectId) : (await call<{ prospect: Prospect }>('/api/prospects', 'POST', { scanId, key: r.key })).prospect;
+    const got = r.prospectId ? await call<Prospect>('/api/prospects/' + r.prospectId) : (await call<{ prospect: Prospect }>('/api/prospects', 'POST', { scanId, key: r.key }).then((x) => { gaBrief(); return x; })).prospect;
     setOpen(got); await read(scanId);
   });
   const patch = (body: Record<string, unknown>, what = 'save') => act(what, async () => { if (!open) return; setOpen(await call<Prospect>('/api/prospects/' + open.id, 'PATCH', body)); setStamp((n) => n + 1); await read(scanId); });
   const tag = (body: Record<string, unknown>) => act('tag', async () => { await call('/api/prospects', 'POST', body); await read(scanId); });
 
-  const buy = (key: string) => act('buy:' + key, async () => { const r = await call<{ url: string }>('/api/billing/checkout', 'POST', { item: key, returnTo: '/prospects' }); window.location.href = r.url; });
+  const buy = (key: string) => act('buy:' + key, async () => { const r = await call<{ url: string }>('/api/billing/checkout', 'POST', { item: key, returnTo: '/prospects' }); goPay(r.url, 'bulk_briefs'); });
 
   return (
     <div className="mx-auto max-w-6xl space-y-5 p-6 text-sm text-slate-200">

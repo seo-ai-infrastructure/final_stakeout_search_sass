@@ -1,6 +1,7 @@
 // apps/nextjs/src/components/NewScanWizard.tsx
 'use client';
 import { OFFERED_GRID_SIZES, shapeSkips, type GridShape } from '@stakeout/core/gridSizes';
+import { gaScanRun } from '@/lib/ga';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import * as maplibregl from 'maplibre-gl';
@@ -841,6 +842,7 @@ export function NewScanWizard() {
       }
       started.push(data.scanId);
       }
+      gaScanRun(gridSize, trackAiOverviews, started.length);
       const cost = creditSummary.totalCost * runKeywords.length * speedX;
       setCreditBalance((b) => b - cost);
       // The saved business keeps the website and Google ID it was just scanned with, so they are

@@ -1,5 +1,6 @@
 'use client';
 import { Fragment, useEffect, useState } from 'react';
+import { goPay } from '@/lib/ga';
 import { ACCOUNT_PLANS, ACCOUNT_PLAN_ORDER, type AccountPlan } from '@stakeout/core/gbpPlans';
 
 /** The price list in groups, each under its own heading. */
@@ -80,7 +81,7 @@ export function CreditTopUpModal(p: Props) {
       });
       const d = await res.json();
       if (!res.ok || !d.url) throw new Error(d.error || 'Checkout could not start.');
-      window.location.assign(d.url);
+      goPay(d.url, 'one_time');
     } catch (e) {
       // The server's own reason (a setting, an unavailable item), not a generic failure.
       setError((e as Error).message || 'Checkout could not start.');
@@ -96,7 +97,7 @@ export function CreditTopUpModal(p: Props) {
       const res = await fetch('/api/billing/gbp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan: boost.upgrade.to }) });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || 'The upgrade did not go through.');
-      if (d.url) { window.location.assign(d.url); return; }
+      if (d.url) { goPay(d.url, 'saas_plan'); return; }
       // The bank wants the charge confirmed: its page, where the upgrade finishes.
       if (d.pay) { window.location.assign(d.pay); return; }
       window.location.reload();

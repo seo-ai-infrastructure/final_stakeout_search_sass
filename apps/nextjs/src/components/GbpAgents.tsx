@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
+import { gaAgentConnected, goPay } from '@/lib/ga';
 import { PLAYBOOKS, TOOLS, WRITES, playbookText } from '@stakeout/core/agentTools';
 import { AGENT_ADDON, ANNUAL_MONTHS_PAID, dollars } from '@stakeout/core/gbpPlans';
 import AgentActivity from '@/components/AgentActivity';
@@ -37,7 +38,7 @@ export default function GbpAgents({ admin, addon = false }: { admin: boolean; ad
     setBusy(true); setError('');
     try {
       const r = await call<Addon & { url?: string; pay?: string | null }>('/api/billing/gbp', 'POST', { addon: true });
-      if (r.url) { window.location.assign(r.url); return; }
+      if (r.url) { goPay(r.url, 'gbp_addon'); return; }
       if (r.pay !== undefined) { setPayLink(r.pay ?? ''); return; }
       setBill(r);
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not add it.'); } finally { setBusy(false); }
@@ -80,7 +81,7 @@ export default function GbpAgents({ admin, addon = false }: { admin: boolean; ad
 
   const make = async () => {
     setBusy(true); setError('');
-    try { const r = await call<{ key: string; name: string }>('/api/keys', 'POST', { name }); setFresh(r); setName(''); await read(); } catch (e) { setError(e instanceof Error ? e.message : 'Could not make a key.'); } finally { setBusy(false); }
+    try { const r = await call<{ key: string; name: string }>('/api/keys', 'POST', { name }); setFresh(r); setName(''); gaAgentConnected(); await read(); } catch (e) { setError(e instanceof Error ? e.message : 'Could not make a key.'); } finally { setBusy(false); }
   };
   const revoke = async (k: Key) => {
     if (!window.confirm(`Revoke “${k.name}”? Any agent using it stops working at once.`)) return;

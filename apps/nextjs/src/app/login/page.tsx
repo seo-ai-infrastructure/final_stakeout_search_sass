@@ -1,7 +1,7 @@
 // apps/nextjs/src/app/login/page.tsx
 'use client';
 import Link from 'next/link';
-import { gaEvent } from '@/lib/ga';
+import { gaSignUp } from '@/lib/ga';
 import React, { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -80,7 +80,7 @@ function LoginFormContent() {
       if (!res.ok) {
         throw new Error(data.error ?? 'Authentication failed');
       }
-      if (mode === 'register') gaEvent('sign_up', { method: 'email' });
+      if (mode === 'register') gaSignUp();
       router.push(nextPath);
       router.refresh();
     } catch (err: any) {

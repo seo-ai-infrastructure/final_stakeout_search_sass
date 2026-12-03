@@ -14,10 +14,51 @@ export function gaEvent(name: string, params: Record<string, unknown> = {}) {
   } as (...a: unknown[]) => void)('event', name, params);
 }
 
+/**
+ * THE EVENT LIST. These names and parameters are registered in Google Analytics (key events and
+ * custom dimensions), so a rename here must be made there too:
+ *   key events:  purchase, sign_up, generate_lead, pocket_test_completed, upgrade_clicked
+ *   other events: begin_checkout, view_pricing, map_scan_run, gsc_gbp_connected, mcp_agent_connected, prospecting_brief_generated
+ *   custom dimensions: checkout_category, lead_type, integration_type, grid_size, include_aio (event); user_plan_tier (user)
+ */
+export type CheckoutCategory = 'tripwire' | 'saas_plan' | 'gbp_addon' | 'bulk_briefs' | 'one_time' | 'whitelabel' | 'webinar_replay';
+export type PlanTier = 'free_account' | 'scout_97' | 'agency_197' | 'scale_297' | 'max_497';
+const TIER: Record<string, PlanTier> = { P_SCOUT: 'scout_97', P_AGENCY: 'agency_197', P_SCALE: 'scale_297', P_MAX: 'max_497' };
+export const planTierOf = (plan: string | null | undefined): PlanTier => TIER[plan ?? ''] ?? 'free_account';
+
+/** The signed-in account's plan, as a user property (never its ID or email). */
+export function gaUser(plan: string | null | undefined) {
+  if (typeof window === 'undefined') return;
+  const w = window as unknown as { dataLayer?: unknown[] };
+  w.dataLayer = w.dataLayer || [];
+  (function gtag() {
+    // eslint-disable-next-line prefer-rest-params
+    w.dataLayer!.push(arguments);
+  } as (...a: unknown[]) => void)('set', 'user_properties', { user_plan_tier: planTierOf(plan) });
+}
+
+export const gaSignUp = () => gaEvent('sign_up', { method: 'email', user_plan_tier: 'free_account' });
+export const gaLead = (leadType: 'webinar_green_grids') => gaEvent('generate_lead', { lead_type: leadType });
+export const gaViewPricing = () => gaEvent('view_pricing');
+export const gaUpgradeClicked = () => gaEvent('upgrade_clicked', { checkout_category: 'saas_plan' });
+export const gaScanRun = (gridSize: number, aio: boolean, scans = 1) => gaEvent('map_scan_run', { grid_size: `${gridSize}x${gridSize}`, include_aio: aio ? 'true' : 'false', value: scans });
+export const gaConnected = (integration: 'gbp' | 'gsc_ga4') => gaEvent('gsc_gbp_connected', { integration_type: integration });
+export const gaAgentConnected = () => gaEvent('mcp_agent_connected', { integration_type: 'mcp_key' });
+export const gaBrief = () => gaEvent('prospecting_brief_generated', { value: 1 });
+
+/** Off to pay: counts the start of a Stripe checkout (and only that), then goes there. */
+export function goPay(url: string, category: CheckoutCategory) {
+  try { if (new URL(url, window.location.href).hostname === 'checkout.stripe.com') gaEvent('begin_checkout', { currency: 'USD', checkout_category: category }); } catch { /* go anyway */ }
+  window.location.assign(url);
+}
+
+const categoryOf = (item: string | undefined): CheckoutCategory => (item === 'pocket' ? 'tripwire' : item && (item in TIER || /^(scout|agency|scale|agency max)$/i.test(item)) ? 'saas_plan' : item === 'ai-agents' || item === 'listings' ? 'gbp_addon' : item && /^(prospect|brief)/.test(item) ? 'bulk_briefs' : 'one_time');
+
 /** A payment, with the amount Stripe took and the checkout as the transaction, so it is counted once. */
-export function gaPurchase(p: { id: string; cents: number; item?: string }) {
+export function gaPurchase(p: { id: string; cents: number; item?: string; category?: CheckoutCategory }) {
   if (!(p.cents > 0) || !p.id) return;
-  gaEvent('purchase', { transaction_id: p.id, value: p.cents / 100, currency: 'USD', items: [{ item_id: p.item || 'stakeout', item_name: p.item || 'Stakeout Search', price: p.cents / 100, quantity: 1 }] });
+  const value = Number((p.cents / 100).toFixed(2)), category = p.category ?? categoryOf(p.item);
+  gaEvent('purchase', { transaction_id: p.id, value, currency: 'USD', checkout_category: category, items: [{ item_id: p.item || 'stakeout', item_name: p.item || 'Stakeout Search', item_brand: 'Stakeout Search', item_category: category, price: value, quantity: 1 }] });
 }
 
 /** Runs `send` once per browser for `key` (a page reloaded must not count a sale twice). */

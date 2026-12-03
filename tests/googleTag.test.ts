@@ -20,7 +20,7 @@ test('a confirmed payment is one Google Ads purchase conversion, with its amount
   assert.equal(scripts[0].src, 'https://www.googletagmanager.com/gtag/js?id=AW-123456789');
   trackPurchase({ id: 'cs_test_2', cents: 0 });
   trackPurchase({ id: '', cents: 900 });
-  assert.deepEqual(calls[3], ['event', 'purchase', { transaction_id: 'cs_test_1', value: 19, currency: 'USD', items: [{ item_id: 'stakeout', item_name: 'Stakeout Search', price: 19, quantity: 1 }] }], 'analytics gets the same payment, with the amount Stripe took');
+  assert.deepEqual(calls[3], ['event', 'purchase', { transaction_id: 'cs_test_1', value: 19, currency: 'USD', checkout_category: 'one_time', items: [{ item_id: 'stakeout', item_name: 'Stakeout Search', item_brand: 'Stakeout Search', item_category: 'one_time', price: 19, quantity: 1 }] }], 'analytics gets the same payment, with the amount Stripe took');
   assert.equal(g.dataLayer?.length, 4, 'a free checkout, or one with no ID, sends nothing');
   trackPurchase({ id: 'cs_test_3', cents: 3900 });
   assert.equal(scripts.length, 1, 'the tag loads once');

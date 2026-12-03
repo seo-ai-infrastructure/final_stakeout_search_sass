@@ -1,5 +1,6 @@
 // apps/nextjs/src/app/api/user/me/route.ts
 import { NextResponse } from 'next/server';
+import { accountPlanNow } from '@/lib/gbpBilling';
 import { getAuthenticatedUser, teamSession } from '@/lib/auth';
 import { db } from '@stakeout/db';
 import { settleIfDue } from '@/lib/creditSub';
@@ -35,6 +36,8 @@ export async function GET() {
       role: user.role,
       creditBalance: user.creditBalance,
       emailVerified: Boolean(user.emailVerifiedAt),
+      // The account's plan (its key), for analytics' plan-tier breakdown.
+      plan: await accountPlanNow(user.id).catch(() => null),
       recentLedger,
       mobileData,
       // A plan nearly used up this month: the app offers the Boost once per billing month (month: when that month began).

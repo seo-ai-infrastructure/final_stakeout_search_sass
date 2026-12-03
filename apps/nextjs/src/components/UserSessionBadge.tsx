@@ -1,6 +1,7 @@
 // apps/nextjs/src/components/UserSessionBadge.tsx
 'use client';
 import React, { useEffect, useState } from 'react';
+import { gaUser } from '@/lib/ga';
 import { useRouter } from 'next/navigation';
 import { Coins, LogOut, User, X } from 'lucide-react';
 import { CreditTopUpModal } from '@/components/CreditTopUpModal';
@@ -54,7 +55,7 @@ export function UserSessionBadge({ initialUser }: { initialUser?: SessionUser } 
       fetch('/api/user/me', { cache: 'no-store' })
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
-          if (data?.email) setUser(data);
+          if (data?.email) { setUser(data); gaUser(data.plan); }
           if (data?.boost?.due && !offerSeen(data.boost.month)) setOffer({ left: data.boost.left, monthly: data.boost.monthly, month: data.boost.month });
         })
         .catch(() => {});

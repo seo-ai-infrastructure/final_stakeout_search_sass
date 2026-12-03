@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { goPay } from '@/lib/ga';
 import dynamic from 'next/dynamic';
 import { LocateFixed } from 'lucide-react';
 import './pocket.css';
@@ -72,7 +73,7 @@ export default function PocketTestForm({ cancelled }: { cancelled?: boolean }) {
       const r = await fetch('/api/pocket', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keyword, business, email, lat: spot.lat, lng: spot.lng, placeLabel: spot.label }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || !d.url) throw new Error(d.error || 'The test could not be started. Try again.');
-      window.location.assign(d.url);
+      goPay(d.url, 'tripwire');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The test could not be started. Try again.');
       setBusy(false);

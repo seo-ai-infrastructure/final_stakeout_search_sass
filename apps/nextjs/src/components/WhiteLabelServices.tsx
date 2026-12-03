@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { goPay } from '@/lib/ga';
 
 /**
  * White-Label Services: an agency picks a client, sees what its listing and latest scan say, and
@@ -539,7 +540,7 @@ function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; c
               ? { business: f.business, times: f.times, notes: f.notes }
               : { business: f.business, zips: f.zips, keywords: f.keywords, destination: f.destination, url: f.url };
       const d = await json<{ url: string }>(await fetch('/api/services', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client: ctx?.client.id, items: items.map((i) => ({ service: i.service.type, option: i.option?.key, intake: intakeFor(i.service.type) })) }) }));
-      window.location.assign(d.url);
+      goPay(d.url, 'whitelabel');
     } catch (err) {
       setProblem((err as Error).message);
       setBusy(false);
