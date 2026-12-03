@@ -261,12 +261,12 @@ export async function vote(slug: string, id: unknown, req: Request) {
 
 export async function hostView(slug: string) {
   const w = webinarOf(slug), state = await stateOf(slug);
-  const people = await db.$queryRaw<{ email: string; name: string | null; url: string | null; question: string | null; created_at: Date; confirm_sent_at: Date | null; reminder_sent_at: Date | null; live_sent_at: Date | null; replay_sent_at: Date | null; inspector_sent_at: Date | null; seen_live_at: Date | null; seen_replay_at: Date | null }[]>`
-    SELECT email, name, url, question, created_at, confirm_sent_at, reminder_sent_at, live_sent_at, replay_sent_at, inspector_sent_at, seen_live_at, seen_replay_at FROM webinar_signups WHERE slug = ${slug} ORDER BY created_at DESC LIMIT 2000`.catch(() => []);
+  const people = await db.$queryRaw<{ email: string; name: string | null; url: string | null; question: string | null; created_at: Date; confirm_sent_at: Date | null; reminder_sent_at: Date | null; live_sent_at: Date | null; replay_sent_at: Date | null; inspector_sent_at: Date | null; course_sent_at: Date | null; seen_live_at: Date | null; seen_replay_at: Date | null }[]>`
+    SELECT email, name, url, question, created_at, confirm_sent_at, reminder_sent_at, live_sent_at, replay_sent_at, inspector_sent_at, course_sent_at, seen_live_at, seen_replay_at FROM webinar_signups WHERE slug = ${slug} ORDER BY created_at DESC LIMIT 2000`.catch(() => []);
   const n = (f: (p: (typeof people)[number]) => unknown) => people.filter(f).length;
   return {
     slug, title: w.title, when: w.when, stage: state.stage, youtubeId: state.youtubeId, page: pageUrl(slug), mailer: mailerConfigured(),
-    totals: { signups: people.length, confirmed: n((p) => p.confirm_sent_at), reminded: n((p) => p.reminder_sent_at), toldLive: n((p) => p.live_sent_at), sentReplay: n((p) => p.replay_sent_at), sentInspector: n((p) => p.inspector_sent_at), watchedLive: n((p) => p.seen_live_at), watchedReplay: n((p) => p.seen_replay_at), urls: n((p) => p.url) },
+    totals: { signups: people.length, confirmed: n((p) => p.confirm_sent_at), reminded: n((p) => p.reminder_sent_at), toldLive: n((p) => p.live_sent_at), sentReplay: n((p) => p.replay_sent_at), sentInspector: n((p) => p.inspector_sent_at), sentCourse: n((p) => p.course_sent_at), watchedLive: n((p) => p.seen_live_at), watchedReplay: n((p) => p.seen_replay_at), urls: n((p) => p.url) },
     people: people.map((p) => ({ email: p.email, name: p.name, url: p.url, question: p.question, at: p.created_at, live: Boolean(p.seen_live_at), replay: Boolean(p.seen_replay_at) })),
     questions: await questionsOf(slug, '-', true),
   };
@@ -283,11 +283,14 @@ export async function moderate(slug: string, id: unknown, patch: { hidden?: unkn
 /** Where the AI Inspector email sends people. */
 const SITE_INSPECTOR = 'https://www.stakeoutsearch.com/ai-inspector';
 
+const SITE_COURSE = 'https://www.stakeoutsearch.com/dead-webinar';
+
 const MAILS = {
   reminder: { col: 'reminder_sent_at', subject: (w: { short: string }) => `Today at 2 PM ET: ${w.short}`, lines: (w: { when: string }) => ['We go live today at 2:00 PM ET. The page opens ten minutes early.', 'Have a question ready. The most wanted ones get answered first.'], label: 'Join at 2 PM' },
   live: { col: 'live_sent_at', subject: () => 'We’re live now', lines: () => ['The stream has started. Join on the page and ask your question beside the video.'], label: 'Watch live' },
   inspector: { col: 'inspector_sent_at', subject: () => 'Your AI Inspector download', lines: () => ['Here is the Chrome extension from the webinar: the Stakeout AI Inspector.', 'Run a Google search, capture the AI answer, and it lists the URLs inside that answer that never show up in the citation list.', 'It takes about two minutes to install. The page has the four steps.', 'It works in Chrome on a desktop or laptop. Your captures stay on your computer.'], label: 'Download the extension', url: SITE_INSPECTOR },
   meet: { col: 'meet_sent_at', subject: () => 'New link: we moved to Google Meet', lines: () => ['The YouTube stream was cancelled, so the session is on Google Meet instead. We are live now.', 'Use the link below to join. The slides and the free Chrome extension are on the webinar page: https://www.stakeoutsearch.com/webinars/green-grids-dead-phones'], label: 'Join on Google Meet', url: '' },
+  course: { col: 'course_sent_at', subject: () => 'Sorry about the webinar. Here’s a free course to make up for it.', lines: () => ['Today’s webinar was a mess. The stream died, we moved rooms halfway through, and I never got to show you what I planned to.', 'So I am recording it properly instead: ten videos on getting a local business into Google’s AI Overview and Map Pack, from crawling and page structure to phone calls, reviews and measuring it on real phones.', 'It’s called Green Grids, Dead Webinar. It’s $97 for everyone else and free for you.', 'Sign in with this email address and it opens. Videos appear on the page as they are recorded. The slides and the free Chrome extension from the session are there too.', 'Brock Misner, Stakeout Search'], label: 'Watch the course', url: SITE_COURSE },
   replay: { col: 'replay_sent_at', subject: (w: { short: string }) => `The replay: ${w.short}`, lines: () => ['Here is the full session, plus every question we answered.', 'It is free for you because you registered. Sign in to Stakeout Search with this email address to watch it (a free account is enough; make one with this address if you have none).'], label: 'Watch the replay' },
 } as const;
 export type MailKind = keyof typeof MAILS;
@@ -295,7 +298,7 @@ export type MailKind = keyof typeof MAILS;
 /** Sends one kind of email to the next people who have not had it (60 at most a call); says how many are left. */
 export async function sendBatch(slug: string, kind: unknown) {
   const w = webinarOf(slug);
-  if (kind !== 'reminder' && kind !== 'live' && kind !== 'replay' && kind !== 'inspector' && kind !== 'meet') throw new InputError('Choose reminder, live, replay, inspector or meet.');
+  if (kind !== 'reminder' && kind !== 'live' && kind !== 'replay' && kind !== 'inspector' && kind !== 'meet' && kind !== 'course') throw new InputError('Choose reminder, live, replay, inspector, meet or course.');
   const meetUrl = kind === 'meet' ? (await stateOf(slug)).meetUrl : null;
   if (kind === 'meet' && !meetUrl) throw new InputError('Save the Google Meet link first.');
   if (!mailerConfigured()) throw new InputError('Email is not set up on the site.', 503);
@@ -304,6 +307,8 @@ export async function sendBatch(slug: string, kind: unknown) {
     ? await db.$queryRaw<{ id: bigint; email: string; name: string | null }[]>`SELECT id, email, name FROM webinar_signups WHERE slug = ${slug} AND reminder_sent_at IS NULL ORDER BY id LIMIT 60`
     : kind === 'live'
       ? await db.$queryRaw<{ id: bigint; email: string; name: string | null }[]>`SELECT id, email, name FROM webinar_signups WHERE slug = ${slug} AND live_sent_at IS NULL ORDER BY id LIMIT 60`
+      : kind === 'course'
+        ? await db.$queryRaw<{ id: bigint; email: string; name: string | null }[]>`SELECT id, email, name FROM webinar_signups WHERE slug = ${slug} AND course_sent_at IS NULL AND created_at <= ${new Date('2026-12-03T20:00:00Z')} ORDER BY id LIMIT 60`
       : kind === 'meet'
         ? await db.$queryRaw<{ id: bigint; email: string; name: string | null }[]>`SELECT id, email, name FROM webinar_signups WHERE slug = ${slug} AND meet_sent_at IS NULL ORDER BY id LIMIT 60`
       : kind === 'inspector'
@@ -315,6 +320,7 @@ export async function sendBatch(slug: string, kind: unknown) {
       await sendNoticeEmail(p.email, m.subject(w), [`Hi${p.name ? ' ' + p.name : ''},`, ...m.lines(w), 'You are getting this because you registered for this webinar at stakeoutsearch.com.'], { label: m.label, url: meetUrl ?? ('url' in m && m.url ? m.url : pageUrl(slug)) }, FROM);
       if (kind === 'reminder') await db.$executeRaw`UPDATE webinar_signups SET reminder_sent_at = now() WHERE id = ${p.id}`;
       else if (kind === 'live') await db.$executeRaw`UPDATE webinar_signups SET live_sent_at = now() WHERE id = ${p.id}`;
+      else if (kind === 'course') await db.$executeRaw`UPDATE webinar_signups SET course_sent_at = now() WHERE id = ${p.id}`;
       else if (kind === 'meet') await db.$executeRaw`UPDATE webinar_signups SET meet_sent_at = now() WHERE id = ${p.id}`;
       else if (kind === 'inspector') await db.$executeRaw`UPDATE webinar_signups SET inspector_sent_at = now() WHERE id = ${p.id}`;
       else await db.$executeRaw`UPDATE webinar_signups SET replay_sent_at = now() WHERE id = ${p.id}`;
@@ -329,6 +335,8 @@ export async function sendBatch(slug: string, kind: unknown) {
     ? await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM webinar_signups WHERE slug = ${slug} AND reminder_sent_at IS NULL`
     : kind === 'live'
       ? await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM webinar_signups WHERE slug = ${slug} AND live_sent_at IS NULL`
+      : kind === 'course'
+        ? await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM webinar_signups WHERE slug = ${slug} AND course_sent_at IS NULL AND created_at <= ${new Date('2026-12-03T20:00:00Z')}`
       : kind === 'meet'
         ? await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM webinar_signups WHERE slug = ${slug} AND meet_sent_at IS NULL`
       : kind === 'inspector'

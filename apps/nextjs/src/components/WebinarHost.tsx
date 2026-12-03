@@ -9,7 +9,7 @@ const card = 'rounded-xl border border-slate-800 bg-slate-900 p-5';
 const field = 'w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-slate-400';
 const btn = 'rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm font-semibold text-slate-100 hover:border-slate-500 disabled:opacity-50';
 const STAGES: [View['stage'], string, string][] = [['before', 'Before', 'Sign-up form and countdown'], ['live', 'Live now', 'Stream and question box'], ['replay', 'Replay', 'Recording and answered questions']];
-const MAILS: [string, string, string][] = [['reminder', 'Morning reminder', 'reminded'], ['live', 'We’re live now', 'toldLive'], ['replay', 'Replay is up', 'sentReplay'], ['inspector', 'AI Inspector download', 'sentInspector']];
+const MAILS: [string, string, string][] = [['reminder', 'Morning reminder', 'reminded'], ['live', 'We’re live now', 'toldLive'], ['replay', 'Replay is up', 'sentReplay'], ['inspector', 'AI Inspector download', 'sentInspector'], ['course', 'Makeup course (free)', 'sentCourse']];
 
 /** The host's screen for one webinar: where the page stands, the emails, the questions as they come in, and who signed up. */
 export default function WebinarHost({ slug }: { slug: string }) {
@@ -81,7 +81,7 @@ export default function WebinarHost({ slug }: { slug: string }) {
 
       <div className={card}>
         <h2 className="mb-1 text-lg font-semibold text-slate-50">Emails</h2>
-        <p className="mb-3 text-sm text-slate-400">{v.mailer ? `The confirmation goes out by itself at sign-up (${t.confirmed} of ${t.signups} sent). These four go when you press them, once per person.` : 'Email is not set up on the site, so nothing can be sent.'}</p>
+        <p className="mb-3 text-sm text-slate-400">{v.mailer ? `The confirmation goes out by itself at sign-up (${t.confirmed} of ${t.signups} sent). These go when you press them, once per person.` : 'Email is not set up on the site, so nothing can be sent.'}</p>
         <div className="flex flex-wrap gap-2">
           {MAILS.map(([kind, label, key]) => (
             <button key={kind} type="button" className={btn} disabled={busy !== '' || !v.mailer || t.signups === 0} onClick={() => send(kind, label)}>

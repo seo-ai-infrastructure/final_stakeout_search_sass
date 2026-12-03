@@ -4,6 +4,7 @@ import { errorResponse } from '@/lib/api';
 import { fulfill } from '@/lib/billing';
 import { fulfilPocket } from '@/lib/pocket';
 import { fulfilReplay } from '@/lib/webinar';
+import { fulfilCourse } from '@/lib/course';
 import { activate, grantPoints, subscriptionEvent } from '@/lib/gbpBilling';
 import { settle } from '@/lib/creditSub';
 import { confirmService, serviceSubEvent } from '@/lib/services';
@@ -63,8 +64,14 @@ export async function POST(req: Request) {
         await fulfilReplay(id).catch((err) => {
           if (!(err instanceof InputError && (err.status === 409 || err.status === 404))) throw err;
         });
+      // The makeup course: it opens for the account that bought it.
+      const course = e.data?.object?.metadata?.kind === 'course';
+      if (typeof id === 'string' && course)
+        await fulfilCourse(id).catch((err) => {
+          if (!(err instanceof InputError && (err.status === 409 || err.status === 404))) throw err;
+        });
       // A session still waiting on a slow payment method is reported again when it is paid.
-      if (typeof id === 'string' && !pocket && !replay && (await db.paymentOrder.findUnique({ where: { id } })))
+      if (typeof id === 'string' && !pocket && !replay && !course && (await db.paymentOrder.findUnique({ where: { id } })))
         await fulfill(id).catch((err) => {
           if (!(err instanceof InputError && err.status === 409)) throw err;
         });

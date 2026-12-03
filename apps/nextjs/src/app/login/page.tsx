@@ -28,7 +28,7 @@ function LoginFormContent() {
   const requested = searchParams.get('next') ?? '';
   // Only pages of this site: the dashboard, the page where an AI app is approved, and a webinar page
   // (both send people here to sign in first).
-  const nextPath = /^\/(scans|new-scan|admin|profiles|oauth\/authorize|webinars)(\/|\?|$)/.test(requested)
+  const nextPath = /^\/(scans|new-scan|admin|profiles|oauth\/authorize|webinars|dead-webinar)(\/|\?|$)/.test(requested)
     ? requested
     : '/scans';
   // New accounts are closed unless NEXT_PUBLIC_SIGNUPS_OPEN=true (the server enforces SIGNUPS_OPEN too).
