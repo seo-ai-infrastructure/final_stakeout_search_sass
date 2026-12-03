@@ -384,7 +384,7 @@ async function clientReport(user: ActingUser, a: Record<string, unknown>, invoke
       where: { ...own(user), ...finished, id: { not: after.id }, targetBusiness: after.targetBusiness, keyword: after.keyword, gridSize: after.gridSize, targetType: after.targetType, createdAt: { lt: new Date(after.createdAt.getTime() - 7 * 86400000) } },
       orderBy: { createdAt: 'desc' }, take: 60, select: fields,
     });
-    before = earlier.filter((e) => Math.abs(e.spacingKm - after.spacingKm) < 0.01).sort((x, y) => Math.abs(x.createdAt.getTime() - want) - Math.abs(y.createdAt.getTime() - want))[0] ?? null;
+    before = earlier.filter((e) => Math.abs(e.spacingKm - after.spacingKm) < 0.01 && miles({ lat: e.centerLat, lng: e.centerLng }, { lat: after.centerLat, lng: after.centerLng }) < 0.09).sort((x, y) => Math.abs(x.createdAt.getTime() - want) - Math.abs(y.createdAt.getTime() - want))[0] ?? null;
   }
   const brand = await brandForUser(user.id).catch(() => null);
   const agency = brand ? { name: brand.name, accentColour: brand.accent, hasLogo: brand.hasLogo, note: 'Put this agency’s name on the report, not Stakeout’s.' } : { note: 'No agency brand is set on this account (Plan and billing has it). Leave the report unbranded rather than putting Stakeout’s name on it.' };
@@ -447,8 +447,8 @@ async function findProspects(user: ActingUser, a: Record<string, unknown>) {
       if (r.reviews !== null && r.reviews < (Math.max(0, Math.round(Number(a.minReviews)) || 0))) continue;
       const k = r.name.toLowerCase();
       if (seen.has(k)) continue;
-      // Worth a pitch: seen at many points, far from the top three, and already paying for attention.
-      const score = r.points * 2 + (r.lsaPoints + r.adPoints) * 3 - r.inTop3 * 2 + (r.averagePosition ?? 10);
+      // Worth a pitch: far from the top three, rarely in it, and already paying for attention.
+      const score = (r.averagePosition ?? 11) + Math.min(r.lsaPoints + r.adPoints, 20) * 0.3 - (r.inTop3 / Math.max(r.points, 1)) * 8 + Math.min(r.points, 10) * 0.2;
       seen.set(k, { key: r.key, scanId: sc.id, score, name: r.name, why: list, averagePosition: r.averagePosition, seenAtPoints: r.points, pointsInTop3: r.inTop3, rating: r.rating, reviews: r.reviews, localServicesAdPoints: r.lsaPoints, googleAdPoints: r.adPoints, status: r.status, ...(r.prospectId ? { id: r.prospectId } : {}), fromScan: `"${sc.keyword}" around ${[sc.city, sc.stateCode].filter(Boolean).join(', ')}, ${sc.createdAt.toISOString().slice(0, 10)}` });
     }
   }
