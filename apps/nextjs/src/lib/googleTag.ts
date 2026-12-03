@@ -13,7 +13,7 @@ export const PURCHASE_LABEL = (process.env.NEXT_PUBLIC_GOOGLE_ADS_PURCHASE_LABEL
 export const adsReady = () => /^AW-\d{5,15}$/.test(GOOGLE_ADS_ID);
 
 /** The public pages an ad can land on. */
-const AD_LANDING = ['/', '/pricing', '/vs-scraper-credits', '/truth', '/demo', '/privacy', '/terms'];
+const AD_LANDING = ['/', '/pricing', '/vs-scraper-credits', '/truth', '/demo', '/privacy', '/terms', '/products', '/contact', '/refund-policy', '/shipping-delivery'];
 export const isAdLanding = (path: string) => AD_LANDING.some((p) => (p === '/' ? path === '/' : path === p || path.startsWith(p + '/')));
 
 type Gtag = (...args: unknown[]) => void;
