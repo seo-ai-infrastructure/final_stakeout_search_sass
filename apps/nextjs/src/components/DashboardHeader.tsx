@@ -20,8 +20,7 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
-  // Places only: New scan is the button on the right, and the Learning Center, plan and sign-out
-  // are in the account menu. Listings and AI agents are two tabs of the same page.
+  // Places only: New scan is the button on the right; plan and sign-out are in the account menu. Listings and AI agents are two tabs of the same page.
   const [profileTab, setProfileTab] = useState('');
   useEffect(() => { setProfileTab(new URLSearchParams(window.location.search).get('tab') ?? ''); }, [pathname]);
   const onProfiles = pathname === '/profiles' || pathname.startsWith('/profiles/');
@@ -32,11 +31,10 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
       { href: '/profiles', label: connected ? 'Locations' : 'Connect Google', connect: !connected, hard: true, on: onProfiles && profileTab !== 'agents' },
       { href: '/profiles?tab=agents', label: 'AI Agents', hard: true, on: onProfiles && profileTab === 'agents' },
     ] : []),
-    ...(isAdmin ? [
-      { href: '/admin/devices', label: 'Device fleet' },
-      { href: '/admin/scans', label: 'All scans' },
-      { href: '/services', label: 'White-Label Services', admin: true },
-    ] : []),
+    { href: '/learn', label: 'Learning Center' },
+    { href: '/webinars/green-grids-dead-phones', label: 'Webinar', hard: true, on: false },
+    // Admin only until it is opened to members. (The fleet and all-scans pages are in the account menu.)
+    ...(isAdmin ? [{ href: '/services', label: 'White-Label Services', admin: true }] : []),
   ];
 
   useEffect(() => setMenuOpen(false), [pathname]);
@@ -73,7 +71,7 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
         <span className={styles.wordmark} aria-hidden="true"><span>STAKEOUT</span><span className={styles.search}>{'SEARCH'.split('').map((letter) => <span key={letter}>{letter}</span>)}</span></span>
       </Link>
       <nav className={styles.desktopNav} aria-label="Workspace">{renderLinks()}</nav>
-      <div className={styles.account}><UserSessionBadge initialUser={user} /></div>
+      <div className={styles.account}><UserSessionBadge initialUser={user} admin={isAdmin} /></div>
       <button ref={toggleRef} type="button" className={styles.menuToggle} aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'} aria-expanded={menuOpen} aria-controls="workspace-navigation" onClick={() => setMenuOpen((value) => !value)}>
         {menuOpen ? <X size={19} aria-hidden="true" /> : <Menu size={19} aria-hidden="true" />}
       </button>

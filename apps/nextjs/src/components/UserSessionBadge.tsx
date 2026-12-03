@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { gaUser } from '@/lib/ga';
 import { useRouter } from 'next/navigation';
-import { BookOpen, ChevronDown, Coins, CreditCard, Link2, LogOut, Plus, X } from 'lucide-react';
+import { ChevronDown, Coins, CreditCard, Link2, List, LogOut, Plus, Smartphone, X } from 'lucide-react';
 import Link from 'next/link';
 import { CreditTopUpModal } from '@/components/CreditTopUpModal';
 import { paidMessage } from '@/lib/pricing';
@@ -14,7 +14,7 @@ type SessionUser = { email: string; name?: string | null; creditBalance: number;
 const offerKey = (month: number) => 'stakeout:boost-offer:' + month;
 function offerSeen(month: number) { try { return window.localStorage.getItem(offerKey(month)) === '1'; } catch { return false; } }
 function markOfferSeen(month: number) { try { window.localStorage.setItem(offerKey(month), '1'); } catch { /* once per visit then */ } }
-export function UserSessionBadge({ initialUser }: { initialUser?: SessionUser } = {}) {
+export function UserSessionBadge({ initialUser, admin = false }: { initialUser?: SessionUser; admin?: boolean } = {}) {
   const router = useRouter();
   const [user, setUser] = useState<SessionUser | null>(initialUser ?? null);
   const [buying, setBuying] = useState(false);
@@ -128,7 +128,8 @@ export function UserSessionBadge({ initialUser }: { initialUser?: SessionUser } 
             <p className={styles.menuWho} title={user.team?.paused ? 'The account that added you has no seat for you on its plan right now.' : undefined}>{user.team ? (user.team.owner && !user.team.paused ? `${user.team.email} · in ${user.team.owner}’s account` : `${user.team.email} · team access paused`) : user.name || user.email}</p>
             <a role="menuitem" href="/profiles" className={styles.menuItem}><Link2 size={15} aria-hidden="true" />Connected accounts</a>
             <a role="menuitem" href="/profiles?tab=plan" className={styles.menuItem}><CreditCard size={15} aria-hidden="true" />Plan and billing</a>
-            <Link role="menuitem" href="/learn" className={styles.menuItem} onClick={() => setMenuOpen(false)}><BookOpen size={15} aria-hidden="true" />Learning Center<span className={styles.menuTag}>Free</span></Link>
+            {admin && <Link role="menuitem" href="/admin/devices" className={styles.menuItem} onClick={() => setMenuOpen(false)}><Smartphone size={15} aria-hidden="true" />Device fleet<span className={styles.menuTag}>Admin</span></Link>}
+            {admin && <Link role="menuitem" href="/admin/scans" className={styles.menuItem} onClick={() => setMenuOpen(false)}><List size={15} aria-hidden="true" />All scans<span className={styles.menuTag}>Admin</span></Link>}
             <button type="button" role="menuitem" onClick={handleLogout} className={styles.menuItem + ' ' + styles.menuOut}><LogOut size={15} aria-hidden="true" />Sign out</button>
           </div>
         )}
