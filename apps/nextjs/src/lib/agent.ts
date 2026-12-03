@@ -334,6 +334,10 @@ async function explainPoint(user: ActingUser, a: Record<string, unknown>) {
   else if (rank !== 1 && away >= 3) reasons.push(`This point is ${away} miles from the centre of the scan; rankings usually fall with distance from the business.`);
   if (rank !== 1 && firstRow?.reviews != null) reasons.push(`${first} shows ${firstRow.rating ?? '?'} stars from ${firstRow.reviews} reviews.`);
   if (adsAbove.length) reasons.push(`${adsAbove.length} ad${adsAbove.length === 1 ? '' : 's'} ran above the results (${[...new Set(adsAbove.map((x) => x.name))].slice(0, 4).join(', ')}), pushing every unpaid result down the screen.`);
+  // Paid places inside the local list itself that sat above the business.
+  const list = ins.finder ?? [], mine = list.findIndex((f) => !f.ad && rank !== null && f.pos === rank);
+  const paidAhead = (mine < 0 ? list : list.slice(0, mine)).filter((f) => f.ad);
+  if (paidAhead.length && rank !== 1) reasons.push(`${paidAhead.length} paid listing${paidAhead.length === 1 ? '' : 's'} sat in the local list ahead of the business (${paidAhead.map((f) => f.name).slice(0, 4).join(', ')}).`);
   if (scan.targetType !== 'mobile_maps') {
     if (!p.hasAiOverview) reasons.push('Google gave no AI answer on this page.');
     else if (p.targetCitedInAi || ins.ai?.presence?.named) reasons.push('Google’s AI answer named the business here.');
