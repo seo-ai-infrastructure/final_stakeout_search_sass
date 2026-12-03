@@ -65,7 +65,10 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
       : <Link key={link.href} href={link.href} {...common} onClick={() => setMenuOpen(false)}>{inner}</Link>;
   });
 
-  return <header className={styles.header}>
+  // Pages only the admin can open, on a strip of their own so they are never buried in a menu.
+  const adminLinks: [string, string][] = [['/admin/devices', 'Device fleet'], ['/admin/scans', 'All scans'], ['/admin/webinar', 'Webinar registrations']];
+
+  return <><header className={styles.header}>
     <div className={styles.bar}>
       <Link href="/scans" className={styles.brand} aria-label="Stakeout Search: scans" onClick={() => setMenuOpen(false)}>
         <img src="/brand/stakeout-precision.svg" alt="" width={34} height={48} className={styles.brandMark} />
@@ -83,5 +86,9 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
       <button type="button" className={styles.backdrop} tabIndex={-1} aria-label="Close navigation menu" onClick={() => setMenuOpen(false)} />
       <nav id="workspace-navigation" className={styles.menuPanel} aria-label="Workspace menu">{renderLinks()}</nav>
     </div>}
-  </header>;
+  </header>
+  {isAdmin && <nav className={styles.adminBar} aria-label="Admin pages">
+    <span className={styles.adminBarLabel}><LockKeyhole size={12} aria-hidden="true" />Admin</span>
+    {adminLinks.map(([href, label]) => <Link key={href} href={href} className={styles.adminBarLink} aria-current={pathname === href || pathname.startsWith(href + '/') ? 'page' : undefined}>{label}</Link>)}
+  </nav>}</>;
 }

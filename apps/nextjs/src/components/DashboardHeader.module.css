@@ -75,3 +75,10 @@
 .tools { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: 0 0 auto; }
 @media (max-width: 1599px) { .jumpText, .kbd { display: none; }.jump { width: 36px; padding: 0; justify-content: center; }.wordmark { display: none; } }
 @media (max-width: 760px) { .slash, .switcher, .jump { display: none; } }
+
+/* Admin only: a strip under the header with the pages nobody else can open. */
+.adminBar { position: relative; z-index: 29; display: flex; align-items: center; gap: 4px; padding: 0 20px; min-height: 40px; overflow-x: auto; background: #131a24; border-bottom: 1px solid rgba(255,255,255,.085); font-family: Inter, system-ui, sans-serif; font-size: 13px; white-space: nowrap; }
+.adminBarLabel { display: inline-flex; align-items: center; gap: 5px; margin-right: 8px; color: #f2c230; font-weight: 650; font-size: 12px; }
+.adminBarLink { display: inline-flex; align-items: center; min-height: 40px; padding: 0 10px; color: #c3cad5; text-decoration: none; font-weight: 500; border-bottom: 2px solid transparent; }
+.adminBarLink:hover { color: #fff; }
+.adminBarLink[aria-current=page] { color: #fff; border-bottom-color: #f2c230; }

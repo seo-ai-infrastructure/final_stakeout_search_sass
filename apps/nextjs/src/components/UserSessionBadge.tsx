@@ -163,6 +163,7 @@ export function UserSessionBadge({ initialUser, admin = false }: { initialUser?:
             <a role="menuitem" href="/profiles?tab=plan" className={styles.menuItem}><CreditCard size={15} aria-hidden="true" />Plan and billing</a>
             {admin && <Link role="menuitem" href="/admin/devices" className={styles.menuItem} onClick={() => setMenuOpen(false)}><Smartphone size={15} aria-hidden="true" />Device fleet<span className={styles.menuTag}>Admin</span></Link>}
             {admin && <Link role="menuitem" href="/admin/scans" className={styles.menuItem} onClick={() => setMenuOpen(false)}><List size={15} aria-hidden="true" />All scans<span className={styles.menuTag}>Admin</span></Link>}
+            {admin && <Link role="menuitem" href="/admin/webinar" className={styles.menuItem} onClick={() => setMenuOpen(false)}><List size={15} aria-hidden="true" />Webinar registrations<span className={styles.menuTag}>Admin</span></Link>}
             <button type="button" role="menuitem" onClick={handleLogout} className={styles.menuItem + ' ' + styles.menuOut}><LogOut size={15} aria-hidden="true" />Sign out</button>
           </div>
         )}
