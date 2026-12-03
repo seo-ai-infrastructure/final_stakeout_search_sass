@@ -1,7 +1,7 @@
 import { InputError } from '@stakeout/core/grid';
 import { errorResponse } from '@/lib/api';
 import { getAuthenticatedUser } from '@/lib/auth';
-import { hostView, moderate, sendBatch, setState } from '@/lib/webinar';
+import { hostView, moderate, sendBatch, sendInvite, setState } from '@/lib/webinar';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -27,6 +27,8 @@ export async function POST(req: Request) {
     await host();
     const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const slug = typeof b.slug === 'string' ? b.slug : '';
+    // { invite: true } sends the invitation to account holders; { invite: '<address>' } sends one test copy.
+    if (b.invite !== undefined) return Response.json(await sendInvite(slug, typeof b.invite === 'string' ? b.invite : undefined));
     if (b.send !== undefined) return Response.json(await sendBatch(slug, b.send));
     if (b.question !== undefined) return Response.json(await moderate(slug, b.question, b));
     await hostView(slug);

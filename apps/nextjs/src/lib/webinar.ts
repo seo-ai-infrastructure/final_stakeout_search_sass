@@ -243,3 +243,82 @@ export async function sendBatch(slug: string, kind: unknown) {
       : await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM webinar_signups WHERE slug = ${slug} AND replay_sent_at IS NULL`;
   return { sent, failed, left: Number(left[0]?.n ?? 0) };
 }
+
+const SUPPORT = 'support@stakeoutsearch.com';
+const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+/** The invitation to account holders: text and three screenshots. Each entry is a paragraph, an image or a list. */
+function inviteParts(w: ReturnType<typeof webinarOf>, slug: string): ({ p: string } | { img: string; alt: string } | { list: string[] } | { link: string })[] {
+  const img = (n: string) => appUrl('/webinars/' + slug + '/email/' + n + '.jpg');
+  return [
+    { p: 'Hey,' },
+    { p: 'Look at this.' },
+    { img: img('phone-number-on-top'), alt: 'An AI answer naming a plumber to call first, with a phone number you can tap at the top.' },
+    { p: 'Someone asks an AI for an emergency plumber. It doesn’t hand back ten blue links or a map with three pins. It says “I’d call this one first” and puts a clickable phone number right at the top.' },
+    { p: 'One tap and that call is gone.' },
+    { p: 'Then it keeps going. The AI asks a follow-up question:' },
+    { img: img('ai-follow-up'), alt: 'The AI asking what type of plumbing issue it is and how fast service is needed.' },
+    { p: 'What broke? How fast do you need someone? The customer answers, and a second answer comes back with a new shortlist:' },
+    { img: img('turn-two'), alt: 'The AI’s second answer: a map and a short list of same-day plumbers.' },
+    { p: 'That’s turn two. Turn three narrows it again. Every turn is another chance to be the business it names, or to be dropped.' },
+    { p: 'Your rank grid shows none of this.' },
+    { p: 'Tomorrow I’m going live to show how we optimize for it:' },
+    { list: ['Getting named in the AI Overview, with your clickable phone number at the very top', 'Turn two and turn three: staying in the answer when the AI asks its follow-up questions', 'Why a green grid doesn’t mean the phone rings, shown on real phones'] },
+    { p: w.title },
+    { p: w.when + ' · ' + w.minutes + ' minutes plus live Q&A' },
+    { link: pageUrl(slug) },
+    { p: 'It plays in your browser. No download. Add your business or a client’s URL when you register and I may run it live.' },
+    { p: 'See you tomorrow,' },
+    { p: 'Brock' },
+  ];
+}
+
+/**
+ * The invitation, once each, to every account with a confirmed email that has not registered
+ * (admins left out). `test` sends one copy to that address and records nothing.
+ */
+export async function sendInvite(slug: string, test?: string) {
+  const w = webinarOf(slug);
+  if (!mailerConfigured()) throw new InputError('Email is not set up on the site.', 503);
+  const parts = inviteParts(w, slug);
+  const foot = 'You are getting this because you have a Stakeout Search account. Don’t want webinar invitations? Reply to this email and we’ll take you off. Marketing Divine LLC d/b/a Stakeout Search.';
+  const text = parts.map((x) => ('p' in x ? x.p : 'list' in x ? x.list.map((l) => '- ' + l).join('\n') : 'link' in x ? 'Save your seat: ' + x.link : '')).filter(Boolean).join('\n\n') + '\n\n' + foot;
+  const html = '<div style="max-width:600px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.55;color:#111">' + parts.map((x) =>
+    'p' in x ? '<p>' + esc(x.p) + '</p>'
+    : 'img' in x ? '<p><img src="' + esc(x.img) + '" alt="' + esc(x.alt) + '" width="600" style="display:block;width:100%;max-width:600px;height:auto;border:1px solid #ddd;border-radius:8px"></p>'
+    : 'list' in x ? '<ul>' + x.list.map((l) => '<li>' + esc(l) + '</li>').join('') + '</ul>'
+    : '<p><a href="' + esc(x.link) + '" style="display:inline-block;background:#E8590C;color:#fff;font-weight:bold;text-decoration:none;padding:12px 20px;border-radius:8px">Save your seat</a></p><p style="font-size:14px"><a href="' + esc(x.link) + '">' + esc(x.link) + '</a></p>').join('') +
+    '<p style="font-size:12.5px;color:#666;border-top:1px solid #ddd;padding-top:12px">' + esc(foot) + '</p></div>';
+  const send = async (to: string) => {
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + process.env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: FROM, to: [to], reply_to: SUPPORT, subject: 'The AI answer hands out one phone number first. Is it yours?', text, html }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!r.ok) throw new Error('MAIL_SEND_FAILED_' + r.status);
+  };
+  if (test) {
+    await send(test);
+    return { sent: 1, failed: 0, left: 0, test: true };
+  }
+  const pending = () => db.$queryRaw<{ email: string }[]>`
+    SELECT lower(u.email) AS email FROM "User" u
+    WHERE u."emailVerifiedAt" IS NOT NULL AND u.role <> 'ADMIN'
+      AND NOT EXISTS (SELECT 1 FROM webinar_signups s WHERE s.slug = ${slug} AND s.email = lower(u.email))
+      AND NOT EXISTS (SELECT 1 FROM webinar_invites i WHERE i.slug = ${slug} AND i.email = lower(u.email))
+    ORDER BY u."createdAt" LIMIT 60`;
+  let sent = 0, failed = 0;
+  for (const p of await pending()) {
+    try {
+      await send(p.email);
+      await db.$executeRaw`INSERT INTO webinar_invites (slug, email) VALUES (${slug}, ${p.email}) ON CONFLICT DO NOTHING`;
+      sent++;
+    } catch (e) {
+      failed++;
+      console.error('[webinar] invitation not sent:', (e as Error).message);
+    }
+    await new Promise((r) => setTimeout(r, 550));
+  }
+  return { sent, failed, left: (await pending()).length };
+}
