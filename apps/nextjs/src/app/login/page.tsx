@@ -80,7 +80,7 @@ function LoginFormContent() {
       if (!res.ok) {
         throw new Error(data.error ?? 'Authentication failed');
       }
-      if (mode === 'register') gaSignUp();
+      if (mode === 'register') gaSignUp(email);
       router.push(nextPath);
       router.refresh();
     } catch (err: any) {

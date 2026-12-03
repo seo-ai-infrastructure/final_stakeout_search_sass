@@ -55,7 +55,7 @@ export function UserSessionBadge({ initialUser }: { initialUser?: SessionUser } 
       fetch('/api/user/me', { cache: 'no-store' })
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
-          if (data?.email) { setUser(data); gaUser(data.plan); }
+          if (data?.email) { setUser(data); gaUser(data.plan, data.email); }
           if (data?.boost?.due && !offerSeen(data.boost.month)) setOffer({ left: data.boost.left, monthly: data.boost.monthly, month: data.boost.month });
         })
         .catch(() => {});

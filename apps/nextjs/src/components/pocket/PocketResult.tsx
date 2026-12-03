@@ -52,7 +52,7 @@ export default function PocketResult({ token, paid }: { token: string; paid: str
   // Analytics, once per test: the $1 payment when it is confirmed, and the finished test.
   useEffect(() => {
     if (!s || s.stage === 'unpaid') return;
-    if (s.stage !== 'refunded') once('pocket_paid_' + s.ref, () => gaPurchase({ id: 'pocket_' + s.ref, cents: 100, item: 'pocket', category: 'tripwire' }));
+    if (s.stage !== 'refunded') once('pocket_paid_' + s.ref, () => gaPurchase({ id: 'pocket_' + s.ref, cents: 100, item: 'pocket', category: 'tripwire', email: s.email }));
     if (s.stage === 'done') once('pocket_done_' + s.ref, () => gaEvent('pocket_test_completed', { value: 1, currency: 'USD' }));
   }, [s]);
 

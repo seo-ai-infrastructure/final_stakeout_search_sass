@@ -15,6 +15,24 @@ export function gaEvent(name: string, params: Record<string, unknown> = {}) {
 }
 
 /**
+ * Enhanced conversions: the three conversion events (sign_up, generate_lead, purchase) are also
+ * pushed for Tag Manager as "so_sign_up", "so_generate_lead" and "so_purchase", each with the
+ * person's email address (user_data.email), which the Google Ads tags in the container hash before
+ * it leaves the browser. The privacy policy says so. Nothing else carries an email address.
+ */
+let knownEmail = '';
+const emailOk = (e: string | null | undefined) => (typeof e === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e.trim()) ? e.trim().toLowerCase() : '');
+/** The signed-in account's email address, kept in memory for a purchase made in this visit. */
+export const gaEmail = (email: string | null | undefined) => { knownEmail = emailOk(email) || knownEmail; };
+function gaConversion(name: 'sign_up' | 'generate_lead' | 'purchase', params: Record<string, unknown>, email?: string | null) {
+  if (typeof window === 'undefined') return;
+  const w = window as unknown as { dataLayer?: unknown[] };
+  w.dataLayer = w.dataLayer || [];
+  const e = emailOk(email) || knownEmail;
+  w.dataLayer.push({ event: 'so_' + name, value: undefined, currency: undefined, transaction_id: undefined, ...params, user_data: e ? { email: e } : undefined });
+}
+
+/**
  * THE EVENT LIST. These names and parameters are registered in Google Analytics (key events and
  * custom dimensions), so a rename here must be made there too:
  *   key events:  purchase, sign_up, generate_lead, pocket_test_completed, upgrade_clicked
@@ -27,8 +45,9 @@ const TIER: Record<string, PlanTier> = { P_SCOUT: 'scout_97', P_AGENCY: 'agency_
 export const planTierOf = (plan: string | null | undefined): PlanTier => TIER[plan ?? ''] ?? 'free_account';
 
 /** The signed-in account's plan, as a user property (never its ID or email). */
-export function gaUser(plan: string | null | undefined) {
+export function gaUser(plan: string | null | undefined, email?: string | null) {
   if (typeof window === 'undefined') return;
+  gaEmail(email);
   const w = window as unknown as { dataLayer?: unknown[] };
   w.dataLayer = w.dataLayer || [];
   (function gtag() {
@@ -37,8 +56,8 @@ export function gaUser(plan: string | null | undefined) {
   } as (...a: unknown[]) => void)('set', 'user_properties', { user_plan_tier: planTierOf(plan) });
 }
 
-export const gaSignUp = () => gaEvent('sign_up', { method: 'email', user_plan_tier: 'free_account' });
-export const gaLead = (leadType: 'webinar_green_grids') => gaEvent('generate_lead', { lead_type: leadType });
+export const gaSignUp = (email?: string) => { gaEvent('sign_up', { method: 'email', user_plan_tier: 'free_account' }); gaConversion('sign_up', {}, email); };
+export const gaLead = (leadType: 'webinar_green_grids', email?: string) => { gaEvent('generate_lead', { lead_type: leadType }); gaConversion('generate_lead', { lead_type: leadType }, email); };
 export const gaViewPricing = () => gaEvent('view_pricing');
 export const gaUpgradeClicked = () => gaEvent('upgrade_clicked', { checkout_category: 'saas_plan' });
 export const gaScanRun = (gridSize: number, aio: boolean, scans = 1) => gaEvent('map_scan_run', { scan_grid_size: `${gridSize}x${gridSize}`, include_aio: aio ? 'true' : 'false', value: scans });
@@ -55,10 +74,11 @@ export function goPay(url: string, category: CheckoutCategory) {
 const categoryOf = (item: string | undefined): CheckoutCategory => (item === 'pocket' ? 'tripwire' : item && (item in TIER || /^(scout|agency|scale|agency max)$/i.test(item)) ? 'saas_plan' : item === 'ai-agents' || item === 'listings' ? 'gbp_addon' : item && /^(prospect|brief)/.test(item) ? 'bulk_briefs' : 'one_time');
 
 /** A payment, with the amount Stripe took and the checkout as the transaction, so it is counted once. */
-export function gaPurchase(p: { id: string; cents: number; item?: string; category?: CheckoutCategory }) {
+export function gaPurchase(p: { id: string; cents: number; item?: string; category?: CheckoutCategory; email?: string | null }) {
   if (!(p.cents > 0) || !p.id) return;
   const value = Number((p.cents / 100).toFixed(2)), category = p.category ?? categoryOf(p.item);
   gaEvent('purchase', { transaction_id: p.id, value, currency: 'USD', checkout_category: category, items: [{ item_id: p.item || 'stakeout', item_name: p.item || 'Stakeout Search', item_brand: 'Stakeout Search', item_category: category, price: value, quantity: 1 }] });
+  gaConversion('purchase', { transaction_id: p.id, value, currency: 'USD', checkout_category: category }, p.email);
 }
 
 /** Runs `send` once per browser for `key` (a page reloaded must not count a sale twice). */

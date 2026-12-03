@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { SiteHeader, SiteFooter } from './SiteChrome';
 import './marketing.css';
 
-export const LEGAL_UPDATED = 'November 22, 2026';
+export const LEGAL_UPDATED = 'December 3, 2026';
 const ENTITY = 'Marketing Divine LLC';
 const PRIVACY = 'privacy@stakeoutsearch.com';
 const SUPPORT = 'support@stakeoutsearch.com';
@@ -74,7 +74,7 @@ function ContactCard({ heading, text, rows }: { heading: string; text: string; r
 export function PrivacyPolicy() {
   return (
     <Page
-      updated="November 23, 2026"
+      updated="December 3, 2026"
       badge="Legal & data governance"
       title="Privacy Policy"
       lead="How Stakeout Search collects, encrypts, processes and protects account information, search telemetry, white-label reports and authorized Google API integrations."
@@ -241,7 +241,8 @@ export function PrivacyPolicy() {
           body: (
             <>
               <p>Stakeout Search uses strictly necessary HTTP-only cookies and browser storage to keep you signed in, to validate OAuth <Code>state</Code> parameters against cross-site request forgery, and to remember interface preferences (such as which Analytics property belongs to a website).</p>
-              <p>We advertise on Google. On our public marketing pages, and on the page that confirms a purchase, we load Google’s advertising tag (Google Ads conversion measurement). It sets first-party cookies that record which Google ad, if any, brought you to our site, so we can count the sign-ups and purchases our ads lead to. With a purchase we send Google only its amount and an order reference: never your name, email address, reports or Google account data. We have turned off Google’s ad personalization signals for this tag, so your visits are not used to build advertising audiences. The tag does not load in the signed-in app, on shared report links or on account links. Google describes how it uses this information at <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener noreferrer">policies.google.com/technologies/partner-sites</a>, and you can block these cookies in your browser without affecting your use of Stakeout Search.</p>
+              <p>We use Google Tag Manager to load Google Analytics on our own pages, including the signed-in app, so we can see which pages are visited and which actions are taken (for example an account created, a scan launched or a purchase made), along with the account’s plan. We do not send Analytics your name, email address, reports or Google account data. Google’s tag does not load on shared report links, prospect pages, embedded reports, password links or an agency’s own domain.</p>
+              <p>We advertise on Google. Google’s tag sets first-party cookies that record which Google ad, if any, brought you to our site, and we keep that ad click reference with your account, so we can count the sign-ups, webinar registrations and purchases our ads lead to. When you create an account, register for a webinar or make a purchase, we also send Google Ads your email address in hashed form (SHA-256, hashed in your browser before it is sent), with the amount and an order reference for a purchase. Google uses it only to match the action to an ad click (“enhanced conversions”), under its data processing terms. Google describes how it uses this information at <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener noreferrer">policies.google.com/technologies/partner-sites</a>, and you can block these cookies in your browser without affecting your use of Stakeout Search.</p>
             </>
           ),
         },
