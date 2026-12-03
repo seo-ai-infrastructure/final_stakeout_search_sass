@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { db, type GridPin, type GridScan } from '@stakeout/db';
 import { listsForPin, normPlace, locationVerified, topLineVerified, proxyPlace, proxyState } from '@stakeout/core/proxyLists';
 import { dataLine, dataUsed, parseIfaceBytes, parseUidBytes, parseUidPackages, type DataUse } from '@stakeout/core/dataUse';
-import { paidExitKey } from '@stakeout/core/idleProxy';
+import { IDLE_MAP_KEY, paidExitKey, pocketIdleKey } from '@stakeout/core/idleProxy';
 import { laneOf, laneSaw, lanesOn, laneWave } from './lane';
 import type { LaneConfig } from '@stakeout/core/lane';
 import { judgeExit, parseIpinfo, parseIpapi, parseGoogleProbe, portOrder, ispMatches, type GatePolicy } from '@stakeout/core/proxyGate';
@@ -810,7 +810,8 @@ async function provision(device: LeasedDevice, p: Pin) {
     }
     // Internal (admin) runs never use metered mobile data, and a Live 5G Proof audit runs on the 5G
     // lines only: without a place on a line the point waits for one (a proxy problem, so it is tried again).
-    if (lanesOn() && p.scan.laneOnly) throw new Error('PROXY_MOBILE_LANE_ONLY a Live 5G Proof audit runs on the 5G lines only');
+    // A pocket test (lines-only scan) sent to the phone's idle proxy, its last resort (index.ts).
+    if (p.scan.laneOnly && (await redis().get(pocketIdleKey(p.id)).catch(() => null))) return provisionIdle(device, p);
     // (While the lines are switched off, MOBILE_LANES=off, an admin's run uses metered data like any other.)
     if (lanesOn() && (await internalScan(p.scan.userId))) throw new Error('PROXY_MOBILE_LANE_ONLY admin test runs use only the unlimited mobile line');
     const provider = mobileProvider();
@@ -836,6 +837,41 @@ async function provision(device: LeasedDevice, p: Pin) {
   if (!usedProxySeller && !failures.length) return provisionProxySeller(device, p);
   const allDown = failures.every((f) => f.slice(f.indexOf(': ') + 2).startsWith('PROXY_SUPPLY_DOWN'));
   throw new Error((allDown ? 'PROXY_SUPPLY_DOWN ' : 'PROXY_GATE_REJECTED ') + failures.join(' | ').slice(0, 400));
+}
+
+/**
+ * A pocket test's last resort: the phone's own idle proxy (the DuoPlus group in IDLE_PROXY_GROUP).
+ * It is not a mobile carrier line and may come out far from the point; the GPS is still set to the
+ * point. Recorded as proxySource "idle" so the result says how it went out.
+ */
+async function provisionIdle(device: LeasedDevice, p: Pin) {
+  if (transportFor(device) !== 'adb') throw new Error('PROXY_MOBILE_NEEDS_ADB_PHONE');
+  const idle = await redis().hget(IDLE_MAP_KEY, device.imageId).catch(() => null);
+  if (!idle) throw new Error('PROXY_SUPPLY_DOWN no idle proxy is assigned to this phone');
+  await device.assertOwned();
+  const res = await duoplusPost('/api/v1/cloudPhone/update', { images: [{ image_id: device.imageId, proxy: { id: idle, dns: 1 } }] }).catch((e) => {
+    throw new Error('PROXY_GATE_REJECTED idle proxy not applied: ' + (e instanceof Error ? e.message : String(e)).slice(0, 120));
+  });
+  const failed = res?.data?.fail;
+  if (Array.isArray(failed) && failed.map((y: any) => String(y?.id ?? y?.image_id ?? y)).includes(device.imageId)) throw new Error('PROXY_GATE_REJECTED DuoPlus did not apply the idle proxy');
+  const c = await checkExit(device, p);
+  if (!c?.ip) throw new Error('PROXY_GATE_REJECTED the idle proxy gave no exit address');
+  console.log('[pocket] point', p.id, 'on idle proxy', idle, 'exit', c.city + ', ' + c.region);
+  return {
+    ...c,
+    org: c.org ?? '',
+    proxySource: 'idle',
+    network: 'idle',
+    listId: null,
+    rungUsed: 'IDLE_PROXY' as TargetRung,
+    placeAsked: null,
+    rotation: 'static',
+    ispRequested: 'ANY',
+    ispRuleApplied: false,
+    stateMatched: regionMatchesState(c.region, proxyState(p)),
+    cityMatched: cityMatches(c.city, p.city),
+    port: null,
+  };
 }
 
 async function provisionProxySeller(device: LeasedDevice, p: Pin) {
@@ -1103,7 +1139,8 @@ export async function measureMobile(p: Pin, d: LeasedDevice, run: RunContext) {
   run.marks.proxy = Date.now();
   // The address this search goes out of: the idle check later makes sure the phone has left it.
   const exitIp = (proof as { ip?: string })?.ip;
-  if (exitIp) await redis().set(paidExitKey(d.imageId), exitIp, 'EX', 7 * 86400).catch(() => {});
+  // (Not for a search that went out on the idle proxy itself: that address is where the phone stays.)
+  if (exitIp && (proof as { proxySource?: string })?.proxySource !== 'idle') await redis().set(paidExitKey(d.imageId), exitIp, 'EX', 7 * 86400).catch(() => {});
   setupDone();
   await d.assertOwned();
   // A phone just switched on (power saving): once its proxy is set, run the warm-up template one

@@ -8,6 +8,8 @@
 
 /** Redis: which idle proxy each phone has (hash imageId → proxy id), and which one it is bound to now. */
 export const IDLE_MAP_KEY = 'stakeout:idleproxies';
+/** A pocket test's point that goes out on the phone's idle proxy (its last resort; set by the worker for 15 minutes). */
+export const pocketIdleKey = (pinId: string) => 'stakeout:pocket:idle:' + pinId;
 export const idleBoundKey = (imageId: string) => 'stakeout:idlebound:' + imageId;
 
 /** Redis: the exit address a phone last searched through (its paid proxy), and whose evidence is still being pulled. */

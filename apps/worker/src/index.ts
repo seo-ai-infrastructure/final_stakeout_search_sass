@@ -32,7 +32,7 @@ import { evidencePeek } from './evidencePeek';
 import { rerankScans } from './insightsBackfill';
 import { powerTick, powerReport } from './power';
 import { forceIdle, idleNow, idleProxyReport, idleProxyTick, leftIdle } from './idleProxy';
-import { phoneTailKey } from '@stakeout/core/idleProxy';
+import { phoneTailKey, pocketIdleKey } from '@stakeout/core/idleProxy';
 import { enterLane, laneExit, laneNote, lanesOn, laneWave, leaveLane } from './lane';
 import { laneConfigs, spillTo } from '@stakeout/core/lane';
 import { nudgeAlerts, pushAlert } from '@stakeout/core/alerts';
@@ -108,6 +108,14 @@ async function execute(job: Job, token?: string) {
     // Mobile lanes: a mobile point takes its place in a wave before it takes a phone. While every
     // lane's wave is under way it waits here, holding nothing.
     lanePoint = lanesOn() && pinNetwork(pin.scan.network, pin.rowIdx, pin.colIdx) === 'mobile';
+    // A pocket test (a lines-only scan) must always run, and soon: metered mobile data first, then a
+    // 5G line, then the phone's own idle proxy (see below and provision in mobile.ts).
+    const pocket = Boolean(pin.scan.laneOnly) && pinNetwork(pin.scan.network, pin.rowIdx, pin.colIdx) === 'mobile';
+    if (pocket && lanePoint && !closing && overflowReady() && !(await meteredRefused(pin.scan.stateCode))) {
+      lanePoint = false;
+      onMetered = true;
+      console.log('[pocket] point', pin.id, 'goes out on metered mobile data (first choice)');
+    }
     // No phone is free: the point stays away from the lines, so a wave is never used up by points
     // that cannot run (an empty wave costs the line an IP change).
     if (lanePoint && !closing && !(await phoneFree(pin.scan.phoneModel).catch(() => true))) {
@@ -139,6 +147,11 @@ async function execute(job: Job, token?: string) {
         lanePoint = false;
         onMetered = true;
         console.log('[lane] point', pin.id, 'overflows to metered mobile data after', Math.round(waitedMs / 1000) + 's without a place on a line');
+      } else if (laneOnly && waitedMs >= POCKET_LANE_WAIT_MS) {
+        // A pocket test with no metered data and no place on a line: the phone's own idle proxy.
+        lanePoint = false;
+        await redis().set(pocketIdleKey(pin.id), '1', 'EX', 900).catch(() => 0);
+        console.log('[pocket] point', pin.id, 'goes out on the phone’s idle proxy after', Math.round(waitedMs / 1000) + 's without a place on a line');
       } else {
         if (!job.data.laneWaitSince) await job.updateData({ ...job.data, laneWaitSince: Date.now() });
         // The priority queue (Scale, Agency Max) tries the door again sooner, so it is first in when a wave opens.
@@ -160,6 +173,10 @@ async function execute(job: Job, token?: string) {
       } else if (!pin.scan.laneOnly && (await homeOverflowReady(pin.scan))) {
         pin.scan = { ...pin.scan, network: 'residential' };
         console.log('[lane] lines off: point', pin.id, 'goes out on home internet (Proxy-Seller)');
+      } else if (pin.scan.laneOnly) {
+        // A pocket test with the lines off and no metered data: the phone's own idle proxy.
+        await redis().set(pocketIdleKey(pin.id), '1', 'EX', 900).catch(() => 0);
+        console.log('[pocket] lines off, no metered data: point', pin.id, 'goes out on the phone’s idle proxy');
       } else {
         await job.moveToDelayed(Date.now() + 60000 + Math.floor(Math.random() * 20000), token);
         throw new DelayedError();
@@ -355,7 +372,8 @@ async function execute(job: Job, token?: string) {
     if (isProxyProblem(msg)) {
       // Metered mobile data has no usable exit for this state (wrong state, refused): for 20
       // minutes its points wait for a 5G line instead of taking phones for tries that cannot work.
-      if (onMetered && msg.startsWith('PROXY_GATE_REJECTED')) await noteMeteredRefused(pin.scan.stateCode);
+      // (A pocket test moves on after any metered failure, so its next try takes a line or the idle proxy.)
+      if (onMetered && (msg.startsWith('PROXY_GATE_REJECTED') || pin.scan.laneOnly)) await noteMeteredRefused(pin.scan.stateCode);
       const since = Number(job.data.proxyWaitSince) || Date.now();
       if (Date.now() - since < PROXY_WAIT_MS) {
         const waits = (Number(job.data.proxyWaits) || 0) + 1;
@@ -688,6 +706,8 @@ const homeOverflowReady = async (scan: { proxyRegion: string | null }) =>
  * How long a customer's mobile point waits for a place on an unlimited line before it goes out on
  * metered mobile data (MOBILE_OVERFLOW_WAIT_SECONDS, default 2 minutes; 0 sends it at once).
  */
+/** How long a pocket test waits for a place on a 5G line before it goes out on the phone's idle proxy. */
+const POCKET_LANE_WAIT_MS = Math.max(0, Number(process.env.POCKET_LANE_WAIT_SECONDS ?? 45) || 0) * 1000;
 const METERED_WAIT_MS = Math.max(0, Number(process.env.MOBILE_OVERFLOW_WAIT_SECONDS ?? 120) || 0) * 1000;
 
 const meteredOffKey = (state: string | null) => 'stakeout:meteredoff:' + (state || 'US');
