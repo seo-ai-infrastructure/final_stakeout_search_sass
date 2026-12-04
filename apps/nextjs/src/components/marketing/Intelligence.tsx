@@ -195,8 +195,8 @@ export function BriefingPage({ b }: { b: Briefing }) {
             </div>
             <div className={`rounded-[14px] border ${line} bg-[#18181b] p-6`}>
               <p className={`text-sm ${dim}`}>For operators</p>
-              <p className="mt-2 text-[19px] font-bold leading-[1.35]">A three-month mastermind: a live session every two weeks, a vote on every new test, and first access to new scan types.</p>
-              <p className={`${mono} mt-2 text-[13px] ${muted}`}>From {usd(LAB_OPTIONS[0].cents)}, with your Stakeout plan included · doors close {LAB.closesLabel}</p>
+              <p className="mt-2 text-[19px] font-bold leading-[1.35]">A three-month mastermind with private mobile telemetry testing: a live session every two weeks and a vote on every new test.</p>
+              <p className={`${mono} mt-2 text-[13px] ${muted}`}>Included when you pay three months of any Stakeout plan, from {usd(LAB_OPTIONS[0].cents)} · doors close {LAB.closesLabel}</p>
               <Link href={TEST_LAB_PATH} className={ghost + ' mt-4'}>See the Stakeout Test Lab</Link>
             </div>
           </div>

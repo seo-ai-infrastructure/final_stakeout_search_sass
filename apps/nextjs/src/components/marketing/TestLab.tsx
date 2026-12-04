@@ -5,7 +5,7 @@ import '@fontsource/jetbrains-mono/latin-400.css';
 import '@fontsource/jetbrains-mono/latin-700.css';
 import { SiteHeader, SiteFooter } from './SiteChrome';
 import './marketing.css';
-import { LAB, LAB_OPTIONS, usd, type LabOption, type LabTier } from '@/lib/labOffer';
+import { LAB, LAB_CORE, LAB_OPTIONS, usd, type LabOption, type LabTier } from '@/lib/labOffer';
 import type { LabReceipt, LabState } from '@/lib/lab';
 
 /** /lab: the Test Lab's sales page. Pay on PayPal, or by card on Stripe. */
@@ -108,18 +108,15 @@ function Anatomy() {
 function Option({ o, state, busy, pay, featured }: { o: LabOption; state: LabState; busy: string | null; pay: (t: LabTier, p: 'paypal' | 'stripe') => void; featured: boolean }) {
   const left = o.cap ? state.left[o.key] ?? o.cap : null;
   const soldOut = left === 0;
-  const net = o.planValueCents - o.cents;
   const off = !state.open || soldOut || busy !== null;
   return (
     <div className={`flex flex-col rounded-2xl border bg-[#18181b] p-6 ${featured ? 'border-[#FF6A28]' : line}`}>
-      <p className={label}>{featured ? 'MOST CHOSEN' : o.cap ? `${left} OF ${o.cap} SEATS LEFT` : `${o.months} MONTHS`}</p>
+      <p className={label}>{featured ? 'MOST CHOSEN' : o.cap ? `${left} OF ${o.cap} SEATS LEFT` : `${usd(o.monthlyCents)} A MONTH PLAN`}</p>
       <h3 className="mt-2 text-2xl font-extrabold">{o.name}</h3>
-      <p className="mt-1"><span className="text-[40px] font-extrabold leading-none">{usd(o.cents)}</span> <span className={`text-sm ${dim}`}>once</span></p>
+      <p className="mt-1"><span className="text-[40px] font-extrabold leading-none">{usd(o.cents)}</span> <span className={`text-sm ${dim}`}>for 3 months</span></p>
       <p className={`mt-2.5 text-[15px] leading-[1.55] ${muted}`}>{o.line}</p>
-      <p className={`${mono} mt-3 rounded-lg border ${line} bg-[#0f0f12] px-3 py-2 text-[13px] text-[#fbbf24]`}>
-        {o.plan} plan × {o.months} months = {usd(o.planValueCents)}. {net >= 0 ? `The lab is included, and you save ${usd(net)}.` : `The lab itself costs you ${usd(-net)}.`}
-      </p>
-      <ul className={`mt-4 flex flex-1 list-disc flex-col gap-2 pl-5 text-[15px] leading-[1.5] ${muted}`}>{o.includes.map((t) => <li key={t}>{t}</li>)}</ul>
+      <p className={`${mono} mt-3 rounded-lg border ${line} bg-[#0f0f12] px-3 py-2 text-[13px] text-[#fbbf24]`}>3 × {usd(o.monthlyCents)}. The lab is included at no extra cost.</p>
+      <ul className={`mt-4 flex flex-1 list-disc flex-col gap-2 pl-5 text-[15px] leading-[1.5] ${muted}`}>{o.includes.map((t) => <li key={t}>{t}</li>)}<li>The mastermind and private mobile telemetry testing</li></ul>
       <div className="mt-5 flex flex-col gap-2.5">
         {/* PayPal first while it is switched on; the card button is the only one, and the main one, until then. */}
         {state.paypal && <button type="button" className={btn} disabled={off} onClick={() => pay(o.key, 'paypal')}>{busy === o.key + ':paypal' ? 'Opening PayPal…' : soldOut ? 'All seats taken' : 'Pay with PayPal'}</button>}
@@ -163,9 +160,9 @@ export default function TestLab({ state, receipt, problem }: { state: LabState; 
         <section className={wrap + ' pt-12'}>
           <div className="inline-flex items-center gap-2.5 rounded-lg border border-[#FF6A28]/50 bg-[#1a0f08] px-3.5 py-2"><span className="h-2 w-2 rounded-full bg-[#FF6A28]" /><span className={`${mono} text-xs font-bold tracking-[0.06em]`}>LIVE R&amp;D COHORT 0{LAB.cohort} // {founding}</span></div>
           <h1 className="mt-5 max-w-[17em] text-[clamp(38px,5.4vw,60px)] font-extrabold leading-[1.05] tracking-[-0.025em]">Stop guessing how AI Overview Position Zero works. Help us prove it.</h1>
-          <p className={`mt-[18px] max-w-[42em] text-[19px] leading-[1.6] ${muted}`}>The {LAB.name} is a three-month mastermind for local search operators. Prepay your Stakeout plan and you sit inside the experiments as we run them on real phones, vote on what gets tested next, and get the new scan types before anyone else.</p>
+          <p className={`mt-[18px] max-w-[42em] text-[19px] leading-[1.6] ${muted}`}>The {LAB.name} is a three-month mastermind for local search operators. Pay three months of any Stakeout plan up front and you sit inside the experiments as we run them on real phones, run your own private mobile telemetry tests, and vote on what gets tested next.</p>
           <div className="mt-7 flex flex-wrap items-center gap-x-9 gap-y-5">
-            <a href="#options" className={btn}>See the three options</a>
+            <a href="#options" className={btn}>Choose your plan</a>
             <div className="max-w-[420px] flex-[1_1_300px]">
               <div className={`${mono} flex justify-between text-[13px]`}><span className="font-bold">COHORT 0{LAB.cohort}</span><span className="font-bold text-[#FF6A28]">{Math.min(taken, LAB.foundingSeats)} / {LAB.foundingSeats} FOUNDING SEATS TAKEN</span></div>
               <div role="img" aria-label={`${Math.min(taken, LAB.foundingSeats)} of ${LAB.foundingSeats} founding seats taken`} className={`mt-2 h-2.5 overflow-hidden rounded-[5px] border ${line} bg-[#0f0f12]`}><span className="block h-full bg-[#FF6A28]" style={{ width: Math.min(100, (taken / LAB.foundingSeats) * 100) + '%' }} /></div>
@@ -177,13 +174,17 @@ export default function TestLab({ state, receipt, problem }: { state: LabState; 
         <section className={wrap + ' mt-[52px]'}><Anatomy /></section>
 
         <section id="options" className={wrap + ' mt-[52px] scroll-mt-24'}>
-          <p className={label}>THREE WAYS IN // ONE PAYMENT, NO SUBSCRIPTION</p>
-          <h2 className="mt-2 text-[32px] font-extrabold leading-[1.15]">Prepay your Stakeout plan. The lab comes with it.</h2>
-          <p className={`mt-2.5 max-w-[46em] text-base leading-[1.6] ${muted}`}>Every option is a Stakeout plan paid up front, with the lab attached. Doors close {LAB.closesLabel}. The next cohort opens later, at a higher price.</p>
+          <p className={label}>OPEN ON EVERY PLAN // ONE PAYMENT, NO SUBSCRIPTION</p>
+          <h2 className="mt-2 text-[32px] font-extrabold leading-[1.15]">Pay three months of any plan. The lab comes with it.</h2>
+          <p className={`mt-2.5 max-w-[46em] text-base leading-[1.6] ${muted}`}>Pick the plan that fits your client list and pay its first three months at once. The three-month mastermind and private mobile telemetry testing are included. Doors close {LAB.closesLabel}.</p>
           {err && <p role="alert" className="mt-4 rounded-xl border border-[#FF6A28] bg-[#1a0f08] px-4 py-3 text-[15px]">{err}</p>}
           {!state.open && <p role="status" className={`mt-4 rounded-xl border ${line} px-4 py-3 text-[15px]`}>The doors closed on {LAB.closesLabel}. Email support@stakeoutsearch.com to be told when the next cohort opens.</p>}
-          <div className="mt-6 grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-4">
-            {LAB_OPTIONS.map((o) => <Option key={o.key} o={o} state={state} busy={busy} pay={pay} featured={o.key === 'partner'} />)}
+          <div className="mt-6 grid grid-cols-[repeat(auto-fit,minmax(250px,1fr))] gap-4">
+            {LAB_OPTIONS.map((o) => <Option key={o.key} o={o} state={state} busy={busy} pay={pay} featured={o.key === 'agency'} />)}
+          </div>
+          <div className={`mt-6 rounded-2xl border ${line} bg-[#18181b] p-6`}>
+            <p className={label}>WHAT EVERY MEMBER GETS, ON ANY PLAN</p>
+            <ul className={`mt-3 grid list-disc grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-x-10 gap-y-2.5 pl-5 text-[15px] leading-[1.5] ${muted}`}>{LAB_CORE.map((t) => <li key={t}>{t}</li>)}</ul>
           </div>
           <p className={`${mono} mt-4 text-xs ${dim}`}>{state.paypal ? 'PayPal or card.' : 'Secure card checkout.'}{' '}One payment, no renewal. Your plan and lab access are set up by our team after payment, and you get an email at each step.</p>
         </section>
