@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'crypto';
 import { db } from '@stakeout/db';
 import { InputError } from '@stakeout/core/grid';
 import { stripe, stripeConfigured } from '@/lib/stripe';
-import { merchantId, paypal, paypalConfigured, paypalSandbox } from '@/lib/paypal';
+import { merchantId, paypal, paypalSandbox } from '@/lib/paypal';
 import { mailerConfigured, sendNoticeEmail } from '@/lib/mailer';
 import { LAB, LAB_OPTIONS, labOpen, labOption, usd, type LabOption, type LabTier } from '@/lib/labOffer';
 
@@ -35,7 +35,8 @@ export async function labState(): Promise<LabState> {
   const sold = rows.reduce((n, r) => n + Number(r.paid), 0);
   const left: LabState['left'] = {};
   for (const o of LAB_OPTIONS) if (o.cap) left[o.key] = Math.max(0, o.cap - paid(o.key) - held(o.key));
-  return { open: labOpen(), paypal: paypalConfigured(), stripe: stripeConfigured(), foundingLeft: Math.max(0, LAB.foundingSeats - LAB.foundingTaken - sold), left };
+  // PayPal is off: the lab is paid by card only. The PayPal code stays, unused, in case it is wanted again.
+  return { open: labOpen(), paypal: false, stripe: stripeConfigured(), foundingLeft: Math.max(0, LAB.foundingSeats - LAB.foundingTaken - sold), left };
 }
 
 const describe = (o: LabOption) => `${LAB.name}: ${o.name} (${o.plan} plan, ${o.months} months)`;
