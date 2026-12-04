@@ -12,13 +12,3 @@ export function appleStartUrl(lat: number, lng: number): string {
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw new Error('APPLE_BAD_COORDINATES');
   return `https://maps.apple.com/search?center=${lat.toFixed(6)}%2C${lng.toFixed(6)}&span=${APPLE_SPAN.lat.toFixed(6)}%2C${APPLE_SPAN.lng.toFixed(6)}`;
 }
-
-/** Scan types by the name people see. */
-export const SURFACE_LABEL: Record<string, string> = {
-  mobile_chrome: 'Mobile Search',
-  mobile_maps: 'Google Maps app',
-  mobile_google: 'Google app',
-  mobile_apple: 'Apple Maps',
-  desktop_aimode: 'Desktop AI Mode',
-};
-export const surfaceLabel = (targetType: string) => SURFACE_LABEL[targetType] ?? targetType.replaceAll('_', ' ');

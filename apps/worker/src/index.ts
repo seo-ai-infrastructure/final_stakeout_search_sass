@@ -27,6 +27,7 @@ import { acquireDeviceLease, phoneFree, autoResumePhones, autoResumeSettings, re
 import { targetConcurrency } from '@stakeout/core/concurrency';
 import { measureDesktop } from './desktop';
 import { measureMobile } from './mobile';
+import { appleStillFitting, isAppleScan, measureApple } from './appleRunner';
 import { logDataHistory } from './dataHistory';
 import { evidencePeek } from './evidencePeek';
 import { rerankScans } from './insightsBackfill';
@@ -290,7 +291,8 @@ async function execute(job: Job, token?: string) {
     };
     try {
       const capAt = attemptStart + POINT_CAP_MS;
-      const run = measureMobile(pin, d, { marks, phoneDone, capAt });
+      // Apple Maps has its own runner; every Google surface goes through measureMobile.
+      const run = (isAppleScan(pin.scan.targetType) ? measureApple : measureMobile)(pin, d, { marks, phoneDone, capAt });
       measuring = run;
       // The hard limit: whatever the phone is doing, the point lets go of it at the cap.
       let capTimer: NodeJS.Timeout | undefined;
@@ -305,10 +307,7 @@ async function execute(job: Job, token?: string) {
       await recordDeviceOutcome(d.imageId, null).catch(() => {});
     } catch (e) {
       pinError = e;
-      // Apple Maps is a new kind of scan: while its template and reader are being fitted, a page it
-      // could not use is not held against the phone (a phone is paused for failing Google searches).
-      const appleFit = pin.scan.targetType === 'mobile_apple' && /^(RPA_|UNRECOGNIZED_RESULT_LAYOUT|NO_RESULT_DUMPS|PHONE_APP_MISSING)/.test(failureCode(e));
-      if (!appleFit) await recordDeviceOutcome(d.imageId, failureCode(e), failureKind(e)).catch(() => {});
+      if (!appleStillFitting(pin.scan.targetType, failureCode(e))) await recordDeviceOutcome(d.imageId, failureCode(e), failureKind(e)).catch(() => {});
       // Every search that ran and was rejected is listed for the admin page, with its video.
       if (searched(e) && !/^CANCELLED/.test(e instanceof Error ? e.message : '')) {
         await noteRefused(pin, d, e, job.attemptsMade + 1, attemptStart).catch((err) => console.warn('[refused] not listed:', (err as Error).message));

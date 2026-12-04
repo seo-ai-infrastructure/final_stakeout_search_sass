@@ -36,9 +36,7 @@ import { pull, push, shell, transportFor } from './deviceShell';
 import { readBundle, readBundleFile } from './bundle';
 import { stateTimezone } from '@stakeout/core/fleetHealth';
 import { HUNT_FOOTER, SKIP_FOOTER_HUNT, locationKey, locationPathOf, nextLocationRuns, skipFooterHunt, withEvidence, type Evidence, type LocationRun, type Marks } from '@stakeout/core/runLog';
-import { parseAppleMaps, parsePinXmlBundle, parseWebResults, screenDigest } from './xmlParser';
-import { appleStartUrl } from '@stakeout/core/appleMaps';
-import { businessKey } from '@stakeout/core/locations';
+import { parsePinXmlBundle, parseWebResults, screenDigest } from './xmlParser';
 import { shellQuote, RUN_PIN_SH_V2 } from '@stakeout/core/runner';
 import {
   cityMatches,
@@ -53,7 +51,7 @@ import {
 } from '@stakeout/core/proxySeller';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-type Pin = GridPin & { scan: GridScan };
+export type Pin = GridPin & { scan: GridScan };
 
 const bootstrappedInMemory = new Set<string>();
 const RT_DIR = '/data/local/tmp/rt';
@@ -978,7 +976,7 @@ async function packageNames(d: LeasedDevice) {
   return map;
 }
 
-type RunContext = {
+export type RunContext = {
   marks: Marks;
   /**
    * The phone is no longer needed (its evidence is ready on it and the exit was checked): its rest
@@ -1074,20 +1072,48 @@ async function keepAioSources(found: AioWatchResult, prefix: string, targetDomai
   }
 }
 
+/** What a results list read off the phone gives a point, whatever the surface. */
+export type SurfaceRead = {
+  orderedBusinesses: string[];
+  targetRank: number | null;
+  matchedDumpIndex: number | null;
+  hasAiOverview: boolean;
+  targetCitedInAi: boolean;
+  aiOverviewText: string;
+  aiCitations: string[];
+};
+
+/**
+ * A surface that is not Google's (Apple Maps: appleRunner.ts) brings its own steps to a point: what
+ * it needs before the template runs, how its results are read, and what its rank is called. The
+ * phone, the proxy, the recording and the evidence are the same for every surface (capturePoint).
+ */
+export type SurfaceRunner = {
+  surface: RpaSurface;
+  /** Before the template runs: its own checks (it throws to stop the point), template variables and proof. */
+  prepare?: (c: { p: Pin; d: LeasedDevice; rpaMode: boolean; templateVars: string[] }) => Promise<{ vars?: Record<string, string>; proof?: Record<string, unknown> }>;
+  /** Its results, from the run's snapshots in order. */
+  read?: (dumps: string[], scan: GridScan, tag: string) => SurfaceRead;
+  rankSource?: string;
+};
+
+/** Google's three phone surfaces, by scan type. */
+const GOOGLE_SURFACE: Record<string, RpaSurface> = { mobile_maps: 'maps', mobile_google: 'google', mobile_chrome: 'chrome' };
+
+/** One Google search on a phone: Chrome, the Google app or the Google Maps app. */
 export async function measureMobile(p: Pin, d: LeasedDevice, run: RunContext) {
+  const surface = GOOGLE_SURFACE[p.scan.targetType];
+  if (!surface) throw new Error('UNSUPPORTED_SURFACE');
+  return capturePoint(p, d, run, { surface });
+}
+
+export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, runner: SurfaceRunner) {
   const scan = p.scan,
     tagBase = randomBytes(6).toString('hex'),
     point = p.rowIdx + '_' + p.colIdx,
     tag = tagBase + '_' + point;
   const prefix = 'scans/' + p.scanId + '/pin_' + point + '/' + tagBase,
     tarKey = prefix + '/raw.tar.gz';
-  const app: Record<string, string> = {
-    mobile_maps: 'maps',
-    mobile_google: 'google',
-    mobile_chrome: 'chrome',
-    mobile_apple: 'apple',
-  };
-  if (!app[scan.targetType]) throw new Error('UNSUPPORTED_SURFACE');
   // Where this attempt's evidence went: carried on any error, so a rejected search can be watched.
   const ev: Evidence = { video: null, bundle: null, locationPath: null, template: null };
 
@@ -1164,7 +1190,7 @@ export async function measureMobile(p: Pin, d: LeasedDevice, run: RunContext) {
   await d.assertOwned();
 
   const args = [
-    app[scan.targetType],
+    runner.surface,
     String(p.lat),
     String(p.lng),
     scan.keyword,
@@ -1184,7 +1210,7 @@ export async function measureMobile(p: Pin, d: LeasedDevice, run: RunContext) {
   const pidFile = `${RT_DIR}/${tag}.pid`;
   const rpaMode = searchMode() === 'rpa' && pullEvidence;
   const rpaSecs = Math.max(120, Number(process.env.RPA_TIMEOUT_SECONDS ?? 420));
-  const surface = app[scan.targetType] as RpaSurface;
+  const surface = runner.surface;
   const tpl = rpaMode ? await rpaTemplate(surface).catch(() => null) : null;
   // The AI Overview watch's result, kept for the capture built at the end of the point.
   let watched: AioWatchResult | null = null;
@@ -1194,16 +1220,9 @@ export async function measureMobile(p: Pin, d: LeasedDevice, run: RunContext) {
   const knowsSkip = Boolean(tpl?.vars.some((v) => v.key === 'location_skip_class'));
   const hunt = knowsSkip ? skipFooterHunt(await locationRuns(d.imageId)) : { skip: false, probe: false };
   if (knowsSkip) Object.assign(proof, { locationSkip: hunt.skip, ...(hunt.probe ? { locationProbe: true } : {}) });
-  // Apple Maps searches the part of the map on screen, not the phone's GPS: the template opens the
-  // map on this point (its start_url). A template without that variable would search wherever the
-  // proxy's address happens to be, which is not a measurement at this point: it is not run.
-  const appleUrl = surface === 'apple' ? appleStartUrl(p.lat, p.lng) : null;
-  if (surface === 'apple' && rpaMode && !tpl?.vars.some((v) => v.key === 'start_url'))
-    throw new Error('RPA_TEMPLATE_NO_START_URL the Apple Maps template has no start_url variable, so it cannot open the map on a grid point');
-  if (appleUrl) Object.assign(proof, { appleCenter: `${p.lat.toFixed(6)},${p.lng.toFixed(6)}` });
-  // Apple Maps runs in Firefox Focus: a phone without it cannot do the search (the point goes to another phone).
-  if (surface === 'apple' && !(await shell(d, 'pm path org.mozilla.focus 2>/dev/null | head -n 1').catch(() => 'unknown')).trim())
-    throw new Error('PHONE_APP_MISSING Firefox Focus (org.mozilla.focus) is not installed on phone ' + d.imageId);
+  // A surface with steps of its own takes them here, before anything runs on the phone.
+  const prep = runner.prepare ? await runner.prepare({ p, d, rpaMode, templateVars: tpl?.vars.map((v) => v.key) ?? [] }) : {};
+  if (prep.proof) Object.assign(proof, prep.proof);
   if (rpaMode) {
     // The recorder only records while the template runs, then reads the results list.
     await ensureObserverInstalled(d);
@@ -1336,7 +1355,7 @@ export async function measureMobile(p: Pin, d: LeasedDevice, run: RunContext) {
         keyword: scan.keyword,
         pinId: tag,
         businessName: scan.targetBusiness,
-        vars: { ...(knowsSkip ? { location_skip_class: hunt.skip ? SKIP_FOOTER_HUNT : HUNT_FOOTER } : {}), ...(appleUrl ? { start_url: appleUrl } : {}) },
+        vars: { ...(knowsSkip ? { location_skip_class: hunt.skip ? SKIP_FOOTER_HUNT : HUNT_FOOTER } : {}), ...(prep.vars ?? {}) },
         name: 'stakeout-' + p.id + '-' + tagBase,
         timeoutMs: rpaSecs * 1000,
         onAdded: () => void (run.marks.added = Date.now()),
@@ -1510,13 +1529,8 @@ export async function measureMobile(p: Pin, d: LeasedDevice, run: RunContext) {
     const result =
       (surface === 'chrome' || surface === 'google') && b.final
         ? parseWebResults(b.final, b.scroll, aiDumps, scan.targetBusiness)
-        : surface === 'apple'
-          ? {
-              // Apple's name for a business can differ a little from Google's (LLC, "&" and "and").
-              ...parseAppleMaps(b.final ? [...b.scroll, b.final] : b.scroll, scan.targetBusiness, (x, y) => businessKey(x) === businessKey(y)),
-              locationSource: null,
-              locationFromIp: false,
-            }
+        : runner.read
+          ? { ...runner.read(b.final ? [...b.scroll, b.final] : b.scroll, scan, tag), locationSource: null, locationFromIp: false }
           : { ...parsePinXmlBundle(b.final ? [...b.scroll, b.final] : b.scroll, aiDumps, scan.targetBusiness), locationSource: null, locationFromIp: false };
     // Google said it located this search by IP, so the pin's GPS was not used:
     // the result is not a measurement at this coordinate. Fail (and refund) it.
@@ -1670,7 +1684,7 @@ export async function measureMobile(p: Pin, d: LeasedDevice, run: RunContext) {
       });
       // "Position zero": named in the answer's opening sentences, ahead of any list.
       if (b.aiCopy) Object.assign(proof, { aiLead: aiNamesFirst(b.aiCopy, scan.targetBusiness, scan.targetKgmid) });
-    } else Object.assign(proof, { rankSource: surface === 'apple' ? 'apple_maps_list' : 'maps_list' });
+    } else Object.assign(proof, { rankSource: runner.rankSource ?? 'maps_list' });
     // The capture of the AI Overview (capture schema): its sentences and their citations, each
     // business by where it was matched (featured, with its placement: a card or a sentence
     // recommending it by Google's link on its name; its listing cited as a source; its website cited,

@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { appleCards, parseAppleMaps } from '../apps/worker/src/xmlParser';
-import { appleStartUrl, surfaceLabel } from '../packages/core/appleMaps';
+import { appleCards, parseAppleMaps } from '../apps/worker/src/appleParser';
+import { appleStartUrl } from '../packages/core/appleMaps';
+import { surfaceLabel } from '../packages/core/surfaces';
 import { pickTemplate, buildTaskConfig, extractTemplateVars } from '../packages/core/rpaRules';
 import { parseSpec } from '../packages/core/grid';
 import { businessKey } from '../packages/core/locations';

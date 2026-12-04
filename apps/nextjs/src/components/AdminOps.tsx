@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import { surfaceLabel } from '@stakeout/core/appleMaps';
+import { surfaceLabel } from '@stakeout/core/surfaces';
 import { usePolling } from '@/lib/usePolling';
 import Link from 'next/link';
 import { AdminRuns } from './AdminRuns';
