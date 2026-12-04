@@ -33,6 +33,8 @@ export type Briefing = {
   external?: boolean;
   /** The body is its own component (components/marketing/briefings), for a briefing with charts and tables. */
   custom?: boolean;
+  /** Its figures need the full page width: the side card moves below the article. */
+  wide?: boolean;
   /** The body: a heading and its paragraphs. */
   sections?: { heading: string; paragraphs: string[] }[];
 };
@@ -57,6 +59,7 @@ export const BRIEFINGS: Briefing[] = [
     spec: 'N = 63 target weeks · 16 tested · one office',
     published: '2026-12-04',
     custom: true,
+    wide: true,
     dataset: [
       ['Office', 'Huntington, New York (one location)'],
       ['Profile history', '540 days · June 11, 2025 to December 2, 2026'],

@@ -143,11 +143,11 @@ export function BriefingPage({ b }: { b: Briefing }) {
     <div className="mk min-h-screen bg-[#09090b] text-[#f4f4f5]">
       <SiteHeader current="intelligence" />
       <main className={wrap + ' flex flex-wrap items-start gap-10 pb-16 pt-10'}>
-        <article className="min-w-0 flex-[999_1_560px]">
+        <article className={'min-w-0 ' + (b.wide ? 'flex-[1_1_100%]' : 'flex-[999_1_560px]')}>
           <p className={`${mono} text-[13px] tracking-[0.04em] ${dim}`}><Link href="/intelligence" className="underline underline-offset-4 hover:text-white">INTELLIGENCE</Link> / {b.id} / {categoryLabel(b.category).toUpperCase()} / {month(b.published).toUpperCase()}</p>
-          <h1 className="mt-3.5 text-[clamp(32px,4.6vw,46px)] font-extrabold leading-[1.1] tracking-[-0.02em]">{b.title}</h1>
+          <h1 className="mt-3.5 max-w-[22em] text-[clamp(32px,4.6vw,46px)] font-extrabold leading-[1.1] tracking-[-0.02em]">{b.title}</h1>
 
-          <div className={`mt-6 rounded-xl border ${line} bg-[#0c0c0e] px-[18px] pb-3 pt-1.5`}>
+          <div className={`mt-6 max-w-[800px] rounded-xl border ${line} bg-[#0c0c0e] px-[18px] pb-3 pt-1.5`}>
             <p className={`${mono} mb-2 mt-3 text-xs tracking-[0.06em] text-[#FF6A28]`}>DATASET SPEC</p>
             {(b.dataset ?? [['Status', b.spec], ['Device profile', 'Android / Chrome'], ['Location', 'Phone GPS at each grid point'], ['Target surface', 'Mobile Chrome results page']]).map(([k, v]) => (
               <div key={k} className={`${mono} flex justify-between gap-4 border-t ${line} py-[9px] text-[13px]`}><span className={dim}>{k}</span><span className="text-right">{v}</span></div>
@@ -160,7 +160,7 @@ export function BriefingPage({ b }: { b: Briefing }) {
             </div>
           )}
 
-          <div className="mt-[22px] rounded-[14px] border border-[#fbbf24] bg-[#16130a] p-6">
+          <div className="mt-[22px] max-w-[800px] rounded-[14px] border border-[#fbbf24] bg-[#16130a] p-6">
             <p className={`${mono} text-xs tracking-[0.06em] text-[#fbbf24]`}>{b.verdict ? 'EXECUTIVE VERDICT' : 'WHAT THIS BRIEFING TESTS'}</p>
             {b.verdict ? (
               <ul className="mt-3 flex list-disc flex-col gap-2.5 pl-5 text-[17px] leading-[1.55]">{b.verdict.map((v) => <li key={v}>{v}</li>)}</ul>
@@ -203,7 +203,7 @@ export function BriefingPage({ b }: { b: Briefing }) {
           <p className={`mt-7 text-[15px] ${dim}`}>Next briefing: <a href={'/intelligence/' + next.slug} className={`${muted} underline underline-offset-4 hover:text-white`}>{next.title}</a></p>
         </article>
 
-        <aside className={`max-w-[340px] flex-[1_1_280px] rounded-[14px] border ${line} bg-[#18181b] p-6 lg:sticky lg:top-24`}>
+        <aside className={`rounded-[14px] border ${line} bg-[#18181b] p-6 ${b.wide ? 'max-w-[520px] flex-[1_1_100%]' : 'max-w-[340px] flex-[1_1_280px] lg:sticky lg:top-24'}`}>
           <p className="text-[22px] font-extrabold leading-[1.2]">Stop Auditing Desktop Ghosts.</p>
           <p className={`mt-2.5 text-[15px] leading-[1.6] ${muted}`}>See what real phones render in your market, with a video and page receipt on every pin.</p>
           <Link href="/pocket-test" className={btn + ' mt-[18px] w-full'}>Run a $1 Pocket Test</Link>

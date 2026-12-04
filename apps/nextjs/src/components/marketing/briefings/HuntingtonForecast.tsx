@@ -22,12 +22,12 @@ const METHODS: [string, string, number, string][] = [
   ['Business Profile + Search Console + GA4 model', '20.97', 1.12, '1.50'],
 ];
 
-const H2 = ({ children }: { children: React.ReactNode }) => <h2 className="mt-11 text-[26px] font-extrabold leading-[1.2]">{children}</h2>;
-const P = ({ children }: { children: React.ReactNode }) => <p className={`mt-3.5 text-[17px] leading-[1.65] ${muted}`}>{children}</p>;
+const H2 = ({ children }: { children: React.ReactNode }) => <h2 className="mt-11 max-w-[800px] text-[26px] font-extrabold leading-[1.2]">{children}</h2>;
+const P = ({ children }: { children: React.ReactNode }) => <p className={`mt-3.5 max-w-[800px] text-[17px] leading-[1.65] ${muted}`}>{children}</p>;
 const B = ({ children }: { children: React.ReactNode }) => <strong className="font-bold text-[#f4f4f5]">{children}</strong>;
 const A = ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href} target="_blank" rel="noopener" className="text-[#ff8a57] underline underline-offset-4 hover:text-white">{children}</a>;
 const Fig = ({ title, caption, children }: { title: string; caption: string; children: React.ReactNode }) => (
-  <figure className={`mt-6 rounded-[14px] border ${line} bg-[#18181b] p-5`}>
+  <figure className={`mt-6 max-w-[800px] rounded-[14px] border ${line} bg-[#18181b] p-5`}>
     <p className={`${mono} text-xs tracking-[0.06em] text-[#FF6A28]`}>{title}</p>
     <div className="mt-3">{children}</div>
     <figcaption className={`mt-3 text-sm leading-[1.5] ${dim}`}>{caption}</figcaption>
@@ -101,7 +101,7 @@ export default function HuntingtonForecast() {
 
       <H2>Could we have seen a busy week coming?</H2>
       <P>We used Stakeout Search to pull 540 days of Google Business Profile history for the personal injury law firm’s office at 215 E. Main Street. From June 11, 2025 through December 2, 2026, the profile recorded 10,507 views, 226 website clicks and 97 taps on the call button. A tap is as far as this data follows the customer. Answered calls, consultations and signed cases would require intake records. See <A href="https://support.google.com/business/answer/9918094">Google’s metric definitions</A>.</P>
-      <div className="mt-5 flex flex-wrap gap-3"><Tile n="540" t="days of profile history" /><Tile n="10,507" t="profile views" /><Tile n="226" t="website clicks" /><Tile n="97" t="taps on the call button" /></div>
+      <div className="mt-5 flex max-w-[800px] flex-wrap gap-3"><Tile n="540" t="days of profile history" /><Tile n="10,507" t="profile views" /><Tile n="226" t="website clicks" /><Tile n="97" t="taps on the call button" /></div>
       <P>We paired the profile with two sources for the <A href="https://www.brandonjbroderick.com/new-york/personal-injury-lawyer-huntington">Huntington office page</A>. Search Console supplied Google search impressions and clicks. GA4 supplied sessions that began on that page, across traffic sources. That gave us a question we could actually test. If more people had recently seen the office in search, visited its page or interacted with its profile, could we make a better estimate of next week’s call clicks?</P>
       <P>Each forecast used four weeks of activity ending on the Tuesday before the forecast week. We tested the final 16 complete Monday-to-Sunday weeks in order, using only earlier observations to fit each model. Two simple forecasts gave the models something to beat.</P>
       <div className="mt-6"><Si004WalkForward /></div>
@@ -110,7 +110,7 @@ export default function HuntingtonForecast() {
       <Fig title="TABLE 1 // AVERAGE WEEKLY MISS, IN CLICKS (LOWER IS BETTER)" caption="The plain average of all earlier weeks had the smallest weekly miss of the four methods.">
         <MethodBars />
       </Fig>
-      <div className="mt-5 overflow-x-auto">
+      <div className="mt-5 max-w-[800px] overflow-x-auto">
         <table className={`${mono} w-full min-w-[640px] border-collapse text-[13px]`}>
           <thead><tr className={`border-b ${line} text-left ${dim}`}><th scope="col" className="py-2.5 pr-3 font-normal">Forecast method</th><th scope="col" className="px-3 py-2.5 text-right font-normal">Predicted clicks over 16 weeks</th><th scope="col" className="px-3 py-2.5 text-right font-normal">Total against 21 recorded</th><th scope="col" className="px-3 py-2.5 text-right font-normal">Average weekly miss (MAE)</th><th scope="col" className="py-2.5 pl-3 text-right font-normal">Large misses weighted (RMSE)</th></tr></thead>
           <tbody>
@@ -139,7 +139,7 @@ export default function HuntingtonForecast() {
       <P>For December 7–13, the office’s long-run average projects <B>1.21 call clicks</B> and the three-source model projects <B>0.94</B>. We’d report that as “about one tap on the profile’s phone button.” We’d show the September spike and the October zeros beside it so the client can see what a weekly estimate leaves out.</P>
       <P>For this office, the most informative reporting pairs an ordinary weekly benchmark for call clicks with a specific search result showing where the firm appeared. If the question changes to “Which searches brought in signed cases?”, the next dataset to connect is the firm’s call tracking and intake history.</P>
 
-      <section className={`mt-11 rounded-[14px] border ${line} bg-[#0c0c0e] px-6 pb-6 pt-1`}>
+      <section className={`mt-11 max-w-[800px] rounded-[14px] border ${line} bg-[#0c0c0e] px-6 pb-6 pt-1`}>
         <h2 className="mt-5 text-[22px] font-extrabold">How we ran the test</h2>
         <p className={`mt-3 text-[15px] leading-[1.65] ${muted}`}>We retrieved the data on December 4, 2026. The common daily window ran from August 11, 2025 through December 1, 2026. Daily GA4 session rows counted sessions by date, with unreturned dates treated as zero. Both website reports used a landing-page or page-URL filter containing the Huntington office path. The analysis covers one office.</p>
         <p className={`mt-3 text-[15px] leading-[1.65] ${muted}`}>The first eligible forecast week began September 15, 2025, after the initial 28-day observation window. We used 63 complete target weeks in all. The last 16 ran from August 10 through November 29, 2026. Each forecast used an expanding training window ending with the last complete target week available by its Tuesday cutoff. This simulates the reporting delay using data retrieved in December. Historic revisions may differ from figures visible at the time.</p>
