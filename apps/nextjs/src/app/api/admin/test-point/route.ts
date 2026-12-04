@@ -35,12 +35,15 @@ export async function POST(req: Request) {
       isps: [],
       trackAiOverviews: true,
       scheduleType: 'once',
-      // Like every phone scan: mobile data on the 5G lines (an admin's run never uses metered data).
+      // Like every phone scan: mobile data on the 5G lines. While the lines are switched off the
+      // worker sends every mobile point out on metered mobile data, an admin's test too.
       network: 'mobile',
     });
     if (s.network === 'mobile') {
       const health = await redis().get('stakeout:health').then((h) => (h ? JSON.parse(h) : null)).catch(() => null);
-      if (!health?.mobileLanes) throw new InputError('No 5G line is connected to the worker right now. Try again in a few minutes.', 503);
+      // A line, or (lines off) metered mobile data with enough left: what the worker itself needs to run the point.
+      if (!health?.mobileLanes && !health?.meteredForAll)
+        throw new InputError('No mobile connection is ready on the worker right now: the 5G lines are off and the mobile data package is too low. Top it up, or try again in a few minutes.', 503);
     }
     const phone = typeof b.imageId === 'string' && /^[A-Za-z0-9]{3,20}$/.test(b.imageId) ? b.imageId : '';
     if (phone) {
