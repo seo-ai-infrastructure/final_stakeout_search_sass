@@ -59,7 +59,8 @@ function WeeklyChart() {
       <polyline points={FORECAST.map((v, i) => `${x(i)},${y(v)}`).join(' ')} fill="none" stroke={OR} strokeWidth="2.5" strokeLinejoin="round" />
       {FORECAST.map((v, i) => <circle key={i} cx={x(i)} cy={y(v)} r="4.5" fill={OR} stroke="#18181b" strokeWidth="2"><title>{`Week of ${WEEKS[i]}: forecast ${v.toFixed(2)}`}</title></circle>)}
       <text x={x(5)} y={y(6) - 10} textAnchor="middle" fontSize="13" fontWeight="700" fill={INK}>6 recorded</text>
-      <text x={x(5) + 22} y={y(1.52) - 12} fontSize="13" fontWeight="700" fill={INK}>1.52 forecast</text>
+      <line x1={x(5) + 6} y1={y(1.52) - 7} x2={x(5) + 30} y2={y(3.35) + 6} stroke={SUB} strokeWidth="1" />
+      <text x={x(5) + 34} y={y(3.35)} fontSize="13" fontWeight="700" fill={INK}>1.52 forecast</text>
       <line x1={x(8) - bw / 2} x2={x(11) + bw / 2} y1={y(2.55)} y2={y(2.55)} stroke={SUB} strokeWidth="1" />
       <text x={(x(8) + x(11)) / 2} y={y(2.55) - 8} textAnchor="middle" fontSize="13" fontWeight="700" fill={INK}>Four weeks at zero</text>
       <text x={L} y={14} fontSize="12" fill={SUB}>Call-button clicks per week</text>
