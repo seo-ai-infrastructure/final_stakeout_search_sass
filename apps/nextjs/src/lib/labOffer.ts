@@ -10,9 +10,9 @@ export const LAB = {
   /** Cohort 01's founding seats, and how many were spoken for before the page opened. */
   foundingSeats: 12,
   foundingTaken: 8,
-  /** The doors close: Monday 7 December 2026, 11:59 PM Eastern. */
-  closes: '2026-12-07T23:59:59-05:00',
-  closesLabel: 'Monday, December 7 at 11:59 PM Eastern',
+  /** The doors close: Monday 7 December 2026, 12:01 AM Eastern, so Sunday night. */
+  closes: '2026-12-07T00:01:00-05:00',
+  closesLabel: 'Monday, December 7 at 12:01 AM Eastern (Sunday night)',
 } as const;
 
 export type LabTier = 'scout' | 'agency' | 'scale' | 'max';
