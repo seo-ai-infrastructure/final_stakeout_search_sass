@@ -102,7 +102,7 @@ export function IntelligenceHub({ receipts, filter }: { receipts: number | null;
                 <a href={'/intelligence/' + b.slug} className={`flex flex-wrap items-center gap-x-6 gap-y-2 border-t ${line} px-1 py-5 hover:bg-white/[0.03]`}>
                   <span className={`${mono} flex-[0_0_230px] text-[13px] tracking-[0.04em] ${dim}`}><span className="text-[#fbbf24]">{b.id}</span> | {categoryLabel(b.category).toUpperCase()}</span>
                   <span className="min-w-0 flex-[1_1_380px] text-[19px] font-bold leading-[1.3]">{b.title}</span>
-                  <span className={`${mono} flex-[0_1_260px] text-xs ${dim}`}>{b.spec}</span>
+                  <span className={`${mono} flex-[0_1_260px] text-xs ${dim}`}>{isPlaceholder(b) ? <span className="font-bold tracking-[0.08em] text-[#FF6A28]">COMING SOON</span> : b.spec}</span>
                 </a>
               </li>
             ))}
@@ -145,6 +145,7 @@ export function BriefingPage({ b }: { b: Briefing }) {
       <main className={wrap + ' flex flex-wrap items-start gap-10 pb-16 pt-10'}>
         <article className={'min-w-0 ' + (b.wide ? 'flex-[1_1_100%]' : 'flex-[999_1_560px]')}>
           <p className={`${mono} text-[13px] tracking-[0.04em] ${dim}`}><Link href="/intelligence" className="underline underline-offset-4 hover:text-white">INTELLIGENCE</Link> / {b.id} / {categoryLabel(b.category).toUpperCase()} / {month(b.published).toUpperCase()}</p>
+          {placeholder && <p className={`${mono} mt-4 inline-block rounded-md bg-[#FF6A28] px-3 py-1.5 text-sm font-bold tracking-[0.08em] text-[#09090b]`}>COMING SOON</p>}
           <h1 className="mt-3.5 max-w-[22em] text-[clamp(32px,4.6vw,46px)] font-extrabold leading-[1.1] tracking-[-0.02em]">{b.title}</h1>
 
           <div className={`mt-6 max-w-[800px] rounded-xl border ${line} bg-[#0c0c0e] px-[18px] pb-3 pt-1.5`}>
@@ -171,7 +172,7 @@ export function BriefingPage({ b }: { b: Briefing }) {
 
           {placeholder ? (
             <div className={`mt-[22px] rounded-[14px] border border-dashed ${line} p-6`}>
-              <h2 className="text-[22px] font-extrabold">The full briefing is being written</h2>
+              <h2 className="text-[22px] font-extrabold">Coming soon</h2>
               <p className={`mt-2.5 text-base leading-[1.6] ${muted}`}>The verdict, the charts and the receipts go up here once the dataset is counted. No finding is stated on this page until then.</p>
             </div>
           ) : BODIES[b.slug] ? (
