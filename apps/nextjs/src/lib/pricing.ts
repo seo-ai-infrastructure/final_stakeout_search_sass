@@ -40,10 +40,10 @@ export const TOPUP: PriceItem = { key: 'topup-100', name: 'Top-up: 100 phone ses
  * Sold with the account plans (Scout, Agency, Scale, Agency Max): the Live 5G Proof Pack (key
  * 'closer', once the Closer Pack) for one live audit with no subscription, run on our 5G lines only
  * (its scans never spill over to other networks, see proofScan); the Boost for subscribers running
- * low; and brief credits. The session packs are no longer sold (bought sessions stay). Bought
- * sessions and brief credits never expire.
+ * low; and Revenue Reports. The session packs are no longer sold (bought sessions stay). Bought
+ * sessions and Revenue Reports never expire.
  */
-export const CLOSER: PriceItem = { key: 'closer', name: 'Live 5G Proof Pack', credits: 50, briefs: 1, cents: 1900, blurb: 'No subscription: 50 phone sessions (two 5×5 audits) run on our 5G lines, and 1 brief credit for a revenue brief priced with live county Google Ads rates. Never expires. One per account.' };
+export const CLOSER: PriceItem = { key: 'closer', name: 'Live 5G Proof Pack', credits: 50, briefs: 1, cents: 1900, blurb: 'No subscription: 50 phone sessions (two 5×5 audits) run on our 5G lines, and 1 Revenue Report, priced with live county Google Ads rates. Never expires. One per account.' };
 export const CLOSER_LIMIT = 1;
 /** Plan holders under BOOST_BELOW of their month's sessions: 250 more, sold in the app only. */
 export const BOOST: PriceItem = { key: 'boost-250', name: 'Boost: 250 phone sessions', credits: 250, cents: 3900, blurb: 'For plan holders running low this month: 10 more 5×5 scans. Never expire.' };
@@ -56,8 +56,8 @@ export const SESSION_PACKS: PriceItem[] = [
 /** Only for accounts on a plan (Scout, Agency or Scale): more sessions at 15¢ each, below every pack. */
 export const PLAN_TOPUP: PriceItem = { key: 'sessions-plan-200', name: 'Plan top-up: 200 phone sessions', credits: 200, cents: 3000, blurb: 'For plan holders: 8 full 5×5 scans ($3.75 a scan). Never expire.' };
 export const BRIEF_PACKS: PriceItem[] = [
-  { key: 'briefs-1', name: '1 Audit Brief', credits: 0, briefs: 1, cents: 900, blurb: 'Compile a client revenue brief, or update one with a newer scan.' },
-  { key: 'briefs-5', name: '5 Audit Briefs', credits: 0, briefs: 5, cents: 3500, blurb: '$7 each: 22% off, for prospecting runs and monthly updates.' },
+  { key: 'briefs-1', name: '1 Revenue Report', credits: 0, briefs: 1, cents: 900, blurb: 'Compile a client revenue report, or update one with a newer scan.' },
+  { key: 'briefs-5', name: '5 Revenue Reports', credits: 0, briefs: 5, cents: 3500, blurb: '$7 each: 22% off, for prospecting runs and monthly updates.' },
 ];
 
 /** Reports under the customer's own logo and domain, share links included: free from 10 clients, otherwise once. Set up by hand. */
@@ -154,7 +154,7 @@ export function itemsFor(state: { admin?: boolean; /** Has never paid for anythi
   const seats = state.seats ?? 0;
   if (state.newPlans) {
     // With the account plans: the Live 5G Proof Pack (once per account), the Boost for a plan holder
-    // running low, and brief credits. Sessions are otherwise bought as a plan: the session packs are
+    // running low, and Revenue Reports. Sessions are otherwise bought as a plan: the session packs are
     // no longer sold. An account still on seats keeps its own price for 100 sessions.
     const out = [...((state.closers ?? 0) < CLOSER_LIMIT ? [CLOSER] : []), ...(state.boost ? [BOOST] : []), ...(seats > 0 && !state.plan ? [TOPUP] : []), ...BRIEF_PACKS];
     return state.admin ? [...out, ADMIN_TEST] : out;
@@ -180,7 +180,7 @@ export function paidMessage(d: { refunded?: boolean; item?: string | null; plan?
   const credits = Number(d.credits) || 0, briefs = Number(d.briefs) || 0, pb = Number(d.prospectBriefs) || 0;
   if (pb) return `Payment received: ${pb.toLocaleString('en-US')} Prospect Briefs added. They never expire.`;
   if (d.plan) return `You are on the ${d.plan} plan: ${credits.toLocaleString('en-US')} phone sessions added, and the same every month until you cancel.`;
-  const got = [credits ? `${credits.toLocaleString('en-US')} phone sessions` : '', briefs ? `${briefs} brief credit${briefs === 1 ? '' : 's'}` : ''].filter(Boolean);
+  const got = [credits ? `${credits.toLocaleString('en-US')} phone sessions` : '', briefs ? `${briefs} Revenue Report${briefs === 1 ? '' : 's'}` : ''].filter(Boolean);
   return got.length ? `Payment received: ${got.join(' and ')} added.` : 'Payment received. We will email you to set up your white label.';
 }
 

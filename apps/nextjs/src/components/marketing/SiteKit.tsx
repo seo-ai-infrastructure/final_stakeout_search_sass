@@ -55,7 +55,7 @@ export function OfferBanner({ live, href, plans }: { live: boolean; href: string
       ) : (
         <>
           {plans
-            ? <><span style={{ color: ACCENT, fontWeight: 700 }}>{CLOSER.name}: {usd(CLOSER.cents)}.</span> Two 5×5 audits on our 5G lines and a revenue brief, no subscription →</>
+            ? <><span style={{ color: ACCENT, fontWeight: 700 }}>{CLOSER.name}: {usd(CLOSER.cents)}.</span> Two 5×5 audits on our 5G lines and a revenue report, no subscription →</>
             : <><span style={{ color: ACCENT, fontWeight: 700 }}>First 5×5 real-device audit: {usd(WELCOME.cents)}.</span> It comes off your first month on any seat →</>}
         </>
       )}

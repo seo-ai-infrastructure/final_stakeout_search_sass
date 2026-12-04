@@ -102,7 +102,7 @@ export default function VsBriefTabs({ links }: { links: { stuart?: string | null
         </div>
       </Panel>
 
-      <p className="ts-source">From the compiled revenue briefs for Stuart’s Plumbing (Lakeland, FL) and Brandon J. Broderick, Personal Injury Attorney at Law (Huntington, NY), November 23, 2026.</p>
+      <p className="ts-source">From the compiled revenue reports for Stuart’s Plumbing (Lakeland, FL) and Brandon J. Broderick, Personal Injury Attorney at Law (Huntington, NY), November 23, 2026.</p>
     </>
   );
 }

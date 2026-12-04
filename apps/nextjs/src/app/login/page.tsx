@@ -104,7 +104,7 @@ function LoginFormContent() {
         </h1>
         <p className={offerSignup ? 'mt-2 text-center text-sm leading-6 text-slate-300' : 'mt-1 text-center text-xs text-slate-400'}>
           {closerSignup
-            ? 'Two full 5×5 audits on real phones, with a recording at every point, and a revenue brief for your pitch.'
+            ? 'Two full 5×5 audits on real phones, with a recording at every point, and a revenue report for your pitch.'
             : auditSignup
               ? 'See one local search from 25 locations. Get a phone recording at each point and a second scan seven days later.'
               : 'Device-Observed Mobile Search & AI GeoGrid Intelligence'}

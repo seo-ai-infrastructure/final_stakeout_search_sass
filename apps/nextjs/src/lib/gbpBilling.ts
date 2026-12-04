@@ -403,7 +403,7 @@ export async function activate(sessionId: string, userId?: string): Promise<{ on
     await pushAlert('gbp-sub:' + sub.id, {
       subject: `${stripeTestMode() ? '[TEST] ' : ''}Stakeout: new subscription, ${yearly ? `${dollars(monthlyCents(counts) * ANNUAL_MONTHS_PAID)} a year` : `${dollars(monthlyCents(counts))} a month`}`,
       lines: [
-        `${buyer?.email ?? 'An account'} started ${LINE_ORDER.filter((l) => counts[l]).map((l) => `${counts[l]} ${LINES[l].name}`).join(', ')}${yearly ? ', billed yearly' : ''}: ${monthlyPoints(counts, Boolean(buyer?.foundingNo)).toLocaleString('en-US')} phone sessions and ${seatBriefs(counts)} brief credits a month.`,
+        `${buyer?.email ?? 'An account'} started ${LINE_ORDER.filter((l) => counts[l]).map((l) => `${counts[l]} ${LINES[l].name}`).join(', ')}${yearly ? ', billed yearly' : ''}: ${monthlyPoints(counts, Boolean(buyer?.foundingNo)).toLocaleString('en-US')} phone sessions and ${seatBriefs(counts)} Revenue Reports a month.`,
         ...(buyer?.foundingNo ? [`Founding member #${buyer.foundingNo} of 15: 25% more plan sessions every month.`] : []),
       ],
       path: '/admin/devices',

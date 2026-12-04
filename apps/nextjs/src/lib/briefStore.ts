@@ -13,7 +13,7 @@ import { getSettings, newPlansFor } from '@stakeout/core/settings';
  * compiled one is the brief as it stood when compiled, kept with its own assumptions and share link,
  * so the agency, the client and anyone they forward it to read the same numbers. It never
  * recalculates on opening: it changes only when it is updated, which rebuilds it from the newest scan
- * and today's prices under the same link. Compiling and updating each use one brief credit (an
+ * and today's prices under the same link. Compiling and updating each use one Revenue Report (an
  * admin's are free). An account sold the account plans compiles instead of seeing the live brief; one
  * still before them sees the live brief, as before.
  */
@@ -23,7 +23,7 @@ const PAYING = ['active', 'trialing', 'past_due'];
 
 type Tx = Parameters<Parameters<typeof db.$transaction>[0]>[0];
 
-/** Spends one brief credit: last month's plan credits first, then this month's, then bought ones (an admin's are free). */
+/** Spends one Revenue Report: last month's plan credits first, then this month's, then bought ones (an admin's are free). */
 async function spend(tx: Tx, me: Me): Promise<BriefSource | 'admin'> {
   if (me.role === 'ADMIN') return 'admin';
   const [sub, user] = await Promise.all([tx.gbpSub.findUnique({ where: { userId: me.id } }), tx.user.findUnique({ where: { id: me.id }, select: { briefBalance: true } })]);
@@ -33,15 +33,15 @@ async function spend(tx: Tx, me: Me): Promise<BriefSource | 'admin'> {
     src === 'carry' ? await tx.gbpSub.updateMany({ where: { userId: me.id, briefCarry: { gt: 0 } }, data: { briefCarry: { decrement: 1 } } })
     : src === 'plan' ? await tx.gbpSub.updateMany({ where: { userId: me.id, briefPlan: { gt: 0 } }, data: { briefPlan: { decrement: 1 } } })
     : await tx.user.updateMany({ where: { id: me.id, briefBalance: { gt: 0 } }, data: { briefBalance: { decrement: 1 } } });
-  if (!used.count) throw new InputError('That brief credit was just used. Try again.', 409);
+  if (!used.count) throw new InputError('That Revenue Report was just used. Try again.', 409);
   return src;
 }
 
-const NO_CREDITS = 'No brief credits left. Buy one, or move to a plan with more brief credits a month.';
+const NO_CREDITS = 'No Revenue Reports left. Buy one, or move to a plan with more Revenue Reports a month.';
 /** A second click on Compile or Update within this long is the same request: no second build, no second credit. */
 const SAME_REQUEST_MS = 2 * 60_000;
 
-/** Before any paid price lookup: an account with no brief credit left stops here (an admin's are free). */
+/** Before any paid price lookup: an account with no Revenue Report left stops here (an admin's are free). */
 async function needsCredit(me: Me) {
   if (me.role !== 'ADMIN' && (await walletOf(me.id)).left < 1) throw new InputError(NO_CREDITS, 402);
 }
@@ -173,7 +173,7 @@ export async function briefFor(id: string, me: Me) {
 /**
  * Updates a compiled brief: rebuilt from the newest scan of its search (or the scan named, a finished
  * scan of the same business), with today's prices and its own inputs, under the same id and share
- * link. Uses one brief credit. Opening a brief never does this.
+ * link. Uses one Revenue Report. Opening a brief never does this.
  */
 export async function refreshBrief(id: string, me: Me, scanId?: unknown) {
   const row = await mine(id, me);
@@ -230,7 +230,7 @@ export async function briefByToken(token: string, host = '') {
 
 /**
  * { assumptions } or { reset: true }: the inputs for this brief's modeled figures. { share: true | false }: its share link.
- * { refresh: true, scanId? }: rebuild it from the newest scan (one brief credit).
+ * { refresh: true, scanId? }: rebuild it from the newest scan (one Revenue Report).
  */
 export async function updateBrief(id: string, me: Me, body: { assumptions?: unknown; reset?: unknown; share?: unknown; refresh?: unknown; scanId?: unknown }) {
   if (body.refresh === true) return refreshBrief(id, me, body.scanId);

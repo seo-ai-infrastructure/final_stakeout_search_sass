@@ -10,7 +10,7 @@ test('brief pricing: a failed lookup blocks a paid brief only when the scanned s
   assert.equal(pricingShort(['car accident lawyer', 'personal injury lawyer near me'], kept), true);
   const e = new PricingUnavailable();
   assert.equal(e.status, 503);
-  assert.match(e.message, /your brief credit was not used/);
+  assert.match(e.message, /your Revenue Report was not used/);
 });
 
 test('brief pricing: singular and plural ride as variants, -y and -ies too', async () => {

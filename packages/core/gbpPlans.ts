@@ -87,7 +87,7 @@ export const PLANS: Record<Plan, LineDef> = {
   },
   LISTING: {
     name: 'Listing add-on',
-    blurb: 'One Google listing with the listing tools (safe edits, posts, review alerts and replies, the daily change watchdog, rival gaps) and AI agents, plus 50 phone sessions and 1 brief credit a month.',
+    blurb: 'One Google listing with the listing tools (safe edits, posts, review alerts and replies, the daily change watchdog, rival gaps) and AI agents, plus 50 phone sessions and 1 Revenue Report a month.',
     available: true,
     // Volume prices since 28 Nov 2026: with ten or more listings every one is $22, with twenty-five or more every one is $16.
     lookupKey: 'stakeout_listing_addon_v2',

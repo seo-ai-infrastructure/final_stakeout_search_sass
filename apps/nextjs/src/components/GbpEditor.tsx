@@ -176,7 +176,7 @@ export default function GbpEditor({ addon = false }: { addon?: boolean } = {}) {
           const name = r.plan ? (ACCOUNT_PLANS as Record<string, { name: string }>)[r.plan]?.name : undefined;
           const briefs = r.briefs?.perMonth ?? 0;
           setNotice(forAgents ? 'Payment received. The AI agents add-on is on: make a key below.'
-            : name ? `Payment received. Your ${name} plan is on: ${(r.pointsPerMonth ?? 0).toLocaleString('en-US')} phone sessions and ${briefs} brief credit${briefs === 1 ? '' : 's'} a month.`
+            : name ? `Payment received. Your ${name} plan is on: ${(r.pointsPerMonth ?? 0).toLocaleString('en-US')} phone sessions and ${briefs} Revenue Report${briefs === 1 ? '' : 's'} a month.`
             : 'Payment received. Your seats are on.');
           readProfiles();
         })

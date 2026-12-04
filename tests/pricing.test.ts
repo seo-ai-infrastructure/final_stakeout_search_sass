@@ -169,7 +169,7 @@ test('pricing: with the account plans, the Live 5G Proof Pack once, the Boost fo
   assert.deepEqual([BOOST.key, BOOST.credits, BOOST.cents, BOOST_BELOW], ['boost-250', 250, 3900, 0.15], '$39 for 250, under 15% of the month left');
   assert.deepEqual(BRIEF_PACKS.map((p) => [p.key, p.briefs, p.cents, p.credits]), [['briefs-1', 1, 900, 0], ['briefs-5', 5, 3500, 0]]);
   const briefs = ['briefs-1', 'briefs-5'];
-  assert.deepEqual(keys({ newPlans: true, firstPurchase: true }), ['closer', ...briefs], 'a new account: the Proof Pack and brief credits; sessions come with a plan');
+  assert.deepEqual(keys({ newPlans: true, firstPurchase: true }), ['closer', ...briefs], 'a new account: the Proof Pack and Revenue Reports; sessions come with a plan');
   assert.deepEqual(keys({ newPlans: true, closers: 1 }), briefs, 'never a second Proof Pack');
   assert.deepEqual(keys({ newPlans: true, plan: true, closers: 1 }), briefs, 'a plan holder with room this month: no Boost');
   assert.deepEqual(keys({ newPlans: true, plan: true, boost: true, closers: 1 }), ['boost-250', ...briefs], 'a plan holder running low: the Boost');
@@ -194,8 +194,8 @@ test('the Proof Pack past the limit: refunded, with the reason for the buyer and
 
 test('what a buyer reads back from Stripe names what was added', async () => {
   const { paidMessage } = await import('../apps/nextjs/src/lib/pricing');
-  assert.equal(paidMessage({ item: 'closer', credits: 50, briefs: 1 }), 'Payment received: 50 phone sessions and 1 brief credit added.');
-  assert.equal(paidMessage({ item: 'briefs-5', credits: 0, briefs: 5 }), 'Payment received: 5 brief credits added.', 'not the white-label message');
+  assert.equal(paidMessage({ item: 'closer', credits: 50, briefs: 1 }), 'Payment received: 50 phone sessions and 1 Revenue Report added.');
+  assert.equal(paidMessage({ item: 'briefs-5', credits: 0, briefs: 5 }), 'Payment received: 5 Revenue Reports added.', 'not the white-label message');
   assert.equal(paidMessage({ item: 'sessions-250', credits: 250, briefs: 0 }), 'Payment received: 250 phone sessions added.');
   assert.equal(paidMessage({ item: 'white-label', credits: 0, briefs: 0 }), 'Payment received. We will email you to set up your white label.');
   assert.equal(paidMessage({ plan: 'Growth', credits: 1600 }), 'You are on the Growth plan: 1,600 phone sessions added, and the same every month until you cancel.');

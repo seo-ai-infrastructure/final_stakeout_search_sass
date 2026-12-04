@@ -12,7 +12,7 @@ const GROUPS: Record<string, string> = {
   closer: 'Live 5G Proof Pack · no subscription, one per account',
   boost: 'Boost · for plan holders running low this month',
   sessions: 'Phone sessions · every surface in one run, never expire',
-  briefs: 'Brief credits · one compiles a revenue brief or updates one',
+  briefs: 'Revenue Reports · one compiles a revenue report or updates one',
   extra: 'Extras',
   test: 'Admin',
   other: 'Other',
@@ -22,8 +22,8 @@ const usd = (cents: number) => '$' + (cents % 100 ? (cents / 100).toFixed(2) : S
 const many = (n: number, one: string) => `${n.toLocaleString('en-US')} ${one}${n === 1 ? '' : 's'}`;
 /** The plan's month and the Boost, from the price list (see boostOffer): a second Boost in a month is met with the upgrade's figures first. */
 type BoostInfo = { eligible: boolean; left: number; monthly: number; boosts: number; upgrade: { to: AccountPlan; name: string; chargeCents: number; sessionsNow: number; boostCents: number; savingsCents: number; monthlyAfter: number; priceAfter: string } | null };
-/** The plans in one line: price, sessions and brief credits a month. */
-const PLAN_LINE = ACCOUNT_PLAN_ORDER.map((p) => `${ACCOUNT_PLANS[p].name} ${usd(ACCOUNT_PLANS[p].tiers[0].cents)} (${ACCOUNT_PLANS[p].points.toLocaleString('en-US')} phone sessions, ${many(ACCOUNT_PLANS[p].briefs, 'brief credit')} a month)`).join(', ');
+/** The plans in one line: price, sessions and Revenue Reports a month. */
+const PLAN_LINE = ACCOUNT_PLAN_ORDER.map((p) => `${ACCOUNT_PLANS[p].name} ${usd(ACCOUNT_PLANS[p].tiers[0].cents)} (${ACCOUNT_PLANS[p].points.toLocaleString('en-US')} phone sessions, ${many(ACCOUNT_PLANS[p].briefs, 'Revenue Report')} a month)`).join(', ');
 type Props = {
   isOpen: boolean;
   /** The item to start on, by its price list key, when it is on offer. */
@@ -53,7 +53,7 @@ export function CreditTopUpModal(p: Props) {
         .then((r) => r.json())
         .then((d) => {
           // The item asked for, if it is on offer; else the first audit (a first purchase); on a plan running low the
-          // Boost; the Proof Pack while it can be bought; else a top-up, brief credits, or 5 prospect audits.
+          // Boost; the Proof Pack while it can be bought; else a top-up, Revenue Reports, or 5 prospect audits.
           const list: Item[] = d.packs ?? [];
           setBoost(d.boost ?? null);
           setIntercept(false);
@@ -117,14 +117,14 @@ export function CreditTopUpModal(p: Props) {
       <section
         role="dialog"
         aria-modal="true"
-        aria-label={plans ? 'Add phone sessions and brief credits' : 'Get phone sessions'}
+        aria-label={plans ? 'Add phone sessions and Revenue Reports' : 'Get phone sessions'}
         className="w-full max-w-md space-y-5 rounded-xl bg-slate-900 p-6"
       >
         <div className="flex justify-between">
-          <h2 className="text-lg font-bold">{plans ? 'Add phone sessions and brief credits' : 'Get phone sessions'}</h2>
+          <h2 className="text-lg font-bold">{plans ? 'Add phone sessions and Revenue Reports' : 'Get phone sessions'}</h2>
           <button type="button" onClick={p.onClose} className="rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800">Close</button>
         </div>
-        <p>Your balance · {p.currentBalance.toLocaleString()} phone sessions{plans && briefs !== null ? ` · ${briefs} brief credit${briefs === 1 ? '' : 's'}` : ''}</p>
+        <p>Your balance · {p.currentBalance.toLocaleString()} phone sessions{plans && briefs !== null ? ` · ${briefs} Revenue Report${briefs === 1 ? '' : 's'}` : ''}</p>
         <p className="text-sm text-slate-400">
           A phone session is one real phone run at one grid point: a 5×5 scan is 25.{' '}
           <a href="/pricing" target="_blank" rel="noreferrer" className="text-emerald-400 hover:underline">Pricing</a>

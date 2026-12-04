@@ -299,7 +299,7 @@ export async function searchFigures(keyword: string, towns: (string | null | und
  */
 export class PricingUnavailable extends InputError {
   constructor() {
-    super('Market pricing temporarily unavailable — your brief credit was not used. Try again in a few minutes.', 503);
+    super('Market pricing temporarily unavailable — your Revenue Report was not used. Try again in a few minutes.', 503);
   }
 }
 

@@ -147,20 +147,20 @@ export async function POST(req: Request) {
 
     if (b.action === 'add_briefs') {
       const amount = Number(b.amount);
-      if (!Number.isSafeInteger(amount) || amount === 0 || Math.abs(amount) > 1000) throw new InputError('Enter a whole number of brief credits (not zero, at most 1,000).');
+      if (!Number.isSafeInteger(amount) || amount === 0 || Math.abs(amount) > 1000) throw new InputError('Enter a whole number of Revenue Reports (not zero, at most 1,000).');
       const note = String(b.note ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 80);
-      // Given brief credits are like bought ones: they never expire, and they're used after the plan's.
+      // Given Revenue Reports are like bought ones: they never expire, and they're used after the plan's.
       // The balance change and a record of who gave them go together.
       const briefs = await db.$transaction(async (tx) => {
         const u = await tx.user.findUnique({ where: { email }, select: { id: true, briefBalance: true } });
         if (!u) throw new InputError('No account has that email.', 404);
-        if (u.briefBalance + amount < 0) throw new InputError(`That account only has ${u.briefBalance} given or bought brief credits.`);
+        if (u.briefBalance + amount < 0) throw new InputError(`That account only has ${u.briefBalance} given or bought Revenue Reports.`);
         const left = (await tx.user.update({ where: { id: u.id }, data: { briefBalance: { increment: amount } }, select: { briefBalance: true } })).briefBalance;
         const at = new Date().toISOString();
         await tx.kept.create({ data: { scope: 'brief-grant', key: `${u.id}:${at}:${randomBytes(3).toString('hex')}`, value: JSON.stringify({ amount, by: me.email, note, balance: left, at }) } });
         return left;
       });
-      console.info(`[ops] brief credits ${amount > 0 ? '+' : ''}${amount} for ${email} by ${me.email}${note ? ' (' + note + ')' : ''}`);
+      console.info(`[ops] Revenue Reports ${amount > 0 ? '+' : ''}${amount} for ${email} by ${me.email}${note ? ' (' + note + ')' : ''}`);
       return Response.json({ email, briefs });
     }
 

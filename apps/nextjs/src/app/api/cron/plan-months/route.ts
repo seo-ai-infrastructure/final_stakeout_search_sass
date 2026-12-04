@@ -5,7 +5,7 @@ export const maxDuration = 120;
 
 /**
  * The daily run for yearly plans (vercel.json): each yearly subscription whose next month has come
- * gets that month's phone sessions and brief credits (grantPlanMonths; a month counts once however
+ * gets that month's phone sessions and Revenue Reports (grantPlanMonths; a month counts once however
  * often this runs). An account that signs in first gets them then. With CRON_SECRET set on Vercel,
  * only Vercel's scheduler can start it.
  */

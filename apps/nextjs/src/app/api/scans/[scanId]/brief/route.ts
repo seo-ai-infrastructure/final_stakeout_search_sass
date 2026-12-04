@@ -17,7 +17,7 @@ async function ownerOf(id: string, me: { id: string; role: string }) {
 }
 
 /**
- * The local search and revenue brief (/reports/brief.html?scan=…) for someone signed in: the scan,
+ * The local search and revenue report (/reports/brief.html?scan=…) for someone signed in: the scan,
  * the business's other scans, its Google numbers when connected, and local prices (a first view may
  * pay for a lookup; kept 45 days per place and search). It recalculates on every open; compiling keeps a copy.
  */

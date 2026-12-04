@@ -190,7 +190,7 @@ export default function Landing({ live, plans }: { live: boolean; plans?: boolea
                 <article key={p} className={'lp-seat' + (p === 'P_AGENCY' ? ' lp-command' : '')}>
                   <h3>{ACCOUNT_PLANS[p].name}</h3>
                   <p className="lp-rate"><strong>{usd(ACCOUNT_PLANS[p].tiers[0].cents)}</strong> / month</p>
-                  <h4>{ACCOUNT_PLANS[p].points.toLocaleString('en-US')} phone sessions · {ACCOUNT_PLANS[p].briefs} revenue brief{ACCOUNT_PLANS[p].briefs === 1 ? '' : 's'}</h4>
+                  <h4>{ACCOUNT_PLANS[p].points.toLocaleString('en-US')} phone sessions · {ACCOUNT_PLANS[p].briefs} revenue report{ACCOUNT_PLANS[p].briefs === 1 ? '' : 's'}</h4>
                   <p>{planCopy[p]}</p>
                 </article>
               ))}
@@ -207,7 +207,7 @@ export default function Landing({ live, plans }: { live: boolean; plans?: boolea
             </div>}
             <div className="lp-plan-links">
               <a href={plans ? HREF.plans : HREF.seats} className="lp-secondary">{plans ? 'Choose a plan' : 'Choose a monthly seat'} <Arrow size={16} /></a>
-              <a href={HREF.pricing} className="lp-textlink">{plans ? 'Full pricing, the listing add-on and brief credits' : 'Full pricing and volume rates'} <ArrowUpRight size={16} aria-hidden="true" /></a>
+              <a href={HREF.pricing} className="lp-textlink">{plans ? 'Full pricing, the listing add-on and Revenue Reports' : 'Full pricing and volume rates'} <ArrowUpRight size={16} aria-hidden="true" /></a>
             </div>
             <div id="google-listings" className="lp-listings">
               <h3>Manage the Google listing, too</h3>
@@ -222,7 +222,7 @@ export default function Landing({ live, plans }: { live: boolean; plans?: boolea
             <div className="lp-close-copy">
               <h2>{plans ? 'Put your current tracker to a 25-pin test.' : 'Which client will you check first?'}</h2>
               <p>{plans ? 'Pick a client and a keyword that brings in work. Match the grid center and spacing in both tools. Open a pin where the map looks strong. What would someone see before they reached your client?' : 'Pick one business and one keyword. Your first audit checks 25 locations, and a second scan in seven days shows what changed.'}</p>
-              <p className="lp-terms">{plans ? <>The {CLOSER.name} runs all 50 sessions over 5G and includes one revenue brief. One per account. No subscription. Sessions never expire.</> : <>Your {auditPrice} goes toward your first month if you choose a plan.</>}</p>
+              <p className="lp-terms">{plans ? <>The {CLOSER.name} runs all 50 sessions over 5G and includes one revenue report. One per account. No subscription. Sessions never expire.</> : <>Your {auditPrice} goes toward your first month if you choose a plan.</>}</p>
             </div>
             <AuditLink plans={plans} />
           </div>

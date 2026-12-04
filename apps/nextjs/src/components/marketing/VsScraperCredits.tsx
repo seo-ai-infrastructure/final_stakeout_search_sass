@@ -20,7 +20,7 @@ const BRIEF_LINKS: { stuart: string | null; broderick: string | null } = { stuar
 
 const HEADLINES: Record<string, { eyebrow: string; h1: string }> = {
   default: { eyebrow: 'Real Android telemetry · zero casino credit math', h1: 'Stop buying 7,500 scraper credits to guess what a customer’s phone saw.' },
-  reporting: { eyebrow: 'Client-ready revenue briefs · live county Google Ads prices', h1: 'Stop sending $5,000/mo retainers rainbow dot grids and spreadsheet homework.' },
+  reporting: { eyebrow: 'Client-ready revenue reports · live county Google Ads prices', h1: 'Stop sending $5,000/mo retainers rainbow dot grids and spreadsheet homework.' },
   ai: { eyebrow: 'Real mobile AI Overview and map pack capture', h1: 'Track Google AI Overviews, single-listing takeovers and the map pack on real Android phones.' },
 };
 
@@ -117,11 +117,11 @@ export default function VsScraperCredits({ ag }: { ag?: string }) {
                     <span className="offer-price">{price}</span>
                     <span className="offer-once">one-time · never expires</span>
                   </div>
-                  <p className="offer-title">{CLOSER.credits} real-phone sessions + {CLOSER.briefs} brief credit</p>
+                  <p className="offer-title">{CLOSER.credits} real-phone sessions + {CLOSER.briefs} Revenue Report</p>
                   <ul className="check-list">
                     <li><span className="chk" aria-hidden="true">✓</span><span><strong>{WORDS[audits][0].toUpperCase() + WORDS[audits].slice(1)} full 5×5 audits</strong> on real phones: the map results, single-listing takeovers, Google’s AI answer and the ads at all {CLOSER.credits} pins</span></li>
                     <li><span className="chk" aria-hidden="true">✓</span><span><strong>A screen recording at every pin</strong>, so a prospect never has to take a dot on trust</span></li>
-                    <li><span className="chk" aria-hidden="true">✓</span><span><strong>{CLOSER.briefs} brief credit</strong> for a revenue brief priced with live county Google Ads rates</span></li>
+                    <li><span className="chk" aria-hidden="true">✓</span><span><strong>{CLOSER.briefs} Revenue Report</strong> priced with live county Google Ads rates</span></li>
                     <li><span className="chk" aria-hidden="true">✓</span><span><strong>A share link</strong> your prospect opens without an account, plus an offline copy</span></li>
                   </ul>
                 </div>
@@ -170,13 +170,13 @@ export default function VsScraperCredits({ ag }: { ag?: string }) {
 
               <div className="ledger-box ledger-good">
                 <p className="ledger-kicker">Stakeout Search · real phones</p>
-                <p className="ledger-title">Two 5×5 keyword audits + a revenue brief</p>
+                <p className="ledger-title">Two 5×5 keyword audits + a revenue report</p>
                 <div className="ledger-row"><span>50 pins, each searched on a real Android phone at that spot</span><span>50 sessions</span></div>
                 <div className="ledger-row"><span>Google’s AI answer, its citations and rivals’ single-listing takeovers</span><span className="yes">Included</span></div>
                 <div className="ledger-row"><span>Local Services Ads and sponsored results above you</span><span className="yes">Included</span></div>
                 <div className="ledger-row"><span>A screen recording at every pin</span><span className="yes">Included</span></div>
                 <div className="ledger-row"><span>U.S. Census household income layer</span><span className="yes">Included</span></div>
-                <div className="ledger-row"><span>A revenue brief priced at county Google Ads rates</span><span>1 brief credit</span></div>
+                <div className="ledger-row"><span>A revenue report priced at county Google Ads rates</span><span>1 Revenue Report</span></div>
                 <div className="ledger-total"><span>Proof Pack and bought sessions</span><strong>Never expire</strong></div>
               </div>
             </div>
@@ -236,7 +236,7 @@ export default function VsScraperCredits({ ag }: { ag?: string }) {
                     <th scope="row">What the client gets</th>
                     <td>Shareable grid reports</td>
                     <td>White-label reports</td>
-                    <td className="col-stakeout"><strong>A revenue brief with its own share link; your branding on Agency and Scale</strong></td>
+                    <td className="col-stakeout"><strong>A revenue report with its own share link; your branding on Agency and Scale</strong></td>
                   </tr>
                 </tbody>
               </table>
@@ -254,7 +254,7 @@ export default function VsScraperCredits({ ag }: { ag?: string }) {
               <div className="tier-mini featured">
                 <p className="tier-name">Live 5G Proof Pack (start here)</p>
                 <p className="tier-cost">{price} <span className="unit">once</span></p>
-                <p className="tier-meta"><strong>{CLOSER.credits} sessions + {CLOSER.briefs} brief credit.</strong> Never expires. One per account.</p>
+                <p className="tier-meta"><strong>{CLOSER.credits} sessions + {CLOSER.briefs} Revenue Report.</strong> Never expires. One per account.</p>
               </div>
               {ACCOUNT_PLAN_ORDER.map((key) => {
                 const p = ACCOUNT_PLANS[key];
@@ -263,14 +263,14 @@ export default function VsScraperCredits({ ag }: { ag?: string }) {
                     <p className="tier-name">{p.name} plan</p>
                     <p className="tier-cost">{usd(p.tiers[0].cents)}<span className="unit">/mo</span></p>
                     <p className="tier-meta">
-                      <strong>{p.points.toLocaleString('en-US')} sessions + {p.briefs} brief credit{p.briefs === 1 ? '' : 's'} a month.</strong>{' '}
+                      <strong>{p.points.toLocaleString('en-US')} sessions + {p.briefs} Revenue Report{p.briefs === 1 ? '' : 's'} a month.</strong>{' '}
                       {NOTE[key]}
                     </p>
                   </div>
                 );
               })}
             </div>
-            <p className="table-note">Extra brief credits: {BRIEF_PACKS.map((b) => `${b.briefs} for ${usd(b.cents)}`).join(', ')}.</p>
+            <p className="table-note">Extra Revenue Reports: {BRIEF_PACKS.map((b) => `${b.briefs} for ${usd(b.cents)}`).join(', ')}.</p>
           </div>
         </section>
 
@@ -280,7 +280,7 @@ export default function VsScraperCredits({ ag }: { ag?: string }) {
             <div className="faq-grid">
               <div className="faq-item">
                 <h3 className="faq-q">Does the {price} {CLOSER.name} turn into a monthly subscription?</h3>
-                <p className="faq-a">No. It’s a one-time {price} payment, one per account. Its {CLOSER.credits} phone sessions and brief credit never expire.</p>
+                <p className="faq-a">No. It’s a one-time {price} payment, one per account. Its {CLOSER.credits} phone sessions and Revenue Report never expire.</p>
               </div>
               <div className="faq-item">
                 <h3 className="faq-q">Do I need my prospect’s Google Business Profile or Search Console login?</h3>
@@ -292,14 +292,14 @@ export default function VsScraperCredits({ ag }: { ag?: string }) {
               </div>
               <div className="faq-item">
                 <h3 className="faq-q">What if Google Ads has no county prices for a niche trade?</h3>
-                <p className="faq-a">The brief also checks the core trade search behind a longer one. If the county’s search volume is too thin for reliable local prices, it prices at U.S. top-of-page ad bids and says so on the brief. If the price lookup fails, the brief isn’t compiled and your brief credit isn’t used.</p>
+                <p className="faq-a">The brief also checks the core trade search behind a longer one. If the county’s search volume is too thin for reliable local prices, it prices at U.S. top-of-page ad bids and says so on the report. If the price lookup fails, the report isn’t compiled and your Revenue Report isn’t used.</p>
               </div>
             </div>
 
             <div className="final-cta">
               <div>
                 <p className="eyebrow">Walk into your next pitch with video receipts</p>
-                <p className="final-line">Run {WORDS[audits]} 5×5 real-phone audits and a revenue brief today for {price}.</p>
+                <p className="final-line">Run {WORDS[audits]} 5×5 real-phone audits and a revenue report today for {price}.</p>
               </div>
               <a href={HREF.closer} className="btn btn-lg">Get the {price} {CLOSER.name} →</a>
             </div>

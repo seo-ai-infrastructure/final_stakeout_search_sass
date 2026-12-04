@@ -96,7 +96,7 @@ export default function ScanOffer({ query, businessName, why, onClose }: { query
               {items.map((i) => (
                 <label key={i.key} className={'flex cursor-pointer items-center gap-3 rounded-lg border p-3 ' + (pick === i.key ? 'border-emerald-400 bg-emerald-500/10' : 'border-slate-700 hover:bg-slate-800')}>
                   <input type="radio" name="offer-pack" checked={pick === i.key} onChange={() => setPick(i.key)} />
-                  <span className="min-w-0 flex-1"><span className="block font-semibold text-slate-100">{i.name}</span><span className="block text-xs text-slate-400">{i.credits} phone sessions{i.key === 'closer' ? ' and 1 brief credit' : ''}{i.key === 'welcome' ? ' · your first purchase, once' : i.credits > POINTS ? ` · this scan and ${Math.floor(i.credits / POINTS) - 1} more like it` : ' · this scan'}</span></span>
+                  <span className="min-w-0 flex-1"><span className="block font-semibold text-slate-100">{i.name}</span><span className="block text-xs text-slate-400">{i.credits} phone sessions{i.key === 'closer' ? ' and 1 Revenue Report' : ''}{i.key === 'welcome' ? ' · your first purchase, once' : i.credits > POINTS ? ` · this scan and ${Math.floor(i.credits / POINTS) - 1} more like it` : ' · this scan'}</span></span>
                   <span className="shrink-0 font-bold text-slate-100">{usd(i.cents)}</span>
                 </label>
               ))}

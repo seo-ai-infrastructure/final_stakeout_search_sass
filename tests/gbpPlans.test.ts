@@ -114,10 +114,10 @@ test('the subscription follows the listings that are on a plan', () => {
 });
 
 test('account plans: one per account, flat; the listing add-on is one line per listing with 50 sessions and a brief', () => {
-  assert.deepEqual([ACCOUNT_PLANS.P_SCOUT.tiers[0].cents, ACCOUNT_PLANS.P_SCOUT.points, ACCOUNT_PLANS.P_SCOUT.briefs], [9700, 800, 1], 'Scout: $97, 800 sessions, 1 brief credit');
-  assert.deepEqual([ACCOUNT_PLANS.P_AGENCY.tiers[0].cents, ACCOUNT_PLANS.P_AGENCY.points, ACCOUNT_PLANS.P_AGENCY.briefs], [19700, 2000, 5], 'Agency: $197, 2,000 sessions, 5 brief credits');
-  assert.deepEqual([ACCOUNT_PLANS.P_SCALE.tiers[0].cents, ACCOUNT_PLANS.P_SCALE.points, ACCOUNT_PLANS.P_SCALE.briefs], [29700, 3500, 20], 'Scale: $297, 3,500 sessions, 20 brief credits');
-  assert.deepEqual([ACCOUNT_PLANS.P_MAX.tiers[0].cents, ACCOUNT_PLANS.P_MAX.points, ACCOUNT_PLANS.P_MAX.briefs, ACCOUNT_PLANS.P_MAX.name], [49700, 6500, 40, 'Agency Max'], 'Agency Max: $497, 6,500 sessions, 40 brief credits');
+  assert.deepEqual([ACCOUNT_PLANS.P_SCOUT.tiers[0].cents, ACCOUNT_PLANS.P_SCOUT.points, ACCOUNT_PLANS.P_SCOUT.briefs], [9700, 800, 1], 'Scout: $97, 800 sessions, 1 Revenue Report');
+  assert.deepEqual([ACCOUNT_PLANS.P_AGENCY.tiers[0].cents, ACCOUNT_PLANS.P_AGENCY.points, ACCOUNT_PLANS.P_AGENCY.briefs], [19700, 2000, 5], 'Agency: $197, 2,000 sessions, 5 Revenue Reports');
+  assert.deepEqual([ACCOUNT_PLANS.P_SCALE.tiers[0].cents, ACCOUNT_PLANS.P_SCALE.points, ACCOUNT_PLANS.P_SCALE.briefs], [29700, 3500, 20], 'Scale: $297, 3,500 sessions, 20 Revenue Reports');
+  assert.deepEqual([ACCOUNT_PLANS.P_MAX.tiers[0].cents, ACCOUNT_PLANS.P_MAX.points, ACCOUNT_PLANS.P_MAX.briefs, ACCOUNT_PLANS.P_MAX.name], [49700, 6500, 40, 'Agency Max'], 'Agency Max: $497, 6,500 sessions, 40 Revenue Reports');
   assert.deepEqual(ACCOUNT_PLAN_ORDER, ['P_SCOUT', 'P_AGENCY', 'P_SCALE', 'P_MAX']);
   assert.deepEqual(ACCOUNT_PLAN_ORDER.map((p) => ACCOUNT_PLANS[p].whiteLabel), [false, true, true, true], 'white label from Agency up');
   assert.deepEqual(ACCOUNT_PLAN_ORDER.map((p) => [rolloverMonths(p, 'month'), rolloverMonths(p, 'year')]), [[0, 1], [1, 1], [2, 2], [2, 2]], 'Scout resets monthly (one month yearly); Agency one; Scale and Agency Max two');

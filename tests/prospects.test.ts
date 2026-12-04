@@ -136,7 +136,7 @@ test('Prospect Briefs are sold in five packs, a dollar each down to 60 cents, an
   assert.equal(PROSPECT_BRIEF_PACKS.some((p) => /credit/i.test(p.name + p.blurb)), false);
   // Not on the general price list: they are bought from the Prospects page.
   assert.equal(itemsFor({ newPlans: true, plan: true }).some((i) => i.prospectBriefs), false);
-  assert.equal(itemByKey('briefs-1')?.cents, 900, 'Audit Briefs are untouched');
+  assert.equal(itemByKey('briefs-1')?.cents, 900, 'Revenue Reports are untouched');
   assert.equal(itemByKey('briefs-5')?.cents, 3500);
   assert.equal(paidMessage({ item: 'pbriefs-50', prospectBriefs: 50 }), 'Payment received: 50 Prospect Briefs added. They never expire.');
 });

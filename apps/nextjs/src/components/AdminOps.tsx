@@ -270,20 +270,20 @@ export function AdminOps() {
       </section>
 
       <section className={card}>
-        <h2 className="text-sm font-bold text-white">Add brief credits</h2>
+        <h2 className="text-sm font-bold text-white">Add Revenue Reports</h2>
         <p className="mt-1 text-xs text-slate-400">
-          Given brief credits never expire and are used after a plan’s own. One compiles a revenue brief or updates one. Until the new plans are live, only admins and the preview accounts compile briefs. A negative amount takes given or bought credits back.
+          Given Revenue Reports never expire and are used after a plan’s own. One compiles a revenue report or updates one. Until the new plans are live, only admins and the preview accounts compile briefs. A negative amount takes given or bought credits back.
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <input className={input + ' w-64'} list="admin-accounts" placeholder="account email" value={gift.email} onChange={(e) => setGift({ ...gift, email: e.target.value })} />
-          <input className={input + ' w-28'} type="number" placeholder="brief credits" value={gift.amount} onChange={(e) => setGift({ ...gift, amount: e.target.value })} />
+          <input className={input + ' w-28'} type="number" placeholder="Revenue Reports" value={gift.amount} onChange={(e) => setGift({ ...gift, amount: e.target.value })} />
           <input className={input + ' w-64'} maxLength={80} placeholder="note (optional)" value={gift.note} onChange={(e) => setGift({ ...gift, note: e.target.value })} />
           <button
             type="button"
             disabled={busy !== '' || !gift.email || !gift.amount}
             className={btn + ' bg-emerald-500 text-slate-950 hover:bg-emerald-400'}
             onClick={async () => {
-              const ok = await run('briefs', { action: 'add_briefs', email: gift.email, amount: Number(gift.amount), note: gift.note }, (d) => `${d.email} now has ${d.briefs} given or bought brief credit${d.briefs === 1 ? '' : 's'}.`);
+              const ok = await run('briefs', { action: 'add_briefs', email: gift.email, amount: Number(gift.amount), note: gift.note }, (d) => `${d.email} now has ${d.briefs} given or bought Revenue Report${d.briefs === 1 ? '' : 's'}.`);
               if (ok) setGift({ email: '', amount: '', note: '' });
             }}
           >
@@ -321,7 +321,7 @@ export function AdminOps() {
                 <th className="py-2 pr-4 font-medium">Email</th>
                 <th className="py-2 pr-4 font-medium">Status</th>
                 <th className="py-2 pr-4 font-medium">Sessions</th>
-                <th className="py-2 pr-4 font-medium" title="Given or bought brief credits; a plan's own are on its Plan page">Brief credits</th>
+                <th className="py-2 pr-4 font-medium" title="Given or bought Revenue Reports; a plan's own are on its Plan page">Revenue Reports</th>
                 <th className="py-2 pr-4 font-medium">Scans</th>
                 <th className="py-2 pr-4 font-medium">Joined</th>
                 <th className="py-2" />
