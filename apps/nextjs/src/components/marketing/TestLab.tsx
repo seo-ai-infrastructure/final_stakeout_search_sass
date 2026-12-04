@@ -121,8 +121,9 @@ function Option({ o, state, busy, pay, featured }: { o: LabOption; state: LabSta
       </p>
       <ul className={`mt-4 flex flex-1 list-disc flex-col gap-2 pl-5 text-[15px] leading-[1.5] ${muted}`}>{o.includes.map((t) => <li key={t}>{t}</li>)}</ul>
       <div className="mt-5 flex flex-col gap-2.5">
-        <button type="button" className={btn} disabled={off} onClick={() => pay(o.key, 'paypal')}>{busy === o.key + ':paypal' ? 'Opening PayPal…' : soldOut ? 'All seats taken' : 'Pay with PayPal'}</button>
-        <button type="button" className={ghost} disabled={off} onClick={() => pay(o.key, 'stripe')}>{busy === o.key + ':stripe' ? 'Opening card checkout…' : 'Pay by card'}</button>
+        {/* PayPal first while it is switched on; the card button is the only one, and the main one, until then. */}
+        {state.paypal && <button type="button" className={btn} disabled={off} onClick={() => pay(o.key, 'paypal')}>{busy === o.key + ':paypal' ? 'Opening PayPal…' : soldOut ? 'All seats taken' : 'Pay with PayPal'}</button>}
+        {state.stripe && <button type="button" className={state.paypal ? ghost : btn} disabled={off} onClick={() => pay(o.key, 'stripe')}>{busy === o.key + ':stripe' ? 'Opening card checkout…' : soldOut && !state.paypal ? 'All seats taken' : 'Pay by card'}</button>}
       </div>
     </div>
   );
@@ -184,7 +185,7 @@ export default function TestLab({ state, receipt, problem }: { state: LabState; 
           <div className="mt-6 grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-4">
             {LAB_OPTIONS.map((o) => <Option key={o.key} o={o} state={state} busy={busy} pay={pay} featured={o.key === 'partner'} />)}
           </div>
-          <p className={`${mono} mt-4 text-xs ${dim}`}>PayPal or card. One payment, no renewal. Your plan and lab access are set up by our team after payment, and you get an email at each step.</p>
+          <p className={`${mono} mt-4 text-xs ${dim}`}>{state.paypal ? 'PayPal or card.' : 'Secure card checkout.'}{' '}One payment, no renewal. Your plan and lab access are set up by our team after payment, and you get an email at each step.</p>
         </section>
 
         <section className={wrap + ' mt-11'}>
