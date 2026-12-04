@@ -67,4 +67,5 @@ export const briefingBySlug = (slug: string) => BRIEFINGS.find((b) => b.slug ===
 export const isPlaceholder = (b: Briefing) => !b.sections?.length;
 
 /** The R&D Test Lab: a capped six-month operator group with private testing and its own device pool. */
-export const TEST_LAB = { price: '$797', months: 6, seats: 12, apply: 'mailto:support@stakeoutsearch.com?subject=R%26D%20Test%20Lab%20application' };
+/** `left` is set by hand as seats fill (4 of 12 on 4 Dec 2026). */
+export const TEST_LAB = { price: '$797', months: 6, seats: 12, left: 4, apply: 'mailto:support@stakeoutsearch.com?subject=R%26D%20Test%20Lab%20application' };

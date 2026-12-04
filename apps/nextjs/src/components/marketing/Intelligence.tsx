@@ -183,7 +183,7 @@ export function BriefingPage({ b }: { b: Briefing }) {
             <div className={`rounded-[14px] border ${line} bg-[#111722] p-6`}>
               <p className={`text-sm ${dim}`}>For operators</p>
               <p className="mt-2 text-[19px] font-bold leading-[1.35]">A six-month mastermind with private testing and its own device pool.</p>
-              <p className={`${mono} mt-2 text-[13px] ${muted}`}>{TEST_LAB.price} · {TEST_LAB.months} months · capped at {TEST_LAB.seats} operators</p>
+              <p className={`${mono} mt-2 text-[13px] ${muted}`}>{TEST_LAB.price} · {TEST_LAB.months} months · {TEST_LAB.left > 0 ? `${TEST_LAB.left} of ${TEST_LAB.seats} seats left` : `all ${TEST_LAB.seats} seats taken`}</p>
               <a href={TEST_LAB.apply} className={ghost + ' mt-4'}>Apply for the R&D Test Lab</a>
             </div>
           </div>
