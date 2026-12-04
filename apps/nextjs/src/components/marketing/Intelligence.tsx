@@ -8,7 +8,7 @@ import { BRIEFINGS, CATEGORIES, TEST_LAB, categoryLabel, isPlaceholder, type Bri
 /**
  * Stakeout Intelligence (/intelligence): the research hub and its briefings. Every visual is a
  * chart, a grid or a capture; numbers, briefing ids and specs are set in monospace. Its own palette:
- * zinc greys, amber for actions and briefing ids, emerald for telemetry and status labels.
+ * zinc greys, amber for actions and briefing ids, the site orange for telemetry and status labels.
  */
 const wrap = 'mx-auto w-full max-w-[1180px] px-6';
 const mono = "font-['JetBrains_Mono',ui-monospace,monospace]";
@@ -49,7 +49,7 @@ export function IntelligenceHub({ receipts, filter }: { receipts: number | null;
       <SiteHeader current="intelligence" />
       <main className="pb-16">
         <section className={wrap + ' pt-[52px]'}>
-          <p className={`${mono} text-[13px] tracking-[0.08em] text-[#34d399]`}>STAKEOUT INTELLIGENCE DIVISION // LIVE MOBILE TELEMETRY</p>
+          <p className={`${mono} text-[13px] tracking-[0.08em] text-[#FF6A28]`}>STAKEOUT INTELLIGENCE DIVISION // LIVE MOBILE TELEMETRY</p>
           <h1 className="mt-4 text-[clamp(40px,5.6vw,62px)] font-extrabold leading-[1.04] tracking-[-0.025em]">Empirical 5G Search Intelligence.</h1>
           <p className={`mt-[18px] max-w-[44em] text-[19px] leading-[1.55] ${muted}`}>Device-observed SERP telemetry, split-test variance audits, and predictive ML models built on real Android hardware, never desktop scrapers or spoofed URLs.</p>
           <div className={`mt-[30px] grid grid-cols-[repeat(auto-fit,minmax(230px,1fr))] rounded-xl border border-l-0 ${line} bg-[#18181b]`}>
@@ -70,7 +70,7 @@ export function IntelligenceHub({ receipts, filter }: { receipts: number | null;
             </div>
             <div className={`flex flex-none flex-col items-center gap-4 rounded-[14px] border ${line} bg-[#09090b] p-6`}>
               <CanaryGrid label="An illustration: a 5 by 5 grid of search points where three showed an AI Overview" />
-              <span className={`${mono} rounded-md border border-[#34d399]/40 bg-[#34d399]/10 px-2.5 py-[5px] text-xs text-[#6ee7b7]`}>Chrome video and page receipts on every pin</span>
+              <span className={`${mono} rounded-md border border-[#FF6A28]/40 bg-[#FF6A28]/10 px-2.5 py-[5px] text-xs text-[#ff8a57]`}>Chrome video and page receipts on every pin</span>
             </div>
           </div>
         </section>
@@ -138,7 +138,7 @@ export function BriefingPage({ b }: { b: Briefing }) {
           <h1 className="mt-3.5 text-[clamp(32px,4.6vw,46px)] font-extrabold leading-[1.1] tracking-[-0.02em]">{b.title}</h1>
 
           <div className={`mt-6 rounded-xl border ${line} bg-[#0c0c0e] px-[18px] pb-3 pt-1.5`}>
-            <p className={`${mono} mb-2 mt-3 text-xs tracking-[0.06em] text-[#34d399]`}>DATASET SPEC</p>
+            <p className={`${mono} mb-2 mt-3 text-xs tracking-[0.06em] text-[#FF6A28]`}>DATASET SPEC</p>
             {(b.dataset ?? [['Status', b.spec], ['Device profile', 'Android / Chrome'], ['Location', 'Phone GPS at each grid point'], ['Target surface', 'Mobile Chrome results page']]).map(([k, v]) => (
               <div key={k} className={`${mono} flex justify-between gap-4 border-t ${line} py-[9px] text-[13px]`}><span className={dim}>{k}</span><span className="text-right">{v}</span></div>
             ))}
