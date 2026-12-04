@@ -262,7 +262,10 @@ export default function GbpEditor({ addon = false }: { addon?: boolean } = {}) {
   const tier = worst(changes);
   const lastRed = edits.find((e) => e.tier === 'red' && e.status !== 'FAILED');
   const blocked = redBlock(changes, lastRed ? new Date(lastRed.createdAt) : null, new Date());
-  const canSend = changes.length > 0 && !problem && !blocked && (tier !== 'red' || (checks.every(Boolean) && typed === 'VERIFY'));
+  // Review opens for any valid change; the three confirmations and VERIFY for an identity edit are
+  // inside the review, so they can only gate the send that follows it.
+  const canReview = changes.length > 0 && !problem && !blocked;
+  const canSend = canReview && (tier !== 'red' || (checks.every(Boolean) && typed === 'VERIFY'));
   const region = String(live?.storefrontAddress?.regionCode ?? 'US');
   const set = <K extends keyof Form>(k: K, v: Form[K]) => { setForm((f) => (f ? { ...f, [k]: v } : f)); setReview(false); setResult(null); };
 
@@ -665,7 +668,7 @@ export default function GbpEditor({ addon = false }: { addon?: boolean } = {}) {
 
             <div className="flex flex-wrap items-center gap-3">
               {!review ? (
-                <button type="button" disabled={!canSend} onClick={() => setReview(true)} className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-40">Review {changes.length || ''} change{changes.length === 1 ? '' : 's'}</button>
+                <button type="button" disabled={!canReview} onClick={() => setReview(true)} className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-40">Review {changes.length || ''} change{changes.length === 1 ? '' : 's'}</button>
               ) : (
                 <>
                   <button type="button" disabled={!canSend || busy} onClick={send} className={'rounded-lg px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-40 ' + (tier === 'red' ? 'bg-rose-400 hover:bg-rose-300' : 'bg-emerald-500 hover:bg-emerald-400')}>{busy ? 'Sending to Google…' : tier === 'red' ? 'Accept the risk and send to Google' : 'Send to Google'}</button>
