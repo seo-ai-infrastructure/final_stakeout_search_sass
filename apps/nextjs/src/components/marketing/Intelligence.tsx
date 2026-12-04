@@ -183,7 +183,7 @@ export function BriefingPage({ b }: { b: Briefing }) {
             </div>
             <div className={`rounded-[14px] border ${line} bg-[#18181b] p-6`}>
               <p className={`text-sm ${dim}`}>For operators</p>
-              <p className="mt-2 text-[19px] font-bold leading-[1.35]">A three-month mastermind with private testing and its own device pool. The Agency plan is included.</p>
+              <p className="mt-2 text-[19px] font-bold leading-[1.35]">A four-month mastermind: a live session every two weeks, a vote on every new test, and its own device pool. The Agency plan is included.</p>
               <p className={`${mono} mt-2 text-[13px] ${muted}`}>{TEST_LAB.price} · {TEST_LAB.months} months · {TEST_LAB.left > 0 ? `cohort ${TEST_LAB.cohort}: ${TEST_LAB.left} of ${TEST_LAB.seats} seats left` : `cohort ${TEST_LAB.cohort} is full, cohort ${TEST_LAB.cohort + 1} is open`}</p>
               <a href={TEST_LAB.apply} className={ghost + ' mt-4'}>Apply for the Stakeout Test Lab</a>
             </div>
