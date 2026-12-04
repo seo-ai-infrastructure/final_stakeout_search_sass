@@ -7,22 +7,23 @@ import { BRIEFINGS, CATEGORIES, TEST_LAB, categoryLabel, isPlaceholder, type Bri
 
 /**
  * Stakeout Intelligence (/intelligence): the research hub and its briefings. Every visual is a
- * chart, a grid or a capture; numbers, briefing ids and specs are set in monospace.
+ * chart, a grid or a capture; numbers, briefing ids and specs are set in monospace. Its own palette:
+ * zinc greys, amber for actions and briefing ids, emerald for telemetry and status labels.
  */
 const wrap = 'mx-auto w-full max-w-[1180px] px-6';
 const mono = "font-['JetBrains_Mono',ui-monospace,monospace]";
-const muted = 'text-[#B6BEC9]';
-const dim = 'text-[#98A2B1]';
-const line = 'border-white/[0.12]';
-const btn = 'inline-flex min-h-[50px] items-center justify-center rounded-[10px] bg-[#FF6A28] px-[22px] text-base font-bold text-[#1a0d05] hover:bg-[#ff8a57]';
-const ghost = `inline-flex min-h-[48px] items-center justify-center rounded-[10px] border ${line} px-[18px] text-[15px] font-semibold text-[#F4F5F7] hover:border-white/30`;
+const muted = 'text-[#a1a1aa]';
+const dim = 'text-[#8e8e99]';
+const line = 'border-[#27272a]';
+const btn = 'inline-flex min-h-[50px] items-center justify-center rounded-[10px] bg-[#fbbf24] px-[22px] text-base font-bold text-[#09090b] hover:bg-[#fcd34d]';
+const ghost = `inline-flex min-h-[48px] items-center justify-center rounded-[10px] border ${line} px-[18px] text-[15px] font-semibold text-[#f4f4f5] hover:border-[#52525b]`;
 
 /** A 5×5 grid of search points: the lit ones showed an AI Overview. An illustration of the pattern, not a scan. */
 function CanaryGrid({ lit = [6, 13, 22], label }: { lit?: number[]; label: string }) {
   return (
     <div role="img" aria-label={label} className="grid grid-cols-5 gap-2">
       {Array.from({ length: 25 }, (_, i) => (
-        <span key={i} className={'h-[26px] w-[26px] rounded-full ' + (lit.includes(i) ? 'bg-[#FFB020] shadow-[0_0_0_5px_rgba(255,176,32,0.18)]' : 'bg-[#2F3848]')} />
+        <span key={i} className={'h-[26px] w-[26px] rounded-full ' + (lit.includes(i) ? 'bg-[#fbbf24] shadow-[0_0_0_5px_rgba(251,191,36,0.18)]' : 'bg-[#3f3f46]')} />
       ))}
     </div>
   );
@@ -42,16 +43,16 @@ const month = (iso?: string) => (iso ? new Date(iso + 'T12:00:00Z').toLocaleDate
 export function IntelligenceHub({ receipts, filter }: { receipts: number | null; filter: BriefingCategory | null }) {
   const lead = BRIEFINGS[0];
   const shown = filter ? BRIEFINGS.filter((b) => b.category === filter) : BRIEFINGS;
-  const chip = (on: boolean) => `inline-flex min-h-[44px] items-center gap-2 rounded-full border px-4 text-[15px] font-bold ${on ? 'border-[#FF6A28] text-[#F4F5F7]' : `${line} ${muted} hover:text-white`}`;
+  const chip = (on: boolean) => `inline-flex min-h-[44px] items-center gap-2 rounded-full border px-4 text-[15px] font-bold ${on ? 'border-[#fbbf24] text-[#f4f4f5]' : `${line} ${muted} hover:text-white`}`;
   return (
-    <div className="mk min-h-screen bg-[#0B0F16] text-[#F4F5F7]">
+    <div className="mk min-h-screen bg-[#09090b] text-[#f4f4f5]">
       <SiteHeader current="intelligence" />
       <main className="pb-16">
         <section className={wrap + ' pt-[52px]'}>
-          <p className={`${mono} text-[13px] tracking-[0.08em] text-[#FF6A28]`}>STAKEOUT INTELLIGENCE DIVISION // LIVE MOBILE TELEMETRY</p>
+          <p className={`${mono} text-[13px] tracking-[0.08em] text-[#34d399]`}>STAKEOUT INTELLIGENCE DIVISION // LIVE MOBILE TELEMETRY</p>
           <h1 className="mt-4 text-[clamp(40px,5.6vw,62px)] font-extrabold leading-[1.04] tracking-[-0.025em]">Empirical 5G Search Intelligence.</h1>
           <p className={`mt-[18px] max-w-[44em] text-[19px] leading-[1.55] ${muted}`}>Device-observed SERP telemetry, split-test variance audits, and predictive ML models built on real Android hardware, never desktop scrapers or spoofed URLs.</p>
-          <div className={`mt-[30px] grid grid-cols-[repeat(auto-fit,minmax(230px,1fr))] rounded-xl border border-l-0 ${line} bg-[#111722]`}>
+          <div className={`mt-[30px] grid grid-cols-[repeat(auto-fit,minmax(230px,1fr))] rounded-xl border border-l-0 ${line} bg-[#18181b]`}>
             <Stat k="OBSERVATION NETWORK" v="Mobile data / real Android" />
             <Stat k="SPOOFED PARAMS (&uule)" v="0% (phone GPS)" />
             <Stat k="VERIFIED DOM / VIDEO RECEIPTS" v={receipts === null ? 'Counting' : receipts.toLocaleString('en-US') + '+'} />
@@ -60,16 +61,16 @@ export function IntelligenceHub({ receipts, filter }: { receipts: number | null;
         </section>
 
         <section className={wrap + ' mt-[34px]'}>
-          <div className="flex flex-wrap items-center gap-[30px] rounded-2xl border border-[#FF6A28] bg-[#14100c] p-[30px]">
+          <div className="flex flex-wrap items-center gap-[30px] rounded-2xl border border-[#fbbf24] bg-[#16130a] p-[30px]">
             <div className="min-w-0 flex-[1_1_480px]">
               <p className={`${mono} text-[13px] tracking-[0.04em] ${dim}`}>BRIEFING {lead.id} • {categoryLabel(lead.category).toUpperCase()} • {lead.spec.toUpperCase()}</p>
               <h2 className="mt-3 text-[30px] font-extrabold leading-[1.18]">{lead.title}</h2>
               <p className={`mt-3.5 text-[17px] leading-[1.6] ${muted}`}>{lead.question}</p>
               <Link href={'/intelligence/' + lead.slug} className={btn + ' mt-5'}>Read Full Briefing</Link>
             </div>
-            <div className={`flex flex-none flex-col items-center gap-4 rounded-[14px] border ${line} bg-[#0B0F16] p-6`}>
+            <div className={`flex flex-none flex-col items-center gap-4 rounded-[14px] border ${line} bg-[#09090b] p-6`}>
               <CanaryGrid label="An illustration: a 5 by 5 grid of search points where three showed an AI Overview" />
-              <span className={`${mono} rounded-md border ${line} px-2.5 py-[5px] text-xs ${muted}`}>Chrome video and page receipts on every pin</span>
+              <span className={`${mono} rounded-md border border-[#34d399]/40 bg-[#34d399]/10 px-2.5 py-[5px] text-xs text-[#6ee7b7]`}>Chrome video and page receipts on every pin</span>
             </div>
           </div>
         </section>
@@ -79,7 +80,7 @@ export function IntelligenceHub({ receipts, filter }: { receipts: number | null;
             <Link href="/intelligence" className={chip(!filter)} aria-current={!filter ? 'page' : undefined}>All Briefings</Link>
             {CATEGORIES.map((c) =>
               c.soon ? (
-                <span key={c.key} className={chip(false) + ' ' + dim}>{c.label} <span className="rounded-full bg-[#1a2130] px-2 py-0.5 text-xs font-semibold">Soon</span></span>
+                <span key={c.key} className={chip(false) + ' ' + dim}>{c.label} <span className="rounded-full bg-[#27272a] px-2 py-0.5 text-xs font-semibold">Soon</span></span>
               ) : (
                 <Link key={c.key} href={'/intelligence?category=' + c.key} className={chip(filter === c.key)} aria-current={filter === c.key ? 'page' : undefined}>{c.label}</Link>
               ),
@@ -89,7 +90,7 @@ export function IntelligenceHub({ receipts, filter }: { receipts: number | null;
             {shown.map((b) => (
               <li key={b.id}>
                 <Link href={'/intelligence/' + b.slug} className={`flex flex-wrap items-center gap-x-6 gap-y-2 border-t ${line} px-1 py-5 hover:bg-white/[0.03]`}>
-                  <span className={`${mono} flex-[0_0_230px] text-[13px] tracking-[0.04em] ${dim}`}><span className="text-[#FF6A28]">{b.id}</span> | {categoryLabel(b.category).toUpperCase()}</span>
+                  <span className={`${mono} flex-[0_0_230px] text-[13px] tracking-[0.04em] ${dim}`}><span className="text-[#fbbf24]">{b.id}</span> | {categoryLabel(b.category).toUpperCase()}</span>
                   <span className="min-w-0 flex-[1_1_380px] text-[19px] font-bold leading-[1.3]">{b.title}</span>
                   <span className={`${mono} flex-[0_1_260px] text-xs ${dim}`}>{b.spec}</span>
                 </Link>
@@ -129,15 +130,15 @@ export function BriefingPage({ b }: { b: Briefing }) {
   const placeholder = isPlaceholder(b);
   const next = BRIEFINGS[(BRIEFINGS.indexOf(b) + 1) % BRIEFINGS.length];
   return (
-    <div className="mk min-h-screen bg-[#0B0F16] text-[#F4F5F7]">
+    <div className="mk min-h-screen bg-[#09090b] text-[#f4f4f5]">
       <SiteHeader current="intelligence" />
       <main className={wrap + ' flex flex-wrap items-start gap-10 pb-16 pt-10'}>
         <article className="min-w-0 flex-[999_1_560px]">
           <p className={`${mono} text-[13px] tracking-[0.04em] ${dim}`}><Link href="/intelligence" className="underline underline-offset-4 hover:text-white">INTELLIGENCE</Link> / {b.id} / {categoryLabel(b.category).toUpperCase()} / {month(b.published).toUpperCase()}</p>
           <h1 className="mt-3.5 text-[clamp(32px,4.6vw,46px)] font-extrabold leading-[1.1] tracking-[-0.02em]">{b.title}</h1>
 
-          <div className={`mt-6 rounded-xl border ${line} bg-[#0d1119] px-[18px] pb-3 pt-1.5`}>
-            <p className={`${mono} mb-2 mt-3 text-xs tracking-[0.06em] ${dim}`}>DATASET SPEC</p>
+          <div className={`mt-6 rounded-xl border ${line} bg-[#0c0c0e] px-[18px] pb-3 pt-1.5`}>
+            <p className={`${mono} mb-2 mt-3 text-xs tracking-[0.06em] text-[#34d399]`}>DATASET SPEC</p>
             {(b.dataset ?? [['Status', b.spec], ['Device profile', 'Android / Chrome'], ['Location', 'Phone GPS at each grid point'], ['Target surface', 'Mobile Chrome results page']]).map(([k, v]) => (
               <div key={k} className={`${mono} flex justify-between gap-4 border-t ${line} py-[9px] text-[13px]`}><span className={dim}>{k}</span><span className="text-right">{v}</span></div>
             ))}
@@ -149,8 +150,8 @@ export function BriefingPage({ b }: { b: Briefing }) {
             </div>
           )}
 
-          <div className="mt-[22px] rounded-[14px] border border-[#FF6A28] bg-[#14100c] p-6">
-            <p className={`${mono} text-xs tracking-[0.06em] text-[#FF6A28]`}>{b.verdict ? 'EXECUTIVE VERDICT' : 'WHAT THIS BRIEFING TESTS'}</p>
+          <div className="mt-[22px] rounded-[14px] border border-[#fbbf24] bg-[#16130a] p-6">
+            <p className={`${mono} text-xs tracking-[0.06em] text-[#fbbf24]`}>{b.verdict ? 'EXECUTIVE VERDICT' : 'WHAT THIS BRIEFING TESTS'}</p>
             {b.verdict ? (
               <ul className="mt-3 flex list-disc flex-col gap-2.5 pl-5 text-[17px] leading-[1.55]">{b.verdict.map((v) => <li key={v}>{v}</li>)}</ul>
             ) : (
@@ -175,12 +176,12 @@ export function BriefingPage({ b }: { b: Briefing }) {
           <Protocol />
 
           <div className="mt-[34px] grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-4">
-            <div className={`rounded-[14px] border ${line} bg-[#111722] p-6`}>
+            <div className={`rounded-[14px] border ${line} bg-[#18181b] p-6`}>
               <p className={`text-sm ${dim}`}>For law firms and multi-location brands</p>
               <p className="mt-2 text-[19px] font-bold leading-[1.35]">Want our engineering team auditing and defending your market territory?</p>
               <Link href="/services" className={ghost + ' mt-4'}>Request an Enterprise / White-Label Briefing</Link>
             </div>
-            <div className={`rounded-[14px] border ${line} bg-[#111722] p-6`}>
+            <div className={`rounded-[14px] border ${line} bg-[#18181b] p-6`}>
               <p className={`text-sm ${dim}`}>For operators</p>
               <p className="mt-2 text-[19px] font-bold leading-[1.35]">A six-month mastermind with private testing and its own device pool.</p>
               <p className={`${mono} mt-2 text-[13px] ${muted}`}>{TEST_LAB.price} · {TEST_LAB.months} months · {TEST_LAB.left > 0 ? `cohort ${TEST_LAB.cohort}: ${TEST_LAB.left} of ${TEST_LAB.seats} seats left` : `cohort ${TEST_LAB.cohort} is full, cohort ${TEST_LAB.cohort + 1} is open`}</p>
@@ -190,7 +191,7 @@ export function BriefingPage({ b }: { b: Briefing }) {
           <p className={`mt-7 text-[15px] ${dim}`}>Next briefing: <Link href={'/intelligence/' + next.slug} className={`${muted} underline underline-offset-4 hover:text-white`}>{next.title}</Link></p>
         </article>
 
-        <aside className={`max-w-[340px] flex-[1_1_280px] rounded-[14px] border ${line} bg-[#111722] p-6 lg:sticky lg:top-24`}>
+        <aside className={`max-w-[340px] flex-[1_1_280px] rounded-[14px] border ${line} bg-[#18181b] p-6 lg:sticky lg:top-24`}>
           <p className="text-[22px] font-extrabold leading-[1.2]">Stop Auditing Desktop Ghosts.</p>
           <p className={`mt-2.5 text-[15px] leading-[1.6] ${muted}`}>See what real phones render in your market, with a video and page receipt on every pin.</p>
           <Link href="/pocket-test" className={btn + ' mt-[18px] w-full'}>Run a $1 Pocket Test</Link>
