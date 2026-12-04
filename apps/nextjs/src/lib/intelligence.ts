@@ -29,6 +29,8 @@ export type Briefing = {
   dataset?: [string, string][];
   /** The executive verdict: three short findings, once the data is in. */
   verdict?: string[];
+  /** The whole briefing is a page of its own, served from public/intelligence/<slug>/ (see next.config.mjs). */
+  external?: boolean;
   /** The body is its own component (components/marketing/briefings), for a briefing with charts and tables. */
   custom?: boolean;
   /** The body: a heading and its paragraphs. */
@@ -36,6 +38,16 @@ export type Briefing = {
 };
 
 export const BRIEFINGS: Briefing[] = [
+  {
+    id: 'SI-001',
+    slug: 'aio-position-zero',
+    category: 'surface',
+    title: 'AIO Position Zero: Who gets named before the cards?',
+    question: '1,794 completed captures. Nine industries. The same question: who gets introduced before the business cards? Explore the grids, read the opening, and inspect what the phone actually showed.',
+    spec: 'N = 1,794 captures · 149 scans · 9 industries',
+    published: '2026-12-04',
+    external: true,
+  },
   {
     id: 'SI-004',
     slug: 'huntington-call-click-forecast',
@@ -60,15 +72,6 @@ export const BRIEFINGS: Briefing[] = [
     ],
   },
   {
-    id: 'SI-001',
-    slug: 'canary-in-the-grid-aio-variance',
-    category: 'variance',
-    title: 'Canary in the Grid: Are 1-to-3 Pin AI Overviews Google Split-Tests or Ranking Signals?',
-    question:
-      'When a keyword shows an AI Overview at only one to three points of a grid, is Google testing, or does it say something about the business? This briefing sorts every tracked grid by how many of its points showed an AI Overview, and follows the one-to-three point grids on re-test.',
-    spec: 'Dataset being compiled',
-  },
-  {
     id: 'SI-002',
     slug: 'mobile-ai-overview-trigger-rates',
     category: 'surface',
@@ -79,12 +82,12 @@ export const BRIEFINGS: Briefing[] = [
   },
   {
     id: 'SI-003',
-    slug: 'cited-from-the-top-of-the-pyramid',
-    category: 'surface',
-    title: 'Cited From the Top of the Pyramid: Getting a Business and Its Phone Number Linked in the AI Overview',
+    slug: 'canary-in-the-grid-aio-variance',
+    category: 'variance',
+    title: 'Canary in the Grid: Are 1-to-3 Pin AI Overviews Google Split-Tests or Ranking Signals?',
     question:
-      'What does it take for an AI Overview to name a business, link it, and show its phone number? The changes made, what the phones showed before and after, and the order to do it in.',
-    spec: 'Test in progress',
+      'When a keyword shows an AI Overview at only one to three points of a grid, is Google testing, or does it say something about the business? This briefing sorts every tracked grid by how many of its points showed an AI Overview, and follows the one-to-three point grids on re-test.',
+    spec: 'Dataset being compiled',
   },
 ];
 

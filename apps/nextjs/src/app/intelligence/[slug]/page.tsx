@@ -5,7 +5,8 @@ import { BriefingPage } from '@/components/marketing/Intelligence';
 import { BRIEFINGS, briefingBySlug } from '@/lib/intelligence';
 
 /** /intelligence/<slug>: one briefing. Open to everyone. */
-export const generateStaticParams = () => BRIEFINGS.map((b) => ({ slug: b.slug }));
+// A briefing that is a page of its own (external) is served as a static file, not from here.
+export const generateStaticParams = () => BRIEFINGS.filter((b) => !b.external).map((b) => ({ slug: b.slug }));
 export const dynamicParams = false;
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
@@ -16,6 +17,6 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
   const b = briefingBySlug((await params).slug);
-  if (!b) notFound();
+  if (!b || b.external) notFound();
   return <BriefingPage b={b} />;
 }

@@ -71,11 +71,16 @@ export function IntelligenceHub({ receipts, filter }: { receipts: number | null;
               <p className={`${mono} text-[13px] tracking-[0.04em] ${dim}`}>BRIEFING {lead.id} • {categoryLabel(lead.category).toUpperCase()} • {lead.spec.toUpperCase()}</p>
               <h2 className="mt-3 text-[30px] font-extrabold leading-[1.18]">{lead.title}</h2>
               <p className={`mt-3.5 text-[17px] leading-[1.6] ${muted}`}>{lead.question}</p>
-              <Link href={'/intelligence/' + lead.slug} className={btn + ' mt-5'}>Read Full Briefing</Link>
+              <a href={'/intelligence/' + lead.slug} className={btn + ' mt-5'}>Read Full Briefing</a>
             </div>
             <div className={`flex flex-none flex-col items-center gap-4 rounded-[14px] border ${line} bg-[#09090b] p-6`}>
-              {lead.slug === 'huntington-call-click-forecast' ? <ForecastMini /> : <CanaryGrid label="An illustration: a 5 by 5 grid of search points where three showed an AI Overview" />}
-              <span className={`${mono} rounded-md border border-[#FF6A28]/40 bg-[#FF6A28]/10 px-2.5 py-[5px] text-xs text-[#ff8a57]`}>Chrome video and page receipts on every pin</span>
+              {lead.slug === 'aio-position-zero' ? (
+                <div className="w-[260px] max-w-full">
+                  <p className={`${mono} text-[44px] font-bold leading-none`}>319 <span className={`text-xl ${dim}`}>/ 889</span></p>
+                  <p className={`mt-2 text-sm leading-[1.5] ${muted}`}>known Chrome AI Overview openings name a business. The rest are generic or have no introductory prose.</p>
+                </div>
+              ) : lead.slug === 'huntington-call-click-forecast' ? <ForecastMini /> : <CanaryGrid label="An illustration: a 5 by 5 grid of search points where three showed an AI Overview" />}
+              <span className={`${mono} rounded-md border border-[#FF6A28]/40 bg-[#FF6A28]/10 px-2.5 py-[5px] text-xs text-[#ff8a57]`}>{lead.slug === 'aio-position-zero' ? '195 screenshots and 4 recordings included' : 'Chrome video and page receipts on every pin'}</span>
             </div>
           </div>
         </section>
@@ -94,11 +99,11 @@ export function IntelligenceHub({ receipts, filter }: { receipts: number | null;
           <ul className={`mt-[18px] border-b ${line}`}>
             {shown.map((b) => (
               <li key={b.id}>
-                <Link href={'/intelligence/' + b.slug} className={`flex flex-wrap items-center gap-x-6 gap-y-2 border-t ${line} px-1 py-5 hover:bg-white/[0.03]`}>
+                <a href={'/intelligence/' + b.slug} className={`flex flex-wrap items-center gap-x-6 gap-y-2 border-t ${line} px-1 py-5 hover:bg-white/[0.03]`}>
                   <span className={`${mono} flex-[0_0_230px] text-[13px] tracking-[0.04em] ${dim}`}><span className="text-[#fbbf24]">{b.id}</span> | {categoryLabel(b.category).toUpperCase()}</span>
                   <span className="min-w-0 flex-[1_1_380px] text-[19px] font-bold leading-[1.3]">{b.title}</span>
                   <span className={`${mono} flex-[0_1_260px] text-xs ${dim}`}>{b.spec}</span>
-                </Link>
+                </a>
               </li>
             ))}
           </ul>
@@ -195,7 +200,7 @@ export function BriefingPage({ b }: { b: Briefing }) {
               <Link href={TEST_LAB_PATH} className={ghost + ' mt-4'}>See the Stakeout Test Lab</Link>
             </div>
           </div>
-          <p className={`mt-7 text-[15px] ${dim}`}>Next briefing: <Link href={'/intelligence/' + next.slug} className={`${muted} underline underline-offset-4 hover:text-white`}>{next.title}</Link></p>
+          <p className={`mt-7 text-[15px] ${dim}`}>Next briefing: <a href={'/intelligence/' + next.slug} className={`${muted} underline underline-offset-4 hover:text-white`}>{next.title}</a></p>
         </article>
 
         <aside className={`max-w-[340px] flex-[1_1_280px] rounded-[14px] border ${line} bg-[#18181b] p-6 lg:sticky lg:top-24`}>
