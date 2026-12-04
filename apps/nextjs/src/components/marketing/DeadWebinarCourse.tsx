@@ -113,7 +113,7 @@ export default function DeadWebinarCourse() {
       <SiteHeader />
       <main className="pb-14">
         <section className={wrap + ' pb-7 pt-11'}>
-          <p className="text-[15px] font-semibold text-[#FF6A28]">Webinar · December 3, 2026 · The makeup course for the webinar that fell apart</p>
+          <p className="text-[15px] font-semibold text-[#FF6A28]"><Link href="/webinars" className="underline underline-offset-4 hover:text-[#ff8a57]">Webinars</Link> · December 3, 2026 · The makeup course for the webinar that fell apart</p>
           <h1 className="mt-2.5 text-[clamp(36px,5.4vw,58px)] font-extrabold leading-[1.05] tracking-[-0.025em]">{COURSE.title}</h1>
           <p className="mt-2 text-[clamp(19px,2.2vw,24px)] font-semibold leading-snug">{COURSE.subtitle}</p>
           <p className={'mt-4 max-w-[40em] text-lg leading-[1.55] ' + muted}>The stream died, so here is everything I meant to show you, recorded properly. Ten videos on getting a local business into Google’s AI Overview and Map Pack: crawling, page structure, phone calls, entity records, reviews and how to measure it on real phones.</p>

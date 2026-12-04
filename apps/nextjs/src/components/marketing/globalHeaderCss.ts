@@ -37,7 +37,7 @@ html{scroll-padding-top:76px}
 
 /** Where the header's links go, in order. `quiet` ones show only in the phone menu. */
 export const GLOBAL_HEADER_LINKS: { href: string; label: string; key: string; quiet?: boolean }[] = [
-  { key: 'webinar', href: '/webinars/green-grids-dead-phones', label: 'Webinar' },
+  { key: 'webinar', href: '/webinars', label: 'Webinar' },
   { key: 'wall', href: '/wall-of-shame', label: 'Wall of Shame' },
   { key: 'integrity', href: '/device-integrity', label: 'Device Integrity' },
   { key: 'pricing', href: '/pricing', label: 'Pricing' },

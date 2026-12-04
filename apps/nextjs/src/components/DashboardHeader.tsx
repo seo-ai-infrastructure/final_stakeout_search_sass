@@ -34,7 +34,7 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
       { href: '/profiles?tab=agents', label: 'AI Agents', hard: true, on: onProfiles && profileTab === 'agents' },
     ] : []),
     { href: '/learn', label: 'Playbooks', tone: 'red' },
-    { href: '/webinars/green-grids-dead-phones', label: 'Webinar', hard: true, on: false },
+    { href: '/webinars', label: 'Webinars', hard: true, on: false },
     { href: '/services', label: 'Fulfillment', tone: 'yellow' },
   ];
 
