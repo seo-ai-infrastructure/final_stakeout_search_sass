@@ -1,7 +1,7 @@
 /** The makeup course for the December 3 webinar: its videos, its sources and its price. No database here, so the page and tests can read it. */
 export const COURSE = {
   slug: 'green-grids-dead-webinar',
-  path: '/dead-webinar',
+  path: '/webinars/green-grids-dead-phones',
   title: 'Green Grids, Dead Webinar',
   subtitle: 'The 72-Hour Autonomous Local Monopoly Playbook',
   cents: 9700,

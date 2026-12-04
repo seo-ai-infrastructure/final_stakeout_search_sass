@@ -283,7 +283,7 @@ export async function moderate(slug: string, id: unknown, patch: { hidden?: unkn
 /** Where the AI Inspector email sends people. */
 const SITE_INSPECTOR = 'https://www.stakeoutsearch.com/ai-inspector';
 
-const SITE_COURSE = 'https://www.stakeoutsearch.com/dead-webinar';
+const SITE_COURSE = 'https://www.stakeoutsearch.com/webinars/green-grids-dead-phones';
 
 const MAILS = {
   reminder: { col: 'reminder_sent_at', subject: (w: { short: string }) => `Today at 2 PM ET: ${w.short}`, lines: (w: { when: string }) => ['We go live today at 2:00 PM ET. The page opens ten minutes early.', 'Have a question ready. The most wanted ones get answered first.'], label: 'Join at 2 PM' },
