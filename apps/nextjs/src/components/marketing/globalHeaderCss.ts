@@ -42,6 +42,7 @@ export const GLOBAL_HEADER_LINKS: { href: string; label: string; key: string; qu
   { key: 'integrity', href: '/device-integrity', label: 'Device Integrity' },
   { key: 'pricing', href: '/pricing', label: 'Pricing' },
   { key: 'intelligence', href: '/intelligence', label: 'Intelligence' },
+  { key: 'lab', href: '/lab', label: 'Test Lab' },
   { key: 'demo', href: '/demo', label: 'Live demo', quiet: true },
   { key: 'truth', href: '/truth', label: 'The truth about grids', quiet: true },
 ];
