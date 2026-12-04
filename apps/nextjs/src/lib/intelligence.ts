@@ -8,7 +8,7 @@ export type BriefingCategory = 'variance' | 'surface' | 'predictive';
 export const CATEGORIES: { key: BriefingCategory; label: string; soon?: boolean }[] = [
   { key: 'variance', label: 'Variance & Split-Tests' },
   { key: 'surface', label: 'Surface Audits' },
-  { key: 'predictive', label: 'Predictive Models', soon: true },
+  { key: 'predictive', label: 'Predictive Models' },
 ];
 export const categoryLabel = (k: BriefingCategory) => CATEGORIES.find((c) => c.key === k)?.label ?? k;
 
@@ -29,11 +29,36 @@ export type Briefing = {
   dataset?: [string, string][];
   /** The executive verdict: three short findings, once the data is in. */
   verdict?: string[];
+  /** The body is its own component (components/marketing/briefings), for a briefing with charts and tables. */
+  custom?: boolean;
   /** The body: a heading and its paragraphs. */
   sections?: { heading: string; paragraphs: string[] }[];
 };
 
 export const BRIEFINGS: Briefing[] = [
+  {
+    id: 'SI-004',
+    slug: 'huntington-call-click-forecast',
+    category: 'predictive',
+    title: 'Our local SEO model forecast 21 call clicks. It missed the busiest week.',
+    question: 'A 16-week test at Brandon J. Broderick’s Huntington office shows what Google Business Profile, Search Console and GA4 can predict about call clicks.',
+    spec: 'N = 63 target weeks · 16 tested · one office',
+    published: '2026-12-04',
+    custom: true,
+    dataset: [
+      ['Office', 'Huntington, New York (one location)'],
+      ['Profile history', '540 days · June 11, 2025 to December 2, 2026'],
+      ['Sources', 'Google Business Profile · Search Console · GA4'],
+      ['Target weeks', '63 in all · the last 16 tested'],
+      ['Model', 'Regularized Poisson regression'],
+      ['Scored by', 'Mean absolute error, in clicks per week'],
+    ],
+    verdict: [
+      'Across 16 weeks the three-source model forecast 20.97 call clicks. Google recorded 21.',
+      'It missed the busiest week (1.52 forecast, 6 recorded) and forecast 4.76 clicks across four October weeks that recorded none.',
+      'The plain average of earlier weeks had the smallest weekly miss, 1.04 clicks. Adding Search Console and GA4 to the profile model did not improve it.',
+    ],
+  },
   {
     id: 'SI-001',
     slug: 'canary-in-the-grid-aio-variance',
@@ -64,7 +89,7 @@ export const BRIEFINGS: Briefing[] = [
 ];
 
 export const briefingBySlug = (slug: string) => BRIEFINGS.find((b) => b.slug === slug) ?? null;
-export const isPlaceholder = (b: Briefing) => !b.sections?.length;
+export const isPlaceholder = (b: Briefing) => !b.sections?.length && !b.custom;
 
 /** The Stakeout Test Lab's page: the offer, the options and the checkout live there. */
 export const TEST_LAB_PATH = '/lab';

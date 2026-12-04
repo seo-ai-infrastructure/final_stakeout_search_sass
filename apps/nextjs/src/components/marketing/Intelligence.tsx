@@ -4,6 +4,10 @@ import '@fontsource/jetbrains-mono/latin-700.css';
 import { SiteHeader, SiteFooter } from './SiteChrome';
 import './marketing.css';
 import { LAB, LAB_OPTIONS, usd } from '@/lib/labOffer';
+import HuntingtonForecast, { ForecastMini } from './briefings/HuntingtonForecast';
+
+/** Briefings whose body is its own component, by slug. */
+const BODIES: Record<string, () => React.ReactNode> = { 'huntington-call-click-forecast': HuntingtonForecast };
 import { BRIEFINGS, CATEGORIES, TEST_LAB_PATH, categoryLabel, isPlaceholder, type Briefing, type BriefingCategory } from '@/lib/intelligence';
 
 /**
@@ -70,7 +74,7 @@ export function IntelligenceHub({ receipts, filter }: { receipts: number | null;
               <Link href={'/intelligence/' + lead.slug} className={btn + ' mt-5'}>Read Full Briefing</Link>
             </div>
             <div className={`flex flex-none flex-col items-center gap-4 rounded-[14px] border ${line} bg-[#09090b] p-6`}>
-              <CanaryGrid label="An illustration: a 5 by 5 grid of search points where three showed an AI Overview" />
+              {lead.slug === 'huntington-call-click-forecast' ? <ForecastMini /> : <CanaryGrid label="An illustration: a 5 by 5 grid of search points where three showed an AI Overview" />}
               <span className={`${mono} rounded-md border border-[#FF6A28]/40 bg-[#FF6A28]/10 px-2.5 py-[5px] text-xs text-[#ff8a57]`}>Chrome video and page receipts on every pin</span>
             </div>
           </div>
@@ -165,6 +169,8 @@ export function BriefingPage({ b }: { b: Briefing }) {
               <h2 className="text-[22px] font-extrabold">The full briefing is being written</h2>
               <p className={`mt-2.5 text-base leading-[1.6] ${muted}`}>The verdict, the charts and the receipts go up here once the dataset is counted. No finding is stated on this page until then.</p>
             </div>
+          ) : BODIES[b.slug] ? (
+            BODIES[b.slug]()
           ) : (
             b.sections!.map((s) => (
               <section key={s.heading}>
