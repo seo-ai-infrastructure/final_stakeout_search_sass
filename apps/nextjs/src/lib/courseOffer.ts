@@ -19,7 +19,7 @@ export const LESSONS: { title: string; blurb: string }[] = [
   { title: 'In-SERP Conversion Engineering and the APEX Phone Protocol', blurb: 'Getting the call from the results page, with one static tracked number in the HTML.' },
   { title: 'Agentic Defense: Google’s “Ask for Me” Calls and 2-Ring Dispatch', blurb: 'Preparing staff and voice receptionists for Google’s automated calls and booking.' },
   { title: 'Defensible Entity Architecture and Strict sameAs Hygiene', blurb: 'One master business record, matched across Google, Apple, Bing, Yelp and OpenStreetMap.' },
-  { title: 'Off-Page Corroboration, Listicles and FTC-Compliant Review Mining', blurb: 'Earning third-party citations and putting review wording to work.' },
+  { title: 'EcoGEO and TRACE: Off-Page Corroboration, Listicles and FTC-Compliant Review Mining', blurb: 'Building a TRACE asset cluster, a hub page that links to a review page that links to social posts, so an AI agent meets the same evidence at every step. Plus earning third-party citations and putting review wording to work.' },
   { title: 'Real-Device Truth and the Physical Mobile Capture Standard', blurb: 'Measuring real visibility on phones across AI Overviews, AI Mode and ChatGPT Search.' },
 ];
 
@@ -31,7 +31,7 @@ export const SOURCES: { by: string; title: string; url: string; videos: string }
   { by: 'Xu, Iqbal and Montgomery, 2026', title: 'Measuring Google AI Overviews: Activation, Source Quality, Claim Fidelity, and Publisher Impact', url: 'https://arxiv.org/abs/2605.14021', videos: 'Videos 1 and 10' },
   { by: 'Zhou et al., 2026', title: 'IF-GEO: Conflict-Aware Instruction Fusion for Multi-Query Generative Engine Optimization', url: 'https://arxiv.org/abs/2601.13938', videos: 'Video 5' },
   { by: 'Liu and Xu, 2026', title: 'Think Before Writing: Feature-Level Multi-Objective Optimization for Generative Citation Visibility (FeatGEO)', url: 'https://arxiv.org/abs/2604.19113', videos: 'Videos 4 and 5' },
-  { by: 'Ye, Mao, Guan and Tian, 2026', title: 'EcoGEO: Trajectory-Aware Evidence Ecosystems for Web-Enabled LLM Search Agents (TRACE)', url: 'https://arxiv.org/abs/2605.12887', videos: 'Videos 8 and 9' },
+  { by: 'Ye, Mao, Guan and Tian, 2026', title: 'EcoGEO: Trajectory-Aware Evidence Ecosystems for Web-Enabled LLM Search Agents (TRACE)', url: 'https://arxiv.org/abs/2605.12887', videos: 'Video 9' },
   { by: 'Jin et al., 2026', title: 'Controlling Output Rankings in Generative Engines for LLM-based Search (CORE). Tested on product listings.', url: 'https://arxiv.org/abs/2602.03608', videos: 'Video 9' },
   { by: 'Aggarwal et al., 2023', title: 'GEO: Generative Engine Optimization', url: 'https://arxiv.org/abs/2311.09735', videos: 'Video 5' },
 ];
