@@ -291,11 +291,13 @@ export const normalizeName = normalize;
  * What a snapshot's screen says, in a line: the app in front and the first words on it. Logged when
  * a template run fails, so the cause can be read without opening the bundle.
  */
-export function screenDigest(xml: string, max = 700): string {
+export function screenDigest(xml: string, max = 700, distinct = true): string {
   try {
     const nodes = trees(xml).flatMap(walk);
     const apps = [...new Set(nodes.map((x) => String(x.package ?? '')).filter(Boolean))].slice(0, 3).join(', ');
-    const words = [...new Set(nodes.map(label).filter(Boolean).map((t) => t.replace(/\s+/g, ' ').slice(0, 60)))];
+    const all = nodes.map(label).filter(Boolean).map((t) => t.replace(/\s+/g, ' ').slice(0, 60));
+    // Every label in order (repeats kept) when the page's exact shape matters.
+    const words = distinct ? [...new Set(all)] : all;
     return `${apps || 'no app'} · ${words.length} label(s): ${words.join(' | ')}`.slice(0, max);
   } catch (e) {
     return 'unreadable snapshot (' + (e as Error).message + ')';

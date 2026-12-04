@@ -12,7 +12,9 @@ const appleHours = /^(open|closed|closes|opens)\b/i;
 const appleRating = /^(?:[0-5](?:\.\d)?\s*\([\d,.]+\s*[kK]?\)(?:\s+on\s+\S.*)?|\d{1,3}%(?:\s*\([\d,.]+\s*[kK]?\))?)$/;
 const appleAddress = /^\d[\w-]*\s+\S.*,\s*\S/;
 /** The page's own words, never a business. */
-const appleChrome = /^(search|apple maps|maps|guides|directions|open now|sort by .*|recently searched|find nearby|beta|close|share|privacy|terms|legal|imagery|toggle sidebar|have a business on maps\??|manage your business)$/i;
+const appleChrome = /^(search|search nearby|apple maps|apple maps: .*|map|maps|guides|guides we love|explore guides|directions|open now|sort by .*|recently searched|find nearby|beta|close|share|privacy|terms|legal|imagery|menu|try again|cannot complete request|site information|erase browsing history|toggle sidebar|have a business on maps\??|manage your business|where do you want to explore\??)$/i;
+/** Apple's own error page ("Cannot Complete Request ... Try Again"): the search never ran. */
+const appleError = /^cannot complete request$/i;
 export type AppleCard = { name: string; category: string | null; rating: string | null; hours: string | null; address: string | null; ad: boolean };
 
 /**
@@ -47,18 +49,23 @@ export function appleCards(xml: string): AppleCard[] {
  * first seen), and where the tracked business ranks. Its name on Apple Maps can differ a little
  * from Google's ("LLC", "&" and "and"), so those differences are ignored.
  */
-export function parseAppleMaps(dumps: string[], target: string, sameBusiness: (a: string, b: string) => boolean = (a, b) => normalizeName(a) === normalizeName(b)) {
+export function parseAppleMaps(dumps: string[], target: string, sameBusiness: (a: string, b: string) => boolean = (a, b) => normalizeName(a) === normalizeName(b), keyword = '') {
   if (!dumps.length) throw new Error('NO_RESULT_DUMPS');
+  const typed = normalizeName(keyword);
+  let pageError = false;
   const names: string[] = [], seen = new Set<string>(), cards: AppleCard[] = [];
   const ads: { name: string; kind: 'sponsored' | 'local_services'; position: number }[] = [];
   let matchedDumpIndex: number | null = null, noResults = false, onAppleMaps = false;
   dumps.forEach((xml, index) => {
     for (const t of dumpLabels(xml).flat()) {
       if (/^no results\b/i.test(t)) noResults = true;
+      if (appleError.test(t)) pageError = true;
       if (/^apple maps$/i.test(t) || /maps\.apple\.com/i.test(t)) onAppleMaps = true;
     }
     for (const c of appleCards(xml)) {
       const key = normalizeName(c.name);
+      // The search words themselves (the search box, and Apple's "Search Nearby" suggestion) are never a business.
+      if (typed && key === typed) continue;
       if (c.ad) {
         if (!ads.some((a) => normalizeName(a.name) === key)) ads.push({ name: c.name, kind: 'sponsored', position: names.length + ads.length + 1 });
         continue;
@@ -70,6 +77,8 @@ export function parseAppleMaps(dumps: string[], target: string, sameBusiness: (a
       if (matchedDumpIndex === null && sameBusiness(c.name, target)) matchedDumpIndex = index;
     }
   });
+  // Apple answered with its error page and no list: the search never ran, so the point is tried again.
+  if (!names.length && pageError) throw new Error('RPA_SURFACE_ERROR apple_page_error: Apple Maps answered "Cannot Complete Request"');
   // No card read: only a page that says so itself counts as "no results"; anything else is retried.
   if (!names.length && !(noResults && onAppleMaps)) throw new Error('UNRECOGNIZED_RESULT_LAYOUT');
   const rank = names.findIndex((n) => sameBusiness(n, target));
