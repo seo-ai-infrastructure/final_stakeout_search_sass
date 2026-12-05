@@ -1,5 +1,5 @@
-.root{--pd-bg:#0c0e10;--pd-panel:#141719;--pd-line:#2b3338;--pd-text:#f1f0eb;--pd-muted:#9eabb3;--pd-orange:#ff8a4c;--pd-sage:#a8c7b2;color:var(--pd-text);font-size:16px;line-height:1.5;min-width:0;color-scheme:dark}
-.root *{box-sizing:border-box}.root h2,.root h3,.root p,.root dl,.root dd{margin:0}.root h2,.root h3{font-weight:600;letter-spacing:-.025em}.root button,.root input,.root select{font:inherit}.root button{cursor:pointer}.root button:disabled{cursor:not-allowed;opacity:.45}.root button:focus-visible,.root input:focus-visible,.root select:focus-visible,.root summary:focus-visible{outline:2px solid var(--pd-orange);outline-offset:3px}.root svg{display:block}.srOnly{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.root{--pd-bg:#101416;--pd-panel:#171c1f;--pd-surface:#20272c;--pd-inset:#12171a;--pd-line:#30393f;--pd-border:#505e68;--pd-text:#f2f4f5;--pd-muted:#a9b3ba;--pd-faint:#8d9aa3;--pd-accent:#DE2529;--pd-yellow:#ead17a;--pd-positive:#82c6a4;color:var(--pd-text);font-size:16px;line-height:1.5;min-width:0;color-scheme:dark}
+.root *{box-sizing:border-box}.root h2,.root h3,.root p,.root dl,.root dd{margin:0}.root h2,.root h3{font-weight:600;letter-spacing:-.025em}.root button,.root input,.root select{font:inherit}.root button{cursor:pointer}.root button:disabled{cursor:not-allowed;opacity:.45}.root button:focus-visible,.root input:focus-visible,.root select:focus-visible,.root summary:focus-visible{outline:2px solid var(--pd-yellow);outline-offset:3px}.root svg{display:block}.srOnly{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .panel{min-width:0;border:1px solid var(--pd-line);border-radius:13px;background:var(--pd-panel)}
 .secondaryButton,.accentButton{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:9px 14px;border:1px solid #39444b;border-radius:7px;background:#1b2227;color:#d4dee3;font-size:14px!important;font-weight:550;line-height:1.4;text-decoration:none;white-space:nowrap}
 .secondaryButton:hover{background:#263037;border-color:#59656d}.accentButton{border-color:#90613f;background:#2f231a;color:#ffd0ad}.accentButton:hover{background:#422c1d;border-color:#c48757}
@@ -23,3 +23,76 @@
 @media(max-width:480px){.analyticsGrid{margin-top:17px;gap:14px}.analyticsPanel{padding:17px 14px}.analyticsHeading h2{font-size:18px}.analyticsHeading .eyebrow{font-size:12px;letter-spacing:.065em}.analyticsHeading{gap:8px}.chartPeriod{padding:3px 5px;font-size:12px}.chartLegend{gap:8px 13px;margin-top:14px;font-size:14px}.creationChart{gap:5px}.creationAxis{flex-basis:16px}.creationBuckets{gap:3px}.chartBucket{padding-inline:3px;gap:8px}.bucketBars{gap:5px}.bucketBars>span{max-width:18px}.bucketBars>.contactedBar{max-width:14px}.bucketDate,.bucketBars b{font-size:12px}.chartSelection{padding:9px;align-items:flex-start;flex-direction:column;gap:2px}.chartSelection>strong,.chartSelection>span{font-size:13px}.chartData table{font-size:12px}.behaviorColumnLabels,.behaviorRow{grid-template-columns:minmax(0,1fr) 59px 43px;gap:8px}.behaviorColumnLabels{padding-inline:8px}.behaviorRow{padding-inline:8px;min-height:55px}.behaviorAction{font-size:14px}.behaviorSelection{padding:10px}.metricsExplainer{margin-top:11px;margin-bottom:16px;padding-inline:13px}.engagementPanel{padding:18px}.engagedIdentity{gap:11px}.engagedIdentity h3{font-size:20px}.engagedIdentity p{font-size:13px}.businessActivityGrid>div{padding:12px}.businessActivityGrid dt{font-size:14px}.engagementBottom{gap:13px}.engagementBottom .accentButton{width:100%}.readyPanel{padding-inline:19px}.pipelineHeading{padding:20px 16px 15px}.pipelineFilters{padding-inline:16px}.filterChip{padding-inline:9px}.mobileProspect{padding-inline:16px}.mobileTop .stageSelect{min-width:115px;max-width:128px;padding-left:7px}.mobileTop{gap:11px}.pipelineFooter{padding-inline:15px}.pagination{gap:10px}.pagination .secondaryButton{padding-inline:11px}.activityTime{font-size:12px}.emptyPipeline{padding-inline:18px}}
 @media(max-width:350px){.analyticsPanel{padding-inline:11px}.analyticsHeading h2{font-size:17px}.creationAxis{flex-basis:12px}.creationBuckets{gap:2px}.chartBucket{padding-inline:2px}.behaviorRow,.behaviorColumnLabels{grid-template-columns:minmax(0,1fr) 54px 37px;gap:6px}.businessActivityGrid>div{padding:10px}.mobileTop{flex-wrap:wrap}.mobileTop .stageSelect{min-width:135px}.metricStrip>div{padding-inline:9px}.pagination{gap:8px}.pagination>span{font-size:12px}}
 @media(prefers-reduced-motion:reduce){.root *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+/* Prospects use the same charcoal surfaces and red/yellow accents as the client reports. */
+.root h2,.root h3{color:var(--pd-text)}
+.root :is(button,input,select,summary,a):focus-visible{outline:2px solid var(--pd-yellow);outline-offset:3px}
+.secondaryButton,.cohortControl select,.stageSelect{border-color:var(--pd-border);background:var(--pd-surface);color:var(--pd-text)}
+.secondaryButton:hover{background:#2b343b;border-color:#76848e}
+.accentButton{background:var(--pd-accent);border-color:var(--pd-accent);color:#fff}
+.accentButton:hover{background:#c51e22;border-color:#c51e22}
+.textButton,.rowReview,.activityLink{color:var(--pd-text);text-decoration-color:var(--pd-accent)}
+.textButton:hover,.rowReview:hover,.activityLink:hover{color:#ffb5b8}
+.eyebrow{color:var(--pd-yellow)}
+.metricStrip dt,.chartLegend,.chartPeriod,.cohortControl label,.pipelineContext{color:var(--pd-muted)}
+.metricStrip .metricNumber,.readyHeading strong{color:var(--pd-text)}
+.metricStrip .metricNote,.root .sectionFootnote,.root .chartCaption,.root .pageFootnote{color:var(--pd-faint)}
+.chartPeriod{border-color:var(--pd-line)}
+.createdKey,.createdBar{background:var(--pd-accent)}
+.contactedKey,.bucketBars>.contactedBar{background:var(--pd-yellow)}
+.creationAxis,.bucketDate{color:var(--pd-faint)}
+.creationBuckets:before{background-image:linear-gradient(to bottom,var(--pd-line) 1px,transparent 1px);border-bottom-color:var(--pd-border)}
+.chartBucket:hover{background:var(--pd-surface)}
+.selectedBucket,.selectedBucket:hover{background:#2e2023;border-color:var(--pd-accent)}
+.bucketBars b,.selectedBucket .bucketDate{color:var(--pd-text)}
+.bucketBars .contactedBar b{color:var(--pd-yellow)}
+.chartSelection{background:var(--pd-inset);border-color:var(--pd-line)}
+.chartSelection>strong,.chartSelection b{color:var(--pd-text)}
+.chartSelection>span,.chartEmpty,.chartData summary,.metricsExplainer summary{color:var(--pd-muted)}
+.chartEmpty span{color:var(--pd-faint)}
+.chartData,.chartData th,.chartData td{border-color:var(--pd-line)}
+.chartData th,.chartData td{color:var(--pd-muted)}
+.chartData summary:after,.metricsExplainer summary:after{color:var(--pd-yellow)}
+.chartData thead th{color:var(--pd-faint)}
+.chartData tfoot th,.chartData tfoot td{color:var(--pd-text)}
+.root .behaviorOverview,.behaviorColumnLabels,.behaviorAction>small,.behaviorBusinessCount small,.behaviorEventCount small{color:var(--pd-muted)}
+.behaviorRow:hover{background:var(--pd-surface)}
+.selectedBehavior,.selectedBehavior:hover{background:#2e2023;border-color:var(--pd-accent)}
+.behaviorAction,.behaviorBusinessCount,.behaviorEventCount{color:var(--pd-text)}
+.behaviorTrack{background:#343e45}
+.behaviorTrack i{background:var(--pd-yellow)}
+.behaviorSelection{border-color:var(--pd-line);background:var(--pd-inset)}
+.behaviorSelection>span,.behaviorSelection p{color:var(--pd-muted)}
+.metricsExplainer{background:var(--pd-inset);border-color:var(--pd-line)}
+.metricsExplainer p{color:var(--pd-muted)}
+.metricsExplainer strong{color:var(--pd-text)}
+.engagementPanel{background:var(--pd-panel);border-color:var(--pd-line)}
+.observedDot{background:var(--pd-positive)}
+.subtleCount{border-color:var(--pd-border);color:var(--pd-muted)}
+.businessAvatar{background:var(--pd-surface);border-color:var(--pd-border);color:var(--pd-text)}
+.engagedIdentity p,.emptyEngagement p,.readyPanel>p,.engagementLatest,.engagementLatest>span+span,.root .otherPlays{color:var(--pd-muted)}
+.businessActivityGrid{border-color:var(--pd-line);background:var(--pd-inset)}
+.businessActivityGrid>div+div,.businessActivityGrid>div:nth-child(n+3){border-color:var(--pd-line)}
+.businessActivityGrid dt,.businessActivityGrid dd small,.businessActivityGrid .activityStatNote,.activityStatNote b{color:var(--pd-muted)}
+.businessActivityGrid dd{color:var(--pd-text)}
+.creditLine,.pipelineFooter,.pipelineTable th,.pipelineTable td,.mobileProspects,.mobileProspect{border-color:var(--pd-line)}
+.creditLine,.pipelineHeading p,.pipelineTable th,.rowMeta,.scanObservations,.rowActivity,.stageField>span,.activityTime,.quietText,.pipelineFooter>p,.pagination>span,.emptyPipeline p{color:var(--pd-muted)}
+.creditLine strong,.leadName{color:var(--pd-text)}
+.leadName:hover{color:var(--pd-text);text-decoration-color:var(--pd-accent)}
+.observedActivity,.saveNotice{color:var(--pd-positive)}
+.searchField{border-color:var(--pd-border);background:var(--pd-inset)}
+.searchField:focus-within{border-color:var(--pd-yellow)}
+.searchField svg,.searchField input::placeholder{color:var(--pd-faint)}
+.searchField input{color:var(--pd-text)}
+.filterChip{border-color:var(--pd-border);background:var(--pd-surface);color:var(--pd-muted)}
+.filterChip span{color:var(--pd-faint)}
+.filterChip:hover{border-color:#82919b}
+.activeFilter,.activeFilter:hover{border-color:var(--pd-accent);background:#2e2023;color:var(--pd-text)}
+.activeFilter span{color:#ffb5b8}
+.updating{color:var(--pd-yellow)}
+.refreshError{background:#2e2a20;border-color:#645636;color:#f1dfa0}
+.refreshError p{color:#d3c6a1}
+.actionError,.errorState{border-color:#824047;background:#2e1e22;color:#ffb5b8}
+.errorState p{color:#e2bec2}
+.initialLoading>p{color:var(--pd-muted)}
+.loadingMetrics>span,.loadingCharts>span{border-color:var(--pd-line);background:var(--pd-panel)}

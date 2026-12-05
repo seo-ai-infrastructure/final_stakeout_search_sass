@@ -119,7 +119,7 @@ export default function Prospects({ live = false }: { live?: boolean }) {
     event.preventDefault(); const next = event.key === 'Home' ? 'dashboard' : event.key === 'End' ? 'find' : current === 'dashboard' ? 'find' : 'dashboard'; selectView(next); document.getElementById(`prospect-tab-${next}`)?.focus();
   };
 
-  return <div className={styles.shell}>
+  return <div className={styles.page}><div className={styles.shell}>
     <header className={styles.pageHeading}>
       <div><p className={styles.eyebrow}>From search evidence to outreach</p><h1>Prospect Pipeline<span className={styles.badge}>{live ? 'Beta' : 'Admin only'}</span></h1><p>Find the right conversation. Follow the evidence.</p></div>
       <div className={styles.balance}><span><strong>{held ? held.n.toLocaleString('en-US') : '—'}</strong> briefs available{held?.admin ? ' · admin unlocks are free' : ''}</span><button type="button" className={styles.button} aria-expanded={buying} aria-controls="prospect-packs" onClick={() => buying ? setBuying(false) : showBuying()}>{buying ? 'Close packs' : 'Add briefs'}</button></div>
@@ -133,5 +133,5 @@ export default function Prospects({ live = false }: { live?: boolean }) {
     <p className={styles.footer}>Only stored scans and briefs in this account are shown. Brief activity records visits and playback on shared links, not verified people or buying intent.</p>
     {pending && <UnlockConfirmation pending={pending} balance={held?.n ?? 0} admin={held?.admin === true} busy={busy.startsWith('unlock:')} error={error} onCancel={() => { setPending(null); setError(''); }} onConfirm={unlock} onBuy={() => { setPending(null); setError(''); showBuying(); }} />}
     {open && <ProspectDetailDrawer key={open.prospect.id} prospect={open.prospect} source={open.source} busy={busy} error={error} notice={notice} onClose={closeDrawer} onPatch={patch} />}
-  </div>;
+  </div></div>;
 }

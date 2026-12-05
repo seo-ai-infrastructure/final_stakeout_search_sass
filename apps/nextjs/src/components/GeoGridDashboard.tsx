@@ -6,6 +6,7 @@ import ReportMetricsStrip from './ReportMetricsStrip';
 import { ReportPointInspector } from './ReportPointInspector';
 import { ReportAioTracker } from './ReportAioTracker';
 import { ReportOrganicTracker } from './ReportOrganicTracker';
+import { AppleMapsReport } from './AppleMapsReport';
 import { reportLocalStyle, reportAiStyle, reportAioTriggered, REPORT_RANK_LEGEND, REPORT_MAP_COLORS } from '@/lib/reportMapStyle';
 import './report-workspace.css';
 import { EvidencePanel } from './EvidencePanel';
@@ -337,7 +338,7 @@ export function GeoGridDashboard({
     };
   }, [identifier, shared, reloadKey]);
   useEffect(() => {
-    if (!scan || !container.current) return;
+    if (!scan || scan.targetType === 'mobile_apple' || !container.current) return;
     try {
       const m = new maplibregl.Map({
         container: container.current,
@@ -679,7 +680,7 @@ export function GeoGridDashboard({
   }, [scan, mapReady, radiusMiles]);
   async function changeShare(action: string) {
     try {
-      const google = googleOnShare ?? scan?.shareGoogle ?? true;
+      const google = scan?.targetType === 'mobile_apple' ? false : googleOnShare ?? scan?.shareGoogle ?? true;
       const r = await fetch('/api/scans/' + identifier, {
           method: 'POST',
           body: JSON.stringify(action === 'share' ? { action, google } : { action }),
@@ -749,6 +750,23 @@ export function GeoGridDashboard({
     }
   }
   if (!scan) return <div className="report-workspace report-loading" role="status"><Crosshair size={24} /><p>{error || 'Loading search intelligence…'}</p><span>Preparing the map and point receipts</span></div>;
+  if (scan.targetType === 'mobile_apple') return (
+    <AppleMapsReport
+      scan={scan}
+      shared={shared}
+      selected={selected}
+      onSelect={select}
+      onShare={!shared && !scan.viewingFor ? () => { void changeShare('share'); } : undefined}
+      onRevokeShare={!shared && !scan.viewingFor ? () => { void changeShare('revoke'); } : undefined}
+      shareUrl={share}
+      error={error}
+      statusActions={!shared ? <>
+        {['RUNNING', 'QUEUED', 'SCHEDULED'].includes(scan.status) && <button type="button" disabled={stopBusy} onClick={stop}>{stopBusy ? 'Stopping…' : scan.status === 'SCHEDULED' ? 'Cancel scheduled scan' : 'Stop scan'}</button>}
+        {scan.failedPins > 0 && <button type="button" disabled={rerunBusy} onClick={() => rerun()}>{rerunBusy ? 'Starting…' : `Re-run ${scan.failedPins === 1 ? 'the failed point' : `${scan.failedPins} failed points`}`}{scan.viewingFor || scan.rerunFree ? ' at no charge' : scan.creditsCharged && scan.totalPins ? ` (${(scan.creditsCharged / scan.totalPins) * scan.failedPins} phone sessions)` : ''}</button>}
+        {rerunNote && <p role="status">{rerunNote}</p>}
+      </> : undefined}
+    />
+  );
   const pin = scan.pins.find((p) => p.id === selected);
   const rankOf = (p: { id: string; rankFound: number | null }) =>
     projected ? ((projected.pinRanks as Record<string, number | null | undefined>)[p.id] ?? null) : p.rankFound;

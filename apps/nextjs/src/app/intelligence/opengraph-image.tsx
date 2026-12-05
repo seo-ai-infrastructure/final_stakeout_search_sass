@@ -21,10 +21,10 @@ export default async function Image() {
     readFile(join(fontRoot, 'ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff')),
   ]);
 
-  const ink = '#191b19';
-  const paper = '#f3f0e8';
-  const orange = '#e65922';
-  const muted = '#bbbeb5';
+  const ink = '#f5f6f7';
+  const paper = '#101214';
+  const accent = '#DE2529';
+  const muted = '#adb5bf';
   const headline = 'IBM Plex Sans Condensed';
 
   return new ImageResponse(
@@ -33,23 +33,23 @@ export default async function Image() {
         <div style={{ display: 'flex', flexDirection: 'column', height: 334, padding: '42px 60px 36px' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 16, letterSpacing: 2 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 13 }}>
-              <div style={{ display: 'flex', width: 12, height: 12, background: orange }} />
+              <div style={{ display: 'flex', width: 12, height: 12, background: accent }} />
               <span>STAKEOUT SEARCH / ORIGINAL RESEARCH</span>
             </div>
             <span style={{ fontSize: 13, letterSpacing: 1 }}>2 PUBLISHED STUDIES</span>
           </div>
           <div style={{ display: 'flex', marginTop: 24, fontFamily: headline, fontSize: 148, fontWeight: 700, letterSpacing: -5, lineHeight: 0.95 }}>
-            <span>INTELLIGENCE</span><span style={{ color: orange }}>.</span>
+            <span>INTELLIGENCE</span><span style={{ color: accent }}>.</span>
           </div>
           <div style={{ display: 'flex', marginTop: 19, fontSize: 30, letterSpacing: -0.4 }}>
             Search moves. We keep the receipts.
           </div>
         </div>
 
-        <div style={{ display: 'flex', flex: 1, background: ink, color: paper, padding: '30px 60px 32px', borderTop: `5px solid ${orange}` }}>
-          <div style={{ display: 'flex', flexDirection: 'column', width: 646, paddingRight: 42, borderRight: '1px solid #4b4c45' }}>
+        <div style={{ display: 'flex', flex: 1, background: '#1a1e22', color: ink, padding: '30px 60px 32px', borderTop: `5px solid ${accent}` }}>
+          <div style={{ display: 'flex', flexDirection: 'column', width: 646, paddingRight: 42, borderRight: '1px solid #39414a' }}>
             <div style={{ display: 'flex', gap: 13, fontSize: 13, letterSpacing: 1.8 }}>
-              <span style={{ color: '#ff915c' }}>SI-001</span>
+              <span style={{ color: '#f0cd5b' }}>SI-001</span>
               <span style={{ color: muted }}>AIO ARCHIVE</span>
             </div>
             <div style={{ display: 'flex', maxWidth: 570, marginTop: 13, fontFamily: headline, fontWeight: 700, fontSize: 42, lineHeight: 1.03 }}>
@@ -71,7 +71,7 @@ export default async function Image() {
 
           <div style={{ display: 'flex', flexDirection: 'column', width: 434, paddingLeft: 40 }}>
             <div style={{ display: 'flex', gap: 13, fontSize: 13, letterSpacing: 1.8 }}>
-              <span style={{ color: '#ff915c' }}>SI-004</span>
+              <span style={{ color: '#f0cd5b' }}>SI-004</span>
               <span style={{ color: muted }}>LOCAL CALL-CLICK FORECASTS</span>
             </div>
             <div style={{ display: 'flex', marginTop: 13, fontFamily: headline, fontWeight: 700, fontSize: 31, lineHeight: 1.08 }}>
@@ -80,7 +80,7 @@ export default async function Image() {
             <div style={{ display: 'flex', alignItems: 'baseline', marginTop: 19, gap: 15 }}>
               <span style={{ fontFamily: headline, fontWeight: 700, fontSize: 53, lineHeight: 1 }}>20.97</span>
               <span style={{ color: muted, fontSize: 19 }}>vs.</span>
-              <span style={{ fontFamily: headline, fontWeight: 700, fontSize: 53, lineHeight: 1, color: '#ff915c' }}>21</span>
+              <span style={{ fontFamily: headline, fontWeight: 700, fontSize: 53, lineHeight: 1, color: '#f0cd5b' }}>21</span>
             </div>
             <div style={{ display: 'flex', marginTop: 7, fontSize: 13, color: muted }}>Forecast vs. recorded call clicks / 16 weeks</div>
           </div>

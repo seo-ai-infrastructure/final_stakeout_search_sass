@@ -48,16 +48,17 @@ function PlanOption({ option, state, open, busy, error, pay }: {
   return (
     <article className={'tl-plan' + (processing ? ' tl-plan-processing' : '')} aria-labelledby={'lab-plan-' + option.key} aria-busy={processing}>
       <div className="tl-plan-top">
-        <h3 id={'lab-plan-' + option.key}>{option.name}</h3>
+        <div className="tl-plan-name"><h3 id={'lab-plan-' + option.key}>{option.name}</h3><span>{option.months} months</span></div>
         {option.cap && <p className="tl-seat-count">{remaining} of {option.cap} seats available</p>}
-        <p className="tl-monthly"><strong>{usd(option.monthlyCents)}</strong><span>/ month</span></p>
-        <p className="tl-plan-rate">Standard monthly plan rate</p>
+        <p className="tl-plan-price-label">Plan prepayment</p>
+        <p className="tl-monthly"><strong>{usd(option.cents)}</strong><span>one time</span></p>
+        <p className="tl-plan-rate">{option.months} months at {usd(option.monthlyCents)} / month</p>
         <p className="tl-plan-description">{option.line}</p>
       </div>
       <ul className="tl-plan-includes">{option.includes.map((text) => <li key={text}><Check size={16} aria-hidden="true" /><span>{text}</span></li>)}</ul>
       <div className="tl-plan-total">
         <div><span>{option.months} × {usd(option.monthlyCents)}</span><strong>{usd(option.cents)}</strong></div>
-        <p>One payment for {option.months} months of Stakeout</p>
+        <p>One payment. No automatic renewal.</p>
       </div>
       <div className="tl-plan-bonus"><span><FlaskConical size={17} aria-hidden="true" />Entire Test Lab package</span><strong>$0</strong></div>
       <p className="tl-plan-bonus-note">All six benefits. Free with your prepayment.</p>
@@ -122,19 +123,20 @@ export default function TestLab({ state, receipt, problem }: { state: LabState; 
 
         <section className="tl-shell tl-hero" aria-labelledby="lab-hero-title">
           <div className="tl-hero-copy">
-            <p className="tl-eyebrow"><span className="tl-eyebrow-mark" aria-hidden="true" />Stakeout Test Lab · 48-hour prepay offer</p>
+            <p className="tl-eyebrow"><span className="tl-eyebrow-mark" aria-hidden="true" />Stakeout Test Lab<span className="tl-eyebrow-divider" aria-hidden="true">/</span>48-hour prepay offer</p>
             <h1 id="lab-hero-title">Three months of your plan.<br /><span>The entire Lab, free.</span></h1>
             <p className="tl-hero-lead">Pay for three months of Stakeout Search in advance at the standard monthly rate. Get the three-month mastermind and full Test Lab package <strong>free.</strong></p>
-            <div className="tl-funding-note"><Network size={20} aria-hidden="true" /><div><h2>Why we’re doing this</h2><p>Your upfront payment helps fund our mobile network infrastructure. <strong>That’s why this offer has a short deadline.</strong></p></div></div>
+            <div className="tl-funding-note"><Network size={20} aria-hidden="true" /><div><p className="tl-funding-label">The reason for the offer</p><h2>Fund the mobile network infrastructure.</h2><p>Your upfront payment helps fund the build. <strong>That’s why this offer has a short deadline.</strong></p></div></div>
             <div className="tl-hero-actions"><a href="#options" className="tl-button tl-button-primary">{open ? 'Choose your plan' : 'View the plans'}<ArrowRight size={18} aria-hidden="true" /></a><a href="#included" className="tl-text-link">See everything you get<ChevronDown size={16} aria-hidden="true" /></a></div>
             <div className="tl-deadline"><Clock3 size={16} aria-hidden="true" /><div>{open ? <TimeRemaining now={now} /> : <span>Enrollment is closed.</span>}<p>{open ? 'Closes ' + LAB.closesLabel : 'Closed ' + LAB.closesLabel}</p></div></div>
           </div>
 
           <aside className="tl-summary" aria-label="What your prepayment includes">
-            <div className="tl-summary-heading"><span className="tl-summary-symbol" aria-hidden="true"><FlaskConical size={23} /></span><div><p className="tl-eyebrow">Your prepayment unlocks</p><h2>The complete Lab package</h2></div></div>
+            <div className="tl-package-label"><span>Member access</span><span>Cohort {String(LAB.cohort).padStart(2, '0')}</span></div>
+            <div className="tl-summary-heading"><span className="tl-summary-symbol" aria-hidden="true"><FlaskConical size={23} /></span><div><p className="tl-eyebrow">Included with every plan</p><h2>The complete Lab package</h2></div></div>
             <div className="tl-summary-price"><div><strong>$0</strong><span>extra for the Lab</span></div><p>Included free with<br />any three-month plan</p></div>
             <ul className="tl-summary-benefits">{LAB_BENEFITS.map((benefit) => <li key={benefit.id}><Check size={17} aria-hidden="true" /><span>{benefit.id === 'mastermind' ? 'Six live mastermind sessions' : benefit.title}</span><FreeLabel compact /></li>)}</ul>
-            <div className="tl-summary-footer"><span>You pay for your plan.<br /><strong>We add the entire Lab.</strong></span><span className="tl-summary-term">3 months<br /><strong>1 payment</strong></span></div>
+            <div className="tl-summary-footer"><span>You pay for your plan.<br /><strong>We add the entire Lab.</strong></span><span className="tl-summary-term">{LAB_BENEFITS.length} benefits<br /><strong>3 months included</strong></span></div>
           </aside>
         </section>
 
@@ -153,7 +155,7 @@ export default function TestLab({ state, receipt, problem }: { state: LabState; 
             <div className="tl-section-heading tl-pricing-heading"><div><p className="tl-eyebrow">Choose the plan you need</p><h2 id="lab-pricing-title">Same plan pricing.<br />All six bonuses free.</h2></div><div><p>Prepay three months at the regular monthly rate. The full Test Lab package adds <strong>$0</strong> to your total.</p><p className="tl-pricing-deadline"><Clock3 size={15} aria-hidden="true" />{open ? 'Enrollment closes ' : 'Enrollment closed '}{LAB.closesLabel}</p></div></div>
             {!open && <div className="tl-closed" role="status"><Clock3 size={22} aria-hidden="true" /><div><h3>This enrollment window has closed.</h3><p><a href="mailto:support@stakeoutsearch.com">Contact support</a> to ask about the next Test Lab.</p></div></div>}
             {open && !state.paypal && !state.stripe && <div className="tl-closed" role="status"><div><h3>Checkout is temporarily unavailable.</h3><p><a href="mailto:support@stakeoutsearch.com">Contact support@stakeoutsearch.com</a> for help with your plan prepayment.</p></div></div>}
-            <div className="tl-checkout-note" style={{ justifyContent: 'flex-start', marginTop: 0, marginBottom: 24 }}><CheckCircle2 size={17} aria-hidden="true" /><p><strong className="text-[#e4e8ee]">Recently purchased a monthly plan?</strong> We’ll apply a prorated credit for the unused portion toward your three-month prepayment. Email <a className="underline underline-offset-4 hover:text-white" href="mailto:support@stakeoutsearch.com">support@stakeoutsearch.com</a> before purchasing so we can arrange the adjustment.</p></div>
+            <div className="tl-checkout-note tl-proration-note"><CheckCircle2 size={19} aria-hidden="true" /><p><strong>Recently purchased a monthly plan?</strong> We’ll apply a prorated credit for the unused portion toward your three-month prepayment. Email <a href="mailto:support@stakeoutsearch.com">support@stakeoutsearch.com</a> before purchasing so we can arrange the adjustment.</p></div>
             <div className="tl-plan-grid">{LAB_OPTIONS.map((option) => <PlanOption key={option.key} option={option} state={state} open={open} busy={busy} error={error} pay={pay} />)}</div>
             <div className="tl-checkout-note"><CheckCircle2 size={17} aria-hidden="true" /><p>One-time purchase. This offer does not automatically renew. Our team sets up your plan and Lab access after payment and sends your account details and session information by email.</p></div>
           </div>

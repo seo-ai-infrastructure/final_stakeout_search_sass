@@ -73,7 +73,7 @@ export function IntelligenceCoverEvidence({
               This November 28, 2026 case contains 54 openings naming Stuart’s Plumbing,
               one naming another business only, and nine generic openings. Dots use the
               actual capture coordinates, with north up. Colors describe opening mentions,
-              not map rankings. The orange ring marks R5C4, the original phone frame shown
+              not map rankings. The red ring marks R5C4, the original phone frame shown
               alongside the plot.
             </desc>
             <path

@@ -1,0 +1,151 @@
+'use client';
+
+import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { ArrowDownToLine, Check, ChevronLeft, ChevronRight, Copy, MapPin, Play, Printer, Share2 } from 'lucide-react';
+import { appleCapturedResults, appleRankObservation, appleReportCsv, appleReportSummary } from '@/lib/appleMapsReport';
+import type { GridScanData } from './GeoGridDashboard';
+import { AppleMapsRankMap, applePointArea, appleRankTone } from './AppleMapsRankMap';
+import styles from './AppleMapsReport.module.css';
+
+type Props = {
+  scan: GridScanData;
+  shared?: boolean;
+  selected: string | null;
+  onSelect: (id: string) => void;
+  onShare?: () => void;
+  shareUrl?: string;
+  onRevokeShare?: () => void;
+  error?: string;
+  statusActions?: ReactNode;
+};
+
+function scanDate(value: string) {
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short', timeZone: 'America/New_York' }).format(date) : 'Date unavailable';
+}
+
+function displayStatus(value: string) {
+  return value.replaceAll('_', ' ').toLowerCase().replace(/^./, (letter) => letter.toUpperCase());
+}
+
+export function AppleMapsReport({ scan, shared = false, selected, onSelect, onShare, shareUrl, onRevokeShare, error, statusActions }: Props) {
+  const summary = useMemo(() => appleReportSummary(scan.pins, scan.keyword), [scan.pins, scan.keyword]);
+  const points = useMemo(() => [...scan.pins].sort((a, b) => a.rowIdx - b.rowIdx || a.colIdx - b.colIdx), [scan.pins]);
+  const point = points.find((pin) => pin.id === selected) ?? null;
+  const pointIndex = point ? points.findIndex((pin) => pin.id === point.id) : -1;
+  const observation = point ? appleRankObservation(point, scan.keyword) : null;
+  const savedResults = point ? appleCapturedResults(point, scan.keyword) : [];
+  const [loadedVideoId, setLoadedVideoId] = useState<string | null>(null);
+  const [videoErrorId, setVideoErrorId] = useState<string | null>(null);
+  const [copyState, setCopyState] = useState('');
+  const receipt = useRef<HTMLElement>(null);
+  const shareInput = useRef<HTMLInputElement>(null);
+  const brand = shared && scan.brand ? scan.brand : null;
+  const accent = brand?.accent && /^#[\da-f]{6}$/i.test(brand.accent) ? brand.accent : '#DE2529';
+  const style = { '--apple-accent': accent } as CSSProperties;
+  const completedUnknown = Math.max(0, summary.completed - summary.observed);
+  const scope = [summary.completed + ' of ' + scan.pins.length + ' searches completed', summary.failed ? summary.failed + ' failed' : '', summary.pending ? summary.pending + ' pending' : ''].filter(Boolean).join(' · ');
+
+  function downloadCsv() {
+    const url = URL.createObjectURL(new Blob(['\uFEFF', appleReportCsv(scan)], { type: 'text/csv;charset=utf-8;' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `apple-maps-${scan.targetBusiness.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'report'}-${scan.id.slice(-8)}.csv`;
+    document.body.appendChild(link); link.click(); link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function copyShare() {
+    if (!shareUrl) return;
+    try { await navigator.clipboard.writeText(shareUrl); setCopyState('Link copied'); }
+    catch { shareInput.current?.focus(); shareInput.current?.select(); setCopyState('Select and copy the link above.'); }
+  }
+
+  function inspect(id: string) {
+    onSelect(id);
+    window.requestAnimationFrame(() => {
+      receipt.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
+      receipt.current?.focus({ preventScroll: true });
+    });
+  }
+
+  return <article className={styles.root} style={style} aria-label="Apple Maps visibility report">
+    {!shared && scan.viewingFor && <div className={styles.qualityNote}>Quality control · Viewing the report for {scan.viewingFor}. <a href="/admin/scans">All scans</a></div>}
+    <header className={styles.header}>
+      <div className={styles.heading}>
+        <div className={styles.eyebrow}><MapPin size={15} aria-hidden="true" /><span>{brand?.name || 'Stakeout Search'}</span><b>/</b><span>Apple Maps</span></div>
+        <h1>{scan.targetBusiness}</h1>
+        <p className={styles.subtitle}>Apple Maps visibility report</p>
+        <div className={styles.query}><strong>{scan.keyword}</strong><span>{scan.gridSize} × {scan.gridSize} grid</span><span>{Number.isFinite(scan.spacingKm) ? (scan.spacingKm / 1.609344).toFixed(1) + ' mi between points' : 'Spacing unavailable'}</span></div>
+      </div>
+      <div className={styles.headerAside}>
+        {brand?.logo && <img src={brand.logo} alt={brand.name} className={styles.brandLogo} />}
+        <div className={styles.actions}>
+          <button type="button" className={styles.button} onClick={downloadCsv}><ArrowDownToLine size={15} aria-hidden="true" /> CSV</button>
+          <button type="button" className={styles.button} onClick={() => window.print()}><Printer size={15} aria-hidden="true" /> Print / PDF</button>
+          {!shared && onShare && <button type="button" className={styles.primaryButton} onClick={onShare}><Share2 size={15} aria-hidden="true" /> Share report</button>}
+        </div>
+      </div>
+    </header>
+
+    <div className={styles.snapshot}><time dateTime={scan.createdAt}>{scanDate(scan.createdAt)}</time><span className={styles.scanStatus}>{displayStatus(scan.status)}</span><span>{scope}</span></div>
+    {error && <p className={styles.error} role="alert">{error}</p>}
+    {!shared && shareUrl && <div className={styles.sharePanel}>
+      <label htmlFor={'apple-share-' + scan.id}>Client report link</label>
+      <div className={styles.shareControls}><input ref={shareInput} id={'apple-share-' + scan.id} value={shareUrl} readOnly onFocus={(event) => event.target.select()} /><button type="button" className={styles.button} onClick={copyShare}>{copyState === 'Link copied' ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}{copyState === 'Link copied' ? 'Copied' : 'Copy link'}</button>{onRevokeShare && <button type="button" className={styles.textButton} onClick={onRevokeShare}>Revoke link</button>}</div>
+      {copyState && <span className={styles.copyStatus} role="status">{copyState}</span>}
+    </div>}
+    {statusActions && <div className={styles.statusActions}>{statusActions}</div>}
+
+    <section className={styles.summary} aria-label="Apple Maps ranking summary">
+      <div className={styles.metric}><h2>Top 3 coverage</h2><strong>{summary.top3Rate === null ? '—' : Math.round(summary.top3Rate) + '%'}</strong><p>{summary.top3} of {summary.observed} observed points</p></div>
+      <div className={styles.metric}><h2>Found points</h2><strong>{summary.observed ? <>{summary.found}<small> / {summary.observed}</small></> : '—'}</strong><p>{summary.observed ? 'Business appeared in captured results' : 'No confirmed captures yet'}</p></div>
+      <div className={styles.metric}><h2>Average rank</h2><strong>{summary.average === null ? '—' : '#' + summary.average.toFixed(1)}</strong><p>Across {summary.found} points where found</p></div>
+      <div className={styles.metric}><h2>Best rank</h2><strong>{summary.best === null ? '—' : '#' + summary.best}</strong><p>Best observed Apple Maps position</p></div>
+    </section>
+    <p className={styles.method}>Top 3 coverage = points ranked #1–3 ÷ points with a confirmed result. {summary.unavailable ? `${summary.unavailable} points without a confirmed result are excluded${completedUnknown ? `, including ${completedUnknown} completed searches with unavailable ranking data` : ''}. ` : ''}Ranks refer to the businesses captured at each location; the number of saved results can vary.</p>
+
+    <div className={styles.workspace}>
+      <section className={styles.mapSection} aria-labelledby={'apple-map-heading-' + scan.id}>
+        <div className={styles.sectionHeading}><div><span>01</span><h2 id={'apple-map-heading-' + scan.id}>Visibility by location</h2></div><p>{scan.pins.length} search points</p></div>
+        <AppleMapsRankMap scan={scan} selected={selected} onSelect={onSelect} />
+      </section>
+
+      <aside ref={receipt} tabIndex={-1} className={styles.receipt} aria-label="Selected point evidence">
+        <div className={styles.receiptHeading}><span>Point receipt</span><div className={styles.pointNavigation}><button type="button" aria-label="Previous search point" disabled={pointIndex <= 0} onClick={() => onSelect(points[pointIndex - 1].id)}><ChevronLeft size={17} aria-hidden="true" /></button><button type="button" aria-label="Next search point" disabled={pointIndex < 0 || pointIndex >= points.length - 1} onClick={() => onSelect(points[pointIndex + 1].id)}><ChevronRight size={17} aria-hidden="true" /></button></div></div>
+        {point && observation ? <>
+          <div className={styles.pointTitle}><div><p>Row {point.rowIdx + 1} · Column {point.colIdx + 1}</p><h2>{applePointArea(point)}</h2></div><span className={styles.rankBadge} data-tone={appleRankTone(point, scan.keyword)}>{observation.label}</span></div>
+          <p className={styles.pointCoordinates}>{Number.isFinite(point.lat) && Number.isFinite(point.lng) ? point.lat.toFixed(5) + ', ' + point.lng.toFixed(5) : 'Coordinates unavailable'}</p>
+          <p className={styles.resultDescription}>{observation.detail}.</p>
+          <dl className={styles.receiptFacts}><div><dt>Search status</dt><dd>{displayStatus(point.status)}</dd></div><div><dt>Saved businesses</dt><dd>{observation.depth === null ? 'Unavailable' : observation.depth}</dd></div></dl>
+
+          <section className={styles.recordingSection} aria-label="Original point recording">
+            <h3>Original recording</h3>
+            {point.videoUrl ? <>
+              {loadedVideoId === point.id ? <div className={styles.videoWrap}>{videoErrorId === point.id ? <p className={styles.emptyCopy}>The recording could not load in this player. <a href={point.videoUrl} target="_blank" rel="noopener noreferrer">Open the original recording</a>.</p> : <video key={point.id} src={point.videoUrl} controls playsInline preload="none" onError={() => setVideoErrorId(point.id)} aria-label={`Apple Maps search recording at row ${point.rowIdx + 1}, column ${point.colIdx + 1}`}>Your browser does not support this recording.</video>}</div> : <button type="button" className={styles.loadRecording} onClick={() => { setLoadedVideoId(point.id); setVideoErrorId(null); }}><span><Play size={20} aria-hidden="true" /></span><strong>Load recording</strong><small>Watch the original search at this point</small></button>}
+              <p className={styles.printRecording}>An original recording is available in the interactive report.</p>
+            </> : <p className={styles.emptyCopy}>No recording is available for this point.</p>}
+          </section>
+
+          <section className={styles.resultSection} aria-label="Captured Apple Maps businesses">
+            <div className={styles.listHeading}><h3>Captured results</h3>{savedResults.length > 0 && <span>{savedResults.length} businesses</span>}</div>
+            <p className={styles.listNote}>Businesses in their saved order at this search location.</p>
+            {savedResults.length ? <ol className={styles.resultsList}>{savedResults.map((result) => <li key={result.position} className={result.isTarget ? styles.targetResult : undefined}><span className={styles.resultPosition}>{result.position}</span><span>{result.name}{result.isTarget && <small>Tracked business</small>}</span></li>)}</ol> : <p className={styles.emptyCopy}>{observation.noResults ? 'Apple Maps returned no results at this location.' : 'A saved business list is unavailable for this point.'}{observation.state === 'ranked' && !savedResults.length ? ' The recorded rank is shown above.' : ''}</p>}
+          </section>
+        </> : <div className={styles.selectPrompt}><MapPin size={25} aria-hidden="true" /><h2>Select a search point</h2><p>Review its captured ranking, business results and original recording.</p></div>}
+      </aside>
+
+      <section className={styles.pointsSection} aria-labelledby={'apple-points-heading-' + scan.id}>
+        <div className={styles.sectionHeading}><div><span>02</span><h2 id={'apple-points-heading-' + scan.id}>Every search point</h2></div><p>{summary.observed} confirmed results</p></div>
+        <div className={styles.tableScroll} tabIndex={0} aria-label="Scrollable list of Apple Maps search points"><table className={styles.pointsTable}>
+          <thead><tr><th scope="col">Point</th><th scope="col">Search area</th><th scope="col">Apple Maps rank</th><th scope="col">Saved results</th><th scope="col">Recording</th><th scope="col"><span className={styles.srOnly}>Review point</span></th></tr></thead>
+          <tbody>{points.map((pin) => { const result = appleRankObservation(pin, scan.keyword); return <tr key={pin.id} data-selected={pin.id === selected}>
+            <th scope="row">R{pin.rowIdx + 1} · C{pin.colIdx + 1}</th><td>{applePointArea(pin)}<small>{displayStatus(pin.status)}</small></td><td><span className={styles.tableRank} data-tone={appleRankTone(pin, scan.keyword)} title={result.detail}>{result.label}</span>{result.state === 'unavailable' && <small>Unconfirmed</small>}</td><td>{result.depth === null ? '—' : result.depth === 0 ? 'No results' : result.depth}</td><td>{pin.videoUrl ? 'Available' : 'Unavailable'}</td><td><button type="button" className={styles.inspectButton} onClick={() => inspect(pin.id)} aria-label={`Inspect row ${pin.rowIdx + 1}, column ${pin.colIdx + 1}`}>Inspect</button></td>
+          </tr>; })}</tbody>
+        </table>{points.length === 0 && <p className={styles.emptyCopy}>No search points are available yet.</p>}</div>
+        <p className={styles.tableNote}>NF means the business was not found in the captured Apple Maps results. A dash means no confirmed ranking is available. Pending and failed searches are never counted as not found.</p>
+      </section>
+    </div>
+    <footer className={styles.footer}><span>{brand?.name || 'Stakeout Search'} · Apple Maps report</span><span>Recorded search results · {scanDate(scan.createdAt)}</span></footer>
+  </article>;
+}

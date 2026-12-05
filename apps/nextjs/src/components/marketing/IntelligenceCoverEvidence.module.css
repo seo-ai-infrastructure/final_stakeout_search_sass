@@ -3,8 +3,8 @@
   min-width: 0;
   margin: 0;
   padding: 14px;
-  background: #f3f0e8;
-  color: #171b17;
+  background: #171a1e;
+  color: #f5f6f7;
   font-family: inherit;
   line-height: 1.4;
 }
@@ -14,7 +14,7 @@
 .body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 136px;
-  gap: 18px;
+  gap: 22px;
   align-items: center;
 }
 
@@ -22,7 +22,7 @@
 
 .eyebrow {
   margin: 0;
-  color: #62695b;
+  color: #a7adb5;
   font-size: 10px;
   font-weight: 600;
   letter-spacing: .11em;
@@ -39,8 +39,8 @@
   line-height: 1;
 }
 
-.count strong { font-size: 57px; font-weight: 400; letter-spacing: -.045em; }
-.count > span { color: #747a6e; font-size: 28px; }
+.count strong { font-size: 64px; font-weight: 400; letter-spacing: -.045em; }
+.count > span { color: #a7adb5; font-size: 28px; }
 .countLabel { margin: 4px 0 0; font-size: 12px; }
 
 .plot {
@@ -52,31 +52,32 @@
   overflow: visible;
 }
 
-.plotGuides { stroke: #deded3; stroke-width: 1; }
-.north { stroke: #7b8274; stroke-width: 1; }
-.north text { fill: #6b7363; stroke: none; font-size: 9px; }
-.target { fill: #667554; stroke: #667554; stroke-width: 1; }
-.other { fill: #303d35; stroke: #303d35; stroke-width: 1; }
-.generic { fill: #f3f0e8; stroke: #a1a697; stroke-width: 1.4; }
-.selected { fill: none; stroke: #e3622d; stroke-width: 1.7; }
+.plotGuides { stroke: #30383f; stroke-width: 1; }
+.north { stroke: #94a0ab; stroke-width: 1; }
+.north text { fill: #aab4be; stroke: none; font-size: 9px; }
+.target { fill: #67b99b; stroke: #67b99b; stroke-width: 1; }
+.other { fill: #e4c354; stroke: #e4c354; stroke-width: 1; }
+.generic { fill: #171a1e; stroke: #84909c; stroke-width: 1.4; }
+.selected { fill: none; stroke: #DE2529; stroke-width: 1.7; }
 .selected text {
-  fill: #a3441e;
+  fill: #ff8589;
   stroke: none;
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 10px;
 }
-.plotNote { margin: 0; color: #737969; font-size: 10px; text-align: center; }
+.plotNote { margin: 0; color: #a7adb5; font-size: 10px; text-align: center; }
 
 .capture { display: block; min-width: 0; color: inherit; text-decoration: none; }
-.capture:focus-visible { border-radius: 2px; outline: 2px solid #c85122; outline-offset: 5px; }
+.capture:focus-visible { border-radius: 2px; outline: 2px solid #DE2529; outline-offset: 5px; }
 .phoneFrame {
   display: block;
   width: 100%;
   height: auto;
   object-fit: contain;
-  border: 1px solid #d8d8ce;
+  border: 1px solid #3c444d;
+  border-radius: 4px;
   background: #fff;
-  box-shadow: 0 6px 18px #222b1d12;
+  box-shadow: 0 6px 18px #00000055;
 }
 .captureLabel {
   display: flex;
@@ -84,22 +85,22 @@
   justify-content: space-between;
   gap: 5px;
   margin-top: 6px;
-  color: #5b6454;
+  color: #b1bac4;
   font-size: 9px;
   white-space: nowrap;
 }
-.captureIcon { flex-shrink: 0; color: #a3441e; }
-.capture:hover .captureLabel { color: #a3441e; text-decoration: underline; text-underline-offset: 3px; }
+.captureIcon { flex-shrink: 0; color: #ff8589; }
+.capture:hover .captureLabel { color: #ff8589; text-decoration: underline; text-underline-offset: 3px; }
 
-.caption { margin-top: 12px; padding-top: 10px; border-top: 1px solid #d4d7ca; }
+.caption { margin-top: 12px; padding-top: 10px; border-top: 1px solid #343c44; }
 .caseScope { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; font-size: 11px; }
 .caseScope > span:first-child { font-weight: 600; }
-.legend { display: flex; flex-wrap: wrap; gap: 5px 15px; margin-top: 6px; color: #5b6454; font-size: 11px; }
+.legend { display: flex; flex-wrap: wrap; gap: 5px 15px; margin-top: 6px; color: #b1bac4; font-size: 11px; }
 .legend > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .legend i { display: inline-block; flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; }
-.targetKey { background: #667554; }
-.otherKey { background: #303d35; }
-.genericKey { border: 1px solid #8a927e; background: #f3f0e8; }
+.targetKey { background: #67b99b; }
+.otherKey { background: #e4c354; }
+.genericKey { border: 1px solid #84909c; background: #171a1e; }
 
 @container (max-width: 420px) {
   .body { grid-template-columns: minmax(0, 1fr) 112px; gap: 12px; }

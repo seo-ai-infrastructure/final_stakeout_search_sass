@@ -19,3 +19,12 @@ test('share preview: a scan on home internet is not called 5G, and a white label
   assert.equal(m.openGraph.siteName, 'Apex Local');
   assert.ok(!JSON.stringify(m).includes('Stakeout'));
 });
+
+test('share preview: Apple Maps describes its own captured rankings and keeps the account brand', () => {
+  const m = sharePreview({ ...scan, targetType: 'mobile_apple' }, 'Apex Local') as any;
+  assert.match(m.title.absolute, /Apple Maps Visibility Report$/);
+  assert.match(m.openGraph.title, /Apple Maps Report$/);
+  assert.match(m.description, /Apple Maps search observations across 25 neighborhood points/);
+  assert.equal(m.openGraph.siteName, 'Apex Local');
+  assert.ok(!/Google|AI Overviews|Map Pack|iPhone/.test(m.description));
+});
