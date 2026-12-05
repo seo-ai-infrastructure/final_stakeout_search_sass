@@ -1,10 +1,13 @@
-import { randomBytes } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 import { db } from '@stakeout/db';
 import { InputError } from '@stakeout/core/grid';
-import { getAuthenticatedUser } from '@/lib/auth';
+import { getSignedInUser } from '@/lib/auth';
 import { stripe, stripeConfigured } from '@/lib/stripe';
 import { youtubeIdOf } from '@/lib/webinar';
 import { COURSE, LESSONS } from '@/lib/courseOffer';
+import type { CourseLesson, CourseResource, CourseView } from '@/lib/courseContent';
+import { courseDescription, courseLessonNumber, courseResourceId } from '@/lib/courseValidation';
+import { resolveCourseResources } from '@/lib/courseResources';
 
 /**
  * The makeup course: nine videos, free for everyone who registered for the December 3 webinar
@@ -12,20 +15,23 @@ import { COURSE, LESSONS } from '@/lib/courseOffer';
  * video's YouTube link; a video with no link yet shows as coming soon.
  */
 
-type Me = { id: string; email: string; role: string };
+export type CourseUser = { id: string; email: string; role: string };
+type Me = CourseUser;
 type Session = { id: string; url?: string; status?: string; payment_status?: string; currency?: string; amount_total?: number; client_reference_id?: string; payment_intent?: string | { id: string } | null; metadata?: Record<string, string> };
 
 async function me(): Promise<Me | null> {
   try {
-    const u = await getAuthenticatedUser();
+    // A webinar registration belongs to the person who signed in, not their agency's owner.
+    const u = await getSignedInUser();
     return { id: u.id, email: u.email, role: u.role };
-  } catch {
-    return null;
+  } catch (e) {
+    if (e instanceof Error && e.message === 'UNAUTHORIZED') return null;
+    throw e;
   }
 }
 
 async function videoIds(): Promise<(string | null)[]> {
-  const raw = await db.$queryRaw<{ value: string }[]>`SELECT value FROM "Kept" WHERE scope = 'course' AND key = ${COURSE.slug}`.then((r) => r[0]?.value).catch(() => undefined);
+  const raw = await db.$queryRaw<{ value: string }[]>`SELECT value FROM "Kept" WHERE scope = 'course' AND key = ${COURSE.slug}`.then((r) => r[0]?.value);
   let saved: unknown[] = [];
   try {
     const v = raw ? JSON.parse(raw) : [];
@@ -38,38 +44,114 @@ async function videoIds(): Promise<(string | null)[]> {
 async function accessOf(u: Me): Promise<'admin' | 'free' | 'paid' | null> {
   if (u.role === 'ADMIN') return 'admin';
   const rows = await db.$queryRaw<{ free: boolean; paid: boolean }[]>`
-    SELECT EXISTS (SELECT 1 FROM webinar_signups s WHERE s.slug = ${COURSE.webinar} AND s.email = ${u.email.toLowerCase()} AND s.created_at <= ${new Date(COURSE.freeUntil)}) AS free,
-           EXISTS (SELECT 1 FROM course_access a WHERE a.course = ${COURSE.slug} AND a.user_id = ${u.id} AND a.paid_at IS NOT NULL) AS paid`.catch(() => []);
+    SELECT EXISTS (SELECT 1 FROM webinar_signups s WHERE s.slug = ${COURSE.webinar} AND s.email = ${u.email.trim().toLowerCase()} AND s.created_at <= ${new Date(COURSE.freeUntil)}) AS free,
+           EXISTS (SELECT 1 FROM course_access a WHERE a.course = ${COURSE.slug} AND a.user_id = ${u.id} AND a.paid_at IS NOT NULL) AS paid`;
   return rows[0]?.free ? 'free' : rows[0]?.paid ? 'paid' : null;
 }
 
-/** What the page shows this visitor. Video links only ever leave the server for someone with access. */
-export async function courseView() {
+/** Every content mutation and upload uses the same administrator check. */
+export async function requireCourseAdmin(): Promise<CourseUser> {
+  const u = await me();
+  if (!u) throw new InputError('Sign in first.', 401);
+  if (u.role !== 'ADMIN') throw new InputError('Admins only.', 403);
+  return u;
+}
+
+/** Download access must be checked afresh, even when the page was already open. */
+export async function requireCourseAccess(): Promise<CourseUser> {
+  const u = await me();
+  if (!u) throw new InputError('Sign in to access your lesson resources.', 401);
+  if (!(await accessOf(u))) throw new InputError('Course access is required for this resource.', 403);
+  return u;
+}
+
+type SavedLesson = {
+  revision: string;
+  youtubeId: string | null;
+  description: string;
+  resources: CourseResource[];
+};
+const lessonKey = (n: number) => COURSE.slug + ':' + n;
+
+function parseSavedLesson(value: string): SavedLesson {
+  const saved = JSON.parse(value) as Partial<SavedLesson>;
+  if (typeof saved.revision !== 'string' || typeof saved.description !== 'string' || !Array.isArray(saved.resources) || (saved.youtubeId !== null && !youtubeIdOf(saved.youtubeId))) throw new Error('Invalid saved lesson content.');
+  return saved as SavedLesson;
+}
+
+async function savedLessons(): Promise<Map<number, SavedLesson>> {
+  const rows = await db.$queryRaw<{ key: string; value: string }[]>`SELECT key, value FROM "Kept" WHERE scope = 'course_lesson' AND key LIKE ${COURSE.slug + ':%'}`;
+  const saved = new Map<number, SavedLesson>();
+  for (const row of rows) {
+    const n = Number(row.key.slice(COURSE.slug.length + 1));
+    if (Number.isInteger(n) && n >= 1 && n <= LESSONS.length) saved.set(n, parseSavedLesson(row.value));
+  }
+  return saved;
+}
+
+/** Called only after authorization; public visitors receive the static course outline. */
+async function availableLessons(): Promise<CourseLesson[]> {
+  const [ids, saved] = await Promise.all([videoIds(), savedLessons()]);
+  return LESSONS.map((l, i) => {
+    const override = saved.get(i + 1);
+    return { n: i + 1, title: l.title, blurb: l.blurb, youtubeId: override ? override.youtubeId : ids[i], description: override?.description ?? l.blurb, resources: override?.resources ?? [], revision: override?.revision ?? null };
+  });
+}
+
+/** What the page shows this visitor. Lesson materials only leave the server for someone with access. */
+export async function courseView(): Promise<CourseView> {
   const u = await me();
   const access = u ? await accessOf(u) : null;
-  const ids = access ? await videoIds() : LESSONS.map(() => null);
+  const lessons: CourseLesson[] = access
+    ? await availableLessons()
+    : LESSONS.map((l, i) => ({ n: i + 1, title: l.title, blurb: l.blurb, youtubeId: null, description: l.blurb, resources: [], revision: null }));
   return {
-    state: access ? ('open' as const) : u ? ('pay' as const) : ('signin' as const),
+    state: access ? 'open' : u ? 'pay' : 'signin',
     access,
     admin: access === 'admin',
     price: COURSE.cents / 100,
-    lessons: LESSONS.map((l, i) => ({ n: i + 1, title: l.title, blurb: l.blurb, youtubeId: ids[i] })),
+    lessons,
   };
 }
 
-/** Admin: save or clear one video's YouTube link. */
-export async function setVideo(n: unknown, youtube: unknown) {
-  const u = await me();
-  if (u?.role !== 'ADMIN') throw new InputError('Admins only.', 403);
-  const i = Number(n) - 1;
-  if (!Number.isInteger(i) || i < 0 || i >= LESSONS.length) throw new InputError('Unknown video.');
-  const id = youtube === '' ? null : youtubeIdOf(youtube);
-  if (youtube !== '' && !id) throw new InputError('That does not look like a YouTube link.');
-  const ids = await videoIds();
-  ids[i] = id;
-  const value = JSON.stringify(ids);
-  await db.$executeRaw`INSERT INTO "Kept" (scope, key, value, "updatedAt") VALUES ('course', ${COURSE.slug}, ${value}, now()) ON CONFLICT (scope, key) DO UPDATE SET value = EXCLUDED.value, "updatedAt" = now()`;
+/** A download ID must still belong to this saved lesson, not a removed attachment or an unfinished upload. */
+export async function publishedCourseResource(n: number, id: string): Promise<CourseResource> {
+  await requireCourseAccess();
+  const lesson = (await availableLessons()).find((l) => l.n === n);
+  const resource = lesson?.resources.find((r) => r.id === id);
+  if (!resource) throw new InputError('That lesson resource was not found.', 404);
+  return resource;
+}
+
+/** Admin: save the complete lesson in one compare-and-swap, so simultaneous edits do not overwrite each other. */
+export async function saveCourseLesson(input: Record<string, unknown>) {
+  await requireCourseAdmin();
+  const n = courseLessonNumber(input.lesson);
+  const revision = input.revision === null ? null : courseResourceId(input.revision);
+  const description = courseDescription(input.description);
+  if (typeof input.youtube !== 'string') throw new InputError('Enter a YouTube link, or leave it empty to remove the video.');
+  const youtube = input.youtube.trim();
+  const youtubeId = youtube === '' ? null : youtubeIdOf(youtube);
+  if (youtube && !youtubeId) throw new InputError('That does not look like a YouTube link.');
+  const existing = (await savedLessons()).get(n);
+  if ((existing?.revision ?? null) !== revision) throw new InputError('This lesson changed in another tab. Reload the course before saving again.', 409);
+  const resources = await resolveCourseResources(n, input.resources);
+  const saved: SavedLesson = { revision: randomUUID(), youtubeId, description, resources };
+  const value = JSON.stringify(saved);
+  const changed = await db.$executeRaw`INSERT INTO "Kept" (scope, key, value, "updatedAt")
+    VALUES ('course_lesson', ${lessonKey(n)}, ${value}, now())
+    ON CONFLICT (scope, key) DO UPDATE SET value = EXCLUDED.value, "updatedAt" = now()
+    WHERE ("Kept".value::jsonb ->> 'revision') = ${revision}`;
+  if (changed !== 1) throw new InputError('This lesson changed in another tab. Reload the course before saving again.', 409);
   return courseView();
+}
+
+/** Preserve the existing video-only endpoint for already-open admin pages. */
+export async function setVideo(n: unknown, youtube: unknown) {
+  await requireCourseAdmin();
+  const number = courseLessonNumber(n);
+  const lesson = (await availableLessons()).find((l) => l.n === number)!;
+  return saveCourseLesson({ lesson: number, youtube, description: lesson.description, resources: lesson.resources, revision: lesson.revision });
 }
 
 /** Starts the checkout for someone who did not register. The price comes from here, never the browser. */

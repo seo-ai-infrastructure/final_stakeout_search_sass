@@ -1,11 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { SiteHeader, SiteFooter } from './SiteChrome';
 import { COURSE, SOURCES } from '@/lib/courseOffer';
 import { INSPECTOR_PAGE } from '@/lib/aiInspector';
 import { gaPurchase, goPay } from '@/lib/ga';
+import type { CourseLesson, CourseView } from '@/lib/courseContent';
+import CourseDescription, { LessonResources } from './CourseDescription';
 import './marketing.css';
 
 /**
@@ -13,8 +16,7 @@ import './marketing.css';
  * email. Anyone else: a one-time payment. The admin pastes each video's YouTube link here.
  */
 
-type Lesson = { n: number; title: string; blurb: string; youtubeId: string | null };
-type View = { state: 'open' | 'pay' | 'signin'; access: 'admin' | 'free' | 'paid' | null; admin: boolean; price: number; lessons: Lesson[] };
+const CourseLessonEditor = dynamic(() => import('./CourseLessonEditor'), { loading: () => <p className="text-sm text-[#B6BEC9]">Loading lesson editor…</p> });
 
 const wrap = 'mx-auto w-full max-w-[1120px] px-6';
 const btn = 'inline-flex min-h-[52px] items-center justify-center rounded-xl bg-[#FF6A28] px-6 text-[17px] font-bold text-[#1a0d05] hover:bg-[#ff7d45] disabled:cursor-wait disabled:opacity-70';
@@ -30,7 +32,7 @@ async function api<T>(body?: Record<string, unknown>): Promise<T> {
   return d as T;
 }
 
-function LessonList({ lessons, current, onPick, locked }: { lessons: Lesson[]; current: number; onPick?: (n: number) => void; locked: boolean }) {
+function LessonList({ lessons, current, onPick, locked }: { lessons: CourseLesson[]; current: number; onPick?: (n: number) => void; locked: boolean }) {
   return (
     <aside className={card + ' min-w-0 flex-[1_1_320px] p-2.5'}>
       <p className="mx-3 mb-1.5 mt-2 text-[13px] font-semibold text-[#8F99A8]">{lessons.length} videos</p>
@@ -43,6 +45,7 @@ function LessonList({ lessons, current, onPick, locked }: { lessons: Lesson[]; c
               <span className="min-w-0 flex-1 text-[14.5px] leading-[1.35]">
                 <span className={on ? 'font-bold' : 'font-semibold'}>{l.title}</span>
                 {!locked && !l.youtubeId && <span className="mt-0.5 block text-[13px] font-normal text-[#8F99A8]">Coming soon</span>}
+                {!locked && l.resources?.length > 0 && <span className="mt-1 block text-xs font-normal text-[#9AA6B6]">{l.resources.length} {l.resources.length === 1 ? 'resource' : 'resources'}</span>}
               </span>
             </>
           );
@@ -62,16 +65,15 @@ function LessonList({ lessons, current, onPick, locked }: { lessons: Lesson[]; c
 }
 
 export default function DeadWebinarCourse() {
-  const [view, setView] = useState<View | null>(null);
+  const [view, setView] = useState<CourseView | null>(null);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [current, setCurrent] = useState(1);
   const [busy, setBusy] = useState(false);
-  const [links, setLinks] = useState<Record<number, string>>({});
 
   useEffect(() => {
     const paid = new URLSearchParams(window.location.search).get('paid');
-    const load = () => api<View>().then((v) => { setView(v); setCurrent((v.lessons.find((l) => l.youtubeId) ?? v.lessons[0]).n); }).catch((e) => setError((e as Error).message));
+    const load = () => api<CourseView>().then((v) => { setView(v); setCurrent((v.lessons.find((l) => l.youtubeId) ?? v.lessons[0])?.n ?? 1); }).catch((e) => setError((e as Error).message));
     if (!paid) return void load();
     // Back from Stripe: the payment is confirmed, then the course opens.
     window.history.replaceState(null, '', COURSE.path);
@@ -91,16 +93,6 @@ export default function DeadWebinarCourse() {
     } catch (e) {
       setNote((e as Error).message);
       setBusy(false);
-    }
-  }
-  async function saveLink(n: number) {
-    setNote('');
-    try {
-      setView(await api<View>({ video: n, youtube: (links[n] ?? '').trim() }));
-      setLinks((l) => ({ ...l, [n]: '' }));
-      setNote('Video ' + n + ' saved.');
-    } catch (e) {
-      setNote('Video ' + n + ': ' + (e as Error).message);
     }
   }
 
@@ -131,8 +123,8 @@ export default function DeadWebinarCourse() {
               {view.state === 'signin' ? (
                 <>
                   <h2 className="text-[26px] font-extrabold leading-tight">Registered for the webinar? It’s free.</h2>
-                  <p className={'max-w-[30em] text-base leading-[1.55] ' + muted}>Sign in with the email address you registered with and the course opens. No account yet? Signing in with that email creates one.</p>
-                  <Link href={'/login?next=' + encodeURIComponent(COURSE.path)} className={btn}>Sign in to watch</Link>
+                  <p className={'max-w-[30em] text-base leading-[1.55] ' + muted}>Sign in with the email address you used to register for the webinar. Your course access is checked automatically. If you do not have a Stakeout account yet, create one using that same email.</p>
+                  <div className="flex flex-wrap justify-center gap-2.5"><Link href={'/login?next=' + encodeURIComponent(COURSE.path)} className={btn}>Sign in to watch</Link><Link href={'/login?mode=register&next=' + encodeURIComponent(COURSE.path)} className={ghost}>Create a free account</Link></div>
                   <p className={'mt-2.5 w-full border-t border-white/[0.12] pt-5 text-base ' + muted}>Didn’t register? The course is <strong className="text-[#F4F5F7]">${view.price}</strong>, one payment. Sign in first, then buy.</p>
                 </>
               ) : (
@@ -161,7 +153,8 @@ export default function DeadWebinarCourse() {
                 )}
               </div>
               <h2 className="mt-[18px] text-2xl font-bold leading-snug">{now.n}. {now.title}</h2>
-              <p className={'mt-2 text-base leading-[1.6] ' + muted}>{now.blurb}</p>
+              <CourseDescription text={now.description ?? now.blurb} className="mt-3" />
+              <LessonResources lesson={now.n} resources={now.resources ?? []} />
               <div className="mt-4 flex flex-wrap gap-2.5">
                 <button type="button" disabled={!next} onClick={() => next && setCurrent(next.n)} className={btn + ' !min-h-[46px] !text-[15px]'}>Next video</button>
                 <a href={SLIDES} download className={ghost}>Download the slides</a>
@@ -174,19 +167,7 @@ export default function DeadWebinarCourse() {
 
         {view?.admin && (
           <section className={wrap + ' mt-10'}>
-            <div className="rounded-[14px] border border-[#f2c230]/40 p-5">
-              <h2 className="text-lg font-bold">Admin: video links</h2>
-              <p className={'mt-1 text-sm ' + muted}>Paste a YouTube link for each video and save. Only you see this box. Save an empty box to take a video down.</p>
-              <ul className="mt-3 flex flex-col gap-2">
-                {lessons.map((l) => (
-                  <li key={l.n} className="flex flex-wrap items-center gap-2">
-                    <label htmlFor={'cv-' + l.n} className="w-full text-sm font-semibold sm:w-[300px] sm:truncate">{l.n}. {l.title}</label>
-                    <input id={'cv-' + l.n} value={links[l.n] ?? ''} onChange={(e) => setLinks((s) => ({ ...s, [l.n]: e.target.value }))} placeholder={l.youtubeId ? 'Saved: youtu.be/' + l.youtubeId : 'https://youtu.be/…'} className="min-h-[42px] min-w-0 flex-1 rounded-lg border border-white/[0.12] bg-[#0b0d10] px-3 text-[15px]" />
-                    <button type="button" onClick={() => saveLink(l.n)} className={ghost + ' !min-h-[42px]'}>Save</button>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            <CourseLessonEditor lessons={lessons} initialLesson={current} onSaved={setView} />
           </section>
         )}
 

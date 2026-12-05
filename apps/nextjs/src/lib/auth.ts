@@ -73,13 +73,21 @@ async function teamAccount(member: UserRow): Promise<{ owner: UserRow | null; pa
   return { owner, paused: false };
 }
 
-export async function getAuthenticatedUser() {
+/** The individual who signed in, before applying the agency's shared account context. */
+export async function getSignedInUser() {
   // A request made for an account's AI agent runs as the account its key belongs to.
   const agent = acting.getStore();
   if (agent) return agent.user as unknown as UserRow;
   const user = await sessionUser();
   // A blocked account's existing sessions stop working at once.
   if (!user || user.role === 'BLOCKED') throw new Error('UNAUTHORIZED');
+  return user;
+}
+
+export async function getAuthenticatedUser() {
+  const user = await getSignedInUser();
+  // AI keys already identify the account they act for; keep their existing behavior.
+  if (acting.getStore()) return user;
   // A team member works in the account that added them: everything they do is that account's.
   if (user.teamOf) {
     const { owner } = await teamAccount(user);
