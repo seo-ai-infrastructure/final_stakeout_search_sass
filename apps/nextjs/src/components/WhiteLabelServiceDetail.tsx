@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Clock3, FileText, LockKeyhole, Square } from 'lucide-react';
-import { CONSULT_BOOKING_URL, SERVICES } from '@/lib/serviceCatalog';
+import { CONSULT_BOOKING_URL, SERVICES, isServiceAvailable } from '@/lib/serviceCatalog';
 import { SERVICE_DETAILS, serviceOrderHref, type ServiceDetail } from '@/lib/serviceDetails';
 import './white-label-service-detail.css';
 
@@ -26,13 +26,13 @@ export default function WhiteLabelServiceDetail({ detail }: { detail: ServiceDet
     ? ['60-minute one-to-one session with Brock Misner', 'Unedited HD recording and action checklist', CONSULT_BOOKING_URL ? 'Choose your time on the calendar after payment' : 'Submit preferred times for confirmation by email']
     : first?.deliverables ?? service.deliverables ?? [];
   const timing = detail.service === 'consultation' && CONSULT_BOOKING_URL ? 'Choose your time after payment' : service.sla;
-  const related = SERVICE_DETAILS.filter((item) => item.slug !== detail.slug);
+  const related = SERVICE_DETAILS.filter((item) => item.slug !== detail.slug && isServiceAvailable(item.service));
 
   return (
     <div className={"wld" + (detail.service === 'aio_package' ? ' wld-ai-sprint' : '')}>
       <div className="wld-wrap">
         <nav className="wld-breadcrumb" aria-label="Breadcrumb">
-          <Link href="/services"><ArrowLeft size={15} aria-hidden="true" />Agency services</Link>
+          <Link href="/services"><ArrowLeft size={15} aria-hidden="true" />Agency Partner Fulfillment</Link>
           <span aria-hidden="true">/</span><span aria-current="page">{detail.category}</span>
         </nav>
 
@@ -99,7 +99,7 @@ export default function WhiteLabelServiceDetail({ detail }: { detail: ServiceDet
 
         <section id="questions" className="wld-section wld-faq-section" aria-labelledby="questions-title"><div><p className="wld-eyebrow">Good to know</p><h2 id="questions-title">Before you order.</h2><p className="wld-section-copy">Questions about your client’s scope? <a href="mailto:support@stakeoutsearch.com">Contact support.</a></p></div><div className="wld-faqs">{detail.faqs.map((item) => <details key={item.question}><summary>{item.question}<ChevronDown size={18} aria-hidden="true" /></summary><p>{item.answer}</p></details>)}</div></section>
 
-        <section className="wld-related" aria-labelledby="related-title"><div><p className="wld-eyebrow">Agency services</p><h2 id="related-title">Explore another service.</h2></div><div>{related.map((item) => <Link href={'/services/' + item.slug} key={item.slug}><span>{item.title}</span><ArrowRight size={16} aria-hidden="true" /></Link>)}</div></section>
+        {related.length > 0 && <section className="wld-related" aria-labelledby="related-title"><div><p className="wld-eyebrow">Agency services</p><h2 id="related-title">Explore another service.</h2></div><div>{related.map((item) => <Link href={'/services/' + item.slug} key={item.slug}><span>{item.title}</span><ArrowRight size={16} aria-hidden="true" /></Link>)}</div></section>}
       </div>
     </div>
   );

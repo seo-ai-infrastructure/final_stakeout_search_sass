@@ -100,6 +100,20 @@ export const SERVICES: Record<ServiceType, Service> = {
     blurb: 'Sixty minutes, one-to-one, on a high-stakes client account or your own agency’s offer stack. Bring a 5G scan and we work through what a real customer’s phone shows, what to change first, and exactly how to pitch and close the retainer.',
   },
 };
+/** Controls new sales only. Keep the full catalog for existing orders; set a flag to true to restore an offer. */
+export const SERVICE_AVAILABILITY: Record<ServiceType, boolean> = {
+  citation_sync: false,
+  apple_maps: false,
+  traffic_boost: true,
+  aio_package: false,
+  consultation: true,
+};
+export function isServiceAvailable(type: ServiceType): boolean {
+  return SERVICE_AVAILABILITY[type] === true;
+}
+export function availableServices(): Service[] {
+  return Object.values(SERVICES).filter((service) => isServiceAvailable(service.type));
+}
 /** Where a paid consultation is booked (the host's Calendly page), shown only after payment. Were it empty, the order form would ask for preferred times. */
 export const CONSULT_BOOKING_URL = 'https://calendly.com/brock-misner/1hr-paid-consultation';
 

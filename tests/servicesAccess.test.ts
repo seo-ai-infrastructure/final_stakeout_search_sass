@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import ts from 'typescript';
 import { InputError } from '../packages/core/grid';
 import * as catalog from '../apps/nextjs/src/lib/serviceCatalog';
+import * as serviceDetails from '../apps/nextjs/src/lib/serviceDetails';
 import * as brandHost from '../packages/core/brandHost';
 
 // Run the production code with all database, account and payment IO replaced.
@@ -25,6 +26,13 @@ function moduleWith<T = any>(path: string, dependencies: Record<string, unknown>
   };
   new Function('require', 'module', 'exports', output)(isolatedRequire, loaded, loaded.exports);
   return loaded.exports as T;
+}
+
+function catalogWithRestored(restored: catalog.ServiceType[] = []) {
+  // Restoration tests use the real availability helper with an isolated copy of its flags.
+  const localCatalog = restored.length ? moduleWith<typeof catalog>('apps/nextjs/src/lib/serviceCatalog.ts', { '@stakeout/core/grid': { InputError } }) : catalog;
+  for (const type of restored) localCatalog.SERVICE_AVAILABILITY[type] = true;
+  return localCatalog;
 }
 
 const account = { id: 'agency-owner', email: 'owner@example.com', role: 'AGENCY', creditBalance: 0 };
@@ -102,8 +110,7 @@ test('services access: free signed-in accounts are allowed and keep the existing
   assert.equal(response.status, 200);
   privateResponse(response);
   const data = await response.json();
-  assert.equal(data.services.length, 5);
-  assert.equal(data.services.find((s: any) => s.type === 'apple_maps').cents, 9700);
+  assert.deepEqual(data.services.map((s: any) => s.type), ['traffic_boost', 'consultation']);
   assert.equal(data.admin, false);
   assert.deepEqual(h.calls.map((c) => c.name).sort(), ['clients', 'orders']);
   assert.ok(h.calls.every((c) => c.args[0] === account), 'do not substitute a new identity or demand an active subscription');
@@ -160,6 +167,68 @@ test('services layout: the catalog and all detail pages require authentication w
   assert.equal(await signedIn.default({ children }), children, 'a free account can read every service page');
 });
 
+function detailRouteHarness(user: typeof account | null = account, restored: catalog.ServiceType[] = [], authError?: Error) {
+  const access = routeHarness(user, authError);
+  const localCatalog = catalogWithRestored(restored);
+  const actions: string[] = [];
+  const Detail = () => null;
+  const route = moduleWith('apps/nextjs/src/app/(dashboard)/services/[slug]/page.tsx', {
+    'react/jsx-runtime': { jsx: (type: unknown, props: unknown) => ({ type, props }) },
+    'next/navigation': {
+      redirect: (url: string): never => { throw Object.assign(new Error('redirect'), { url }); },
+      notFound: (): never => { throw Object.assign(new Error('not found'), { kind: 'not-found' }); },
+    },
+    '@/components/WhiteLabelServiceDetail': Detail,
+    '@/lib/serviceAccess': { async requireServiceAccount() { actions.push('auth'); return access.access.requireServiceAccount(); } },
+    '@/lib/serviceCatalog': { ...localCatalog, isServiceAvailable(type: catalog.ServiceType) { actions.push('availability'); return localCatalog.isServiceAvailable(type); } },
+    '@/lib/serviceDetails': { ...serviceDetails, serviceDetailBySlug(slug: string) { actions.push('detail'); return serviceDetails.serviceDetailBySlug(slug); } },
+  });
+  return { actions, access, Detail, render: (slug: string) => route.default({ params: Promise.resolve({ slug }) }) };
+}
+
+const hiddenDetailSlugs = ['apple-maps-listing', 'local-authority-citations', 'multi-platform-ai-recommendation-sprint', 'ai-search-visibility'];
+
+test('services detail routes: current and legacy hidden links return signed-in buyers to the catalog', async () => {
+  for (const slug of hiddenDetailSlugs) {
+    const h = detailRouteHarness();
+    await assert.rejects(h.render(slug), (e: any) => e.url === '/services');
+    assert.equal(h.actions[0], 'auth');
+    assert.equal(h.access.authCalls(), 1);
+  }
+});
+
+test('services detail routes: authenticate before inspecting hidden, legacy, or unknown products', async () => {
+  for (const slug of [...hiddenDetailSlugs, 'unknown-service']) {
+    const h = detailRouteHarness(null);
+    await assert.rejects(h.render(slug), (e: any) => e.url === '/login?next=' + encodeURIComponent('/services/' + slug));
+    assert.deepEqual(h.actions, ['auth'], 'anonymous users never reach service lookup or availability checks');
+  }
+  const blocked = detailRouteHarness({ ...account, role: 'BLOCKED' });
+  await assert.rejects(blocked.render('apple-maps-listing'), isStatus(403));
+  assert.deepEqual(blocked.actions, ['auth']);
+  const outage = detailRouteHarness(account, [], new Error('auth outage'));
+  await assert.rejects(outage.render('ai-search-visibility'), /auth outage/);
+  assert.deepEqual(outage.actions, ['auth'], 'auth failures must not become a public availability redirect');
+});
+
+test('services detail routes: active pages render, unknown products stay notFound, and restored AI retains its canonical redirect', async () => {
+  for (const slug of ['google-ads-ctr', 'consultation']) {
+    const h = detailRouteHarness();
+    const rendered = await h.render(slug);
+    assert.equal(rendered.type, h.Detail);
+    assert.equal(rendered.props.detail, serviceDetails.serviceDetailBySlug(slug));
+    assert.equal(h.actions[0], 'auth');
+  }
+  const unknown = detailRouteHarness();
+  await assert.rejects(unknown.render('unknown-service'), (e: any) => e.kind === 'not-found');
+  assert.equal(unknown.actions[0], 'auth');
+  const restored = detailRouteHarness(account, ['aio_package']);
+  await assert.rejects(restored.render('ai-search-visibility'), (e: any) => e.url === '/services/multi-platform-ai-recommendation-sprint');
+  const rendered = await restored.render('multi-platform-ai-recommendation-sprint');
+  assert.equal(rendered.props.detail.service, 'aio_package');
+  assert.equal(catalog.isServiceAvailable('aio_package'), false, 'the test keeps production availability unchanged');
+});
+
 test('services middleware: anonymous page and private preview requests go to login without an external return URL', () => {
   const next = { kind: 'next' };
   const middleware = moduleWith('apps/nextjs/src/middleware.ts', {
@@ -167,7 +236,7 @@ test('services middleware: anonymous page and private preview requests go to log
     '@stakeout/core/brandHost': brandHost,
   });
   const req = (path: string, cookie?: string) => ({ url: origin + path, nextUrl: new URL(origin + path), headers: new Headers({ host: 'www.stakeoutsearch.com' }), cookies: { get: () => cookie ? { value: cookie } : undefined } });
-  for (const path of ['/services', '/services?preview=true', '/services?next=https://other.example', '/services/google-ads-ctr?preview=true', '/services/apple-maps-listing']) {
+  for (const path of ['/services', '/services?preview=true', '/services?next=https://other.example', '/services/google-ads-ctr?preview=true', ...hiddenDetailSlugs.map((slug) => '/services/' + slug)]) {
     const response = middleware.middleware(req(path));
     assert.equal(response.kind, 'redirect');
     const destination = new URL(response.url);
@@ -180,7 +249,8 @@ test('services middleware: anonymous page and private preview requests go to log
   assert.equal(middleware.middleware(req('/api/webhooks/stripe')), next, 'provider callbacks retain their signature-based authentication');
 });
 
-function serviceHarness(notify = false) {
+function serviceHarness(notify = false, restored: catalog.ServiceType[] = []) {
+  const serviceCatalog = catalogWithRestored(restored);
   const queries: { name: string; args: any }[] = [], payments: any[][] = [], emails: any[][] = [];
   const paymentOverrides: Record<string, unknown> = {};
   const ownerOrder = { id: 'order-a', userId: account.id, checkoutId: 'cs_test_owner', stripeRef: 'cs_test_owner', status: 'awaiting_payment', cents: 19700, clientName: 'Own Plumbing', serviceType: 'citation_sync', intake: {} as Record<string, unknown>, createdAt: new Date(), deliverableUrl: null };
@@ -225,13 +295,13 @@ function serviceHarness(notify = false) {
     './mailer': { mailerConfigured: () => notify, appUrl: (path: string) => origin + path, sendNoticeEmail: async (...args: any[]) => { emails.push(args); } },
     './billing': { paymentAlertRecipients: async () => ['fulfillment@example.com'] },
     './pricing': { usd: (cents: number) => '$' + cents / 100 },
-    './serviceCatalog': catalog,
+    './serviceCatalog': serviceCatalog,
   });
-  return { services, queries, payments, ownerOrder, foreignOrder, rows, emails, paymentOverrides };
+  return { services, serviceCatalog, queries, payments, ownerOrder, foreignOrder, rows, emails, paymentOverrides };
 }
 
 test('services ownership: client context and checkout cannot select a different agency client', async () => {
-  const h = serviceHarness();
+  const h = serviceHarness(false, ['citation_sync']);
   await assert.rejects(h.services.clientContext(account, 'scan:Other Plumbing'), isStatus(404));
   await assert.rejects(h.services.startService(account, { client: 'scan:Other Plumbing', service: 'citation_sync', intake: {} }, origin), /Pick a client/);
   assert.equal(h.payments.length, 0);
@@ -241,8 +311,8 @@ test('services ownership: client context and checkout cannot select a different 
 
 const appleIntake = { business: 'New Plumbing', address: '123 Example Street, Lakeland, FL 33801', phone: '8635550100', category: 'Plumber' };
 
-test('Apple Maps checkout: new businesses can pay $97 once without a Google profile or scan', async () => {
-  const h = serviceHarness(true);
+test('Apple Maps checkout when restored: new businesses can pay $97 once without a Google profile or scan', async () => {
+  const h = serviceHarness(true, ['apple_maps']);
   const result = await h.services.startService(account, {
     client: 'manual:apple_maps',
     items: [{ service: 'apple_maps', cents: 1, monthly: true, intake: appleIntake }],
@@ -276,9 +346,9 @@ test('Apple Maps checkout: new businesses can pay $97 once without a Google prof
   assert.equal(h.emails.length, 1, 'repeated confirmation does not trigger duplicate fulfillment');
 });
 
-test('Apple Maps checkout: only the explicit manual sentinel can bypass existing client selection', async () => {
+test('Apple Maps checkout when restored: only the explicit manual sentinel can bypass existing client selection', async () => {
   for (const client of [undefined, 'scan:Other Plumbing', 'manual:apple_maps:foreign-order']) {
-    const h = serviceHarness();
+    const h = serviceHarness(false, ['apple_maps']);
     await assert.rejects(h.services.startService(account, { client, service: 'apple_maps', intake: appleIntake }, origin), /Pick a client/);
     assert.equal(h.payments.length, 0);
     assert.equal(h.queries.some((q) => q.name === 'create'), false);
@@ -289,10 +359,10 @@ test('Apple Maps checkout: only the explicit manual sentinel can bypass existing
     await assert.rejects(h.services.startService(account, { client: 'manual:apple_maps', items }, origin), /one Apple Maps listing setup/);
     assert.equal(h.payments.length, 0);
   }
-  const invalid = serviceHarness();
+  const invalid = serviceHarness(false, ['apple_maps']);
   await assert.rejects(invalid.services.startService(account, { client: 'manual:apple_maps', service: 'apple_maps', intake: { ...appleIntake, category: '' } }, origin), /business category/);
   assert.equal(invalid.payments.length, 0, 'required intake is validated before checkout');
-  const own = serviceHarness();
+  const own = serviceHarness(false, ['apple_maps']);
   await own.services.startService(account, { client: 'scan:Own Plumbing', service: 'apple_maps', intake: appleIntake }, origin);
   assert.equal((own.rows.find((r) => r.checkoutId === 'cs_test_new')! as any).locationId, 'scan:Own Plumbing', 'an existing owned client still works');
 });
@@ -363,7 +433,65 @@ test('services ownership: a checkout cannot be confirmed for another account, wh
 
 const trafficIntake = { business: 'Own Plumbing', zips: ['33801'], keywords: ['plumber'], destination: 'landing', url: 'https://example.com' };
 
-test('services billing: every current offer uses server-owned prices and a single payment without recurrence', async () => {
+test('services availability: stale forms and direct checkout cannot buy a hidden product or include it in a bundle', async () => {
+  const hidden = [
+    { service: 'citation_sync', intake: { business: 'Own Plumbing', address: '123 Main Street', phone: '5551234567' } },
+    { service: 'apple_maps', intake: appleIntake },
+    { service: 'aio_package', option: 'core', intake: { business: 'Own Plumbing', keywords: ['plumber'] } },
+  ];
+  for (const offer of hidden) {
+    const requests = [
+      { client: offer.service === 'apple_maps' ? 'manual:apple_maps' : 'scan:Own Plumbing', ...offer },
+      { client: 'scan:Own Plumbing', items: [{ service: 'traffic_boost', option: 'starter', intake: trafficIntake }, offer] },
+    ];
+    for (const body of requests) {
+      const h = serviceHarness();
+      await assert.rejects(h.services.startService(account, body, origin), (e: unknown) => isStatus(409)(e) && /temporarily unavailable for new orders/.test((e as Error).message));
+      assert.equal(h.payments.length, 0, 'no checkout or payment request is created');
+      assert.equal(h.queries.some((q) => q.name === 'create'), false, 'no partial bundle or new order is saved');
+    }
+  }
+  const staff = serviceHarness();
+  await assert.rejects(staff.services.startService(admin, { client: 'manual:apple_maps', service: 'apple_maps', intake: appleIntake }, origin), isStatus(409));
+  assert.equal(staff.payments.length, 0, 'availability applies to admin purchases too');
+});
+
+test('services availability: existing hidden-product checkouts can still confirm, appear in history, and be fulfilled', async () => {
+  for (const type of ['citation_sync', 'apple_maps', 'aio_package'] as const) {
+    const h = serviceHarness(true);
+    assert.equal(h.serviceCatalog.isServiceAvailable(type), false);
+    const service = catalog.SERVICES[type];
+    const option = service.options?.[0] ?? null;
+    const terms = { ...catalog.newServiceOrderTerms(service, option), name: 'Purchased ' + service.name, scope: ['Previously agreed fulfillment scope'] };
+    const originalCents = service.cents + 100;
+    Object.assign(h.ownerOrder, { serviceType: type, cents: originalCents, intake: { business: 'Own Plumbing', orderTerms: terms } });
+    const confirmed = await h.services.confirmService('cs_test_owner', account.id);
+    assert.equal(confirmed.status, 'intake_submitted');
+    assert.equal(confirmed.cents, originalCents);
+    assert.equal(h.emails.length, 1);
+    assert.match(h.emails[0][2].join('\n'), /Previously agreed fulfillment scope/);
+    const orders = await h.services.ordersFor(account);
+    assert.equal(orders[0].service, type);
+    assert.equal(orders[0].serviceName, terms.name);
+    assert.equal(orders[0].cents, originalCents);
+    await h.services.updateOrder(admin, h.ownerOrder.id, { status: 'completed', deliverableUrl: 'https://reports.example.com/existing-order' });
+    assert.equal(h.ownerOrder.status, 'completed');
+    await h.services.confirmService('cs_test_owner', account.id);
+    assert.equal(h.emails.length, 1, 'repeated confirmation does not restart fulfillment');
+  }
+});
+
+test('services availability: restoring one central flag reopens only that product', async () => {
+  const h = serviceHarness(false, ['apple_maps']);
+  assert.deepEqual(h.serviceCatalog.availableServices().map((service) => service.type), ['apple_maps', 'traffic_boost', 'consultation']);
+  assert.equal(h.serviceCatalog.isServiceAvailable('citation_sync'), false);
+  assert.equal(h.serviceCatalog.isServiceAvailable('aio_package'), false);
+  await h.services.startService(account, { client: 'manual:apple_maps', service: 'apple_maps', intake: appleIntake }, origin);
+  assert.equal(h.payments[0][2].line_items[0].price_data.unit_amount, 9700);
+  assert.equal(catalog.isServiceAvailable('apple_maps'), false, 'the test does not change production availability');
+});
+
+test('services billing: active and explicitly restored offers use server-owned prices and a single payment without recurrence', async () => {
   const offers = [
     { service: 'citation_sync', cents: 19700, intake: { business: 'Own Plumbing', address: '123 Main Street', phone: '5551234567' } },
     { service: 'traffic_boost', option: 'starter', cents: 29700, intake: trafficIntake },
@@ -372,7 +500,7 @@ test('services billing: every current offer uses server-owned prices and a singl
     { service: 'consultation', cents: 49700, intake: {} },
   ];
   for (const offer of offers) {
-    const h = serviceHarness();
+    const h = serviceHarness(false, ['citation_sync', 'aio_package']);
     const result = await h.services.startService(account, { ...offer, cents: 1, client: 'scan:Own Plumbing' }, origin);
     assert.equal(result.url, 'https://checkout.example/new');
     const body = h.payments[0][2];
@@ -398,8 +526,8 @@ test('services billing: old traffic tiers and invented options cannot open a new
   assert.equal(h.queries.some((q) => q.name === 'create'), false);
 });
 
-test('AI recommendation billing: retired prices cannot be selected and the $797 sprint saves its brief', async () => {
-  const h = serviceHarness(true);
+test('AI recommendation billing when restored: retired prices cannot be selected and the $797 sprint saves its brief', async () => {
+  const h = serviceHarness(true, ['aio_package']);
   for (const option of ['monthly', 'sprint', 'consensus', 'takeover', undefined]) {
     await assert.rejects(h.services.startService(account, { client: 'scan:Own Plumbing', service: 'aio_package', option, intake: { business: 'Own Plumbing', keywords: ['plumber'] } }, origin), /Pick a package/);
   }

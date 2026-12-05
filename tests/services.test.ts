@@ -1,6 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SERVICES, intakeLines, intakeOf, isService, optionOf, pickPhotos, servicesGate, servicesOpen, newServiceOrderTerms, serviceOrderTerms, serviceOrderSummary, type AioIntake, type AppleIntake } from '../apps/nextjs/src/lib/serviceCatalog';
+import { SERVICES, SERVICE_AVAILABILITY, availableServices, isServiceAvailable, intakeLines, intakeOf, isService, optionOf, pickPhotos, servicesGate, servicesOpen, newServiceOrderTerms, serviceOrderTerms, serviceOrderSummary, type AioIntake, type AppleIntake } from '../apps/nextjs/src/lib/serviceCatalog';
+
+test('services availability: only CTR and consultation are sold while hidden offers remain defined', () => {
+  assert.deepEqual(availableServices().map((service) => service.type), ['traffic_boost', 'consultation']);
+  for (const type of ['citation_sync', 'apple_maps', 'aio_package'] as const) {
+    assert.equal(SERVICE_AVAILABILITY[type], false);
+    assert.equal(isServiceAvailable(type), false);
+    assert.equal(isService(type), true, 'temporarily hidden services remain valid historical service types');
+    assert.equal(SERVICES[type].type, type);
+  }
+  for (const type of ['traffic_boost', 'consultation'] as const) assert.equal(isServiceAvailable(type), true);
+});
 
 test('services: wholesale services are open to signed-in accounts, including free accounts', () => {
   assert.deepEqual([SERVICES.citation_sync.cents, SERVICES.citation_sync.monthly], [19700, false], '$197 once');

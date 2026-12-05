@@ -1,7 +1,7 @@
 import { requireServiceAccount, serviceErrorResponse, serviceResponse } from '@/lib/serviceAccess';
 import { stripeConfigured } from '@/lib/stripe';
-import { SERVICES, clientsFor, ordersFor, startService } from '@/lib/services';
-import { CONSULT_BOOKING_URL } from '@/lib/serviceCatalog';
+import { clientsFor, ordersFor, startService } from '@/lib/services';
+import { CONSULT_BOOKING_URL, availableServices } from '@/lib/serviceCatalog';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
@@ -11,7 +11,7 @@ export async function GET() {
   try {
     const u = await requireServiceAccount();
     const [clients, orders] = await Promise.all([clientsFor(u), ordersFor(u)]);
-    return serviceResponse({ ready: stripeConfigured(), services: Object.values(SERVICES), clients, orders, admin: u.role === 'ADMIN', bookingUrl: CONSULT_BOOKING_URL });
+    return serviceResponse({ ready: stripeConfigured(), services: availableServices(), clients, orders, admin: u.role === 'ADMIN', bookingUrl: CONSULT_BOOKING_URL });
   } catch (e) {
     return serviceErrorResponse(e);
   }

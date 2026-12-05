@@ -20,7 +20,7 @@ import { usd } from './pricing';
 
 export { SERVICES, STATUSES, isService, servicesOpen, servicesGate, intakeOf, intakeLines, optionOf } from './serviceCatalog';
 export type { Service, ServiceType, Status, CitationIntake, AppleIntake, TrafficIntake, AioIntake, ConsultIntake } from './serviceCatalog';
-import { SERVICES, STATUSES, CONSULT_BOOKING_URL, isService, intakeOf, intakeLines, optionOf, line, httpUrl, pickPhotos, newServiceOrderTerms, serviceOrderTerms, serviceOrderSummary, type MediaItem } from './serviceCatalog';
+import { SERVICES, STATUSES, CONSULT_BOOKING_URL, isService, isServiceAvailable, intakeOf, intakeLines, optionOf, line, httpUrl, pickPhotos, newServiceOrderTerms, serviceOrderTerms, serviceOrderSummary, type MediaItem } from './serviceCatalog';
 
 /** A client: one of the account's Google listings, or a business it has scanned but not connected. */
 export type Client = { id: string; name: string; profile: string | null; location: string | null; placeId: string | null; source: 'listing' | 'scans' };
@@ -204,6 +204,7 @@ export async function startService(u: { id: string; email: string; role: string 
   const seen = new Set<string>();
   const lines = asked.map((b) => {
     if (!isService(b.service)) throw new InputError('Unknown service.');
+    if (!isServiceAvailable(b.service)) throw new InputError('This service is temporarily unavailable for new orders.', 409);
     if (seen.has(b.service)) throw new InputError('Each product can be in an order once.');
     seen.add(b.service);
     const svc = SERVICES[b.service], opt = optionOf(svc, b.option);

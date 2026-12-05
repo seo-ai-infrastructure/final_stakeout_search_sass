@@ -4,7 +4,7 @@ import { goPay } from '@/lib/ga';
 import './white-label-services.css';
 
 /**
- * White-Label Services ("Fulfillment" in the header): four services on cards, a resale calculator,
+ * White-Label Services ("Fulfillment" in the header): available services, a resale calculator,
  * the consultation, and every paid order with its status and proof report. An agency picks a
  * client, and the order form opens filled in from the listing and the latest scan. Open to every
  * account. Nothing here appears on scan reports, share links or embeds.
@@ -64,6 +64,15 @@ const BILLING = {
   sprint: { unit: 'once', option: '30-day sprint', note: '30 days of service. No automatic renewal.' },
 };
 const billing = (monthly: boolean) => monthly ? BILLING.month : BILLING.project;
+const availableItems = (items: Item[], services: Service[]) => items.length > 0 && items.every((item) => {
+  const current = services.find((service) => service.type === item.service.type);
+  return Boolean(current && (!current.options?.length || current.options.some((option) => option.key === item.option?.key)));
+});
+function resaleExample(service: Service, option: Option | null) {
+  if (option && Number.isFinite(option.resaleLow) && option.resaleLow >= 0) return option.resaleLow;
+  const listed = /\$\s*([\d,]+(?:\.\d{1,2})?)/.exec(service.resale);
+  return listed ? Number(listed[1].replace(/,/g, '')) : service.type === 'apple_maps' ? 197 : (option?.cents ?? service.cents) / 100;
+}
 function Tick() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={ORANGE} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mt-0.5 shrink-0">
@@ -118,8 +127,8 @@ export default function WhiteLabelServices() {
   const [loadingCtx, setLoadingCtx] = useState(false);
   const [ordering, setOrdering] = useState<Item[] | null>(null);
   const [tier, setTier] = useState('starter');
-  const [calcSvc, setCalcSvc] = useState<CalculatorService>('ai');
-  const [fee, setFee] = useState(1997);
+  const [calcSvc, setCalcSvc] = useState<CalculatorService>('ctr');
+  const [clientFees, setClientFees] = useState<Partial<Record<CalculatorService, number>>>({});
   const [askClient, setAskClient] = useState(false);
   const clientRef = useRef<HTMLSelectElement>(null);
   const requestedServiceRef = useRef<ServiceType | null>(null);
@@ -161,8 +170,14 @@ export default function WhiteLabelServices() {
     if (!data || queryAppliedRef.current) return;
     queryAppliedRef.current = true;
     const query = new URLSearchParams(window.location.search);
-    const selectedService = data.services.find((service) => service.type === query.get('service'));
-    if (!selectedService) return;
+    const requestedType = query.get('service');
+    if (!requestedType) return;
+    const selectedService = data.services.find((service) => service.type === requestedType);
+    if (!selectedService) {
+      setNoticeTone('info');
+      setNotice('That service is currently unavailable for new orders. Browse the available services below; your existing orders and reports remain accessible.');
+      return;
+    }
     requestedServiceRef.current = selectedService.type;
     const selectedOption = selectedService.options?.find((option) => option.key === query.get('option'));
     if (selectedService.type === 'traffic_boost') { setCalcSvc('ctr'); if (selectedOption) setTier(selectedOption.key); }
@@ -170,7 +185,6 @@ export default function WhiteLabelServices() {
     if (selectedService.type === 'citation_sync') setCalcSvc('cit');
     if (selectedService.type === 'apple_maps') {
       setCalcSvc('apple');
-      setFee(197);
       requestAnimationFrame(() => {
         const target = document.getElementById('wl-service-apple_maps');
         target?.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -179,6 +193,13 @@ export default function WhiteLabelServices() {
       });
     }
   }, [data]);
+
+  useEffect(() => {
+    if (!data || !ordering || availableItems(ordering, data.services)) return;
+    setOrdering(null);
+    setNoticeTone('info');
+    setNotice('This service is no longer available for new orders. Please choose an available service below.');
+  }, [data, ordering]);
 
   useEffect(() => {
     setCtx(null);
@@ -211,16 +232,22 @@ export default function WhiteLabelServices() {
   if (!data) return <div className="wl-services"><div className={wrap + ' wl-loading'} role="status"><span className="wl-eyebrow">Agency services</span><p>Loading your workspace…</p></div></div>;
   const listings = data.clients.filter((c) => c.source === 'listing');
   const scanned = data.clients.filter((c) => c.source === 'scans');
-  const svc = (t: ServiceType) => data.services.find((s) => s.type === t)!;
+  const svc = (t: ServiceType) => data.services.find((s) => s.type === t);
   const ctrSvc = svc('traffic_boost'), aioSvc = svc('aio_package'), citeSvc = svc('citation_sync'), appleSvc = svc('apple_maps'), consultSvc = svc('consultation');
-  const ctr = ctrSvc.options?.find((o) => o.key === tier) ?? ctrSvc.options![0];
-  const ctrBase = ctrSvc.options?.find((o) => o.key === 'starter');
-  const ctrOptimized = ctrSvc.options?.find((o) => o.key === 'optimized');
-  const aio = aioSvc.options?.find((o) => o.key === 'core') ?? aioSvc.options![0];
+  const ctr = ctrSvc?.options?.find((o) => o.key === tier) ?? ctrSvc?.options?.[0] ?? null;
+  const ctrBase = ctrSvc?.options?.find((o) => o.key === 'starter');
+  const ctrOptimized = ctrSvc?.options?.find((o) => o.key === 'optimized');
+  const aio = aioSvc?.options?.find((o) => o.key === 'core') ?? aioSvc?.options?.[0] ?? null;
+  const cardCount = [ctrSvc, aioSvc, citeSvc, appleSvc].filter(Boolean).length;
 
   // Apple Maps can start from new business details without a listing or a prior scan.
   const order = (items: Item[]) => {
-    if (ctx || (!clientId && items.length === 1 && items[0].service.type === 'apple_maps')) {
+    if (!availableItems(items, data.services)) {
+      setNoticeTone('info');
+      setNotice('This service is currently unavailable for new orders. Please choose an available service below.');
+      return;
+    }
+    if (ctx || items.every((item) => item.service.type === 'consultation') || (!clientId && items.length === 1 && items[0].service.type === 'apple_maps')) {
       setAskClient(false);
       return setOrdering(items);
     }
@@ -231,8 +258,14 @@ export default function WhiteLabelServices() {
   };
 
   // The calculator: what the agency charges its client against what the picked service costs it.
-  const calc = calcSvc === 'ctr' ? { cents: ctr.cents, monthly: true } : calcSvc === 'cit' ? { cents: citeSvc.cents, monthly: false } : calcSvc === 'apple' ? { cents: appleSvc.cents, monthly: false } : { cents: aio.cents, monthly: aio.monthly };
-  const wholesale = calc.cents / 100;
+  const calculatorOptions: { key: CalculatorService; service: Service; option: Option | null }[] = [];
+  if (ctrSvc) calculatorOptions.push({ key: 'ctr', service: ctrSvc, option: ctr });
+  if (aioSvc) calculatorOptions.push({ key: 'ai', service: aioSvc, option: aio });
+  if (citeSvc) calculatorOptions.push({ key: 'cit', service: citeSvc, option: null });
+  if (appleSvc) calculatorOptions.push({ key: 'apple', service: appleSvc, option: null });
+  const calc = calculatorOptions.find((choice) => choice.key === calcSvc) ?? calculatorOptions[0];
+  const wholesale = calc ? (calc.option?.cents ?? calc.service.cents) / 100 : 0;
+  const fee = calc ? clientFees[calc.key] ?? resaleExample(calc.service, calc.option) : 0;
   const spread = fee - wholesale;
 
   return (
@@ -242,16 +275,16 @@ export default function WhiteLabelServices() {
           <div className="wl-topline">
             <p className="wl-eyebrow"><span className="wl-brand-mark" aria-hidden="true" /> Stakeout / Agency services</p>
             <nav aria-label="On this page" className="wl-page-nav">
-              <a href="#services">Services</a>
-              <a href="#calc">Resale calculator</a>
+              {(cardCount > 0 || consultSvc) && <a href={cardCount ? '#services' : '#wl-service-consultation'}>Services</a>}
+              {calc && <a href="#calc">Resale calculator</a>}
               <a href="#orders">Your orders <span>{data.orders.length}</span></a>
             </nav>
           </div>
           <div className="wl-intro">
-            <h1>Your brand.<br /><span>Our execution.</span></h1>
+            <h1>Agency Partner <span>Fulfillment</span></h1>
             <div className="wl-intro-copy">
-              <p>White-label fulfillment for your agency.</p>
-              <p>Local advertising, AI search visibility, citations, and Apple Maps. Choose a clear scope, add your client, and manage delivery in one place.</p>
+              <p>Backend local pack visibility execution built for agencies.</p>
+              <p>We run real-device search and engagement workflows tied to local demand signals backed by verifiable telemetry and receipts your agency can stand behind.</p>
               <div className="wl-intro-notes"><span><Tick /> White-label deliverables</span><span><Tick /> Your client. Your pricing.</span></div>
             </div>
           </div>
@@ -268,48 +301,48 @@ export default function WhiteLabelServices() {
           </div>
         )}
 
-        <section aria-labelledby="client-pick" className={'wl-client-panel' + (askClient ? ' needs-client' : '')}>
+        {cardCount > 0 && <section aria-labelledby="client-pick" className={'wl-client-panel' + (askClient ? ' needs-client' : '')}>
           <div className="wl-client-row">
             <div className="wl-client-heading">
               <span className="wl-step-number" aria-hidden="true">01</span>
               <div><label id="client-pick" htmlFor="client">Start with your client</label><p>Choose an existing client to prefill your order brief.</p></div>
             </div>
             <select ref={clientRef} id="client" value={clientId} onChange={(e) => setClientId(e.target.value)} className={field} aria-describedby={askClient && !clientId ? 'wl-client-help' : undefined}>
-              <option value="">Select a client, or add a new Apple Maps business…</option>
+              <option value="">{appleSvc ? 'Select a client, or add a new Apple Maps business…' : 'Select a client…'}</option>
               {listings.length > 0 && <optgroup label="Google listings">{listings.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>}
               {scanned.length > 0 && <optgroup label="From your scans (no listing connected)">{scanned.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>}
             </select>
           </div>
-          <p className="wl-client-message">New business for Apple Maps? Start its order below and enter the details directly. No Google listing or previous scan is needed.</p>
+          {appleSvc && <p className="wl-client-message">New business for Apple Maps? Start its order below and enter the details directly. No Google listing or previous scan is needed.</p>}
           {askClient && !clientId && <p id="wl-client-help" role="alert" className="wl-client-message">{data.clients.length ? 'Select a client, then start your service order below.' : 'Run a scan for your client first. Clients appear here from your scans and connected listings.'}</p>}
           {loadingCtx && <p role="status" className="wl-client-message">Loading this client’s listing and latest scan…</p>}
-          {ctxError && <div role="alert" className="wl-client-message wl-error-text"><p>{ctxError}</p><p>Select another client, or clear the selection to enter a new Apple Maps business.</p><button type="button" onClick={() => { setClientId(''); setAskClient(false); requestedServiceRef.current = null; }} className="min-h-[44px] text-left font-semibold underline underline-offset-4">Clear selection for a new Apple Maps business</button></div>}
+          {ctxError && <div role="alert" className="wl-client-message wl-error-text"><p>{ctxError}</p><p>{appleSvc ? 'Select another client, or clear the selection to enter a new Apple Maps business.' : 'Select another client, or clear your selection and choose the client again to retry.'}</p><button type="button" onClick={() => { setClientId(''); setAskClient(false); requestedServiceRef.current = null; }} className="min-h-[44px] text-left font-semibold underline underline-offset-4">{appleSvc ? 'Clear selection for a new Apple Maps business' : 'Clear client selection'}</button></div>}
           {ctx && <details className="wl-client-details"><summary><span><span className="wl-ready-dot" /> {ctx.client.name} is ready</span><span>View client details <Arrow down /></span></summary><ClientSummary ctx={ctx} /></details>}
-        </section>
+        </section>}
 
-        <section id="services" aria-labelledby="services-title" className="wl-services-section">
+        {cardCount > 0 && <section id="services" aria-labelledby="services-title" className="wl-services-section">
           <div className="wl-section-heading">
-            <div><p className="wl-eyebrow">Choose your scope</p><h2 id="services-title">A specialist for every next step.</h2></div>
+            <div><p className="wl-eyebrow">Choose your scope</p><h2 id="services-title">{cardCount === 1 && ctrSvc ? 'One focused sprint. Real local reach.' : 'A specialist for your next step.'}</h2></div>
             <p>Wholesale fulfillment.<br />Ready for your agency’s clients.</p>
           </div>
-          <div className="wl-service-grid">
-            <ServiceCard
+          <div className={'wl-service-grid' + (cardCount === 1 ? ' wl-service-grid-single' : '')}>
+            {ctrSvc && <ServiceCard
               id="traffic_boost"
               img="/services/wl-ctr.webp"
               alt="Illustration of a targeted neighborhood and a sponsored local search result"
               category="Local reach"
               name="CTR Visibility Booster"
               line="A 30-day Google Ads sprint focused on your client’s local market."
-              pick={ctrOptimized && ctrBase ? <label className="wl-addon-choice"><input type="checkbox" checked={ctr.key === 'optimized'} onChange={(event) => setTier(event.target.checked ? 'optimized' : 'starter')} /><span><strong>Add AI Search Listing Optimization</strong><span>+{usd(ctrOptimized.cents - ctrBase.cents)} once · Business Profile work for AI Overviews and AI search</span></span></label> : <div className="wl-package-label">30-day sprint</div>}
-              price={money(ctr.cents / 100)}
+              pick={ctrOptimized && ctrBase ? <label className="wl-addon-choice"><input type="checkbox" checked={ctr?.key === 'optimized'} onChange={(event) => setTier(event.target.checked ? 'optimized' : 'starter')} /><span><strong>Add AI Search Listing Optimization</strong><span>+{usd(ctrOptimized.cents - ctrBase.cents)} once · Business Profile work for AI Overviews and AI search</span></span></label> : <div className="wl-package-label">30-day sprint</div>}
+              price={money((ctr?.cents ?? ctrSvc.cents) / 100)}
               unit={BILLING.sprint.unit}
               note={BILLING.sprint.note}
               points={['Google Ads targeted by location and search intent', 'Ad spend included', 'Performance summary and before-and-after 5G scans']}
               detailHref="/services/google-ads-ctr"
               disabled={!data.ready || loadingCtx}
               onOrder={() => order([{ service: ctrSvc, option: ctr }])}
-            />
-            <ServiceCard
+            />}
+            {aioSvc && <ServiceCard
               id="aio_package"
               featured
               img="/services/wl-ai-recommendation.webp"
@@ -318,15 +351,15 @@ export default function WhiteLabelServices() {
               name={aioSvc.name}
               line="Help Google AI and ChatGPT understand, compare, and recommend your client."
               pick={<div className="wl-package-label wl-sprint-label"><span aria-hidden="true">✓</span><div><strong>Core Entity &amp; Discovery</strong><span>7–10 business-day build after complete intake and access</span></div></div>}
-              price={money(aio.cents / 100)}
+              price={money((aio?.cents ?? aioSvc.cents) / 100)}
               unit="one-time"
               note="One payment. No automatic renewal."
               points={['Google AI + ChatGPT three-turn baseline audit', 'One Discovery & Comparison Hub', 'Consistent business facts + GBP optimization', '30-day post-deploy comparison re-test']}
               detailHref="/services/multi-platform-ai-recommendation-sprint"
               disabled={!data.ready || loadingCtx}
               onOrder={() => order([{ service: aioSvc, option: aio }])}
-            />
-            <ServiceCard
+            />}
+            {citeSvc && <ServiceCard
               id="citation_sync"
               img="/services/wl-citations.webp"
               alt="Illustration of business details connected to local and industry directories"
@@ -341,8 +374,8 @@ export default function WhiteLabelServices() {
               detailHref="/services/local-authority-citations"
               disabled={!data.ready || loadingCtx}
               onOrder={() => order([{ service: citeSvc, option: null }])}
-            />
-            <ServiceCard
+            />}
+            {appleSvc && <ServiceCard
               id="apple_maps"
               img="/services/wl-apple-maps-v2.webp"
               alt="Apple Maps Listing Setup: a smartphone map illustration and $97 one-time price per business location"
@@ -357,38 +390,39 @@ export default function WhiteLabelServices() {
               detailHref="/services/apple-maps-listing"
               disabled={!data.ready || loadingCtx || Boolean(clientId && !ctx)}
               onOrder={() => order([{ service: appleSvc, option: null }])}
-            />
+            />}
           </div>
           <div className="wl-fulfillment-note"><Tick /><p>Review the full scope and confirm your client brief before continuing to checkout. Track delivery and access white-label reports in <a href="#orders">your orders</a>.</p></div>
-        </section>
+        </section>}
 
-        <section id="calc" aria-labelledby="calc-title" className="wl-calculator">
+        {calc && <section id="calc" aria-labelledby="calc-title" className="wl-calculator">
           <div className="wl-calculator-intro"><p className="wl-eyebrow">Your agency. Your margin.</p><h2 id="calc-title">Price it your way.</h2><p>Compare your client fee with the wholesale cost of the package you selected.</p></div>
           <div className="wl-calculator-fields">
-            <div><label htmlFor="wl-svc">Service</label><select id="wl-svc" value={calcSvc} onChange={(e) => { const next = e.target.value as CalculatorService; setCalcSvc(next); if (next === 'apple') setFee(197); }} className={field}><option value="ai">{aioSvc.name}</option><option value="ctr">CTR Visibility Booster</option><option value="cit">Local Authority Citations</option><option value="apple">{appleSvc.name}</option></select></div>
-            <div><label htmlFor="wl-fee">Your client fee ($)</label><input id="wl-fee" type="number" min={0} step={50} inputMode="numeric" value={fee} onChange={(e) => setFee(Math.max(0, Number(e.target.value) || 0))} className={field} /></div>
+            <div><label htmlFor="wl-svc">Service</label><select id="wl-svc" value={calc.key} onChange={(e) => setCalcSvc(e.target.value as CalculatorService)} className={field}>{calculatorOptions.map((choice) => <option key={choice.key} value={choice.key}>{choice.service.name}</option>)}</select></div>
+            <div><label htmlFor="wl-fee">Your client fee ($)</label><input id="wl-fee" type="number" min={0} step={1} inputMode="numeric" value={fee} onChange={(e) => setClientFees((current) => ({ ...current, [calc.key]: Math.max(0, Number(e.target.value) || 0) }))} className={field} /></div>
             <div className="wl-calculation" aria-live="polite" aria-atomic="true"><div><span>Wholesale cost</span><strong>{money(wholesale)}</strong></div><div><span>Resale spread</span><strong>{money(spread)}</strong></div></div>
-            <p className="wl-fine-print">{calcSvc === 'apple' ? 'For one Apple Maps location. The $197 client fee is an editable example.' : `For the selected ${calcSvc === 'ctr' ? '30-day sprint' : calcSvc === 'ai' ? 'AI Recommendation Sprint' : 'project'}.`} Resale spread is before labor, fees, taxes, and other agency costs.</p>
+            <p className="wl-fine-print">{calc.key === 'apple' ? `For one Apple Maps location. ${money(resaleExample(calc.service, calc.option))} is an editable example client fee.` : `For the selected ${calc.key === 'ctr' ? '30-day sprint' : calc.key === 'ai' ? 'AI Recommendation Sprint' : 'project'}.`} Set your own client fee. Resale spread is before labor, fees, taxes, and other agency costs.</p>
           </div>
-        </section>
+        </section>}
 
-        <section id="wl-service-consultation" tabIndex={-1} aria-labelledby="consult-title" className="wl-consultation">
+        {consultSvc && <section id="wl-service-consultation" tabIndex={-1} aria-labelledby="consult-title" className="wl-consultation">
           <div className="wl-consultation-art"><img src="/services/wl-consult.webp" alt="Brock Misner: your market, your questions, one focused hour" width={1280} height={720} loading="lazy" /></div>
           <div className="wl-consultation-content">
             <p className="wl-eyebrow">Private strategy session</p><h2 id="consult-title">A second set of eyes.<br />A clear next step.</h2>
             <p>One focused hour with Brock Misner to work through your market, your client, and your questions.</p>
             <ul><li><Tick /> 60 minutes, one-to-one</li><li><Tick /> HD session recording</li><li><Tick /> An action checklist</li></ul>
-            <div className="wl-consultation-purchase"><p><strong>{money(consultSvc.cents / 100)}</strong><span>one session</span></p><button type="button" disabled={!data.ready} onClick={() => setOrdering([{ service: consultSvc, option: null }])} className={cta}>Book a consultation <Arrow /></button></div>
+            <div className="wl-consultation-purchase"><p><strong>{money(consultSvc.cents / 100)}</strong><span>one session</span></p><button type="button" disabled={!data.ready} onClick={() => order([{ service: consultSvc, option: null }])} className={cta}>Book a consultation <Arrow /></button></div>
             <p className="wl-fine-print">{data.bookingUrl ? 'Choose your time on Brock’s calendar after checkout.' : 'Share your preferred times in the order brief. Brock confirms by email.'}</p>
             <a href="/services/consultation" className="wl-consultation-detail">Explore the consultation <Arrow /></a>
           </div>
-        </section>
+        </section>}
 
-        <details className="wl-faq"><summary>When is the AI Recommendation Sprint delivered? <Arrow down /></summary><p>The build takes 7–10 business days after your client brief, assets, and access are complete. A follow-up three-turn check across Google AI and ChatGPT is included 30 days after deployment, with a plain-English readout.</p></details>
+        {aioSvc && <details className="wl-faq"><summary>When is the AI Recommendation Sprint delivered? <Arrow down /></summary><p>The build takes 7–10 business days after your client brief, assets, and access are complete. A follow-up three-turn check across Google AI and ChatGPT is included 30 days after deployment, with a plain-English readout.</p></details>}
+        {!cardCount && !consultSvc && <p className="wl-notice wl-notice-warm">No services are available for new orders right now. Your existing orders and reports are below.</p>}
 
         <div id="orders" className="wl-orders-section"><Orders orders={data.orders} admin={data.admin} safe={safe} bookingUrl={data.bookingUrl ?? ''} onChanged={load} /></div>
       </div>
-      {ordering && (ctx || ordering.every((i) => i.service.type === 'consultation') || (!clientId && ordering.length === 1 && ordering[0].service.type === 'apple_maps')) && <OrderForm items={ordering} ctx={ctx} safe={safe} bookingUrl={data.bookingUrl ?? ''} onClose={() => setOrdering(null)} />}
+      {ordering && availableItems(ordering, data.services) && (ctx || ordering.every((i) => i.service.type === 'consultation') || (!clientId && ordering.length === 1 && ordering[0].service.type === 'apple_maps')) && <OrderForm items={ordering} ctx={ctx} safe={safe} bookingUrl={data.bookingUrl ?? ''} onClose={() => setOrdering(null)} />}
     </div>
   );
 }

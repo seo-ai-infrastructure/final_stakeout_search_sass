@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import WhiteLabelServiceDetail from '@/components/WhiteLabelServiceDetail';
 import { requireServiceAccount } from '@/lib/serviceAccess';
+import { isServiceAvailable } from '@/lib/serviceCatalog';
 import { serviceDetailBySlug } from '@/lib/serviceDetails';
 
 export const dynamic = 'force-dynamic';
@@ -15,8 +16,10 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
     if (error instanceof Error && error.message === 'UNAUTHORIZED') redirect('/login?next=' + encodeURIComponent('/services/' + slug));
     throw error;
   }
-  if (slug === 'ai-search-visibility') redirect('/services/multi-platform-ai-recommendation-sprint');
-  const detail = serviceDetailBySlug(slug);
+  const canonicalSlug = slug === 'ai-search-visibility' ? 'multi-platform-ai-recommendation-sprint' : slug;
+  const detail = serviceDetailBySlug(canonicalSlug);
   if (!detail) notFound();
+  if (!isServiceAvailable(detail.service)) redirect('/services');
+  if (canonicalSlug !== slug) redirect('/services/' + canonicalSlug);
   return <WhiteLabelServiceDetail detail={detail} />;
 }
