@@ -2,6 +2,7 @@ import type { AiPresenceData } from './aiFlags';
 import { isGoogleSource } from './googleSource';
 import { canonicalUrl } from './aioChecklist';
 import { aiNameFor, isLocalFinder, isMapsList, readAiCopy, readAiOverview, readLocalFinder, readMapsList, readResultsPage, sameBusiness, uiLabels } from './serpEvidence';
+import { readOrganicResults, type OrganicObservation } from './organicResults';
 
 /**
  * A compact record of what the phone saw at one point, saved on the point (GridPin.insights) so
@@ -11,6 +12,8 @@ import { aiNameFor, isLocalFinder, isMapsList, readAiCopy, readAiOverview, readL
 export type InsightListing = { name: string; pos: number | null; ad: boolean; miles: number | null; rating: number | null; reviews: number | null };
 export type PinInsights = {
   v: 1;
+  /** Captured unpaid website results, separately from Local Finder and AI evidence. Older points lack it. */
+  organic?: OrganicObservation;
   /** Set on a Maps point read with the list merge that keeps an advertiser's own listing (2). */
   m?: number;
   /** Set on a point with an AI Overview read with the copy reader that also finds businesses named without a Google link (2). */
@@ -159,5 +162,5 @@ export function buildPinInsights(input: {
   const shown = Boolean(
     input.aiCopy?.trim() || (input.aiExpanded && readAiOverview(input.aiExpanded)) || page?.aiPreview || (input.serp && readAiOverview(input.serp)),
   );
-  return { v: 1, ...(maps ? { m: 2 } : {}), ...(shown ? { c: 2, u: 1 } : {}), finder, you, ads, adsAboveYou, ai: { shown, sources, named, ...(cites.length ? { cites } : {}) } };
+  return { v: 1, organic: readOrganicResults(input.serp, { targetType: maps ? 'mobile_maps' : undefined }), ...(maps ? { m: 2 } : {}), ...(shown ? { c: 2, u: 1 } : {}), finder, you, ads, adsAboveYou, ai: { shown, sources, named, ...(cites.length ? { cites } : {}) } };
 }

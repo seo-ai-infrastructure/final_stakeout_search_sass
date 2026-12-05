@@ -10,6 +10,7 @@ const summary = new Function(block('report-summary') + '\nreturn { reportSeries,
 const loadReportPages = new Function(block('report-pages') + '\nreturn loadReportPages;')();
 const offlineReportData = new Function(block('offline-report-data') + '\nreturn offlineReportData;')();
 const { pointEvidenceLink, pointEvidenceLabel } = new Function(block('point-evidence-link') + '\nreturn { pointEvidenceLink, pointEvidenceLabel };')();
+const organic = new Function(block('organic-report-data') + '\nreturn { organicEndpoint, organicExplicitUrl, validateOrganicSnapshot, loadOrganicPages, loadOrganicCohorts, organicSummary, organicCsv };')();
 const pin = (overrides: Record<string, unknown> = {}) => ({ r: 0, c: 0, pack: true, rank: 2, aiShown: false, state: 'none', first: [], sources: [], ...overrides });
 const scan = (id: string, overrides: Record<string, unknown> = {}) => ({ id, at: '2026-12-01T12:00:00.000Z', kw: 'plumber near me', comparisonKey: 'plumber-lakeland-local-home', center: [-81.95, 28.04], size: 5, km: 2, targetType: 'mobile_search', network: 'home', pins: [pin()], ...overrides });
 
@@ -220,4 +221,144 @@ test('point-specific links work in offline copies and older snapshots keep their
   assert.equal(pointEvidenceLabel({ rec: true }), 'Open scan evidence');
   assert.equal(pointEvidenceLabel({ id: 'selected-point', rec: false }), 'Open this point’s evidence');
   assert.equal(pointEvidenceLabel({ id: 'selected-point', rec: true }), 'Open recording and point evidence');
+});
+
+const organicPin = (id: string, c: number, options: { state?: string; domain?: string | null; foundAt?: number | null; depth?: number } = {}) => {
+  const state = options.state || 'captured', domain = options.domain === undefined ? 'client.example' : options.domain;
+  const depth = state === 'captured' ? options.depth ?? 3 : 0;
+  const foundAt = options.foundAt ?? null;
+  const results = Array.from({ length: depth }, (_, i) => ({ position: i + 1, domain: foundAt === i + 1 ? 'www.' + domain : 'rival-' + i + '.example', url: foundAt === i + 1 ? 'www.' + domain : 'rival-' + i + '.example', title: foundAt === i + 1 ? 'Client website' : 'Rival website ' + i }));
+  return {
+    id, r: 0, c, area: 'Lakeland', at: '2026-12-01T12:00:00.000Z',
+    organic: { v: 1, state, source: state === 'unsupported' || state === 'not_captured' ? null : 'serp.xml', positionBasis: 'captured_web_results', depth, results },
+    target: { domain, status: domain === null ? 'domain_missing' : !depth ? 'unavailable' : foundAt ? 'found' : 'not_found_in_capture', position: domain && depth ? foundAt : null, depth },
+  };
+};
+const organicScan = (id: string, pins: any[], overrides: any = {}) => scan(id, { link: '/share/approved-' + id, pins: pins.map((p) => pin({ id: p.id, r: p.r, c: p.c })), ...overrides });
+const organicPage = (s: any, pins: any[], index: number, nextPage: number | null, overrides: any = {}) => ({ scanId: s.id, keyword: s.kw, domain: 'client.example', domainSource: 'scan', targetType: s.targetType, totalPoints: s.pins.length, page: index, nextPage, revision: 'a'.repeat(64), pins, ...overrides });
+
+test('organic endpoints preserve the exact authorized share or owner path, origin and base path', () => {
+  assert.equal(organic.organicEndpoint('/share/approved-token?pin=point&tab=evidence#receipt', 'https://www.stakeoutsearch.com'), 'https://www.stakeoutsearch.com/api/share/approved-token/organic');
+  assert.equal(organic.organicEndpoint('/scans/private-scan', 'https://www.stakeoutsearch.com'), 'https://www.stakeoutsearch.com/api/scans/private-scan/organic');
+  assert.equal(organic.organicEndpoint('https://agency.example/portal/share/customer-token?x=1', 'https://www.stakeoutsearch.com'), 'https://agency.example/portal/api/share/customer-token/organic');
+  for (const link of ['/reports/visibility.html?scan=private', '/share/', '/share/token/other', 'file:///share/private', 'javascript:alert(1)', 'https://user:password@example.com/scans/private']) assert.equal(organic.organicEndpoint(link, 'https://www.stakeoutsearch.com'), null);
+});
+
+test('organic pages are loaded sequentially with a revision and appear only as a complete matching scan', async () => {
+  const pins = [organicPin('one', 0, { foundAt: 2 }), organicPin('two', 1), organicPin('three', 2, { state: 'unreadable' })];
+  const s = organicScan('one', pins), calls: string[] = [], progress: number[] = [];
+  const loaded = await organic.loadOrganicPages(s, 'https://example.test/api/share/approved/organic', async (url: string, options: any) => {
+    calls.push(url);
+    assert.equal(options.credentials, 'same-origin'); assert.equal(options.cache, 'no-store');
+    const page = Number(new URL(url).searchParams.get('page'));
+    return ok(organicPage(s, page === 0 ? pins.slice(0, 2) : pins.slice(2), page, page === 0 ? 1 : null));
+  }, (count: number) => progress.push(count));
+  assert.equal(loaded.complete, true); assert.equal(loaded.nextPage, null); assert.equal(loaded.pins.length, 3);
+  assert.deepEqual(progress, [2, 3]);
+  assert.equal(calls[0], 'https://example.test/api/share/approved/organic?page=0');
+  assert.equal(calls[1], 'https://example.test/api/share/approved/organic?page=1&revision=' + 'a'.repeat(64));
+  assert.equal(organic.validateOrganicSnapshot(loaded, s), loaded);
+});
+
+test('organic loading rejects changed domain, evidence revision, identity and total point count', async () => {
+  const pins = [organicPin('one', 0), organicPin('two', 1)], s = organicScan('one', pins);
+  for (const change of [{ domain: 'different.example' }, { revision: 'b'.repeat(64) }, { scanId: 'different-scan' }, { keyword: 'another keyword' }, { totalPoints: 3 }, { targetType: 'maps' }]) {
+    let requestNumber = 0;
+    await assert.rejects(organic.loadOrganicPages(s, 'https://example.test/organic', async () => ok(requestNumber++ === 0 ? organicPage(s, pins.slice(0, 1), 0, 1) : organicPage(s, pins.slice(1), 1, null, change))), /changed|metadata/);
+  }
+});
+
+test('missing, duplicated, reordered-page and mismatched organic point evidence cannot masquerade as complete', async () => {
+  const pins = [organicPin('one', 0), organicPin('two', 1)], s = organicScan('one', pins);
+  await assert.rejects(organic.loadOrganicPages(s, '/organic', async () => ok(organicPage(s, [pins[0]], 0, null))), /Incomplete organic results/);
+  await assert.rejects(organic.loadOrganicPages(s, '/organic', async () => ok(organicPage(s, [pins[0], pins[0]], 0, null))), /Repeated organic point/);
+  await assert.rejects(organic.loadOrganicPages(s, '/organic', async () => ok(organicPage(s, [pins[0]], 0, 0))), /continuation/);
+  await assert.rejects(organic.loadOrganicPages(s, '/organic', async () => ok(organicPage(s, [pins[0]], 1, null))), /continuation/);
+  await assert.rejects(organic.loadOrganicPages(s, '/organic', async () => ok(organicPage(s, [pins[0], { ...pins[1], id: 'unrelated-point' }], 0, null))), /points changed/);
+  const partial = { ...organicPage(s, [pins[0]], 0, null), complete: true };
+  assert.throws(() => organic.validateOrganicSnapshot(partial, s), /Incomplete organic results/);
+});
+
+test('organic metrics keep no capture, no domain and observed absence separate without inventing ranks', async () => {
+  const pins = [organicPin('one', 0, { foundAt: 1 }), organicPin('two', 1, { foundAt: 3, depth: 5 }), organicPin('three', 2), organicPin('four', 3, { state: 'unreadable' }), organicPin('five', 4, { state: 'unsupported' })];
+  const s = organicScan('one', pins), snapshot = await organic.loadOrganicPages(s, '/organic', async () => ok(organicPage(s, pins, 0, null)));
+  assert.deepEqual(organic.organicSummary(snapshot), { total: 5, captured: 3, found: 2, notFound: 1, unavailable: 2, average: 2, best: 1, minDepth: 3, maxDepth: 5, assessed: 3 });
+  const unknownPins = [organicPin('unknown', 0, { state: 'not_captured' })], unknown = organicScan('unknown', unknownPins);
+  const summaryUnknown = organic.organicSummary(await organic.loadOrganicPages(unknown, '/organic', async () => ok(organicPage(unknown, unknownPins, 0, null))));
+  assert.equal(summaryUnknown.assessed, 0); assert.equal(summaryUnknown.average, null); assert.equal(summaryUnknown.best, null); assert.equal(summaryUnknown.notFound, 0); assert.equal(summaryUnknown.unavailable, 1);
+  const missingPins = [organicPin('missing', 0, { domain: null })], missing = organicScan('missing', missingPins);
+  const missingSnapshot = await organic.loadOrganicPages(missing, '/organic', async () => ok(organicPage(missing, missingPins, 0, null, { domain: null, domainSource: 'missing' })));
+  const missingSummary = organic.organicSummary(missingSnapshot);
+  assert.equal(missingSummary.captured, 1); assert.equal(missingSummary.assessed, 0); assert.equal(missingSummary.average, null); assert.equal(missingSummary.unavailable, 1);
+});
+
+test('tracked-domain positions must be supported by the captured unpaid result list', async () => {
+  const p = organicPin('one', 0), s = organicScan('one', [p]);
+  const unsupportedRank = { ...p, target: { ...p.target, status: 'found', position: 2 } };
+  await assert.rejects(organic.loadOrganicPages(s, '/organic', async () => ok(organicPage(s, [unsupportedRank], 0, null))), /does not match/);
+  const fakeDepth = { ...p, organic: { ...p.organic, depth: 10 } };
+  await assert.rejects(organic.loadOrganicPages(s, '/organic', async () => ok(organicPage(s, [fakeDepth], 0, null))), /Incomplete organic capture/);
+  const emptyPin = organicPin('empty', 0, { depth: 0 }), empty = organicScan('empty', [emptyPin]);
+  const snapshot = await organic.loadOrganicPages(empty, '/organic', async () => ok(organicPage(empty, [emptyPin], 0, null)));
+  assert.equal(organic.organicSummary(snapshot).assessed, 0);
+  assert.equal(organic.organicSummary(snapshot).unavailable, 1);
+});
+
+test('organic cohort loading uses at most two concurrent requests and keeps each scan’s pages sequential', async () => {
+  const pinsByScan = new Map(Array.from({ length: 5 }, (_, i) => [String(i), [organicPin('a' + i, 0), organicPin('b' + i, 1)]]));
+  const scans = [...pinsByScan].map(([id, pins]) => organicScan(id, pins));
+  let active = 0, peak = 0;
+  const pagesByScan = new Map<string, number[]>(), completeEvents: string[] = [];
+  const result = await organic.loadOrganicCohorts(scans, async (address: string) => {
+    active++; peak = Math.max(peak, active);
+    const url = new URL(address), id = url.pathname.split('/')[3].replace('approved-', ''), page = Number(url.searchParams.get('page'));
+    const previous = pagesByScan.get(id) || []; previous.push(page); pagesByScan.set(id, previous);
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    active--;
+    const scan = scans.find((s) => s.id === id)!;
+    return ok(organicPage(scan, [pinsByScan.get(id)![page]], page, page === 0 ? 1 : null));
+  }, 'https://example.test', (event: any) => { if (event.type === 'loaded') completeEvents.push(event.scanId); });
+  assert.equal(peak, 2); assert.equal(result.results.size, 5); assert.equal(result.errors.size, 0); assert.equal(completeEvents.length, 5);
+  for (const pages of pagesByScan.values()) assert.deepEqual(pages, [0, 1]);
+});
+
+test('a failed organic continuation never publishes a partial snapshot and does not block other cohorts', async () => {
+  const pins = [organicPin('one', 0), organicPin('two', 1)], failed = organicScan('failed', pins), good = organicScan('good', [pins[0]]);
+  const events: any[] = [];
+  const result = await organic.loadOrganicCohorts([failed, good], async (address: string) => {
+    const url = new URL(address), bad = url.pathname.includes('failed'), page = Number(url.searchParams.get('page'));
+    if (bad && page === 1) return { ok: false, status: 503 };
+    return ok(organicPage(bad ? failed : good, [pins[0]], page, bad ? 1 : null));
+  }, 'https://example.test', (event: any) => events.push(event));
+  assert.deepEqual([...result.results.keys()], ['good']);
+  assert.equal(result.errors.has('failed'), true);
+  assert.equal(events.some((event) => event.type === 'loaded' && event.scanId === 'failed'), false);
+});
+
+test('offline organic data is saved with existing authorization paths, and its loader makes no network calls', async () => {
+  const pins = [organicPin('one', 0, { foundAt: 2 })], s = organicScan('saved', pins, { link: '/scans/private-scan' });
+  const snapshot = { ...organicPage(s, pins, 0, null), complete: true };
+  const saved = offlineReportData({ scans: [s], organic: { v: 1, scans: [snapshot] } }, 'https://www.stakeoutsearch.com');
+  assert.deepEqual(saved.organic.scans, [snapshot]);
+  assert.equal(organic.validateOrganicSnapshot(saved.organic.scans[0], saved.scans[0]), snapshot);
+  assert.equal(pointEvidenceLink(saved.scans[0].link, 'one'), 'https://www.stakeoutsearch.com/scans/private-scan?pin=one&tab=evidence');
+  let calls = 0;
+  await assert.rejects(organic.loadOrganicCohorts([s], async () => { calls++; }, 'file:///Downloads/report.html', () => {}, true), /saved copy/);
+  assert.equal(calls, 0);
+});
+
+test('organic result display links require explicit HTTP URLs; display domains and breadcrumbs stay plaintext', () => {
+  assert.equal(organic.organicExplicitUrl('https://client.example/services?x=1'), 'https://client.example/services?x=1');
+  for (const value of ['client.example', 'client.example › services', 'https://client.example › services', 'javascript:alert(1)', '//client.example', 'https://user:pass@client.example']) assert.equal(organic.organicExplicitUrl(value), null);
+});
+
+test('organic CSV exports only complete loaded grids and leaves unknown positions blank with explicit states', () => {
+  const pins = [organicPin('one', 0, { foundAt: 2 }), organicPin('two', 1, { state: 'unreadable' })], s = organicScan('loaded', pins), absent = organicScan('not-loaded', pins);
+  const snapshots = new Map([[s.id, { ...organicPage(s, pins, 0, null), complete: true }]]);
+  const csv = organic.organicCsv([s, absent], snapshots, pointEvidenceLink, 'https://www.stakeoutsearch.com');
+  assert.equal(csv.split('\n').length, 3);
+  assert.match(csv, /"unreadable","unavailable","",""/);
+  assert.match(csv, /"captured","found","2","3"/);
+  assert.match(csv, /https:\/\/www.stakeoutsearch.com\/share\/approved-loaded\?pin=one&tab=evidence/);
+  assert.equal(csv.includes('not-loaded'), false);
 });

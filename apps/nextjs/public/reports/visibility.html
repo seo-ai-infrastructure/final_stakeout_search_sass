@@ -296,6 +296,33 @@ select{background:#171e23;color:var(--ink);max-width:340px;min-height:35px}
 .receipt-warning{margin:0 0 8px;padding:7px 9px;border-radius:7px;background:#352f23;color:#ead6a3;font-size:12.5px}
 details.reading-note{font-size:12px;color:var(--dim)}
 details.reading-note>summary{color:var(--ink);font-weight:650;padding:1px 0 8px}
+/* Organic website evidence is a separate surface, loaded only on request. */
+.organic-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.organic-actions button:disabled{cursor:wait;opacity:.6}
+.organic-status{padding:0 20px 16px;font-size:12px;line-height:1.6;color:var(--dim)}
+.organic-table{min-width:1050px}
+.organic-table .context{max-width:38ch;white-space:normal}
+.organic-table .organic-domain{display:block;max-width:26ch;overflow-wrap:anywhere;font-weight:650}
+.organic-table .measure{font-variant-numeric:tabular-nums}
+.organic-table .open-scan[aria-expanded=true]{border-color:var(--accent);background:#2e2023}
+.organic-point-panel{padding:15px 20px;background:#13191d;border-bottom:1px solid var(--line)}
+.organic-point-panel h3{font-size:16px;margin-bottom:4px}
+.organic-point-panel>.quiet{margin-bottom:13px}
+.organic-point{border-top:1px solid var(--line);padding:0}
+.organic-point>summary{display:flex;gap:9px;align-items:baseline;flex-wrap:wrap;padding:11px 0;list-style:none;font-size:12.5px}
+.organic-point>summary::-webkit-details-marker{display:none}
+.organic-point>summary::before{content:"▸";color:var(--faint)}
+.organic-point[open]>summary::before{content:"▾"}
+.organic-point>summary .organic-point-state{margin-left:auto}
+.organic-point-body{padding:0 0 14px 18px;font-size:12px;max-width:100%}
+.organic-point-body .btnlink{margin:8px 0}
+.organic-results{margin:10px 0 0;padding:0;list-style:none;display:grid;gap:8px}
+.organic-results li{display:grid;grid-template-columns:32px minmax(0,1fr);gap:9px;padding:8px 0;border-top:1px solid var(--line)}
+.organic-results .result-position{font:600 12px var(--mono);color:var(--yellow);padding-top:2px}
+.organic-results .result-url{display:block;color:var(--dim);font-size:11px;overflow-wrap:anywhere;margin-top:3px}
+.organic-note{font-size:12px;color:var(--dim);line-height:1.65;border-top:1px solid var(--line);padding:13px 20px}
+.organic-note b{color:var(--ink)}
+@media (max-width:620px){.organic-point-panel{padding:13px 14px}.organic-point>summary .organic-point-state{width:100%;margin-left:18px}.organic-actions{width:100%}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.pin{transition:none}}
 @media (max-width:620px){.hero .wrap{padding-top:26px;padding-bottom:25px}.report-nav .nav-context{width:100%;margin:2px 0 0 14px}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi{min-height:190px;padding:13px 12px}.kpi strong{font-size:29px;flex-wrap:wrap;gap:0 6px}.kpi strong span{font-size:11px}.controls{width:100%;align-items:stretch}.controls>*{width:100%}.controls select{max-width:none;width:100%}.topbar .wrap{flex-wrap:wrap;gap:9px;padding-top:10px;padding-bottom:10px}.topbar .brand{margin-right:auto}.topbar .print{font-size:11px;padding:6px 8px}.report-nav a{padding:8px 11px}.table-foot{align-items:flex-start}.snapshot-head h2{font-size:22px}}
 
@@ -325,6 +352,15 @@ details.reading-note>summary{color:var(--ink);font-weight:650;padding:1px 0 8px}
   .card,.mapbox{break-inside:avoid}
   details.scan{display:block}
   details.scan>summary::before{content:""}
+  #organic-load,#organic-csv,.organic-point-panel{display:none!important}
+  #organic{break-inside:auto}
+  .organic-table{min-width:0;font-size:10px}
+  .organic-table th,.organic-table td{padding:7px 5px;white-space:normal}
+  .organic-table .measure,.organic-table .fraction{white-space:normal}
+  .organic-table .keyword-name{font-size:11px}
+  .organic-table .context{font-size:10px}
+  .organic-table .organic-evidence-col{display:none}
+  .organic-table tr{break-inside:avoid}
 }
 </style>
 </head>
@@ -333,7 +369,7 @@ details.reading-note>summary{color:var(--ink);font-weight:650;padding:1px 0 8px}
   <div class="wrap">
     <a class="brand" id="brand" href="#top" aria-label="Stakeout Search"><span class="brand-mark" aria-hidden="true"></span><span><b>STAKEOUT</b><small>SEARCH</small></span></a>
     <nav aria-label="Report sections">
-      <a href="#overview">Overview</a><a href="#coverage">Map &amp; evidence</a><a href="#actions">Next priorities</a><a href="#history">History</a><a href="#google">Google data</a>
+      <a href="#overview">Overview</a><a href="#coverage">Map &amp; evidence</a><a href="#organic">Organic websites</a><a href="#actions">Next priorities</a><a href="#history">History</a><a href="#google">Google data</a>
     </nav>
     <a class="print" id="brieflink" href="#" hidden style="text-decoration:none">Revenue Brief</a>
     <button class="print" type="button" id="savecopy" hidden>Save offline copy</button>
@@ -385,6 +421,14 @@ details.reading-note>summary{color:var(--ink);font-weight:650;padding:1px 0 8px}
     </div>
     <p style="margin-top:8px">No AI Overview is shown as <b>–</b>. <b>10+</b> means an AI Overview appeared, but the business was not found in the captured answer; it is not a measured rank of #10. Unreadable answers are marked <b>?</b> and excluded from business-in-answer percentages. Older captures retain their <b>earlier reading</b>.</p>
   </details>
+
+  <section id="organic" class="card" data-needs-data aria-labelledby="organic-title">
+    <div class="pad"><div class="sec-head" style="margin:0"><div><span class="eyebrow" style="color:var(--yellow)">Website visibility</span><h2 id="organic-title">Organic website results</h2><p>Your domain in the captured unpaid web results, across every latest comparable grid.</p></div><div class="organic-actions"><button type="button" class="open-scan" id="organic-load">Load organic results</button><button type="button" class="open-scan" id="organic-csv" hidden>Download organic CSV</button></div></div></div>
+    <p class="organic-status" id="organic-status" role="status" aria-live="polite">Not loaded. Load the existing captures to inspect website positions; this does not run new scans.</p>
+    <div class="scroll"><table class="tbl keyword-table organic-table" id="organic-table" aria-label="Organic website visibility by latest comparable grid"></table></div>
+    <div id="organic-points"></div>
+    <p class="organic-note"><b>A separate measurement.</b> These positions count only the unpaid website results retained in each capture. Ads, map-pack listings and AI citations are excluded. Capture depth varies; a website not found in the captured results has no assigned rank. Missing or unreadable captures remain unknown. Average and best position use only points where the tracked domain was found.</p>
+  </section>
 
   <section id="coverage" data-needs-data>
     <div class="sec-head">
@@ -669,6 +713,144 @@ function citationTotals(scans, isOwnSite) {
   return { counts, read, own };
 }
 /* report-summary:end */
+/* organic-report-data:start */
+// The evidence link is the authorization boundary: a shared scan keeps its own share token.
+function organicEndpoint(link, origin) {
+  if (typeof link !== 'string' || !link) return null;
+  try {
+    const url = new URL(link, origin);
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return null;
+    const match = /^(.*)\/(share|scans)\/([a-zA-Z0-9_-]+)\/?$/.exec(url.pathname);
+    if (!match) return null;
+    url.pathname = match[1] + '/api/' + match[2] + '/' + match[3] + '/organic';
+    url.search = ''; url.hash = '';
+    return url.href;
+  } catch { return null; }
+}
+function organicExplicitUrl(value) {
+  // Captured display URLs can be bare domains or breadcrumbs. Do not invent destination pages.
+  if (typeof value !== 'string' || !/^https?:\/\//i.test(value) || /\s/.test(value)) return null;
+  try {
+    const url = new URL(value);
+    return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
+}
+function organicMetadata(data, scan) {
+  if (!data || data.scanId !== scan.id || data.keyword !== scan.kw || !Number.isSafeInteger(data.totalPoints) || data.totalPoints < 0 || !/^[a-f0-9]{64}$/i.test(data.revision || '') || !['scan', 'account', 'missing'].includes(data.domainSource) || typeof data.targetType !== 'string') throw new Error('Invalid organic report metadata. Reload the report.');
+  const domain = data.domain;
+  if ((domain !== null && (typeof domain !== 'string' || !/^[a-z0-9.-]+$/.test(domain) || !domain.includes('.'))) || (domain === null) !== (data.domainSource === 'missing')) throw new Error('Invalid tracked website in the organic report.');
+  if ((scan.targetType && data.targetType !== scan.targetType) || (Array.isArray(scan.pins) && data.totalPoints !== scan.pins.length)) throw new Error('The scan changed. Reload the report before loading organic results.');
+  return JSON.stringify([data.scanId, data.keyword, data.domain, data.domainSource, data.targetType, data.totalPoints, data.revision]);
+}
+function validateOrganicPins(pins, data, scan, seenIds, seenPoints) {
+  if (!Array.isArray(pins)) throw new Error('Invalid organic point evidence.');
+  const expected = Array.isArray(scan.pins) ? new Map(scan.pins.map((pin) => [pin.r + ':' + pin.c, pin.id])) : null;
+  for (const pin of pins) {
+    if (!pin || typeof pin.id !== 'string' || !pin.id.trim() || !Number.isSafeInteger(pin.r) || !Number.isSafeInteger(pin.c) || pin.r < 0 || pin.c < 0 || (pin.at !== null && (typeof pin.at !== 'string' || !Number.isFinite(Date.parse(pin.at)))) || (pin.area !== null && typeof pin.area !== 'string')) throw new Error('Invalid organic point evidence.');
+    const point = pin.r + ':' + pin.c;
+    if (seenIds.has(pin.id) || seenPoints.has(point)) throw new Error('Repeated organic point evidence.');
+    if (expected && (!expected.has(point) || (expected.get(point) && expected.get(point) !== pin.id))) throw new Error('The scan points changed. Reload the report.');
+    const o = pin.organic, target = pin.target;
+    if (!o || o.v !== 1 || o.positionBasis !== 'captured_web_results' || !['captured', 'not_captured', 'unreadable', 'unsupported'].includes(o.state) || !['serp.xml', null].includes(o.source) || !Number.isSafeInteger(o.depth) || o.depth < 0 || !Array.isArray(o.results)) throw new Error('Invalid organic capture.');
+    if (o.state === 'captured') {
+      if (o.source !== 'serp.xml' || o.depth !== o.results.length) throw new Error('Incomplete organic capture.');
+      o.results.forEach((result, i) => {
+        if (!result || result.position !== i + 1 || typeof result.domain !== 'string' || !/^[a-z0-9.-]+$/.test(result.domain) || typeof result.url !== 'string' || typeof result.title !== 'string' || !result.title.trim()) throw new Error('Invalid captured website result.');
+      });
+    } else if (o.depth !== 0 || o.results.length !== 0) throw new Error('Unknown organic captures cannot carry positions.');
+    const hit = data.domain && o.state === 'captured' && o.depth > 0 ? o.results.find((result) => result.domain === data.domain || result.domain.endsWith('.' + data.domain)) : null;
+    const expectedStatus = !data.domain ? 'domain_missing' : o.state !== 'captured' || !o.depth ? 'unavailable' : hit ? 'found' : 'not_found_in_capture';
+    if (!target || target.domain !== data.domain || target.depth !== o.depth || target.status !== expectedStatus || target.position !== (hit ? hit.position : null)) throw new Error('The tracked website does not match its organic evidence.');
+    seenIds.add(pin.id); seenPoints.add(point);
+  }
+}
+function validateOrganicSnapshot(snapshot, scan) {
+  organicMetadata(snapshot, scan);
+  const ids = new Set(), points = new Set();
+  validateOrganicPins(snapshot.pins, snapshot, scan, ids, points);
+  if (snapshot.complete !== true || snapshot.nextPage !== null || ids.size !== snapshot.totalPoints) throw new Error('Incomplete organic results.');
+  return snapshot;
+}
+async function loadOrganicPages(scan, endpoint, request, progress = () => {}) {
+  let first = null, meta = null, page = 0;
+  const pins = [], ids = new Set(), points = new Set();
+  while (page !== null) {
+    const response = await request(endpoint + '?page=' + page + (first ? '&revision=' + encodeURIComponent(first.revision) : ''), { credentials: 'same-origin', cache: 'no-store' });
+    if (!response.ok) {
+      const error = new Error(response.status === 409 ? 'The organic evidence changed. Reload the report and try again.' : response.status === 401 || response.status === 403 || response.status === 404 ? 'This scan’s organic evidence is no longer available through this link.' : 'Organic results could not load. Try again.');
+      error.status = response.status;
+      throw error;
+    }
+    const data = await response.json();
+    const nextMeta = organicMetadata(data, scan);
+    if (!first) { first = data; meta = nextMeta; }
+    else if (meta !== nextMeta) throw new Error('The organic evidence changed while loading. Reload the report.');
+    if (data.page !== page || (data.nextPage !== null && data.nextPage !== page + 1)) throw new Error('Invalid organic report continuation.');
+    validateOrganicPins(data.pins, data, scan, ids, points);
+    pins.push(...data.pins);
+    if (pins.length > first.totalPoints || (data.nextPage !== null && (data.pins.length === 0 || pins.length >= first.totalPoints))) throw new Error('Incomplete organic results.');
+    progress(pins.length, first.totalPoints);
+    page = data.nextPage;
+  }
+  if (pins.length !== first.totalPoints) throw new Error('Incomplete organic results. No partial figures have been shown.');
+  return { ...first, page: 0, nextPage: null, pins, complete: true, loadedAt: new Date().toISOString() };
+}
+async function loadOrganicCohorts(scans, request, origin, notify = () => {}, offline = false) {
+  // Saved reports never reopen an API, even when they contain private evidence links.
+  if (offline) throw new Error('Organic results were not included in this saved copy.');
+  const results = new Map(), errors = new Map();
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < scans.length) {
+      const scan = scans[cursor++];
+      notify({ type: 'loading', scanId: scan.id });
+      try {
+        const endpoint = organicEndpoint(scan.link, origin);
+        if (!endpoint) throw new Error('No authorized organic evidence link is available for this scan.');
+        const snapshot = await loadOrganicPages(scan, endpoint, request, (loaded, total) => notify({ type: 'progress', scanId: scan.id, loaded, total }));
+        results.set(scan.id, snapshot);
+        notify({ type: 'loaded', scanId: scan.id, snapshot });
+      } catch (error) {
+        errors.set(scan.id, error instanceof Error ? error.message : 'Organic results could not load.');
+        notify({ type: 'error', scanId: scan.id, message: errors.get(scan.id) });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(2, scans.length) }, worker));
+  return { results, errors };
+}
+function organicSummary(snapshot) {
+  const captured = snapshot.pins.filter((pin) => pin.organic.state === 'captured' && pin.organic.depth > 0);
+  const found = snapshot.pins.filter((pin) => pin.target.status === 'found');
+  const notFound = snapshot.pins.filter((pin) => pin.target.status === 'not_found_in_capture').length;
+  const positions = found.map((pin) => pin.target.position), depths = captured.map((pin) => pin.organic.depth);
+  return {
+    total: snapshot.totalPoints, captured: captured.length, found: found.length, notFound,
+    unavailable: snapshot.totalPoints - found.length - notFound,
+    average: positions.length ? positions.reduce((sum, n) => sum + n, 0) / positions.length : null,
+    best: positions.length ? Math.min(...positions) : null,
+    minDepth: depths.length ? Math.min(...depths) : null, maxDepth: depths.length ? Math.max(...depths) : null,
+    assessed: found.length + notFound,
+  };
+}
+function organicCsv(scans, snapshots, evidenceLink, origin) {
+  const rows = [['scan_id', 'scan_time', 'keyword', 'market', 'search_type', 'network', 'tracked_domain', 'domain_source', 'point_id', 'row', 'column', 'area', 'point_time', 'capture_state', 'domain_status', 'captured_web_position', 'captured_depth', 'position_basis', 'evidence_url']];
+  for (const scan of scans) {
+    const snapshot = snapshots.get(scan.id);
+    if (!snapshot?.complete) continue;
+    for (const pin of snapshot.pins) {
+      const link = evidenceLink(scan.link, pin.id);
+      let url = link;
+      try { url = new URL(link, origin).href; } catch { /* Keep the existing evidence path. */ }
+      rows.push([scan.id, scan.at, scan.kw, scan.market || '', scan.targetType || '', scan.network || '', snapshot.domain || '', snapshot.domainSource, pin.id, pin.r + 1, pin.c + 1, pin.area || '', pin.at || '', pin.organic.state, pin.target.status, pin.target.position ?? '', pin.organic.state === 'captured' && pin.organic.depth > 0 ? pin.organic.depth : '', pin.organic.positionBasis, url || '']);
+    }
+  }
+  return rows.map((row) => row.map((value) => {
+    const text = String(value ?? '');
+    return '"' + (/^[=+@\-\t\r]/.test(text) ? "'" + text : text).replace(/"/g, '""') + '"';
+  }).join(',')).join('\n');
+}
+/* organic-report-data:end */
 const SCANS = DATA.scans.map((s) => ({ ...s, pins: s.pins.map((p) => readPin(p, me)) }));
 SCANS.forEach((s) => {
   s.ai = s.pins.filter((p) => p.aiShown).length;
@@ -683,6 +865,125 @@ const KEYWORDS = [...new Map([...SCANS].sort(newestFirst).map((scan) => [keyword
 const surfaceName = (value) => ({ mobile_chrome: 'Mobile search', mobile_maps: 'Google Maps', desktop_chrome: 'Desktop search' })[value] || String(value || '').replace(/_/g, ' ');
 const networkName = (value) => ({ mobile: 'Mobile network', residential: 'Residential network', mix: 'Mobile + residential' })[value] || String(value || '').replace(/_/g, ' ');
 const seriesContext = (s) => [s.market || DATA.market, `${s.size}×${s.size} grid`, Number.isFinite(s.km) ? `${(s.km / 1.609344).toFixed(1).replace(/\.0$/, '')} mi spacing` : '', surfaceName(s.targetType), networkName(s.network)].filter(Boolean).join(' · ');
+
+/* ---- Organic website results: latest comparable grids, independent of local/AIO ---- */
+const organicRecords = new Map(), organicErrors = new Map(), organicProgress = new Map();
+const organicOffline = Boolean(window.__REPORT_DATA__) || location.protocol === 'file:';
+let organicLoading = false, organicOpenScan = null;
+function restoreOrganic() {
+  if (DATA.organic?.v !== 1 || !Array.isArray(DATA.organic.scans)) return;
+  const duplicates = new Set();
+  for (const snapshot of DATA.organic.scans) {
+    const scan = CURRENT.find((s) => s.id === snapshot?.scanId);
+    if (!scan) continue;
+    if (organicRecords.has(scan.id) || duplicates.has(scan.id)) {
+      duplicates.add(scan.id); organicRecords.delete(scan.id);
+      organicErrors.set(scan.id, 'This saved organic snapshot contains repeated scan data.');
+      continue;
+    }
+    try { organicRecords.set(scan.id, validateOrganicSnapshot(snapshot, scan)); }
+    catch { organicErrors.set(scan.id, 'Complete organic results were not included for this grid.'); }
+  }
+}
+function organicCaptureLabel(pin) {
+  return ({ not_captured: 'Web results not captured', unreadable: 'Capture unreadable', unsupported: 'Organic web results are not supported for this search type' })[pin.organic.state] || (pin.organic.depth ? `${pin.organic.depth} unpaid web results captured` : 'No usable web results in this capture');
+}
+function organicPointLabel(pin) {
+  if (pin.target.status === 'found') return '#' + pin.target.position + ' in captured web results';
+  if (pin.target.status === 'not_found_in_capture') return 'Not found in the captured results';
+  if (pin.target.status === 'domain_missing') return 'No tracked domain · position unavailable';
+  return 'Position unavailable';
+}
+function renderOrganic() {
+  const loaded = organicRecords.size, total = CURRENT.length;
+  const statusEl = $('#organic-status'), loadBtn = $('#organic-load'), csvBtn = $('#organic-csv');
+  const active = [...organicProgress.values()];
+  if (organicLoading) {
+    const pointProgress = active.filter((p) => Number.isFinite(p.total)).map((p) => `${p.loaded} of ${p.total} points`).join('; ');
+    statusEl.textContent = `Loading organic evidence · ${loaded} of ${total} latest grids complete.${pointProgress ? ' Reading ' + pointProgress + '.' : ''} A grid’s figures appear only after all of its points have loaded.`;
+  } else if (organicOffline) {
+    statusEl.textContent = loaded ? `Saved organic results for ${loaded} of ${total} latest grids.${loaded < total ? ' The remaining grids were not included in this saved copy.' : ''} This copy uses its saved captures and does not request new data.` : 'Organic results were not included in this saved copy. Open the online report and load them before saving a new copy.';
+  } else if (loaded === total) {
+    statusEl.textContent = `All ${total} latest grids loaded. Each row is a complete snapshot of that scan’s captured organic website results; the scan date shows when the search took place.`;
+  } else if (organicErrors.size) {
+    statusEl.textContent = `${loaded} of ${total} latest grids loaded. ${organicErrors.size} ${organicErrors.size === 1 ? 'grid could' : 'grids could'} not load; those rows remain unavailable. Retry to load the remaining grids. No partial grid totals are shown.`;
+  } else if (loaded) {
+    statusEl.textContent = `${loaded} of ${total} latest grids loaded. Load the remaining grids to complete the organic website view.`;
+  } else statusEl.textContent = `Not loaded · ${total} latest grids. Load the existing captures to inspect website positions; this does not run new scans.`;
+  loadBtn.hidden = organicOffline || loaded === total;
+  loadBtn.disabled = organicLoading;
+  loadBtn.textContent = organicLoading ? 'Loading organic results…' : organicErrors.size ? 'Retry remaining grids' : loaded ? 'Load remaining grids' : 'Load organic results';
+  csvBtn.hidden = loaded === 0;
+  csvBtn.textContent = loaded < total ? `Export ${loaded} loaded ${loaded === 1 ? 'grid' : 'grids'}` : 'Download organic CSV';
+  csvBtn.title = 'Only complete, loaded organic snapshots are exported. Missing positions stay blank and include their status.';
+  $('#organic-table').innerHTML = `<thead><tr><th>Keyword / scan</th><th>Tracked website</th><th>Captured coverage</th><th>Domain found</th><th>Position where found</th><th>Not in capture</th><th>Unavailable</th><th class="organic-evidence-col">Evidence</th></tr></thead><tbody>${CURRENT.map((scan) => {
+    const snapshot = organicRecords.get(scan.id), progress = organicProgress.get(scan.id), error = organicErrors.get(scan.id);
+    const first = `<td><span class="keyword-name">${esc(scan.kw)}</span><span class="context">${esc(seriesContext(scan))}</span><span class="context">${esc(timeET(scan.at))}</span></td>`;
+    if (!snapshot) {
+      const label = progress ? `Loading${Number.isFinite(progress.total) ? ' · ' + progress.loaded + '/' + progress.total + ' points' : '…'}` : organicOffline ? 'Not saved' : error ? 'Unavailable' : 'Not loaded';
+      const reason = error || (organicOffline ? 'No saved organic snapshot for this grid.' : progress ? 'Waiting for the complete scan snapshot.' : 'Load organic results to inspect this grid.');
+      return `<tr>${first}<td colspan="7"><span class="tag ${error ? 'unparsed' : 'legacy'}">${esc(label)}</span><span class="context">${esc(reason)}</span></td></tr>`;
+    }
+    const t = organicSummary(snapshot);
+    const depth = t.minDepth === null ? 'No readable web results' : t.minDepth === t.maxDepth ? `${t.minDepth} result${t.minDepth === 1 ? '' : 's'} per capture` : `${t.minDepth}–${t.maxDepth} results per capture`;
+    const source = snapshot.domainSource === 'account' ? 'Account-matched domain' : snapshot.domainSource === 'scan' ? 'Scan’s tracked domain' : 'No tracked domain';
+    return `<tr>${first}<td><span class="organic-domain">${esc(snapshot.domain || 'Unavailable')}</span><span class="context">${source}</span></td><td><span class="measure">${t.captured} / ${t.total} points</span><span class="context">${depth}</span></td><td><span class="measure">${t.assessed ? t.found + ' / ' + t.assessed : '—'}</span><span class="context">${t.assessed ? 'assessed points' : snapshot.domain ? 'No usable capture' : 'No tracked domain'}</span></td><td><span class="measure">${t.average === null ? '—' : 'Avg #' + t.average.toFixed(1)}</span><span class="context">${t.best === null ? 'No observed position' : 'Best #' + t.best + ' · found points only'}</span></td><td><span class="measure">${t.assessed ? t.notFound + ' points' : '—'}</span><span class="context">${t.assessed ? 'No assigned rank' : 'Not assessed'}</span></td><td><span class="measure">${t.unavailable} points</span><span class="context">${snapshot.domain ? 'No usable capture' : 'No tracked domain'}</span></td><td class="organic-evidence-col"><button type="button" class="open-scan" data-organic-scan="${esc(scan.id)}" aria-expanded="${organicOpenScan === scan.id}" aria-controls="organic-points">${organicOpenScan === scan.id ? 'Close points' : 'View points'}</button></td></tr>`;
+  }).join('')}</tbody>`;
+  $('#organic-table').querySelectorAll('[data-organic-scan]').forEach((button) => button.addEventListener('click', () => {
+    organicOpenScan = organicOpenScan === button.dataset.organicScan ? null : button.dataset.organicScan;
+    renderOrganic();
+    renderOrganicPoints();
+    [...$('#organic-table').querySelectorAll('[data-organic-scan]')].find((item) => item.dataset.organicScan === button.dataset.organicScan)?.focus();
+  }));
+}
+function renderOrganicPoints() {
+  const container = $('#organic-points'), scan = CURRENT.find((s) => s.id === organicOpenScan), snapshot = scan && organicRecords.get(scan.id);
+  if (!scan || !snapshot) { container.innerHTML = ''; return; }
+  const storedPins = new Map(scan.pins.filter((pin) => pin.id).map((pin) => [pin.id, pin]));
+  const safeDomain = esc(snapshot.domain || 'No tracked domain');
+  container.innerHTML = `<div class="organic-point-panel"><h3>${esc(scan.kw)} · point evidence</h3><p class="quiet">${esc(seriesContext(scan))} · ${esc(timeET(scan.at))}<br>Tracked website: <b>${safeDomain}</b>. Open a point for its captured result list and original evidence.</p>${snapshot.pins.map((pin) => {
+    const original = storedPins.get(pin.id) || scan.pins.find((p) => p.r === pin.r && p.c === pin.c) || {};
+    const locationLabel = area({ ...original, area: pin.area || original.area });
+    return `<details class="organic-point" data-organic-point="${esc(pin.id)}"><summary><b class="num">${label(pin)}</b><span>${esc(locationLabel)}</span><span class="organic-point-state ${pin.target.status === 'found' ? 'you' : 'quiet'}">${esc(organicPointLabel(pin))}</span></summary><div class="organic-point-body"><p>${esc(organicCaptureLabel(pin))}.${pin.at ? ' Captured ' + esc(timeET(pin.at)) + '.' : ''}${pin.target.status === 'not_found_in_capture' ? ' The website may appear beyond the retained results; this is not a rank of ' + (pin.organic.depth + 1) + '.' : ''}${pin.target.status === 'domain_missing' ? ' The scan has no unambiguous tracked website, so domain visibility cannot be assessed.' : ''}</p><a class="btnlink" href="${esc(pointEvidenceLink(scan.link, pin.id))}" target="_blank" rel="noopener">Open this point’s original evidence</a>${pin.organic.results.length ? `<ol class="organic-results" aria-label="Captured unpaid website results">${pin.organic.results.map((result) => {
+      const url = organicExplicitUrl(result.url), own = snapshot.domain && (result.domain === snapshot.domain || result.domain.endsWith('.' + snapshot.domain));
+      return `<li><span class="result-position">#${result.position}</span><div><b>${esc(result.title)}</b>${own ? ' <span class="own">Your site</span>' : ''}<span class="result-url">${esc(result.domain)} · ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(result.url)}</a>` : esc(result.url)}</span></div></li>`;
+    }).join('')}</ol>` : '<p class="quiet">No readable organic result list was retained. No website position is assigned.</p>'}</div></details>`;
+  }).join('')}</div>`;
+}
+function initOrganic() {
+  restoreOrganic();
+  // A saved copy can contain the open panel's DOM. Always rebuild it from validated saved data.
+  renderOrganic(); renderOrganicPoints();
+  $('#organic-load').addEventListener('click', async () => {
+    if (organicOffline || organicLoading) return;
+    const remaining = CURRENT.filter((scan) => !organicRecords.has(scan.id));
+    if (!remaining.length) return;
+    organicLoading = true;
+    organicErrors.clear();
+    renderOrganic();
+    await loadOrganicCohorts(remaining, fetch, location.origin, (event) => {
+      if (event.type === 'loading') organicProgress.set(event.scanId, {});
+      if (event.type === 'progress') organicProgress.set(event.scanId, event);
+      if (event.type === 'loaded') {
+        organicRecords.set(event.scanId, event.snapshot);
+        organicProgress.delete(event.scanId);
+        DATA.organic = { v: 1, scans: [...organicRecords.values()] };
+      }
+      if (event.type === 'error') { organicErrors.set(event.scanId, event.message); organicProgress.delete(event.scanId); }
+      renderOrganic();
+    }, organicOffline);
+    organicLoading = false;
+    renderOrganic();
+  });
+  $('#organic-csv').addEventListener('click', () => {
+    if (!organicRecords.size) return;
+    const csv = organicCsv(CURRENT, organicRecords, pointEvidenceLink, location.origin);
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    link.download = 'organic-website-results.csv'; link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  });
+}
 
 function aiTotals(s) {
   const read = s.pins.filter((p) => p.state === 'parsed');
@@ -1571,6 +1872,7 @@ saveBtn?.addEventListener('click', async () => {
 header();
 kpis();
 keywordTable();
+initOrganic();
 function applyEvidenceFocus() {
   const focusParams = new URLSearchParams(location.hash.slice(1));
   const requestedScan = SCANS.find((s) => s.id === focusParams.get('scan'));

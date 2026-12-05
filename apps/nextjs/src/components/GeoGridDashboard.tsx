@@ -5,6 +5,7 @@ import { LayoutDashboard, MapPinned, Layers3, Sparkles, UsersRound, Globe2, Vide
 import ReportMetricsStrip from './ReportMetricsStrip';
 import { ReportPointInspector } from './ReportPointInspector';
 import { ReportAioTracker } from './ReportAioTracker';
+import { ReportOrganicTracker } from './ReportOrganicTracker';
 import { reportLocalStyle, reportAiStyle, reportAioTriggered, REPORT_RANK_LEGEND, REPORT_MAP_COLORS } from '@/lib/reportMapStyle';
 import './report-workspace.css';
 import { EvidencePanel } from './EvidencePanel';
@@ -237,7 +238,7 @@ export function GeoGridDashboard({
   /** Which map view opens first; the demo page deep-links to one. */
   initialMapMode?: 'combined' | 'rank' | 'ai' | 'ads';
   /** Tab and point that open first; the demo page uses them to land on one point's evidence. */
-  initialTab?: 'overview' | 'ai' | 'evidence';
+  initialTab?: 'overview' | 'organic' | 'ai' | 'evidence';
   initialPin?: string | null;
 }) {
   const [scan, setScan] = useState<GridScanData | null>(null),
@@ -250,7 +251,7 @@ export function GeoGridDashboard({
     [googleOnShare, setGoogleOnShare] = useState<boolean | null>(null),
     [projected, project] = useState<CompetitorMarketStat | null>(null),
     [mapWarning, setMapWarning] = useState('');
-  const [tab, setTab] = useState<'overview' | 'tracker' | 'competitors' | 'ai' | 'evidence'>(initialTab);
+  const [tab, setTab] = useState<'overview' | 'tracker' | 'organic' | 'competitors' | 'ai' | 'evidence'>(initialTab);
   const [detailTab, setDetailTab] = useState<'competitors' | 'sources' | 'distribution' | 'neighborhoods' | 'summary'>('competitors');
   const [censusMetric, setCensusMetric] = useState<CensusMetric>(CENSUS_VINTAGE ? 'income' : 'off'),
     [censusLevel, setCensusLevel] = useState<CensusLevel>('auto'),
@@ -784,6 +785,7 @@ export function GeoGridDashboard({
   const views = [
     { key: 'overview', label: 'Overview', icon: LayoutDashboard },
     { key: 'tracker', label: 'AIO tracker', icon: Sparkles },
+    { key: 'organic', label: 'Website results', icon: Search },
     { key: 'competitors', label: 'Competitors', icon: UsersRound },
     { key: 'ai', label: 'AI sources', icon: Globe2 },
     { key: 'evidence', label: 'Evidence', icon: Video },
@@ -892,14 +894,14 @@ export function GeoGridDashboard({
         {rerunNote && <p className="text-xs text-slate-300">{rerunNote}</p>}
       </div>
       </div>
-      <ReportMetricsStrip scan={scan} mode={tab === 'tracker' ? 'aio' : 'overview'} />
+      {tab !== 'organic' && <ReportMetricsStrip scan={scan} mode={tab === 'tracker' ? 'aio' : 'overview'} />}
       <div className="report-layout">
         <aside className="report-rail">
           <p className="report-rail-heading">Scan explorer</p>
           <nav aria-label="Report sections" className="report-navigation">
             {views.map(({ key, label, icon: Icon }) => <button key={key} type="button" onClick={() => openView(key)} aria-current={tab === key ? 'page' : undefined}><Icon size={17} /><span>{label}</span>{tab === key && <ChevronRight className="report-nav-arrow" size={13} />}</button>)}
           </nav>
-          <div className="report-layer-controls">
+          <div className={tab === 'organic' ? 'hidden' : 'report-layer-controls'}>
             <p className="report-rail-heading"><Layers3 size={13} /> Map layers</p>
             <label><input type="checkbox" checked={aiRing} onChange={(e) => setAiRing(e.target.checked)} /><span className="report-ring-swatch" /> AIO trigger rings</label>
             {CENSUS_VINTAGE && <label><input type="checkbox" checked={censusMetric !== 'off'} onChange={(e) => setCensusMetric(e.target.checked ? 'income' : 'off')} /><span className="report-area-swatch" /> Household income</label>}
@@ -909,7 +911,7 @@ export function GeoGridDashboard({
           <div className="report-rail-foot"><ShieldCheck size={17} /><p>Observed on real devices</p><span>{completed.length} completed points<br />{scan.pins.filter((p) => p.videoUrl).length} recordings available</span></div>
         </aside>
         <main className="report-content">
-          <div className={tab === 'overview' || tab === 'tracker' ? 'report-map-workspace' : 'hidden'}>
+          <div className={tab === 'tracker' ? 'report-map-workspace report-map-workspace--tracker' : tab === 'overview' ? 'report-map-workspace' : 'hidden'}>
             <section className="report-map-column" aria-label="Scan map">
               <div className="report-section-heading"><div><span className="report-section-number">{tab === 'tracker' ? '02' : '01'}</span><h2>{tab === 'tracker' ? 'AI Overview coverage' : 'Local visibility map'}</h2></div><span>{scan.gridSize} × {scan.gridSize} · {scan.pins.length} points</span></div>
               <div className="report-map-context"><span>{projected ? <>Comparing <strong>{projected.businessName}</strong></> : <>Query <strong>{scan.keyword}</strong></>}</span><span>Click a point to inspect its receipt</span></div>
@@ -1109,9 +1111,13 @@ export function GeoGridDashboard({
           </div>
           {mapWarning && <p className="report-map-warning" role="status">{mapWarning} Use the point receipt and evidence views to review this scan.</p>}
             </section>
-            <ReportPointInspector scan={scan} pin={pin ?? null} onSelect={(id) => { if (!includesMapPin(mapFocus, id)) restoreAllPoints(); select(id); }} onOpenEvidence={() => { openView('evidence'); requestAnimationFrame(() => document.querySelector('.report-content')?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }} shared={shared} shareToken={shared ? identifier : undefined} />
+            <div className="report-map-inspector">
+              <ReportPointInspector scan={scan} pin={pin ?? null} onSelect={(id) => { if (!includesMapPin(mapFocus, id)) restoreAllPoints(); select(id); }} onOpenEvidence={() => { openView('evidence'); requestAnimationFrame(() => document.querySelector('.report-content')?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }} shared={shared} shareToken={shared ? identifier : undefined} />
+            </div>
+            {tab === 'tracker' && <div className="report-map-tracker">
+              <ReportAioTracker scan={scan} onSelectPoint={(id) => { select(id); document.querySelector('.report-map-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} onFocusPoints={(ids) => { focusPoints({ kind: 'ai', key: 'appeared', ids: new Set(ids) }); setMapMode('ai'); setRankBand(null); setLegendBand(null); project(null); document.querySelector('.report-map-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} />
+            </div>}
           </div>
-          {tab === 'tracker' && <ReportAioTracker scan={scan} onSelectPoint={(id) => { select(id); document.querySelector('.report-map-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} onFocusPoints={(ids) => { focusPoints({ kind: 'ai', key: 'appeared', ids: new Set(ids) }); setMapMode('ai'); setRankBand(null); setLegendBand(null); project(null); document.querySelector('.report-map-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} />}
           {tab === 'overview' && <section className="report-detail-section" id="report-detail-panel">
             <nav aria-label="Map analysis" className="report-detail-tabs">
               {([['competitors', 'Competitors'], ['sources', 'AI coverage'], ['distribution', 'Rank distribution'], ['neighborhoods', 'Neighborhoods'], ['summary', 'Summary']] as const).map(([key, label]) => <button type="button" key={key} onClick={() => setDetailTab(key)} aria-current={detailTab === key ? 'page' : undefined}>{label}</button>)}
@@ -1348,7 +1354,14 @@ export function GeoGridDashboard({
               </div>}
             </div>
           </section>}
-          {tab === 'competitors' && <section className="report-standalone-panel"><div className="report-view-heading"><span className="report-section-number">03</span><div><h2>Competitive landscape</h2><p>The businesses observed across this grid. Select one to compare its local visibility.</p></div></div>
+          {tab === 'organic' && <ReportOrganicTracker key={`${shared ? 'share' : 'scan'}:${identifier}:${scan.id}`} scan={scan} identifier={identifier} shared={shared} onOpenPoint={(id) => {
+            if (!scan.pins.some((point) => point.id === id)) return;
+            if (!includesMapPin(mapFocus, id)) restoreAllPoints();
+            select(id);
+            openView('evidence');
+            requestAnimationFrame(() => document.querySelector('.report-content')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+          }} />}
+          {tab === 'competitors' && <section className="report-standalone-panel"><div className="report-view-heading"><span className="report-section-number">04</span><div><h2>Competitive landscape</h2><p>The businesses observed across this grid. Select one to compare its local visibility.</p></div></div>
       <CompetitorLeaderboard
         pins={scan.pins}
         targetBusiness={scan.targetBusiness}
@@ -1363,8 +1376,8 @@ export function GeoGridDashboard({
           groundOwners(scan.pins, scan.targetBusiness, 999).rows.map((r) => [r.name.trim().toLowerCase().replace(/\s+/g, ' '), r.buyingPower]),
         )}
       />          </section>}
-          {tab === 'ai' && <section className="report-standalone-panel"><div className="report-view-heading"><span className="report-section-number">04</span><div><h2>AI source intelligence</h2><p>Cited websites, source coverage, and the evidence behind each opportunity.</p></div></div><AiCitationsTab scan={scan} shared={shared} identifier={identifier} onOpenPin={(id) => { select(id); setTab('evidence'); }} /></section>}
-          {tab === 'evidence' && <section className="report-standalone-panel"><div className="report-view-heading"><span className="report-section-number">05</span><div><h2>Evidence & recordings</h2><p>The original capture and recorded results for every scan point.</p></div></div><EvidencePanel scan={scan} selected={selected} onSelect={select} shareToken={shared ? identifier : undefined} /></section>}
+          {tab === 'ai' && <section className="report-standalone-panel"><div className="report-view-heading"><span className="report-section-number">05</span><div><h2>AI source intelligence</h2><p>Cited websites, source coverage, and the evidence behind each opportunity.</p></div></div><AiCitationsTab scan={scan} shared={shared} identifier={identifier} onOpenPin={(id) => { select(id); setTab('evidence'); }} /></section>}
+          {tab === 'evidence' && <section className="report-standalone-panel"><div className="report-view-heading"><span className="report-section-number">06</span><div><h2>Evidence & recordings</h2><p>The original capture and recorded results for every scan point.</p></div></div><EvidencePanel scan={scan} selected={selected} onSelect={select} shareToken={shared ? identifier : undefined} /></section>}
         </main>
       </div>
       <footer className="report-footer"><span>{shared && scan.brand ? scan.brand.name : 'Stakeout Search'} <span>/</span> Search intelligence</span><span>Observed results · {reportDate}</span></footer>

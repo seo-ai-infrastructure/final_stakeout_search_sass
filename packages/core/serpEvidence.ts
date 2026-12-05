@@ -9,8 +9,8 @@ import { sameBusinessName } from './locations';
 import { googleIdsIn } from './businessIds';
 
 /** Files in a .tar.gz evidence bundle, by path. */
-export function untarGz(gz: Uint8Array): Map<string, Buffer> {
-  const buf = gunzipSync(gz);
+export function untarGz(gz: Uint8Array, options?: { maxOutputLength?: number }): Map<string, Buffer> {
+  const buf = gunzipSync(gz, options);
   const out = new Map<string, Buffer>();
   const str = (a: number, b: number) => buf.toString('utf8', a, b).replace(/\0[\s\S]*$/, '');
   for (let off = 0; off + 512 <= buf.length; ) {
