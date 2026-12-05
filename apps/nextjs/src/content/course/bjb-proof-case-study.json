@@ -1,0 +1,331 @@
+{
+  "id": "bjb",
+  "title": "Brock’s webinar case study",
+  "client": "Brandon J. Broderick, Personal Injury Attorney at Law",
+  "summary": "Local search visibility, page calls and signed-case intake, presented in their separate reporting windows.",
+  "provenance": {
+    "label": "Brock-supplied figures",
+    "description": "Supplied by Brock for this webinar. This is a case-study summary, not an original GA4 export or an independent audit.",
+    "periodNote": "Calls cover 30 days, mobile share covers 60 days, and intake covers six weeks. Exact dates were not supplied; scan snapshots are separate.",
+    "channelNote": "The call figures combine Organic Search, GBP and AI referrals; they do not isolate AI Overview traffic."
+  },
+  "source": {
+    "filename": "BJB_Proof_Screenshot_Studio.html",
+    "sha256": "9cca56c3069c1af88ddbb160e686a9b769fbd85b3b210affefd330defbc28920"
+  },
+  "callPages": {
+    "title": "Page activity and calls",
+    "period": "30-day window · exact dates not supplied",
+    "segment": "Organic Search + GBP + AI referrals",
+    "reportedCalls": 206,
+    "tableCalls": 214,
+    "totalNote": "The supplied headline reports 206 calls; the 11 rows total 214. Excluding the /results page’s 8 calls gives 206, but the intended scope was not specified.",
+    "rateNote": "Rates are reported calls divided by active users, not verified unique-caller conversion rates. Users may appear across page rows.",
+    "rows": [
+      {
+        "id": "page-1",
+        "path": "/workers-compensation-benefits",
+        "title": "Workers’ Compensation Benefits & Eligibility",
+        "intent": "AIO Turn-2 Benefit Silo",
+        "activeUsers": 8,
+        "views": 11,
+        "calls": 8,
+        "callRatePct": 100.0,
+        "averageEngagement": "0m 42s"
+      },
+      {
+        "id": "page-2",
+        "path": "/connecticut/who-can-i-sue-for-parking-lot-injury",
+        "title": "Who Can I Sue for a Parking Lot Injury in CT?",
+        "intent": "Long-Tail AIO Question",
+        "activeUsers": 9,
+        "views": 13,
+        "calls": 6,
+        "callRatePct": 66.7,
+        "averageEngagement": "0m 51s"
+      },
+      {
+        "id": "page-3",
+        "path": "/new-york/staten-island-personal-injury-lawyer",
+        "title": "Staten Island Personal Injury Lawyer",
+        "intent": "Local City Silo",
+        "activeUsers": 24,
+        "views": 29,
+        "calls": 6,
+        "callRatePct": 25.0,
+        "averageEngagement": "0m 59s"
+      },
+      {
+        "id": "page-4",
+        "path": "/connecticut/hartford-personal-injury-lawyer",
+        "title": "Hartford Personal Injury Lawyer",
+        "intent": "Local City Silo",
+        "activeUsers": 78,
+        "views": 104,
+        "calls": 12,
+        "callRatePct": 15.4,
+        "averageEngagement": "1m 04s"
+      },
+      {
+        "id": "page-5",
+        "path": "/new-york/brooklyn-personal-injury-lawyer",
+        "title": "Brooklyn Personal Injury Lawyer",
+        "intent": "Local City Silo",
+        "activeUsers": 94,
+        "views": 153,
+        "calls": 8,
+        "callRatePct": 8.5,
+        "averageEngagement": "0m 54s"
+      },
+      {
+        "id": "page-6",
+        "path": "/new-jersey/toms-river-personal-injury-lawyer",
+        "title": "Toms River Personal Injury Lawyer",
+        "intent": "Local City Silo",
+        "activeUsers": 78,
+        "views": 101,
+        "calls": 6,
+        "callRatePct": 7.7,
+        "averageEngagement": "0m 48s"
+      },
+      {
+        "id": "page-7",
+        "path": "/new-york/new-york-city-personal-injury-lawyer",
+        "title": "NYC Personal Injury & Construction Silo",
+        "intent": "Local City Silo",
+        "activeUsers": 135,
+        "views": 198,
+        "calls": 10,
+        "callRatePct": 7.4,
+        "averageEngagement": "1m 11s"
+      },
+      {
+        "id": "page-8",
+        "path": "/results",
+        "title": "Case Results & Multi-Million Settlements ($2.1M / $985K)",
+        "intent": "Turn-3 Proof Page",
+        "activeUsers": 118,
+        "views": 421,
+        "calls": 8,
+        "callRatePct": 6.8,
+        "averageEngagement": "2m 19s"
+      },
+      {
+        "id": "page-9",
+        "path": "/contact-us",
+        "title": "Contact | NJ NY CT PA FL Case Evaluation",
+        "intent": "Action Endpoint",
+        "activeUsers": 589,
+        "views": 812,
+        "calls": 38,
+        "callRatePct": 6.5,
+        "averageEngagement": "1m 08s"
+      },
+      {
+        "id": "page-10",
+        "path": "/new-jersey/river-edge-personal-injury-lawyer",
+        "title": "River Edge / Bergen County HQ Silo",
+        "intent": "HQ Flagship Silo",
+        "activeUsers": 617,
+        "views": 819,
+        "calls": 26,
+        "callRatePct": 4.2,
+        "averageEngagement": "0m 57s"
+      },
+      {
+        "id": "page-11",
+        "path": "/new-jersey",
+        "title": "New Jersey Statewide Personal Injury Trunk Hub",
+        "intent": "State Trunk Hub",
+        "activeUsers": 2994,
+        "views": 5488,
+        "calls": 86,
+        "callRatePct": 2.9,
+        "averageEngagement": "1m 02s"
+      }
+    ]
+  },
+  "scanVisibility": {
+    "title": "Search visibility snapshots",
+    "period": "Separate scan snapshots · dates not supplied",
+    "reportedScanCount": 186,
+    "receiptClaim": "The source reports 186 tracked scans and 100% MP4 receipt verification; the attachment does not include those scan IDs or receipts.",
+    "note": "These are supplied snapshot figures. AIO appearance, local rank and position within the AI answer are separate measurements.",
+    "aio": {
+      "keyword": "personal injury lawyer near me",
+      "shown": 25,
+      "total": 25
+    },
+    "rows": [
+      {
+        "keyword": "best personal injury attorneys near me",
+        "grid": "5 × 5 mobile grid (as supplied)",
+        "solvPct": 100.0,
+        "changePoints": null,
+        "observations": [
+          "Source reports 25/25 video receipts.",
+          "AI Overview described as active; no per-point breakdown supplied."
+        ]
+      },
+      {
+        "keyword": "personal injury lawyer near me",
+        "grid": "5 × 5 mobile grid (as supplied)",
+        "solvPct": 68.0,
+        "changePoints": 4.0,
+        "observations": [
+          "Source reports AIO triggered at 25 of 25 points.",
+          "Reported average rank: #2.1.",
+          "Reported AI position at the center point: #1."
+        ]
+      },
+      {
+        "keyword": "best truck accident lawyer near me",
+        "grid": "3 × 3 commercial-corridor grid (as supplied)",
+        "solvPct": 66.7,
+        "changePoints": null,
+        "observations": [
+          "Reported SoLV for this snapshot; it does not establish the acquisition source of signed cases."
+        ]
+      },
+      {
+        "keyword": "car accident lawyer",
+        "grid": "5 × 5 mobile grid (as supplied)",
+        "solvPct": 44.0,
+        "changePoints": 10.7,
+        "observations": [
+          "Reported increase is in percentage points; the comparison dates were not supplied."
+        ]
+      }
+    ]
+  },
+  "signedCases": {
+    "title": "Signed-case intake",
+    "period": "Six-week window · exact dates not supplied",
+    "reportedRetainers": 34,
+    "reportedTruckingRetainers": 4,
+    "reportedMissingShare": "35%+",
+    "reconciliationNote": "The source headline reports 34 retainers. The rows total at least 34 because NYC is listed as 5+; the overlap and exact NYC count were not supplied.",
+    "attributionNote": "Missing website call-tracking records do not establish an AI or GBP origin. The source’s 35%+ claim is not reconciled: explicitly missing rows account for 11 of the reported 34 retainers, with NYC described as mixed.",
+    "rows": [
+      {
+        "market": "Staten Island, NY",
+        "caseType": "Heavy Trucking + Multi-Claimant",
+        "cases": 3,
+        "atLeast": false,
+        "callCount": 1,
+        "trackingStatus": "Reported missing from CallRail",
+        "reportedChannel": "Direct SERP AIO / GBP Tap-to-Call + 25% Silo",
+        "valueContext": "Commercial Policy"
+      },
+      {
+        "market": "Cliffside / Bergen, NJ",
+        "caseType": "Multi-Passenger Auto Collision",
+        "cases": 4,
+        "atLeast": false,
+        "callCount": 1,
+        "trackingStatus": "Logged on NJ Local Line",
+        "reportedChannel": "Bergen / River Edge Local Silo (26 calls/mo)",
+        "valueContext": "4× Retainer Multiplier"
+      },
+      {
+        "market": "NJ / NY Corridor",
+        "caseType": "Commercial Heavy Trucking",
+        "cases": 3,
+        "atLeast": false,
+        "callCount": null,
+        "trackingStatus": "Reported missing from CallRail",
+        "reportedChannel": "In-SERP One-Box & AIO Phone Chip (66.7% SoLV)",
+        "valueContext": "$1M+ Policy Limit Tier"
+      },
+      {
+        "market": "New York City, NY",
+        "caseType": "NY Construction Labor Law + Auto",
+        "cases": 5,
+        "atLeast": true,
+        "callCount": null,
+        "trackingStatus": "Mixed DNI + Direct GBP",
+        "reportedChannel": "NYC Local Silos (7.4%–8.5% User-to-Call)",
+        "valueContext": "NYC Venue ($2.1M Comp)"
+      },
+      {
+        "market": "Tampa / Clearwater / Jax, FL",
+        "caseType": "Auto Crash + Premises Liability",
+        "cases": 5,
+        "atLeast": false,
+        "callCount": null,
+        "trackingStatus": "Reported missing from website pool",
+        "reportedChannel": "Direct GBP / Mobile Map & AI Card Dials",
+        "valueContext": "Expansion Market Win"
+      },
+      {
+        "market": "Rochester (585) & CT",
+        "caseType": "Motor Vehicle & Parking Lot Liability",
+        "cases": 14,
+        "atLeast": false,
+        "callCount": null,
+        "trackingStatus": "Source reports GA4 + intake matching",
+        "reportedChannel": "Hartford (15.4%) + CT Liability Question (66.7%)",
+        "valueContext": "High-Efficiency Organic"
+      }
+    ]
+  },
+  "valueContext": {
+    "title": "Benchmark and value context",
+    "period": "Billing and settlement dates not supplied",
+    "benchmark": {
+      "perCall": 353,
+      "sampleSpend": 1059,
+      "sampleLeads": 3,
+      "reportedRange": {
+        "low": 291,
+        "high": 371
+      },
+      "reportedSpend": 160789
+    },
+    "comparisonNote": "Illustrative comparison: reported call counts × the supplied $353 paid-call benchmark. These amounts are not demonstrated savings, revenue or equivalent-quality leads.",
+    "rows": [
+      {
+        "label": "Hartford page",
+        "calls": 12,
+        "equivalent": 4236
+      },
+      {
+        "label": "New Jersey statewide page",
+        "calls": 86,
+        "equivalent": 30358
+      },
+      {
+        "label": "New Jersey statewide + contact pages",
+        "calls": 124,
+        "equivalent": 43772
+      },
+      {
+        "label": "Supplied 206-call headline (scope unresolved)",
+        "calls": 206,
+        "equivalent": 72718
+      }
+    ],
+    "settlementExamples": [
+      {
+        "market": "NYC",
+        "amount": 2100000
+      },
+      {
+        "market": "Cherry Hill",
+        "amount": 985000
+      },
+      {
+        "market": "JC (source label)",
+        "amount": 900000
+      }
+    ],
+    "settlementNote": "Settlement examples quoted in the source are not linked to this six-week intake cohort. They are not realized campaign revenue, fees or a forecast.",
+    "mobile": {
+      "period": "60-day window · exact dates not supplied",
+      "users": 1846,
+      "total": 2690,
+      "percentage": 68.6,
+      "note": "Reported mobile share of organic new users; a separate window from the call table."
+    }
+  }
+}

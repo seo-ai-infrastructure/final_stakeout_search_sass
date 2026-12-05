@@ -423,3 +423,85 @@ test('course API: unknown actions cannot create checkout; cross-site requests an
   assert.equal(response.headers.get('cache-control'), 'private, no-store');
   assert.equal(response.headers.get('vary'), 'Cookie');
 });
+
+function proofApiHarness(options: Parameters<typeof courseHarness>[0] = {}) {
+  const h = courseHarness(options);
+  const reads: string[] = [];
+  const caseStudy = { title: 'Supplied case study', reportedCalls: 206 };
+  const original = { filename: 'BJB_Proof_Screenshot_Studio.html', html: '<!doctype html><html><body>Original supplied studio</body></html>' };
+  const route = moduleWith('apps/nextjs/src/app/api/course/proof/bjb/route.ts', {
+    '@stakeout/core/grid': { InputError },
+    '@/lib/api': { errorResponse(e: any) { return Response.json({ error: e.message }, { status: e.status ?? 500 }); } },
+    '@/lib/course': h.course,
+    '@/lib/courseProof': {
+      getBjbProofCaseStudy() { reads.push('case-study'); return caseStudy; },
+      getBjbProofOriginal() { reads.push('original'); return original; },
+    },
+  });
+  return { ...h, route, reads, caseStudy, original };
+}
+
+const proofRequest = (query = '') => new Request('https://www.stakeoutsearch.com/api/course/proof/bjb' + query);
+
+test('course proof: signed-out and locked accounts cannot read the case study or original file', async () => {
+  for (const [options, expected] of [[{ user: null }, 401], [{}, 403]] as const) {
+    const h = proofApiHarness(options);
+    for (const query of ['', '?download=original']) {
+      const response = await h.route.GET(proofRequest(query));
+      assert.equal(response.status, expected);
+      assert.equal(response.headers.get('cache-control'), 'private, no-store');
+      assert.equal(response.headers.get('vary'), 'Cookie');
+      assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+      assert.doesNotMatch(await response.text(), /Original supplied studio|reportedCalls/);
+    }
+    assert.deepEqual(h.reads, []);
+    assert.equal(h.writes.length, 0);
+    assert.equal(h.payments.length, 0);
+  }
+});
+
+test('course proof: registrants, paid buyers and admins receive the same protected case study', async () => {
+  for (const options of [{ free: true }, { paid: true }, { user: admin }]) {
+    const h = proofApiHarness(options);
+    const response = await h.route.GET(proofRequest());
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), h.caseStudy);
+    assert.deepEqual(h.reads, ['case-study']);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    assert.equal(response.headers.get('cross-origin-resource-policy'), 'same-origin');
+    assert.match(response.headers.get('x-robots-tag') ?? '', /noindex/);
+    assert.equal(h.writes.length, 0);
+    assert.equal(h.payments.length, 0);
+  }
+});
+
+test('course proof: original HTML downloads as a private inert attachment and unknown formats fail', async () => {
+  const h = proofApiHarness({ free: true });
+  const response = await h.route.GET(proofRequest('?download=original'));
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), h.original.html);
+  assert.equal(response.headers.get('content-type'), 'application/octet-stream');
+  assert.equal(response.headers.get('content-disposition'), 'attachment; filename="BJB_Proof_Screenshot_Studio.html"');
+  assert.match(response.headers.get('content-security-policy') ?? '', /^sandbox;/);
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual(h.reads, ['original']);
+  const invalid = await h.route.GET(proofRequest('?download=../../some-file'));
+  assert.equal(invalid.status, 400);
+  assert.deepEqual(h.reads, ['original']);
+});
+
+test('course proof: revoked access and authorization failures cannot reuse an earlier successful response', async () => {
+  const access = { paid: true };
+  const h = proofApiHarness(access);
+  assert.equal((await h.route.GET(proofRequest())).status, 200);
+  access.paid = false;
+  assert.equal((await h.route.GET(proofRequest('?download=original'))).status, 403);
+  assert.deepEqual(h.reads, ['case-study']);
+  for (const options of [{ authError: new Error('auth offline') }, { entitlementError: new Error('entitlement offline') }]) {
+    const broken = proofApiHarness(options);
+    const response = await broken.route.GET(proofRequest());
+    assert.equal(response.status, 500);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    assert.deepEqual(broken.reads, []);
+  }
+});

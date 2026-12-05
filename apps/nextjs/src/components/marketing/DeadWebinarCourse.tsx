@@ -16,12 +16,13 @@ import './marketing.css';
  * email. Anyone else: a one-time payment. The admin pastes each video's YouTube link here.
  */
 
+const WebinarProofCaseStudy = dynamic(() => import('./WebinarProofCaseStudy'), { loading: () => <p className="text-sm text-[#B6BEC9]" role="status">Loading the case study…</p> });
 const CourseLessonEditor = dynamic(() => import('./CourseLessonEditor'), { loading: () => <p className="text-sm text-[#B6BEC9]">Loading lesson editor…</p> });
 
 const wrap = 'mx-auto w-full max-w-[1120px] px-6';
-const btn = 'inline-flex min-h-[52px] items-center justify-center rounded-xl bg-[#FF6A28] px-6 text-[17px] font-bold text-[#1a0d05] hover:bg-[#ff7d45] disabled:cursor-wait disabled:opacity-70';
+const btn = 'inline-flex min-h-[52px] items-center justify-center rounded-xl bg-[#DE2529] px-6 text-[17px] font-bold text-[#ffffff] hover:bg-[#ee393d] disabled:cursor-wait disabled:opacity-70';
 const ghost = 'inline-flex min-h-[46px] items-center rounded-xl border border-white/[0.12] px-[18px] text-[15px] font-semibold text-[#F4F5F7] hover:border-white/30 disabled:cursor-not-allowed disabled:opacity-50';
-const card = 'rounded-[14px] border border-white/[0.12] bg-[#111722]';
+const card = 'rounded-[14px] border border-white/[0.12] bg-[#171c1f]';
 const muted = 'text-[#B6BEC9]';
 const SLIDES = '/downloads/AI-Overview-Local-SEO-Playbook.pptx';
 
@@ -41,7 +42,7 @@ function LessonList({ lessons, current, onPick, locked }: { lessons: CourseLesso
           const on = !locked && l.n === current;
           const inner = (
             <>
-              <span aria-hidden="true" className={'flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full text-sm font-bold ' + (on ? 'bg-[#FF6A28] text-[#1a0d05]' : 'border border-white/[0.12] ' + muted)}>{l.n}</span>
+              <span aria-hidden="true" className={'flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full text-sm font-bold ' + (on ? 'bg-[#DE2529] text-[#ffffff]' : 'border border-white/[0.12] ' + muted)}>{l.n}</span>
               <span className="min-w-0 flex-1 text-[14.5px] leading-[1.35]">
                 <span className={on ? 'font-bold' : 'font-semibold'}>{l.title}</span>
                 {!locked && !l.youtubeId && <span className="mt-0.5 block text-[13px] font-normal text-[#8F99A8]">Coming soon</span>}
@@ -54,7 +55,7 @@ function LessonList({ lessons, current, onPick, locked }: { lessons: CourseLesso
               {locked ? (
                 <div className="flex items-start gap-3 rounded-[10px] p-3">{inner}</div>
               ) : (
-                <button type="button" aria-current={on ? 'true' : undefined} onClick={() => onPick?.(l.n)} className={'flex w-full items-start gap-3 rounded-[10px] p-3 text-left text-[#F4F5F7] hover:bg-white/5 ' + (on ? 'bg-[#FF6A28]/[0.12]' : '')}>{inner}</button>
+                <button type="button" aria-current={on ? 'true' : undefined} onClick={() => onPick?.(l.n)} className={'flex w-full items-start gap-3 rounded-[10px] p-3 text-left text-[#F4F5F7] hover:bg-white/5 ' + (on ? 'bg-[#DE2529]/[0.12]' : '')}>{inner}</button>
               )}
             </li>
           );
@@ -101,11 +102,11 @@ export default function DeadWebinarCourse() {
   const next = lessons.find((l) => l.n > current);
 
   return (
-    <div className="mk min-h-screen bg-[#0B0F16] text-[#F4F5F7]">
+    <div className="mk min-h-screen bg-[#101416] text-[#F4F5F7]">
       <SiteHeader />
       <main className="pb-14">
         <section className={wrap + ' pb-7 pt-11'}>
-          <p className="text-[15px] font-semibold text-[#FF6A28]"><Link href="/webinars" className="underline underline-offset-4 hover:text-[#ff8a57]">Webinars</Link> · December 3, 2026 · The makeup course for the webinar that fell apart</p>
+          <p className="text-[15px] font-semibold text-[#ff9598]"><Link href="/webinars" className="underline underline-offset-4 hover:text-[#ff9598]">Webinars</Link> · December 3, 2026 · The makeup course for the webinar that fell apart</p>
           <h1 className="mt-2.5 text-[clamp(36px,5.4vw,58px)] font-extrabold leading-[1.05] tracking-[-0.025em]">{COURSE.title}</h1>
           <p className="mt-2 text-[clamp(19px,2.2vw,24px)] font-semibold leading-snug">{COURSE.subtitle}</p>
           <p className={'mt-4 max-w-[40em] text-lg leading-[1.55] ' + muted}>The stream died, so here is everything I meant to show you, recorded properly. Nine videos on getting a local business named in Google’s AI Overview and other AI answers: the listing, a tappable phone number, page structure, follow-up questions, Google Ads, lead tracking and checking it all on a real phone.</p>
@@ -119,7 +120,7 @@ export default function DeadWebinarCourse() {
         {view && view.state !== 'open' && (
           <section className={wrap + ' flex flex-wrap items-start gap-5'}>
             <div className={card + ' flex min-w-0 flex-[999_1_560px] flex-col items-center gap-3.5 px-7 py-9 text-center'}>
-              <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#FF6A28" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 018 0v3" /></svg>
+              <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#DE2529" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 018 0v3" /></svg>
               {view.state === 'signin' ? (
                 <>
                   <h2 className="text-[26px] font-extrabold leading-tight">Registered for the webinar? It’s free.</h2>
@@ -157,12 +158,19 @@ export default function DeadWebinarCourse() {
               <LessonResources lesson={now.n} resources={now.resources ?? []} />
               <div className="mt-4 flex flex-wrap gap-2.5">
                 <button type="button" disabled={!next} onClick={() => next && setCurrent(next.n)} className={btn + ' !min-h-[46px] !text-[15px]'}>Next video</button>
+                <a href="#webinar-call-results" className={ghost}>Explore the call results</a>
                 <a href={SLIDES} download className={ghost}>Download the slides</a>
                 <Link href={INSPECTOR_PAGE} className={ghost}>Get the Chrome extension</Link>
               </div>
             </div>
             <LessonList lessons={lessons} current={current} onPick={setCurrent} locked={false} />
           </section>
+        )}
+
+        {view?.state === 'open' && (
+          <div className={wrap + ' mt-12'}>
+            <WebinarProofCaseStudy />
+          </div>
         )}
 
         {view?.admin && (
@@ -191,7 +199,7 @@ export default function DeadWebinarCourse() {
             {SOURCES.map((s) => (
               <li key={s.url} className="flex flex-wrap gap-x-4 gap-y-1 border-t border-white/[0.12] py-3">
                 <span className={'w-full text-sm sm:w-[230px] sm:shrink-0 ' + muted}>{s.by}</span>
-                <a href={s.url} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-[1_1_380px] text-[15px] leading-[1.4] text-[#FDBA74] underline-offset-4 hover:underline">{s.title}</a>
+                <a href={s.url} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-[1_1_380px] text-[15px] leading-[1.4] text-[#efc654] underline-offset-4 hover:underline">{s.title}</a>
                 <span className="shrink-0 text-[13px] text-[#8F99A8]">{s.videos}</span>
               </li>
             ))}
