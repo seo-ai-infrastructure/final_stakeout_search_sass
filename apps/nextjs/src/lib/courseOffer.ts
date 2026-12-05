@@ -11,16 +11,15 @@ export const COURSE = {
 } as const;
 
 export const LESSONS: { title: string; blurb: string }[] = [
-  { title: 'The Death of Traditional Local SEO and the Citywide AI Overview Takeover', blurb: 'Getting past proximity limits by winning a top-4 source slot in the AI Overview.' },
-  { title: 'Passing the 2 MB HTML and Firewall Gauntlet', blurb: 'Unblocking search and AI crawlers, and getting pricing and core claims into plain server-rendered HTML.' },
-  { title: 'Forcing the Contextual Bandit: Breaking Stagnant Markets', blurb: 'How NavBoost and Instant Glue treat a listing stuck at positions 5 to 8, and how to move it.' },
-  { title: 'Patent-Consistent Engineering: 8 to 15 Verifiable Claim Blocks', blurb: 'Structuring pages around Google patent US11769017B1 so claims can be lifted and checked.' },
-  { title: 'The IF-GEO Protocol and the 90-Day Sandbox Shield', blurb: 'Optimizing pages that already earn impressions without risking positions 1 to 3.' },
-  { title: 'In-SERP Conversion Engineering and the APEX Phone Protocol', blurb: 'Getting the call from the results page, with one static tracked number in the HTML.' },
-  { title: 'Agentic Defense: Google’s “Ask for Me” Calls and 2-Ring Dispatch', blurb: 'Preparing staff and voice receptionists for Google’s automated calls and booking.' },
-  { title: 'Defensible Entity Architecture and Strict sameAs Hygiene', blurb: 'One master business record, matched across Google, Apple, Bing, Yelp and OpenStreetMap.' },
-  { title: 'EcoGEO and TRACE: Off-Page Corroboration, Listicles and FTC-Compliant Review Mining', blurb: 'Building a TRACE asset cluster, a hub page that links to a review page that links to social posts, so an AI agent meets the same evidence at every step. Plus earning third-party citations and putting review wording to work.' },
-  { title: 'Real-Device Truth and the Physical Mobile Capture Standard', blurb: 'Measuring real visibility on phones across AI Overviews, AI Mode and ChatGPT Search.' },
+  { title: 'Green Grids, Dead Phones: The Citywide AI Overview Takeover', blurb: 'Why a green grid no longer means a ringing phone, and what the AI Overview now shows across a whole city.' },
+  { title: 'Feeding the Local Graph: Structured GBP Services & Booking Endpoints', blurb: 'Listing every service, category and attribute, and wiring the booking link, so the listing matches specific searches.' },
+  { title: 'The “Linkify” Trigger: Getting Your Phone Number Tappable at the Top of AI Overviews', blurb: 'What the listings whose number shows as a tap-to-call link have in common, and how to set yours up the same way.' },
+  { title: 'The Asymmetric URL Silo & How RAG Retrievers Score Pages', blurb: 'How to lay out service pages and URLs, and how retrieval systems choose which page to read.' },
+  { title: 'Winning Turn 2 & Turn 3 (The Conversational Re-Rank)', blurb: 'What the answer asks next, and the facts that keep a business in it at the second and third question.' },
+  { title: 'Penny Local Clicks: Google Ads Setup for Dirt-Cheap Geo-Targeted Traffic', blurb: 'Setting up a small, tightly targeted Google Ads campaign for low-cost clicks from real local searchers.' },
+  { title: 'Conversion Tracking + GTM Lead Telemetry', blurb: 'Tracking calls, forms and bookings with Google Tag Manager so every lead is counted.' },
+  { title: 'Beyond Google & The Directional RAG Feeder Stack (ChatGPT, Claude, Perplexity & AIO Drawers)', blurb: 'Getting named in ChatGPT, Claude, Perplexity and the AI Overview source drawer, and the sites those answers draw from.' },
+  { title: 'Verify on Real Glass, and Your 7-Day Rollout Checklist', blurb: 'Checking the result on a real phone, then a day-by-day checklist for the first week.' },
 ];
 
 /** Every patent and paper the videos lean on. Each was checked against its source on December 3, 2026. */
@@ -28,10 +27,10 @@ export const SOURCES: { by: string; title: string; url: string; videos: string }
   { by: 'Google patent US11769017B1', title: 'Generative summaries for search results', url: 'https://patents.google.com/patent/US11769017B1', videos: 'Videos 1 and 4' },
   { by: 'Google application US20240289407A1', title: 'Search with stateful chat (pending application)', url: 'https://patents.google.com/patent/US20240289407A1', videos: 'Video 1' },
   { by: 'Google patent US12158907B1', title: 'Thematic search', url: 'https://patents.google.com/patent/US12158907B1', videos: 'Video 1' },
-  { by: 'Xu, Iqbal and Montgomery, 2026', title: 'Measuring Google AI Overviews: Activation, Source Quality, Claim Fidelity, and Publisher Impact', url: 'https://arxiv.org/abs/2605.14021', videos: 'Videos 1 and 10' },
-  { by: 'Zhou et al., 2026', title: 'IF-GEO: Conflict-Aware Instruction Fusion for Multi-Query Generative Engine Optimization', url: 'https://arxiv.org/abs/2601.13938', videos: 'Video 5' },
-  { by: 'Liu and Xu, 2026', title: 'Think Before Writing: Feature-Level Multi-Objective Optimization for Generative Citation Visibility (FeatGEO)', url: 'https://arxiv.org/abs/2604.19113', videos: 'Videos 4 and 5' },
-  { by: 'Ye, Mao, Guan and Tian, 2026', title: 'EcoGEO: Trajectory-Aware Evidence Ecosystems for Web-Enabled LLM Search Agents (TRACE)', url: 'https://arxiv.org/abs/2605.12887', videos: 'Video 9' },
-  { by: 'Jin et al., 2026', title: 'Controlling Output Rankings in Generative Engines for LLM-based Search (CORE). Tested on product listings.', url: 'https://arxiv.org/abs/2602.03608', videos: 'Video 9' },
-  { by: 'Aggarwal et al., 2023', title: 'GEO: Generative Engine Optimization', url: 'https://arxiv.org/abs/2311.09735', videos: 'Video 5' },
+  { by: 'Xu, Iqbal and Montgomery, 2026', title: 'Measuring Google AI Overviews: Activation, Source Quality, Claim Fidelity, and Publisher Impact', url: 'https://arxiv.org/abs/2605.14021', videos: 'Videos 1 and 9' },
+  { by: 'Zhou et al., 2026', title: 'IF-GEO: Conflict-Aware Instruction Fusion for Multi-Query Generative Engine Optimization', url: 'https://arxiv.org/abs/2601.13938', videos: 'Video 4' },
+  { by: 'Liu and Xu, 2026', title: 'Think Before Writing: Feature-Level Multi-Objective Optimization for Generative Citation Visibility (FeatGEO)', url: 'https://arxiv.org/abs/2604.19113', videos: 'Video 4' },
+  { by: 'Ye, Mao, Guan and Tian, 2026', title: 'EcoGEO: Trajectory-Aware Evidence Ecosystems for Web-Enabled LLM Search Agents (TRACE)', url: 'https://arxiv.org/abs/2605.12887', videos: 'Video 8' },
+  { by: 'Jin et al., 2026', title: 'Controlling Output Rankings in Generative Engines for LLM-based Search (CORE). Tested on product listings.', url: 'https://arxiv.org/abs/2602.03608', videos: 'Video 8' },
+  { by: 'Aggarwal et al., 2023', title: 'GEO: Generative Engine Optimization', url: 'https://arxiv.org/abs/2311.09735', videos: 'Video 4' },
 ];

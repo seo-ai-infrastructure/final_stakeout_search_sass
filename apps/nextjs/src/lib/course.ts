@@ -7,7 +7,7 @@ import { youtubeIdOf } from '@/lib/webinar';
 import { COURSE, LESSONS } from '@/lib/courseOffer';
 
 /**
- * The makeup course: ten videos, free for everyone who registered for the December 3 webinar
+ * The makeup course: nine videos, free for everyone who registered for the December 3 webinar
  * before that list closed, and a one-time payment for anyone else. The admin pastes each
  * video's YouTube link; a video with no link yet shows as coming soon.
  */
@@ -86,7 +86,7 @@ export async function courseCheckout(origin: string) {
     customer_email: u.email,
     metadata: meta,
     payment_intent_data: { description: 'Stakeout course: ' + COURSE.title, metadata: meta },
-    line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: COURSE.cents, product_data: { name: 'Stakeout Search · ' + COURSE.title, description: 'Ten videos on local AI Overviews and the Map Pack, to watch on stakeoutsearch.com with your account.' } } }],
+    line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: COURSE.cents, product_data: { name: 'Stakeout Search · ' + COURSE.title, description: 'Nine videos on local AI Overviews and the Map Pack, to watch on stakeoutsearch.com with your account.' } } }],
     success_url: page + '?paid={CHECKOUT_SESSION_ID}',
     cancel_url: page,
   }, randomBytes(16).toString('hex'));

@@ -23,8 +23,8 @@ const PAST = [
     href: '/webinars/green-grids-dead-phones',
     date: 'December 3, 2026',
     title: 'Green Grids, Dead Phones: How to Generate Calls with AI Search',
-    blurb: 'The stream fell apart, so it became a ten-video makeup course: Green Grids, Dead Webinar. Free if you registered, $97 otherwise.',
-    has: ['10 videos', 'Slides', 'Chrome extension', 'Research list'],
+    blurb: 'The stream fell apart, so it became a nine-video makeup course: Green Grids, Dead Webinar. Free if you registered, $97 otherwise.',
+    has: ['9 videos', 'Slides', 'Chrome extension', 'Research list'],
   },
 ];
 
