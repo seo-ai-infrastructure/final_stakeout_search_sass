@@ -1,7 +1,7 @@
 'use client';
 import { pinAi, readByFlags } from '@stakeout/core/aiFlags';
 import { useEffect, useRef, useState } from 'react';
-import { LayoutDashboard, MapPinned, Layers3, Sparkles, UsersRound, Globe2, Video, Share2, Download, MoreHorizontal, RotateCcw, ArrowUpRight, ChevronRight, Search, Crosshair, SlidersHorizontal, FileText, ShieldCheck, Code2 } from 'lucide-react';
+import { LayoutDashboard, MapPinned, Layers3, Sparkles, UsersRound, Globe2, Video, Share2, MoreHorizontal, RotateCcw, ArrowUpRight, ChevronRight, Search, Crosshair, SlidersHorizontal, FileText, ShieldCheck, Code2 } from 'lucide-react';
 import ReportMetricsStrip from './ReportMetricsStrip';
 import { ReportPointInspector } from './ReportPointInspector';
 import { ReportAioTracker } from './ReportAioTracker';
@@ -767,7 +767,11 @@ export function GeoGridDashboard({
   const midpoint = scan.pins.find((p) => p.rowIdx === Math.floor(scan.gridSize / 2) && p.colIdx === Math.floor(scan.gridSize / 2));
   const market = [midpoint?.city, midpoint?.stateCode].filter(Boolean).join(', ');
   const reportDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York', timeZoneName: 'short' }).format(new Date(scan.createdAt));
-  const reportHref = '/reports/visibility.html?' + (shared ? 'share=' + encodeURIComponent(identifier) : 'scan=' + encodeURIComponent(scan.id));
+  const reportQuery = shared ? 'share=' + encodeURIComponent(identifier) : 'scan=' + encodeURIComponent(scan.id);
+  const reportHref = '/reports/visibility.html?' + reportQuery;
+  const briefHref = '/reports/brief.html?' + reportQuery;
+  const sharedVisibilityHref = share.replace(/\/share\/([^/?#]+).*$/, (_, t: string) => '/reports/visibility.html?share=' + encodeURIComponent(t));
+  const sharedBriefHref = share.replace(/\/share\/([^/?#]+).*$/, (_, t: string) => '/reports/brief.html?share=' + encodeURIComponent(t));
   const openView = (next: typeof tab) => {
     if (next !== 'overview' && next !== 'tracker') document.querySelectorAll<HTMLVideoElement>('.report-map-workspace video').forEach((video) => video.pause());
     setTab(next);
@@ -800,7 +804,8 @@ export function GeoGridDashboard({
         </div>
         <div className="report-actions">
           {shared && scan.brand?.logo && <img src={scan.brand.logo} alt={scan.brand.name} className="report-brand-logo" />}
-          <a href={reportHref} target="_blank" rel="noopener" className="report-button"><Download size={14} /> Export report</a>
+          <a href={reportHref} target="_blank" rel="noopener" className="report-button" title={shared ? 'Visibility across all shared keywords and scans for this business' : 'Visibility across all keywords and scan history for this business'}><FileText size={14} /> Client report</a>
+          <a href={briefHref} target="_blank" rel="noopener" className="report-button" title="Revenue Brief: recorded activity, estimated opportunity, and next steps"><ArrowUpRight size={14} /> Revenue brief</a>
           {!shared && <button type="button" onClick={() => setEmbedOpen((v) => !v)} className="report-button"><Code2 size={14} /> Embed</button>}
           {!shared && <button type="button" onClick={() => changeShare('share')} className="report-button report-button-primary"><Share2 size={14} /> Share report</button>}
           {!shared && <details className="report-action-menu"><summary className="report-button" aria-label="More report actions"><MoreHorizontal size={18} /></summary><div className="report-action-menu-body">
@@ -815,8 +820,31 @@ export function GeoGridDashboard({
       <div className="report-account-panels">
       {share && (
         <div>
-          <label>
-            Client report link{' '}
+          {/\/share\/[^/?#]+/.test(share) && (
+            <>
+              <label className="block">
+                Client Visibility Report · all shared keywords and scans{' '}
+                <input
+                  className="w-full bg-slate-800 p-2"
+                  readOnly
+                  value={sharedVisibilityHref}
+                  onFocus={(e) => e.target.select()}
+                />
+              </label>
+              <p className="mt-1 text-xs text-slate-400">Includes every completed or partial scan you have shared for this business. Private scans remain visible only in your account.</p>
+              <label className="mt-3 block">
+                Revenue Brief · value, evidence, and next steps{' '}
+                <input
+                  className="w-full bg-slate-800 p-2"
+                  readOnly
+                  value={sharedBriefHref}
+                  onFocus={(e) => e.target.select()}
+                />
+              </label>
+            </>
+          )}
+          <label className="mt-3 block">
+            Single-scan evidence link{' '}
             <input
               className="w-full bg-slate-800 p-2"
               readOnly
@@ -824,17 +852,6 @@ export function GeoGridDashboard({
               onFocus={(e) => e.target.select()}
             />
           </label>
-          {/\/share\/[^/?#]+/.test(share) && (
-            <label className="mt-2 block">
-              Visibility report link (the printable report, on the same link){' '}
-              <input
-                className="w-full bg-slate-800 p-2"
-                readOnly
-                value={share.replace(/\/share\/([^/?#]+).*$/, (_, t: string) => '/reports/visibility.html?share=' + t)}
-                onFocus={(e) => e.target.select()}
-              />
-            </label>
-          )}
           <label className="mt-2 flex items-center gap-2 text-sm text-slate-300">
             <input type="checkbox" className="h-4 w-4" checked={googleOnShare ?? scan.shareGoogle ?? true} onChange={(e) => changeShareGoogle(e.target.checked)} />
             Include Google data in the shared report: the listing&rsquo;s activity, Search Console and Analytics (where connected)

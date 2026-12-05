@@ -66,6 +66,9 @@ const reportSelect = {
   targetBusiness: true,
   targetDomain: true,
   targetKgmid: true,
+  targetPlaceId: true,
+  city: true,
+  stateCode: true,
   centerLat: true,
   centerLng: true,
   gridSize: true,
@@ -92,7 +95,7 @@ const reportSelect = {
  * A scan's report. `admin` adds the link to each point's raw evidence bundle: that file shows how
  * a search is carried out, so only an admin may download it. Everyone else gets `hasBundle`.
  */
-export async function report(where: Prisma.GridScanWhereInput, opts: { admin?: boolean } = {}) {
+export async function report(where: Prisma.GridScanWhereInput, opts: { admin?: boolean; hydrateCensus?: boolean } = {}) {
   const found = await db.gridScan.findFirst({ where, select: reportSelect });
   if (!found) throw new InputError('Report unavailable.', 404);
   // The AI Overview's four flags (featured, named, listing cited, website cited): admins always see
@@ -104,7 +107,9 @@ export async function report(where: Prisma.GridScanWhereInput, opts: { admin?: b
   // Share of local search by page one (see searchShare): admins always, customers once it is switched on.
   const pageOneLive = live?.pageOneShareForCustomers ?? false;
   const s = aiFlags ? found : { ...found, pins: found.pins.map((p) => withoutFlags(p)) };
-  await fillCensus(s.pins);
+  // A whole-history client report uses already recorded neighborhood data for older runs.
+  // Opening its anchor scan still refreshes census data as usual.
+  if (opts.hydrateCensus !== false) await fillCensus(s.pins);
   // A scan made before websites were saved borrows the one from the account's other scans of the same business.
   // (Not where the AI Overview is read by the four flags: there a cited site counts as the business's
   // own only once its website is confirmed for the scan; until then it is a possible website citation.)

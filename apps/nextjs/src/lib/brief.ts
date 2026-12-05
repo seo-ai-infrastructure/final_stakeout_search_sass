@@ -7,6 +7,7 @@ import type { VisibilityData as Full } from './visibilityReport';
 type VisibilityData = Omit<Full, 'google'> & { google: Full['google'] | null };
 import { MODIFIERS, SCORING_VERSION, TRADE, brandSearch, isBranded, matchedChange, sameBusiness, type BrandHints, paidUnitsAbove, scorePoints, summarize, type Point, type Scored } from './briefScore';
 import { empty, findPlace, keywordPrices, pricesConfigured, type KeywordPrice } from './keywordPrices';
+import { normalizedKeyword } from './visibilityHistory';
 
 /**
  * The local search and revenue brief (/reports/brief.html): the visibility report's data, scored with
@@ -21,8 +22,43 @@ const DAY = 86400000;
 /** Google Ads figures are 12-month averages refreshed monthly: each search's are kept 45 days per place, for every business there. */
 const PRICE_KEEP_S = 45 * 86400;
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+/** An unavailable scan score is not an observed zero. */
+export const briefAverage = (values: (number | null | undefined)[]) => mean(values.filter((value): value is number => typeof value === 'number' && Number.isFinite(value)));
 const r1 = (x: number | null | undefined) => (typeof x === 'number' && Number.isFinite(x) ? Math.round(x * 10) / 10 : null);
 const words = (v: string) => v.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+type BriefScanScope = { id: string; kw: string; at: string; comparisonKey?: string; market?: string | null };
+
+/** A different grid, entity, search surface or network is not a before/after comparison. */
+export function briefComparisonGroups<T extends BriefScanScope>(scans: T[]): T[][] {
+  const groups = new Map<string, T[]>();
+  for (const scan of [...scans].sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id))) {
+    // Old callers without a comparison key remain separate rather than manufacturing a trend.
+    const key = scan.comparisonKey || 'unmatched:' + scan.id;
+    groups.set(key, [...(groups.get(key) ?? []), scan]);
+  }
+  return [...groups.values()];
+}
+
+const entityOf = (scan: BriefScanScope) => {
+  try {
+    const key: unknown = JSON.parse(scan.comparisonKey ?? '');
+    return Array.isArray(key) && Array.isArray(key[1]) ? JSON.stringify(key[1]) : null;
+  } catch { return null; }
+};
+
+/** One demand estimate per keyword, using a reference scan in the anchor's market and entity. */
+export function briefFinancialScans<T extends BriefScanScope>(scans: T[], anchor: BriefScanScope): T[] {
+  const market = normalizedKeyword(anchor.market ?? ''), entity = entityOf(anchor);
+  const seen = new Set<string>();
+  return [...scans].sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id)).filter((scan) => {
+    const sameScope = scan.id === anchor.id || Boolean(market && entity && normalizedKeyword(scan.market ?? '') === market && entityOf(scan) === entity);
+    const keyword = words(scan.kw);
+    if (!sameScope || seen.has(keyword)) return false;
+    seen.add(keyword);
+    return true;
+  });
+}
 
 const STATES: Record<string, string> = { AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', DC: 'District of Columbia', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland', MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey', NM: 'New Mexico', NY: 'New York', NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania', RI: 'Rhode Island', SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming' };
 
@@ -453,9 +489,9 @@ export async function buildBrief(v: VisibilityData, opts: { lookUp: boolean; str
   };
   const branded = (kw: string) => isBranded(kw, business, hints);
   const scans = v.scans.map((s) => ({ ...s, at: new Date(s.at as unknown as string).toISOString(), pins: scorePoints(s.pins as unknown as Point[]) })).sort((a, b) => b.at.localeCompare(a.at));
-  const byKw = new Map<string, typeof scans>();
-  for (const s of scans) byKw.set(words(s.kw), [...(byKw.get(words(s.kw)) ?? []), s]);
-  const searches = [...byKw.values()].map((runs) => {
+  const anchor = scans.find((s) => s.id === v.scans[0]?.id) ?? scans[0];
+  if (!anchor) throw new InputError('No completed scan points are available for this brief.', 400);
+  const searches = briefComparisonGroups(scans).map((runs) => {
     const latest = runs[0];
     const earlier = runs.slice(1).filter((r) => Date.parse(latest.at) - Date.parse(r.at) <= 14 * DAY);
     const sum = summarize(latest.pins);
@@ -464,26 +500,41 @@ export async function buildBrief(v: VisibilityData, opts: { lookUp: boolean; str
     const legacy = [latest.pins, ...earlier.map((r) => r.pins)].flat().some((p) => p.reading === 'named') && !latest.pins.some((p) => p.pack);
     return {
       kw: latest.kw, scan: latest.id, at: latest.at, branded: branded(latest.kw), size: latest.size, km: latest.km,
+      comparisonKey: latest.comparisonKey, market: latest.market, center: latest.center, targetType: latest.targetType, network: latest.network,
       score: sum.score, weighted: sum.weighted, afterAds: sum.afterAds, points: sum.points,
       top3: latest.pins.filter(inTop3).length, first: latest.pins.filter(isFirst).length,
+      packPoints: latest.pins.filter((p) => p.pack).length,
+      localTop3: latest.pins.filter((p) => p.pack && inTop3(p)).length,
       change, changeWhy: change ? null : earlier.length && legacy ? ('legacy' as const) : ('first' as const),
       runs,
     };
   });
   const plain = searches.filter((s) => !s.branded);
+  const financialScans = briefFinancialScans(plain.map((s) => s.runs[0]), anchor);
+  const financialIds = new Set(financialScans.map((s) => s.id));
+  const financialSearches = plain.filter((s) => financialIds.has(s.scan));
+  const financialScope = {
+    market: anchor.market ?? v.market,
+    anchorScan: anchor.id,
+    keywords: financialSearches.length,
+    referenceScans: [...financialIds],
+    otherCohorts: plain.length - financialSearches.length,
+    note: 'Search demand is counted once per keyword, using its latest scan in this market for the same business entity. Other locations, grids and networks remain in the visibility ledger; their demand is not added again.',
+  };
   const use = plain.length ? plain : searches;
   const changes = use.map((s) => s.change).filter((c): c is NonNullable<typeof c> => Boolean(c));
   const headline = {
-    score: r1(mean(use.map((s) => s.score ?? 0))),
-    weighted: r1(mean(use.map((s) => s.weighted ?? 0))),
-    afterAds: r1(mean(use.map((s) => s.afterAds ?? 0))),
+    score: r1(briefAverage(use.map((s) => s.score))),
+    weighted: r1(briefAverage(use.map((s) => s.weighted))),
+    afterAds: r1(briefAverage(use.map((s) => s.afterAds))),
     change: changes.length ? { change: r1(mean(changes.map((c) => c.change))), points: changes.reduce((a, c) => a + c.points, 0), map: changes.some((c) => c.map) } : null,
     changeWhy: changes.length ? null : use.some((s) => s.changeWhy === 'legacy') ? ('legacy' as const) : ('first' as const),
-    searches: use.map((s) => ({ kw: s.kw, score: r1(s.score), at: s.at })),
+    searches: use.map((s) => ({ kw: s.kw, score: r1(s.score), at: s.at, market: s.market, comparisonKey: s.comparisonKey })),
     branded: searches.filter((s) => s.branded && plain.length).map((s) => ({ kw: s.kw, score: r1(s.score) })),
   };
 
-  // Exhibit A: the largest recent scan of a search that doesn't name the business.
+  // Exhibit A: the largest recent scan of a search that doesn't name the business. Its market is
+  // explicit; the financial model below stays in the anchor's market even if this example differs.
   const newest = Date.parse(scans[0]?.at ?? new Date().toISOString());
   const pool = scans.filter((s) => !branded(s.kw) && newest - Date.parse(s.at) <= 14 * DAY);
   const ms = [...(pool.length ? pool : scans)].sort((a, b) => b.pins.length - a.pins.length || b.at.localeCompare(a.at))[0];
@@ -501,6 +552,7 @@ export async function buildBrief(v: VisibilityData, opts: { lookUp: boolean; str
   })();
   const map = {
     scan: ms.id, kw: ms.kw, at: ms.at, size: ms.size, km: ms.km, center: ms.center, points: mapPins.length,
+    market: ms.market, targetType: ms.targetType, network: ms.network,
     lsaPoints: lsaPts, aiPoints: aiShownPts,
     pins: mapPins.map((p) => ({ r: p.r, c: p.c, lat: p.lat, lng: p.lng, score: r1(p.score), afterAds: r1(p.afterAds), m: p.pack ? r1(p.mapPart) : null, a: p.aiShown ? r1(p.aiPart ?? 0) : null, reading: p.reading, lsa: hasLsa(p), ai1: aiFirstOf(p, business) === true, rival: p.oneBox === 'other', won: p.oneBox === 'won', first: isFirst(p), rank: p.rank, area: p.area })),
     split: split ? { axis: split.axis, cut: split.cut, a: { ...split.a, score: r1(split.a.score) }, b: { ...split.b, score: r1(split.b.score) } } : null,
@@ -533,7 +585,7 @@ export async function buildBrief(v: VisibilityData, opts: { lookUp: boolean; str
     const ai = pts.some((p) => p.aiShown) ? grids((q) => aiFirstOf(q, business)) : null;
     const mapRow = pts.some((p) => p.pack) ? grids((q) => (q.pack ? isFirst(q) : null)) : null;
     const count = (g: string) => [...g].filter((c) => c === '1').length;
-    return { kw: x.s.kw, points: pts.length, width: W, ai, map: mapRow, counts: { ai: ai?.map((g) => count(g.cells)) ?? null, map: mapRow?.map((g) => count(g.cells)) ?? null } };
+    return { kw: x.s.kw, market: x.s.market, targetType: x.s.targetType, network: x.s.network, points: pts.length, width: W, ai, map: mapRow, counts: { ai: ai?.map((g) => count(g.cells)) ?? null, map: mapRow?.map((g) => count(g.cells)) ?? null } };
   })();
 
   // Exhibit C: ads on the screens, on the map's scan; and the business's own, on its newest scan.
@@ -564,15 +616,17 @@ export async function buildBrief(v: VisibilityData, opts: { lookUp: boolean; str
   const offPageOne = (gsc?.queries ?? []).filter((q) => q.position !== null && q.position > 8 && q.position <= 20 && !branded(q.query)).sort((a, b) => b.impressions - a.impressions).slice(0, 3);
 
   // Local prices and searches.
-  const plainKws = [...new Set(plain.map((s) => words(s.kw)))];
-  // The market: the listing's own city when Google says it, else the city at the grid's centre.
+  const plainKws = [...new Set(financialSearches.map((s) => words(s.kw)))];
+  // All monetary estimates use the anchor scan's market. A connected listing may be based in a
+  // neighboring city; that must not silently move this report's demand estimate to another place.
   const lc = g?.listing as { city?: string | null; region?: string | null } | null | undefined;
-  const place = lc?.city && lc?.region ? `${lc.city}, ${lc.region}` : v.market;
-  const market = await marketFor(v, place, plainKws, offPageOne.map((q) => words(q.query)), mapPins, opts.lookUp, opts.strict === true).catch((e) => {
+  const place = anchor.market ?? v.market ?? (lc?.city && lc?.region ? `${lc.city}, ${lc.region}` : null);
+  const market = await marketFor(v, place, plainKws, offPageOne.map((q) => words(q.query)), anchor.pins, opts.lookUp, opts.strict === true).catch((e) => {
     if (e instanceof PricingUnavailable) throw e;
     return null;
   });
   const priceOf = (k: string) => market?.prices[words(k)] ?? null;
+  const mapInFinancialScope = briefFinancialScans([ms], anchor).length > 0;
 
   // Assumptions: the client's own, else the sample inputs.
   const base = defaultsFor(searches.map((s) => s.kw));
@@ -581,7 +635,7 @@ export async function buildBrief(v: VisibilityData, opts: { lookUp: boolean; str
   const cpc = a.cpc ?? market?.basket?.cpc ?? null;
 
   // The ledger.
-  const perSearch = plain.map((s) => ({ kw: s.kw, searches: market?.searches[words(s.kw)] ?? null, price: priceOf(s.kw), top3Share: s.points ? s.top3 / s.points : 0, top3: s.top3, points: s.points, at: s.at }));
+  const perSearch = financialSearches.map((s) => ({ kw: s.kw, scan: s.scan, searches: market?.searches[words(s.kw)] ?? null, price: priceOf(s.kw), top3Share: s.points ? s.top3 / s.points : 0, top3: s.top3, points: s.points, at: s.at }));
   const seen = perSearch.reduce((acc, s) => acc + (s.searches ?? 0) * s.top3Share, 0);
   const tapCpc = (() => { const t = perSearch.filter((s) => s.searches && s.price?.cpc); const w = t.reduce((acc, s) => acc + (s.searches as number) * s.top3Share, 0); return w ? t.reduce((acc, s) => acc + (s.searches as number) * s.top3Share * (s.price!.cpc as number), 0) / w : null; })();
   const ledger = connected
@@ -595,7 +649,7 @@ export async function buildBrief(v: VisibilityData, opts: { lookUp: boolean; str
   const moves: Move[] = [];
   const cpcText = (k: string) => { const p = priceOf(k); return p?.cpc ? (p.area === 'U.S.' ? `$${p.cpc.toFixed(2)} a click at the U.S. top-of-page bid` : `$${p.cpc.toFixed(2)} a click as an ad${market?.countyName ? ' in ' + market.countyName : ''}`) : null; };
   for (const s of perSearch) {
-    const sr = searches.find((x) => x.kw === s.kw)!;
+    const sr = searches.find((x) => x.scan === s.scan)!;
     const first = sr.first / Math.max(1, sr.points);
     if (s.searches && first < 0.5) {
       const pins = sr.runs[0].pins;
@@ -607,8 +661,8 @@ export async function buildBrief(v: VisibilityData, opts: { lookUp: boolean; str
   if (rivalPanels.length >= Math.max(3, 0.2 * mapPins.length) && split) {
     const side = (p: Scored) => ((split.axis === 'rows' ? p.r : p.c) < split.cut ? 'a' : 'b');
     const inA = rivalPanels.filter((p) => side(p) === 'a').length, where = inA >= rivalPanels.length - inA ? split.a.label : split.b.label;
-    const vol = market?.searches[words(ms.kw)] ?? null;
-    moves.push({ type: 'panel', kw: ms.kw, title: `Win the single listing Google shows in the ${where.replace(/ \d.*$/, '').toLowerCase()}`, why: `For “${ms.kw}”, Google’s map results showed a single listing at ${rivalPanels.length + map.first.panel} of ${mapPins.length} points. ${short} held ${map.first.panel}; rivals held ${rivalPanels.length}${topRival ? `, ${topRival.name} ${topRival.count} of them` : ''}.`, inPlay: `${rivalPanels.length} points`, inPlayNote: 'where a rival held the single listing, Exhibit A', price: cpcText(ms.kw), weight: (vol ?? 50) * (rivalPanels.length / mapPins.length) });
+    const vol = mapInFinancialScope ? market?.searches[words(ms.kw)] ?? null : null;
+    moves.push({ type: 'panel', kw: ms.kw, title: `Improve visibility where Google shows a rival’s single listing`, why: `For “${ms.kw}” in ${ms.market || 'this scan’s market'}, Google’s map results showed a single listing at ${rivalPanels.length + map.first.panel} of ${mapPins.length} points. ${short} held ${map.first.panel}; rivals held ${rivalPanels.length}${topRival ? `, ${topRival.name} ${topRival.count} of them` : ''}. Most were in the ${where.replace(/ \d.*$/, '').toLowerCase()}.`, inPlay: `${rivalPanels.length} points`, inPlayNote: 'where a rival held the single listing, Exhibit A', price: mapInFinancialScope ? cpcText(ms.kw) : null, weight: (vol ?? 50) * (rivalPanels.length / mapPins.length) });
   }
   if (split && aiShownPts >= mapPins.length / 2) {
     const side = (p: Scored) => ((split.axis === 'rows' ? p.r : p.c) < split.cut ? 'a' : 'b');
@@ -616,8 +670,8 @@ export async function buildBrief(v: VisibilityData, opts: { lookUp: boolean; str
       const pts = mapPins.filter((p) => side(p) === h && p.aiShown);
       const named = pts.filter((p) => p.state === 'parsed' ? Boolean(p.featured?.inline || (p.featured?.card && p.featured.card <= 3)) : (p.aiFirst ?? []).slice(0, 3).some((x) => mine(x, business))).length;
       if (pts.length >= 4 && named / pts.length < 0.25) {
-        const vol = market?.searches[words(ms.kw)] ?? null;
-        moves.push({ type: 'ai', kw: ms.kw + ':ai', title: `Win the AI answer in the ${split[h].label.replace(/ \d.*$/, '').toLowerCase()}`, why: `For “${ms.kw}”, Google’s AI answer named ${short} among its first three at ${named} of ${pts.length} points there.`, inPlay: `${pts.length} points`, inPlayNote: `averaging ${r1(mean(pts.map((p) => p.score)))} of 100, Exhibit A`, price: cpcText(ms.kw), weight: (vol ?? 50) * (pts.length / mapPins.length) * 0.8 });
+        const vol = mapInFinancialScope ? market?.searches[words(ms.kw)] ?? null : null;
+        moves.push({ type: 'ai', kw: ms.kw + ':ai', title: `Improve the AI answer in the ${split[h].label.replace(/ \d.*$/, '').toLowerCase()}`, why: `For “${ms.kw}” in ${ms.market || 'this scan’s market'}, Google’s AI answer named ${short} among its first three at ${named} of ${pts.length} points there.`, inPlay: `${pts.length} points`, inPlayNote: `averaging ${r1(mean(pts.map((p) => p.score)))} of 100, Exhibit A`, price: mapInFinancialScope ? cpcText(ms.kw) : null, weight: (vol ?? 50) * (pts.length / mapPins.length) * 0.8 });
       }
     }
   }
@@ -628,15 +682,15 @@ export async function buildBrief(v: VisibilityData, opts: { lookUp: boolean; str
     if (es.length && allShown && esShown / allShown >= 0.25 && n(gsc?.spanishShown) < 50)
       moves.push({ type: 'spanish', kw: 'es', title: 'Add a Spanish version of the page', why: `Spanish searches led the listing’s top searches, starting with “${es[0].keyword}”, while the website is barely shown for Spanish searches.`, inPlay: `${esShown}${es.some((r) => /^</.test(r.latest)) ? '+' : ''}`, inPlayNote: 'times Spanish searches showed the listing, Exhibit D', price: null, weight: esShown });
   }
-  const weakest = [...plain].sort((x, y) => (x.score ?? 0) - (y.score ?? 0))[0];
+  const weakest = financialSearches.filter((s) => s.points > 0 && s.score !== null).sort((x, y) => (x.score as number) - (y.score as number))[0];
   const firstMove = moves.filter((m) => m.type === 'first').sort((x, y) => y.weight - x.weight)[0];
-  if (weakest && plain.length > 1 && firstMove?.kw !== weakest.kw) {
+  if (weakest && financialSearches.length > 1 && firstMove?.kw !== weakest.kw) {
     const vol = market?.searches[words(weakest.kw)] ?? null;
     const wp = weakest.runs[0].pins.filter((p) => !p.excluded);
     const mapFirst = wp.filter(isFirst).length, aiFirst = wp.filter((p) => aiFirstOf(p, business) === true).length;
     const anyFirst = wp.filter((p) => isFirst(p) || aiFirstOf(p, business) === true).length;
     const said = [wp.some((p) => p.pack) && `first in the map results at ${mapFirst}`, wp.some((p) => p.aiShown) && `named first in Google’s AI answer at ${aiFirst}`].filter(Boolean).join(' and ');
-    moves.push({ type: 'weakest', kw: weakest.kw, title: `Lift ${short} for “${weakest.kw}”`, why: `It’s ${/[’']s$/.test(short) ? short : short + '’s'} weakest search, at ${r1(weakest.score)} of 100${said ? `: ${said} of ${wp.length} points` : ''}.`, inPlay: vol ? vol.toLocaleString('en-US') : `${wp.length - anyFirst} of ${wp.length}`, inPlayNote: vol ? `searches a month${market?.cityName ? ' from ' + market.cityName : ''}${connected ? '' : ', Exhibit D'}` : `points where another business came first; Google gives no monthly count for this search`, price: cpcText(weakest.kw), weight: vol ?? 10 });
+    moves.push({ type: 'weakest', kw: weakest.kw, title: `Improve visibility for “${weakest.kw}”`, why: `It’s the weakest priced search in ${weakest.market || 'this market'}, at ${r1(weakest.score)} of 100${said ? `: ${said} of ${wp.length} points` : ''}.`, inPlay: vol ? vol.toLocaleString('en-US') : `${wp.length - anyFirst} of ${wp.length}`, inPlayNote: vol ? `searches a month${market?.cityName ? ' from ' + market.cityName : ''}${connected ? '' : ', Exhibit D'}` : `points where the business was not first; Google gives no monthly count for this search`, price: cpcText(weakest.kw), weight: vol ?? 10 });
   }
   const ranked: Move[] = [];
   // One move of each kind (the biggest "get to first" only), ranked by what each puts in play.
@@ -647,18 +701,40 @@ export async function buildBrief(v: VisibilityData, opts: { lookUp: boolean; str
   const rc = [...sorted.slice(0, 4), ...sorted.slice(4).reverse().slice(0, 3).reverse()];
   const receipts = rc.map((p) => ({ point: `R${p.r + 1}·C${p.c + 1}`, area: p.area, saw: sawAt(p, business), ads: adsAt(p), score: r1(p.score), rec: Boolean((p as { rec?: boolean }).rec) }));
 
+  // Show a rival only where the captured result names it and our business is outside the top three.
+  // These are observed visibility gaps, never a claim about a competitor's calls or revenue.
+  const opportunities = plain.map((s) => {
+    const gaps = s.runs[0].pins.filter((p) => p.pack && !p.excluded && !inTop3(p))
+      .map((p) => ({ p, rivals: [...new Set(p.first.slice(0, 3).filter((name) => name && !mine(name, business)))] }))
+      .filter((row) => row.rivals.length > 0);
+    const rivals = new Map<string, number>(), areas = new Map<string, number>();
+    for (const row of gaps) {
+      for (const name of row.rivals) rivals.set(name, (rivals.get(name) ?? 0) + 1);
+      if (row.p.area) areas.set(row.p.area, (areas.get(row.p.area) ?? 0) + 1);
+    }
+    return {
+      kw: s.kw, market: s.market, scan: s.scan, at: s.at, targetType: s.targetType, network: s.network,
+      points: gaps.length, total: s.packPoints,
+      rivals: [...rivals].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3).map(([name, points]) => ({ name, points })),
+      areas: [...areas].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3).map(([area, points]) => ({ area, points })),
+      examples: gaps.slice(0, 3).map(({ p, rivals }) => ({ r: p.r, c: p.c, point: `R${p.r + 1}·C${p.c + 1}`, area: p.area, rank: p.rank, rivals, rec: Boolean((p as { rec?: boolean }).rec) })),
+    };
+  }).filter((s) => s.points > 0).sort((a, b) => b.points - a.points || b.at.localeCompare(a.at)).slice(0, 3);
+
   return {
     version: SCORING_VERSION,
     built: new Date().toISOString(),
     business, short, website: v.website, market: place, brand: v.brand, mapStyle: v.map, link: opts.link,
     connected, periods, googleHidden: v.google === null,
-    headline, searches: searches.map(({ runs, ...s }) => ({ ...s, score: r1(s.score), weighted: r1(s.weighted), afterAds: r1(s.afterAds), runs: runs.length })),
-    map, exB, ads, ledger, assumptions: { ...a, sample, base },
+    headline, searches: searches.map(({ runs, ...s }) => ({ ...s, score: r1(s.score), weighted: r1(s.weighted), afterAds: r1(s.afterAds), runs: runs.length, financialReference: financialIds.has(s.scan),
+      history: runs.map((run) => { const summary = summarize(run.pins); return { scan: run.id, at: run.at, score: r1(summary.score), points: summary.points, packPoints: run.pins.filter((p) => p.pack).length, localTop3: run.pins.filter((p) => p.pack && inTop3(p)).length, top3: run.pins.filter(inTop3).length }; }),
+    })),
+    map, exB, ads, ledger, opportunities, financialScope, assumptions: { ...a, sample, base },
     marketData: market ? { county: market.priceArea ?? market.countyName, countyName: market.countyName, basis: market.basis ?? 'local', note: market.priceNote ?? null, city: market.cityName, at: market.at, basket: market.basket, rows: [...perSearch.map((s) => ({ kw: s.kw, searches: s.searches, cpc: s.price?.cpc ?? null, low: s.price?.lowBid ?? null, high: s.price?.highBid ?? null, via: (s.price as { via?: string } | null)?.via ?? null, area: (s.price as { area?: string } | null)?.area ?? null, top3: s.top3, points: s.points, at: s.at })), (() => { const b = brandSearch(business); const p = market.prices[b]; return { kw: b, brand: true, searches: market.searches[b] ?? null, cpc: p?.cpc ?? null, low: p?.lowBid ?? null, high: p?.highBid ?? null, via: null, top3: null, points: null, at: null }; })()] } : null,
     google: connected ? { calls, visits, clicks, directions: actions?.directions ?? null, views: daily?.kind === 'daily' ? { now: n(daily.totals?.views), was: n(daily.before?.views) } : null, websiteClicks: daily?.kind === 'daily' ? { now: n(daily.totals?.websiteClicks), was: n(daily.before?.websiteClicks) } : null, pageVisits: ga?.page ? { now: n(ga.page.recent?.sessions), was: n(ga.page.before?.sessions) } : null, gsc: gsc?.recent ? { impressions: { now: n(gsc.recent.impressions), was: n(gsc.before?.impressions) }, position: { now: gsc.recent.position ?? null, was: gsc.before?.position ?? null } } : null, listingTop: kwRows.map((r) => ({ kw: r.keyword, latest: r.latest, es: Boolean(r.es), branded: branded(r.keyword) })), offPageOne, spanish: { listed: gsc?.listed ?? 0, spanish: gsc?.spanish ?? 0, shown: gsc?.spanishShown ?? 0 }, brandShown: (gsc?.queries ?? []).filter((q) => branded(q.query)).reduce((acc, q) => acc + q.impressions, 0), brandClicks: (gsc?.queries ?? []).filter((q) => branded(q.query)).reduce((acc, q) => acc + q.clicks, 0), totalShown: gsc?.recent?.impressions ?? 0 } : null,
     moves: ranked.map(({ weight, kw, type, ...m }) => m),
     receipts, receiptsTotal: scans.reduce((acc, s) => acc + s.pins.length, 0), scansTotal: scans.length,
-    measured: { points: scans.reduce((acc, s) => acc + s.pins.length, 0), scans: scans.length, searches: searches.length, from: scans[scans.length - 1]?.at ?? null, to: scans[0]?.at ?? null },
+    measured: { points: scans.reduce((acc, s) => acc + s.pins.length, 0), scans: scans.length, searches: new Set(scans.map((s) => normalizedKeyword(s.kw))).size, comparisonGroups: searches.length, from: scans[scans.length - 1]?.at ?? null, to: scans[0]?.at ?? null, unavailableScans: v.scope?.unavailableScans.length ?? 0, sharedOnly: v.scope?.sharedOnly ?? false },
   };
 }
 

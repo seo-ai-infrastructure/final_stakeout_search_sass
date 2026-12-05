@@ -8,7 +8,7 @@
 <style>
 @font-face{font-family:"Source Serif 4";src:url(/reports/fonts/source-serif-4.woff2) format("woff2");font-weight:200 900}
 @font-face{font-family:"Archivo";src:url(/reports/fonts/archivo.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%}
-:root{--paper:#fff;--ink:#0e1a24;--graphite:#46535f;--fog:#7d8a96;--hair:#dde2e7;--hair2:#eceff2;--client:#ff5a1f;--plate:#0b1220;--good:#1f7a5c;--bad:#b23e2c;
+:root{--paper:#fff;--ink:#0e1a24;--graphite:#46535f;--fog:#7d8a96;--hair:#dde2e7;--hair2:#eceff2;--client:#DE2529;--plate:#101416;--good:#1f7a5c;--bad:#b23e2c;
   --serif:"Source Serif 4",Georgia,serif;--sans:"Archivo",system-ui,sans-serif}
 *{box-sizing:border-box;margin:0;padding:0}
 body{width:1440px;background:var(--paper);color:var(--ink);font:400 16px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
@@ -83,7 +83,7 @@ h2{font:600 31px/1.2 var(--serif);letter-spacing:-.01em;margin-top:10px;max-widt
 .pin.s1{background:#24493d;border-color:#4f8a73}
 .pin.s2{background:#2a7558;border-color:#6cc3a0}
 .pin.s3{background:#1f9a6e;border-color:#9be3c4}
-.pin.sel{outline:3px solid #ff8a4c;outline-offset:3px}
+.pin.sel{outline:3px solid #DE2529;outline-offset:3px}
 .pin .ad{position:absolute;right:-12px;top:-11px;font:800 8px/1 var(--sans);letter-spacing:.04em;background:#eef1f4;color:var(--ink);border-radius:3px;padding:3px 4px 2px;box-shadow:0 1px 3px rgba(0,0,0,.5)}
 .leader{position:absolute;inset:0;pointer-events:none}
 .band{position:absolute;right:calc(100% - 214px);width:134px;text-align:right;transform:translateY(-50%);background:rgba(11,18,32,.86);border-radius:4px;padding:8px 11px 9px}
@@ -205,8 +205,8 @@ footer .wrap{display:flex;justify-content:space-between;align-items:center;font-
 
 .ledger .grp.m{grid-column:1/3}.ledger .grp.p{grid-column:3/4;padding-left:24px}.ledger .grp.e{grid-column:4/5;padding-left:24px;color:var(--fog)}
 .pin.rv{border-style:dashed;border-color:#e3a857;background:#2a2218;color:#e9cfa4}
-.pin .ai{position:absolute;right:-14px;top:-11px;font:800 8px/1 var(--sans);letter-spacing:.03em;background:#ff8a4c;color:#1b0b02;border-radius:3px;padding:3px 4px 2px;box-shadow:0 1px 3px rgba(0,0,0,.5);white-space:nowrap}
-.aik{font:800 8px/1 var(--sans);letter-spacing:.03em;background:#ff8a4c;color:#1b0b02;border-radius:3px;padding:3px 4px 2px}
+.pin .ai{position:absolute;right:-14px;top:-11px;font:800 8px/1 var(--sans);letter-spacing:.03em;background:#f2ce54;color:#16180f;border-radius:3px;padding:3px 4px 2px;box-shadow:0 1px 3px rgba(0,0,0,.5);white-space:nowrap}
+.aik{font:800 8px/1 var(--sans);letter-spacing:.03em;background:#f2ce54;color:#16180f;border-radius:3px;padding:3px 4px 2px}
 .tbl td.na{color:var(--fog);font-size:13px}
 .mgrid{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,96px);gap:0 10px;margin-top:24px;border-top:1px solid var(--hair);align-items:center}
 .mgrid>*{padding:12px 0;border-bottom:1px solid var(--hair2)}
@@ -257,7 +257,8 @@ body{width:auto;max-width:none}
 .plate{background:var(--plate);width:100%;max-width:1440px;margin-left:auto;margin-right:auto}
 .plate #bmap{position:absolute;inset:0}
 .plate .maplibregl-ctrl-bottom-right,.plate .maplibregl-ctrl-bottom-left{display:none}
-.pinw{width:36px;height:36px;position:relative;cursor:pointer}
+.pinw{width:36px;height:36px;position:relative;cursor:default;text-decoration:none}
+a.pinw{cursor:pointer}.pinw:focus-visible{outline:3px solid #fff;outline-offset:5px;border-radius:9px}
 .pinw .pin{position:relative;margin:0}
 .plate .band,.plate .receipt,.plate .attrib,.plate .leader,.plate .divlab{z-index:3}
 .plate .divlab{position:absolute;font:600 12px/1 var(--sans);color:#d7e0e7;text-shadow:0 1px 3px #0b1220;pointer-events:none}
@@ -342,24 +343,109 @@ body{width:auto;max-width:none}
 .plate .receipt{left:auto;right:max(24px,calc((100% - 1200px) / 2))}
 .plate .band{right:auto;width:162px;left:max(16px,calc((100% - 1200px) / 2 - 64px))}
 @media (max-width:1100px){.plate .mapbox{position:relative;inset:auto}}
+
+/* Client reporting: one place for visibility, commercial context and evidence. */
+.reportnav{border-bottom:1px solid var(--hair)}
+.reportnav .wrap{display:flex;align-items:center;gap:8px;min-height:58px;flex-wrap:wrap;padding:9px 0}
+.reportnav a,.reportnav button{font:600 13px/1.3 var(--sans);text-decoration:none;color:var(--graphite);padding:9px 13px;border:1px solid transparent;border-radius:6px;background:none;cursor:pointer}
+.reportnav a[aria-current="page"]{color:var(--ink);border-color:var(--hair);border-bottom-color:var(--client)}
+.reportnav button{margin-left:auto;border-color:var(--hair)}
+.reportnav a:focus-visible,.reportnav button:focus-visible,summary:focus-visible{outline:2px solid var(--client);outline-offset:3px}
+.eyebrow{font:700 11px/1.3 var(--sans);letter-spacing:.13em;text-transform:uppercase;color:var(--client);margin-bottom:16px}
+.executive{margin-top:28px;display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:1px;border:1px solid var(--hair);border-radius:10px;overflow:hidden;background:var(--hair)}
+.executive>div{padding:22px;background:var(--paper)}
+.executive h3{font:700 12px/1.4 var(--sans);text-transform:uppercase;letter-spacing:.06em;color:var(--graphite)}
+.executive p{font-size:15px;line-height:1.6;margin-top:10px}
+.executive p b{font-weight:650}
+.scope-note{font-size:12.5px;line-height:1.6;color:var(--graphite);margin-top:16px}
+.scope-note strong{color:var(--ink)}
+.evidence-tag{display:inline-block;font:700 10px/1.3 var(--sans);letter-spacing:.06em;text-transform:uppercase;padding:4px 7px;border:1px solid var(--hair);border-radius:4px;margin-bottom:10px;color:var(--graphite)}
+.priorities{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:24px}
+.priority{border:1px solid var(--hair);border-top:2px solid #bd991f;border-radius:8px;padding:22px;min-width:0}
+.priority h3{font:650 18px/1.4 var(--sans)}
+.priority .place{font-size:12.5px;color:var(--graphite);margin-top:7px}
+.priority .gap{font-size:15px;margin-top:16px}
+.priority ul{list-style:none;margin-top:12px}
+.priority li{padding:7px 0;border-top:1px solid var(--hair2);font-size:13px;display:flex;justify-content:space-between;gap:12px}
+.priority li b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.priority details{margin-top:14px;font-size:12.5px;color:var(--graphite)}
+.priority summary,.history summary{cursor:pointer;color:var(--ink);font-weight:600}
+.priority details p{margin-top:9px}
+.keyword-ledger{min-width:880px}
+.keyword-ledger td,.keyword-ledger th{padding-right:18px}
+.keyword-ledger .cohort{max-width:265px;min-width:190px}
+.keyword-ledger .context{font-size:12px;color:var(--graphite);display:block;margin-top:4px}
+.keyword-ledger .label{display:block;font-size:11px;color:var(--fog);margin-top:5px}
+.keyword-ledger details p{margin-top:9px;color:var(--graphite);font-size:12px}
+.keyword-ledger .score{font-size:20px;font-weight:650}
+.tableframe{overflow:auto;border:1px solid var(--hair);border-radius:8px;margin-top:24px;padding:0 20px 3px}
+.tableframe .tbl{margin-top:20px}
+.financial-note{padding:16px 20px;border:1px solid var(--hair);border-top:0;border-radius:0 0 8px 8px;color:var(--graphite);font-size:12.5px;line-height:1.65}
+.fallbackmap{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 48%,#202d31,#11191c 75%);z-index:1}
+.fallbackplot{position:absolute;left:22%;right:30%;top:65px;bottom:55px;overflow:visible}
+.fallbackgrid{position:absolute;border:1px solid #DE2529;border-radius:3px;background-image:linear-gradient(#ffffff06 1px,transparent 1px),linear-gradient(90deg,#ffffff06 1px,transparent 1px);background-size:32px 32px}
+.fallbackplot .pinw{position:absolute;transform:translate(-50%,-50%)}
+.fallbacknotice{position:absolute;top:14px;left:16px;right:16px;font:500 12px/1.5 var(--sans);color:#b9c5ca;max-width:620px}
+.fallbacknorth{position:absolute;left:14px;bottom:14px;color:#b9c5ca;font:600 11px var(--sans);letter-spacing:.04em}
+.priority a,.ledger a,.receipt a{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+#banda{top:35%}#bandb{top:70%}
+.fallbackmap[hidden]{display:none}
+.plate .leader{z-index:2}
+@media screen{
+  :root{--paper:#101416;--ink:#f3f5f5;--graphite:#b5bfc5;--fog:#9aa7ae;--hair:#344047;--hair2:#283238;--good:#79d3b0;--bad:#f18082;--serif:var(--sans);color-scheme:dark}
+  body{background:var(--paper)}
+  .mast{background:#141a1d}.mast .wrap{height:78px}
+  .logo b{letter-spacing:.13em}.logo .mark{border-radius:3px}
+  .title{padding-top:42px}h1{font-size:42px;line-height:1.15;font-weight:650;letter-spacing:-.035em;max-width:1050px;margin-top:12px}
+  h2{font-weight:650;font-size:28px;letter-spacing:-.02em}.dek{font-size:16px;max-width:940px}
+  .dek,.note,.total p,.move p,.mt td,.conn>p,.receipt .facts{color:var(--graphite)}
+  .executive>div{background:#171d20}.executive h3{color:#c8d2d7}
+  .executive>div:last-child{border-top:2px solid #e1c552}
+  .cell{padding-top:22px}.cell .fig{font-family:var(--sans);font-size:44px;font-weight:600;letter-spacing:-.045em}
+  .cell.bench .fig,.cell.est .fig{color:#f1f3f4}.cell .fig small{font-family:var(--sans);font-size:16px}
+  .ledger{margin-top:34px}.cell .ln{line-height:1.65}.sec{padding-top:60px}
+  .priority,.tableframe{background:#171d20}.financial-note{background:#151b1e}
+  .plate{border:1px solid var(--hair);border-radius:10px;max-width:calc(100% - 48px)}
+  .plate::before{background:linear-gradient(#101416,transparent)}
+  .receipt{background:#192125;color:#f3f5f5;border:1px solid #435157}.receipt .where b{font-size:20px}
+  .band{background:rgba(16,20,22,.88)}
+  .tabs button{background:#171d20}.tabs button[aria-pressed="true"]{background:#DE2529;color:#fff}.tabs button:disabled{color:#64747e}
+  .pop,.status .ask{background:#192125}.pop input{background:#101416;color:var(--ink)}
+  .pop button,.status .ask a.quiet,.status .ask li button,.state button.quiet,.state .refresh a.btn.quiet{background:#192125;color:var(--ink)}
+  .pop button.go,.status .ask button,.status .ask a.btn,.state button,.state .refresh a.btn{background:#DE2529;border-color:#DE2529;color:#fff}
+  .state{background:#171d20}.bars .track,.mg .g i{background:#283238;border-color:#445158}
+  .adk,.pin .ad{color:#101416}.reportnav{background:#12181a}.reportnav a[aria-current="page"]{background:#242226;color:#fff}
+  .tbl th,.rc th{border-bottom-color:#56636b}.node,.total,.moves,.method{border-top-color:#56636b}
+  .mnotes{gap:24px}.method{margin-top:64px}
+  .footnote,footer{font-size:12px}
+}
+@media (max-width:1100px){.fallbackplot{left:42px;right:42px;top:68px;bottom:50px}.executive{grid-template-columns:1fr}.priorities{grid-template-columns:1fr}.priority{padding:20px}.reportnav .wrap{gap:4px}}
+@media (max-width:640px){.wrap{width:calc(100% - 32px)}.title{padding-top:28px}h1{font-size:32px}.mast-meta{font-size:11px}.reportnav a,.reportnav button{font-size:12px;padding:9px}.reportnav button{margin-left:0}.plate{max-width:calc(100% - 24px)}.ledger .cell{padding:22px 0}.executive>div{padding:20px}.tableframe{padding:0 12px 3px}.sec{padding-top:42px}.fallbackplot .pinw,.fallbackplot .pin{width:30px;height:30px}.fallbackplot .pin{font-size:11px}.fallbackplot{left:30px;right:30px}.more{align-items:flex-start}.source{font-size:12px}}
+@media print{.reportnav,.pop{display:none!important}.wrap{width:100%}.mast .wrap{height:60px}.title{padding-top:24px}h1{font-size:32px}.ledger{margin-top:24px}.cell .fig{font-size:32px}.executive{break-inside:avoid;grid-template-columns:repeat(3,1fr)}.executive>div{padding:12px}.executive p{font-size:12px}.priorities{grid-template-columns:repeat(3,1fr)}.priority{padding:12px;break-inside:avoid}.priority h3{font-size:15px}.priority .gap{font-size:12px}.sec{padding-top:30px}.tableframe{overflow:visible;padding:0;border:0}.keyword-ledger{min-width:0;font-size:11px}.keyword-ledger td,.keyword-ledger th{padding-right:8px}.keyword-ledger .cohort{min-width:0;max-width:none}.keyword-ledger .context{font-size:10px}.financial-note{border:0;padding:10px 0}.fallbackmap{-webkit-print-color-adjust:exact;print-color-adjust:exact}.plate .receipt{color:#0e1a24}.plate .pin{color:#fff}.move,.method{break-inside:avoid}.method{margin-top:32px}.tableframe tr{break-inside:avoid}}
+@media print{.fallbackmap[hidden]{display:block!important}.plate .leader,.plate .divlab{display:none}.plate .receipt a{color:#0e1a24}}
 </style>
 </head>
 <body>
 <header class="mast"><div class="wrap">
   <div class="logo" id="logo"><span class="mark"></span><span><b>STAKEOUT</b><small>SEARCH</small></span></div>
-  <div class="mast-meta"><b>Local search and revenue brief</b><br><span id="mastdate"></span><br><span class="ver" id="ver"></span></div>
+  <div class="mast-meta"><b>Client reporting · Revenue Brief</b><br><span id="mastdate"></span><br><span class="ver" id="ver"></span></div>
 </div></header>
+<nav class="reportnav" aria-label="Client reports"><div class="wrap"><a id="visibilitylink" hidden>Visibility Report</a><a href="#brief" aria-current="page">Revenue Brief</a><a href="#evidence">Evidence</a><button type="button" id="printbrief">Print / Save PDF</button></div></nav>
 <div class="state" id="state" hidden><div class="wrap" id="statein"></div></div>
 <div class="status" id="status">Loading the brief…</div>
 <main id="brief" hidden>
-<section class="title wrap"><p class="client" id="client"></p><h1 id="h1"></h1><p class="dek" id="dek"></p></section>
+<section class="title wrap"><p class="eyebrow">Performance · Opportunity · Next 30 days</p><p class="client" id="client"></p><h1 id="h1"></h1><p class="dek" id="dek"></p><div class="executive" id="executive"></div><p class="scope-note" id="scope-note"></p></section>
 <section class="wrap ledger" aria-label="Commercial ledger" id="ledger"></section>
+
+<section class="wrap sec" id="prioritysec"><p class="sec-k">Observed competition</p><h2>Where customers see competitors before you</h2><p class="sub">Real search results identify the places to work on next. They do not tell us how many calls or sales a competitor received.</p><div class="priorities" id="priorities"></div></section>
+
+<section class="wrap sec" id="keywordsec"><p class="sec-k">Complete keyword coverage</p><h2>Every keyword. Every comparable scan.</h2><p class="sub" id="keywordsub"></p><div class="tableframe"><table class="tbl keyword-ledger"><thead><tr><th>Keyword / market</th><th>Scan setup</th><th class="r">Visibility / 100</th><th>Map top three</th><th>Change</th><th>Scan history</th></tr></thead><tbody id="keywordrows"></tbody></table></div><p class="financial-note" id="financial-note"></p></section>
 
 <section class="wrap sec">
   <div class="maphead"><div><p class="sec-k">Exhibit A</p><h2 id="ah2"></h2><p class="sub" id="asub"></p></div><div class="tabs" id="tabs" role="group" aria-label="Score shown on the map"></div></div>
 </section>
 <div class="plate" id="plate">
-  <div class="mapbox"><div id="bmap" role="img" aria-label="The scan’s points on the map"></div></div>
+  <div class="mapbox"><div id="bmap" role="img" aria-label="The scan’s points on the map"></div><div class="fallbackmap" id="fallbackmap"><p class="fallbacknotice" id="mapstatus" role="status">Recorded scan points · geographic positions preserved. Loading the street map…</p><div class="fallbackplot" id="fallbackplot" role="img" aria-label="Recorded scan points at their relative geographic positions"></div><span class="fallbacknorth">↑ NORTH · Recorded point positions</span></div></div>
   <svg class="leader" id="leader" aria-hidden="true"></svg>
   <div class="band" id="banda"></div><div class="band" id="bandb"></div>
   <aside class="receipt" id="receipt"></aside>
@@ -382,9 +468,9 @@ body{width:auto;max-width:none}
 
 <section class="wrap sec" id="exd"><p class="sec-k">Exhibit D</p><h2 id="dh2"></h2><p class="sub" id="dsub"></p><div id="dbody"></div></section>
 
-<section class="wrap sec" id="movesec"><p class="sec-k">Next moves</p><h2 id="mvh2">Three moves, ranked by the demand each puts in play</h2><div class="moves" id="moves"></div></section>
+<section class="wrap sec" id="movesec"><p class="sec-k">Next 30 days</p><h2 id="mvh2">The work to prioritize next</h2><p class="sub">Use these observed gaps to set the next month’s work. Repeat the same searches, at the same locations and on the same network, to measure whether visibility improves.</p><div class="moves" id="moves"></div></section>
 
-<section class="wrap sec">
+<section class="wrap sec" id="evidence">
   <p class="sec-k">Receipts</p><h2>Every score traces to a screen</h2><p class="sub" id="rsub"></p>
   <div class="tscroll"><table class="rc"><thead><tr><th style="width:90px">Point</th><th style="width:170px">Place</th><th>What the phone saw</th><th style="width:190px">Ads on the page</th><th class="r" style="width:80px">Score</th><th style="width:130px">Evidence</th></tr></thead><tbody id="rcpts"></tbody></table></div>
   <div class="more"><a id="rall"></a></div>
@@ -399,14 +485,14 @@ body{width:auto;max-width:none}
         <tr><td>Only map results</td><td>#1: 100. #2: 70. #3: 45. #4: 20, falling to 4 at #10. Not found: 0.</td></tr>
         <tr><td>A single listing in the map results</td><td>The business’s own: 100. A rival’s: 0.</td></tr>
         <tr><td>Only an AI answer</td><td>Card 1: 100. Card 2: 75. Card 3: 55. Card 4: 28, falling to 14 at card 8. Card 9 and below: 12. Recommended in its text: 60. Named in its text, with no card: 12, so a card never scores below a bare mention. A cited listing adds 5 and a cited website 10; cited without a card or a mention: 14 to 24. An answer that couldn’t be read: 0.</td></tr>
-        <tr><td>Map results and an AI answer</td><td>55% the map results’ points plus 45% the answer’s; 60/40 when the map results sit above the answer, 45/55 when the answer sits above them.</td></tr>
+        <tr><td>Map results and an AI answer</td><td>This brief uses 55% of the map score plus 45% of the AI score. The report does not use a different weight based on the order of the two sections.</td></tr>
         <tr><td>Ads above the results</td><td>After ads: the score × 0.88 for one, × 0.75 for two or more. A Local Services Ads block counts once, each sponsored result once.</td></tr>
       </tbody>
     </table></div>
     <div class="mnotes">
-      <p><b>Search visibility</b> is the average score over a search’s points; the headline averages the latest scan of each search that doesn’t name the business. Weighted by household income, each point counts by its census tract’s income band (× 0.6 under $40k to × 1.85 at $150k and up) times its households (ACS 5-year).</p>
-      <p><b>Change</b> compares each point with its average over the previous 14 days, on points searched at the same spot (within 150 m), so a larger grid never reads as a loss. Answers that couldn’t be read are left out; where earlier answers were read the older way, only the map results are compared.</p>
-      <p><b>Money.</b> Verified actions come from the business’s own Google accounts, read-only. Prices are Google Ads averages for the county over the last 12 months (DataForSEO). Modeled figures use sample inputs until the business sets its own.</p>
+      <p id="index-method"><b>Placement index / 100</b> is a weighted score of the observed positions, not a percentage of searches, calls or revenue. Each scan averages its scoreable points; the headline averages the latest scan from each comparable non-brand group. Points with no map pack and no AI answer are excluded, and a wholly unscored group stays unavailable. Income weighting uses the tract’s income band and households (ACS 5-year).</p>
+      <p id="change-method"><b>Map top-three coverage</b> counts the business in the top three among points that showed local map results. <b>Change</b> compares matching keyword, entity, grid, surface and network, then matches points within 150 m across the previous 14 days. Unreadable AI answers are excluded from the change calculation; earlier legacy AI readings compare only map scores. In the current index, a shown but unread AI answer receives zero AI points. It is not evidence that the business was absent.</p>
+      <p><b>Money.</b> Google-recorded actions include call-button clicks, website visits and search clicks; they can overlap and are not unique leads. Ad-price equivalents are benchmarks, not savings or collected revenue. Pipeline figures are scenarios built from assumed qualification, close rate and job value. Actual booked work and revenue need the business’s own records.</p>
     </div>
     <p class="source" id="mver"></p>
   </div>
@@ -445,58 +531,86 @@ function status(html) { $('#status').hidden = false; $('#status').innerHTML = ht
 
 /* ---- Title ---- */
 function title() {
-  const h = D.headline, city = (D.market || '').split(',')[0] || 'its market';
+  const h = D.headline;
   $('#client').innerHTML = `Prepared for <b>${esc(D.business)}</b><br>${esc([D.market, D.website].filter(Boolean).join(' · '))}`;
-  let h1 = `${esc(D.short)} scores ${one(h.score)} of 100 for local search visibility around ${esc(city)}`;
-  if (D.ledger.kind === 'connected') {
-    const a = D.ledger.actions;
-    h1 += `, and Google sent it ${int(a.now)} verified actions in 28 days, ${a.now === a.was ? 'the same as the 28 days before' : (a.now > a.was ? 'up' : 'down') + ' from ' + int(a.was)}.`;
-  } else if (D.map.split) {
-    const s = D.map.split, inA = D.map.pins.filter((p) => (s.axis === 'rows' ? p.r : p.c) < s.cut);
-    const fa = inA.filter((p) => p.first).length, fb = D.map.pins.filter((p) => p.first).length - fa;
-    const [hi, lo] = s.a.score >= s.b.score ? [[s.a, fa], [s.b, fb]] : [[s.b, fb], [s.a, fa]];
-    h1 += `. Google puts it first at ${hi[1]} of ${hi[0].points} points in the ${half(hi[0].label)}, and at ${lo[1] || 'none'}${lo[1] ? ' of ' + lo[0].points : ''} in the ${half(lo[0].label)}.`;
-  } else h1 += '.';
-  $('#h1').innerHTML = h1;
+  $('#h1').textContent = `${D.short}: visibility, value and next steps`;
   const m = D.measured;
   const span = m.from && m.to ? (dayMd(m.from) === dayMd(m.to) ? dayLong(m.to) : `${dayMd(m.from)} to ${dayLong(m.to).replace(/, \d{4}$/, '')}`) : '';
-  $('#dek').innerHTML = `Measured on real phones at ${int(m.points)} points across ${m.scans} scans of ${m.searches} search${m.searches > 1 ? 'es' : ''}${span ? ', ' + esc(span) : ''}${D.connected ? `, and from ${esc(poss(D.short))} own Google accounts` : ''}. Each point is scored by what its screen showed: the AI answer, the map results and the ads above them.${D.connected ? '' : D.googleHidden ? ` This link leaves out ${esc(poss(D.short))} Google account figures, so the calls and visits this visibility brings are estimated from Google’s own search counts, and marked as estimates.` : ` ${esc(D.short)} hasn’t connected its Google accounts, so the calls and visits this visibility brings are estimated from Google’s own search counts, and marked as estimates.`}`;
+  $('#dek').innerHTML = `${int(m.points)} recorded search observations across <b>${int(m.scans)} scans and ${int(m.searches)} keywords</b>${span ? ' · ' + esc(span) : ''}. See where your business appeared, which competitors were shown, and where to focus the next month’s work.`;
+  const gap = D.opportunities?.[0], L = D.ledger;
+  const observed = h.score === null ? 'No comparable placement score is available yet.' : `Your placement index is <b>${one(h.score)} / 100</b> across the latest comparable scans. This measures search placement, not the percentage of calls or sales you receive.`;
+  const value = L.kind === 'connected'
+    ? `Google recorded <b>${int(L.actions.now)} actions</b> in 28 days. These include ${[L.actions.calls && 'call clicks', L.actions.visits && 'site visits', L.actions.clicks && 'search clicks'].filter(Boolean).join(', ')}. They can overlap; booked work and collected revenue are not measured here.`
+    : `Search demand and ad prices provide context for what visibility <em>may</em> be worth. ${D.googleHidden ? 'Connected Google activity is left out of this shared view.' : 'Connected Google activity is not available.'} Any estimated clicks or monetary value below are labeled as modeled.`;
+  const next = gap
+    ? `Start with <b>“${esc(gap.kw)}”</b>${gap.market ? ' in ' + esc(gap.market) : ''}: your business was outside the map top three at <b>${gap.points} points</b> where named competitors appeared. The evidence is below.`
+    : 'Review the weakest searches below, agree the work to improve them, then repeat the same scan setup. A matched comparison will show whether that work changed visibility.';
+  $('#executive').innerHTML = `<div><h3>What we observed</h3><p>${observed}</p></div><div><h3>What it means for the business</h3><p>${value}</p></div><div><h3>Focus for the next 30 days</h3><p>${next}</p></div>`;
+  $('#scope-note').innerHTML = `<strong>${D.compiled ? 'Saved snapshot.' : 'Live report.'}</strong> ${D.compiled ? 'This brief keeps the data captured when it was compiled or last updated.' : 'This report summarizes the scans available when it is opened.'} ${m.sharedOnly ? 'This client link includes only scans already shared for this business. ' : ''}${m.unavailableScans ? `${int(m.unavailableScans)} scans could not be loaded and are excluded; the report is incomplete. ` : ''}${D.financialScope ? 'Different locations, grids, search surfaces and networks are kept separate when comparing performance.' : 'This earlier brief keeps its original keyword summary. A full comparison-group history was not stored with it.'}`;
   $('#mastdate').textContent = dayLong(D.built);
   $('#ver').textContent = 'Scoring version ' + D.version;
-  document.title = D.business + ' · Local search and revenue brief';
+  document.title = D.business + ' · Revenue Brief';
   // Under the agency's white label: its logo (or name) at the top and the foot, never ours.
   const mark = D.brand?.logo ? `<img src="${esc(D.brand.logo)}" alt="${esc(D.brand.name)}">` : D.brand?.name ? `<span><b>${esc(D.brand.name)}</b></span>` : '';
-  if (mark) { $('#logo').innerHTML = mark; $('#footlogo').innerHTML = mark; $('#footnote').textContent = 'Every number has a real-device receipt or a Google source.'; }
+  if (mark) { $('#logo').innerHTML = mark; $('#footlogo').innerHTML = mark; }
+  $('#footnote').textContent = 'Measured placement. Sourced benchmarks. Clearly labeled estimates.';
+  reportNavigation();
+}
+
+function reportNavigation() {
+  const href = D?.link?.report || (shareId ? '/reports/visibility.html?share=' + encodeURIComponent(shareId) : scanId ? '/reports/visibility.html?scan=' + encodeURIComponent(scanId) : null);
+  if (href) { $('#visibilitylink').href = href; $('#visibilitylink').hidden = false; }
+}
+$('#printbrief').addEventListener('click', () => window.print());
+reportNavigation();
+
+const surfaceLabel = (s) => ({ mobile_chrome: 'Mobile search', mobile_maps: 'Google Maps', desktop_chrome: 'Desktop search' })[s] || String(s || 'Surface not recorded').replaceAll('_', ' ');
+function keywordLedger() {
+  const rows = D.searches, groups = D.measured.comparisonGroups ?? rows.length;
+  const fullHistory = rows.every((s) => Array.isArray(s.history));
+  $('#keywordsub').textContent = fullHistory ? `${D.measured.searches} keywords across ${groups} comparable scan groups. Each row keeps one location, grid, surface and network together. Expand scan history to see every run included; only matching runs contribute to a trend.` : `This saved brief contains ${rows.length} keyword summaries. It predates the full location and scan-history ledger; only the saved figures are shown.`;
+  $('#keywordrows').innerHTML = rows.map((s) => {
+    const history = s.history || [{ at: s.at, score: s.score, points: s.points, top3: s.top3 }];
+    const difference = s.change ? `<b class="${s.change.change >= 0 ? 'up' : 'dn'}">${s.change.change >= 0 ? '+' : ''}${one(s.change.change)} pts</b><span class="context">${s.change.points} matched points${s.change.map ? ' · map only' : ''}</span>` : `<span class="context">${s.runs > 1 ? 'No valid matched comparison' : 'First comparable run'}</span>`;
+    return `<tr><td class="cohort"><b>${esc(s.kw)}</b><span class="context">${esc(s.market || D.market || 'Market not recorded')}</span>${s.center ? `<span class="context">Center ${Number(s.center[1]).toFixed(3)}, ${Number(s.center[0]).toFixed(3)}</span>` : ''}<span class="label">${s.branded ? 'Brand search · shown separately' : !D.financialScope ? 'Original saved summary' : s.financialReference ? 'Reference scan for market estimate' : 'Included in visibility; demand not added again'}</span></td><td>${esc(surfaceLabel(s.targetType))}<span class="context">${esc(s.network || 'Network not recorded')}</span><span class="context">${s.size} × ${s.size} · ${s.km ? Number(s.km).toFixed(1) + ' km spacing' : 'recorded spacing'}</span></td><td class="r"><b class="score">${one(s.score)}</b><span class="context">${s.points} scored points</span></td><td><b>${s.localTop3 ?? s.top3} / ${s.packPoints ?? s.points}</b><span class="context">${s.packPoints === undefined ? 'All scored points (legacy denominator)' : 'Points with map results'}</span><span class="context">${esc(dayMd(s.at))}</span></td><td>${difference}</td><td class="history"><details><summary>${s.runs} scan${s.runs === 1 ? '' : 's'}${s.history ? '' : ' (summary only)'}</summary>${history.map((r) => `<p>${esc(dayMd(r.at))} · ${esc(timeEt(r.at))}<br>${one(r.score)} / 100 · ${r.localTop3 ?? r.top3} of ${r.packPoints ?? r.points} in top three</p>`).join('')}${s.history ? '' : '<p>Only the latest summary was saved.</p>'}</details></td></tr>`;
+  }).join('');
+  const f = D.financialScope;
+  $('#financial-note').innerHTML = `<b>Financial model scope: ${esc(f?.market || D.market || 'the report’s market')}.</b> ${esc(f?.note || 'The financial model uses the market and search counts stored with this brief.')} ${f ? `${f.keywords} non-brand keywords are priced once; ${f.otherCohorts} other scan groups remain visible above without adding their demand again.` : ''} Search volume is an estimate, not a count of unique people or a promise of leads.`;
+}
+function priorities() {
+  const rows = D.opportunities || [];
+  $('#prioritysec').hidden = !rows.length;
+  $('#priorities').innerHTML = rows.map((s) => `<article class="priority"><span class="evidence-tag">Observed · local map results</span><h3>“${esc(s.kw)}”</h3><p class="place">${esc(s.market || D.market || '')} · ${esc(dayMd(s.at))}<br>${esc(surfaceLabel(s.targetType))} · ${esc(s.network || '')}</p><p class="gap">You were outside the top three at <b>${s.points} of ${s.total} points with map results</b> where these competitors were shown:</p><ul>${s.rivals.map((r) => `<li><span>${esc(r.name)}</span><b>${r.points} points</b></li>`).join('')}</ul>${s.areas.length ? `<p class="place">Priority areas: ${s.areas.map((r) => `${esc(r.area)} (${r.points})`).join(' · ')}</p>` : ''}<details><summary>See recorded examples</summary>${s.examples.map((p) => `<p><b>${esc(p.point)}${p.area ? ' · ' + esc(p.area) : ''}</b><br>Your map position: ${p.rank === null ? 'not found' : '#' + p.rank}. Shown in the first three: ${p.rivals.map(esc).join(', ')}.${D.link.report ? `<br><a href="${esc(D.link.report + '#scan=' + encodeURIComponent(s.scan) + '&r=' + p.r + '&c=' + p.c)}">Open ${p.rec ? 'recorded evidence' : 'point evidence'} →</a>` : p.rec ? ' Screen recording on file.' : ''}</p>`).join('')}</details></article>`).join('');
 }
 
 /* ---- Ledger ---- */
 function ledger() {
   const h = D.headline, L = D.ledger, a = D.assumptions, md = D.marketData;
-  const c1 = `<div class="cell"><div class="k">Search visibility</div><div class="fig tn">${one(h.score)}<small>of 100</small></div>
+  const c1 = `<div class="cell"><span class="evidence-tag">Measured placement</span><div class="k">Placement index</div><div class="fig tn">${one(h.score)}<small>of 100</small></div>
     ${h.change ? `<div class="chg ${h.change.change >= 0 ? 'up' : 'dn'}">${h.change.change >= 0 ? '▲' : '▼'} ${one(Math.abs(h.change.change))}${h.change.map ? ' in the map results' : ''} on ${h.change.points} matched points</div>` : `<div class="chg" style="color:var(--graphite)">Change shows after a second scan of the same points${h.changeWhy === 'legacy' ? '; the earlier scans read the AI answer the older way' : ''}</div>`}
-    <div class="ln">${h.searches.map((s) => `${esc(cap(s.kw))} <b class="tn">${one(s.score)}</b>`).join('<br>')}</div>
+    <div class="ln">${D.measured.searches} keywords · ${D.measured.scans} recorded scans<br><a href="#keywordsec">See the full keyword ledger →</a></div>
     <div class="ft">Weighted by household income: ${one(h.weighted)} · After ads: ${one(h.afterAds)}${h.branded.length ? `<br>Searches naming ${esc(D.short)}, shown apart: ${h.branded.map((b) => esc(b.kw) + ' ' + one(b.score)).join(', ')}` : ''}</div></div>`;
   let c2, c3, c4, g2, g3, g4;
   if (L.kind === 'connected') {
     const x = L.actions;
-    g2 = 'Measured'; g3 = md?.county ? `Priced at ${md.county} ad rates` : 'Priced at local ad rates'; g4 = 'Modeled from sample inputs';
-    c2 = `<div class="cell"><div class="k">Verified actions from Google</div><div class="fig tn">${int(x.now)}</div><div class="chg ${x.now >= x.was ? 'up' : 'dn'}">${chg(x.now, x.was, '28 days')}, the 28 days before</div>
-      <div class="ln">${x.calls ? `<b class="tn">${int(x.calls.now)}</b> calls from the listing<br>` : ''}${x.visits ? `<b class="tn">${int(x.visits.now)}</b> site visits from the listing’s link<br>` : ''}${x.clicks ? `<b class="tn">${int(x.clicks.now)}</b> clicks from Google Search` : ''}</div>
-      ${x.directions ? `<div class="ft">${int(x.directions.now)} direction requests shown, not counted</div>` : ''}</div>`;
-    c3 = L.spend ? `<div class="cell bench"><div class="k">Ad-spend equivalent</div><div class="fig tn" id="spend">${money(L.spend.now)}</div><div class="chg ${L.spend.now >= L.spend.was ? 'up' : 'dn'}">${L.spend.now >= L.spend.was ? '▲' : '▼'} ${money(Math.abs(L.spend.now - L.spend.was))} from ${money(L.spend.was)}</div>
-      <div class="ln">${int(x.now)} actions at <b class="tn" id="spendcpc">${money2(L.spend.cpc)}</b> each</div><div class="ft">${L.spend.own ? 'The firm’s own cost per click.' : `Every action priced at the average Google Ads click in ${esc(md?.county || 'the county')} for the firm’s scanned non-brand searches, last 12 months.${L.spend.low && L.spend.high ? ` Top-of-page bids: ${money(L.spend.low)} to ${money(L.spend.high)}.` : ''}`}</div></div>`
-      : `<div class="cell bench"><div class="k">Ad-spend equivalent</div><div class="fig tn muted">–</div><div class="ft">Local prices aren’t looked up yet for this market.</div></div>`;
+    g2 = 'Measured'; g3 = 'Benchmarked against ad prices'; g4 = 'Modeled from sample inputs';
+    c2 = `<div class="cell"><span class="evidence-tag">Recorded by Google</span><div class="k">Google-recorded actions</div><div class="fig tn">${int(x.now)}</div><div class="chg ${x.now >= x.was ? 'up' : 'dn'}">${chg(x.now, x.was, '28 days')}, the 28 days before</div>
+      <div class="ln">${x.calls ? `<b class="tn">${int(x.calls.now)}</b> call-button clicks from the listing<br>` : ''}${x.visits ? `<b class="tn">${int(x.visits.now)}</b> site visits from the listing’s link<br>` : ''}${x.clicks ? `<b class="tn">${int(x.clicks.now)}</b> clicks from Google Search` : ''}</div>
+      <div class="ft">These actions can overlap; they are not unique leads or confirmed calls.${x.directions ? ` ${int(x.directions.now)} direction requests shown separately.` : ''}</div></div>`;
+    c3 = L.spend ? `<div class="cell bench"><span class="evidence-tag">Price benchmark</span><div class="k">Ad-price equivalent</div><div class="fig tn" id="spend">${money(L.spend.now)}</div><div class="chg ${L.spend.now >= L.spend.was ? 'up' : 'dn'}">${L.spend.now >= L.spend.was ? '▲' : '▼'} ${money(Math.abs(L.spend.now - L.spend.was))} from ${money(L.spend.was)}</div>
+      <div class="ln">${int(x.now)} actions × <b class="tn" id="spendcpc">${money2(L.spend.cpc)}</b> per ad click</div><div class="ft">${L.spend.own ? 'Uses the business’s own cost-per-click input.' : `Uses ${esc(md?.county || 'local')} Google Ads prices for the scanned non-brand searches.${L.spend.low && L.spend.high ? ` Top-of-page bids: ${money(L.spend.low)} to ${money(L.spend.high)}.` : ''}`} This comparison is not revenue, savings or a measured advertising bill.</div></div>`
+      : `<div class="cell bench"><span class="evidence-tag">Price benchmark</span><div class="k">Ad-price equivalent</div><div class="fig tn muted">–</div><div class="ft">Local prices aren’t available for this market yet.</div></div>`;
     c4 = `<div class="cell est" id="c4"></div>`;
   } else {
     const f = D.map.first;
     g2 = 'Measured on phones'; g3 = md?.basis === 'top' ? 'Priced at U.S. top-of-page ad rates' : 'From Google Ads'; g4 = 'Modeled from sample inputs';
-    c2 = `<div class="cell"><div class="k">First on Google</div><div class="fig tn">${f.total}<small>of ${D.map.points} points</small></div><div class="chg" style="color:var(--graphite)">${esc(cap(D.map.kw))}, ${esc(dayShort(D.map.at))}</div>
+    c2 = `<div class="cell"><span class="evidence-tag">Observed · example scan</span><div class="k">First in local map results</div><div class="fig tn">${f.total}<small>of ${D.map.points} scanned points</small></div><div class="chg" style="color:var(--graphite)">${esc(cap(D.map.kw))}, ${esc(dayShort(D.map.at))}</div>
       <div class="ln">${f.panel ? `<b class="tn">${f.panel}</b> as the single listing in the map results<br>` : ''}<b class="tn">${f.pack}</b> at the top of the map results${D.map.aiPoints ? `<br><b class="tn">${f.ai}</b> named first in Google’s AI answer` : ''}</div>
       ${f.rivals ? `<div class="ft">A rival held the single listing at ${f.rivals} points</div>` : ''}</div>`;
-    c3 = L.demand ? `<div class="cell bench"><div class="k">Searches in play</div><div class="fig tn">${int(L.demand.searches)}<small>a month</small></div><div class="chg" style="color:var(--graphite)">From ${esc(md.city || 'the city')}, last 12 months</div>
-      <div class="ln">${L.demand.rows.map((r) => `${esc(cap(r.kw))} <b class="tn">${r.searches === null ? '–' : int(r.searches)}</b>`).join('<br>')}</div>
+    c3 = L.demand ? `<div class="cell bench"><span class="evidence-tag">Google Ads estimate</span><div class="k">Estimated search demand</div><div class="fig tn">${int(L.demand.searches)}<small>a month</small></div><div class="chg" style="color:var(--graphite)">From ${esc(md.city || 'the city')}, last 12 months</div>
+      <div class="ln">${L.demand.rows.slice(0, 4).map((r) => `${esc(cap(r.kw))} <b class="tn">${r.searches === null ? '–' : int(r.searches)}</b>`).join('<br>')}${L.demand.rows.length > 4 ? `<br>Plus ${L.demand.rows.length - 4} keywords in the market table below` : ''}</div>
       <div class="ft">Google Ads counts.${Number.isFinite(L.demand.low) && Number.isFinite(L.demand.high) ? (md.basis === 'top' ? ` U.S. top-of-page bids for these run ${money2(L.demand.low)}${L.demand.high > L.demand.low ? ' to ' + money2(L.demand.high) : ''} a click.` : ` Advertisers pay ${money2(L.demand.low)}${L.demand.high > L.demand.low ? ' to ' + money2(L.demand.high) : ''} a click for these across ${esc(md.county)}.`) : ''}${md.note ? ' ' + esc(md.note) : ''}</div></div>`
-      : `<div class="cell bench"><div class="k">Searches in play</div><div class="fig tn muted">–</div><div class="ft">Google’s search counts aren’t looked up yet for this market.</div></div>`;
+      : `<div class="cell bench"><span class="evidence-tag">Google Ads estimate</span><div class="k">Estimated search demand</div><div class="fig tn muted">–</div><div class="ft">Google’s search counts aren’t available for this market yet.</div></div>`;
     c4 = `<div class="cell est" id="c4"></div>`;
   }
   $('#ledger').innerHTML = `<div class="grp m">${g2}</div><div class="grp p">${esc(g3)}</div><div class="grp e">${esc(g4)}</div>` + c1 + c2 + c3 + c4;
@@ -513,16 +627,16 @@ function modeled() {
   if (g4) g4.textContent = 'Modeled from ' + (a.sample ? 'sample inputs' : `the ${who}’s inputs`);
   if (L.kind === 'connected') {
     const n = L.actions.now, value = n * a.qualified * a.close * a.value, wins = n * a.qualified * a.close;
-    el.innerHTML = `<div class="k">${/lawyer|attorney|law/i.test(D.searches.map((s) => s.kw).join(' ')) ? 'Case pipeline' : 'Job pipeline'}</div><div class="fig tn">${money(value)}</div><div class="chg" style="color:var(--graphite)">${(Math.round(wins * 100) / 100).toLocaleString('en-US')} ${/lawyer|attorney|law/i.test(D.searches.map((s) => s.kw).join(' ')) ? 'signed cases' : 'booked jobs'}</div>
+    el.innerHTML = `<span class="evidence-tag">Modeled · not actual revenue</span><div class="k">${law ? 'Modeled case pipeline' : 'Modeled job pipeline'}</div><div class="fig tn">${money(value)}</div><div class="chg" style="color:var(--graphite)">${(Math.round(wins * 100) / 100).toLocaleString('en-US')} potential ${law ? 'signed cases' : 'booked jobs'} (modeled)</div>
       <div class="ln">${int(n)} actions × ${pct(a.qualified)} qualified × ${pct(a.close)} ${/lawyer|attorney|law/i.test(D.searches.map((s) => s.kw).join(' ')) ? 'signed' : 'booked'} × ${money(a.value)} average ${/lawyer|attorney|law/i.test(D.searches.map((s) => s.kw).join(' ')) ? 'fee' : 'job'}</div>
-      <div class="ft">${a.sample ? (law ? 'Sample inputs. The firm sets its own intake rate, sign rate and fee.' : 'Sample inputs. The business sets its own lead rate, booking rate and job value.') : `The ${who}’s own inputs.`}${edit}</div>`;
+      <div class="ft">A scenario, not measured bookings or collected revenue. ${a.sample ? (law ? 'Sample inputs; replace with the firm’s intake rate, sign rate and fee.' : 'Sample inputs; replace with the business’s lead rate, booking rate and job value.') : `Uses the ${who}’s own inputs.`}${edit}</div>`;
     if (L.spend && a.cpc) { $('#spend').textContent = money(L.actions.now * a.cpc); $('#spendcpc').textContent = money2(a.cpc); }
   } else if (L.value) {
     const v = L.value, cpc = a.cpc ?? v.cpc, monthly = v.seen * a.tap * cpc;
-    el.innerHTML = `<div class="k">Ad value of today’s visibility</div><div class="fig tn">${money(monthly)}<small>a month</small></div><div class="chg" style="color:var(--graphite)">About ${int(v.seen * a.tap)} estimated taps a month</div>
-      <div class="ln">${int(v.seen)} searches show ${esc(D.short)} in the top three × ${a.tap > 0 ? '1 in ' + Math.round(1 / a.tap) : '0'} tap × ${money2(cpc)} a click</div>
-      <div class="ft">What those taps would cost as ads. ${a.sample ? 'Sample tap rate' : 'The business’s own tap rate'}${a.cpc ? '; its own cost per click.' : `; ${money2(v.cpc)} is the ${esc(D.marketData.county)} average for these searches.`}${edit}</div>`;
-  } else el.innerHTML = `<div class="k">Ad value of today’s visibility</div><div class="fig tn muted">–</div><div class="ft">Needs Google’s search counts for this market.${edit}</div>`;
+    el.innerHTML = `<span class="evidence-tag">Modeled · not actual revenue</span><div class="k">Estimated ad-price equivalent</div><div class="fig tn">${money(monthly)}<small>a month</small></div><div class="chg" style="color:var(--graphite)">About ${int(v.seen * a.tap)} estimated taps a month</div>
+      <div class="ln">${int(v.seen)} modeled searches at the measured top-three share × ${a.tap > 0 ? '1 in ' + Math.round(1 / a.tap) : '0'} tap × ${money2(cpc)} a click</div>
+      <div class="ft">A cost comparison for estimated taps; not actual revenue or ad savings. ${a.sample ? 'Sample tap rate' : 'The business’s own tap rate'}${a.cpc ? '; its own cost per click.' : `; ${money2(v.cpc)} comes from ${esc(D.marketData.county)} ad prices.`}${edit}</div>`;
+  } else el.innerHTML = `<span class="evidence-tag">Modeled · not actual revenue</span><div class="k">Estimated ad-price equivalent</div><div class="fig tn muted">–</div><div class="ft">Needs Google’s search counts for this market.${edit}</div>`;
   $('#editbtn')?.addEventListener('click', openPop);
 }
 
@@ -572,7 +686,53 @@ function openPop() {
 /* ---- Exhibit A: the map ---- */
 const INCOME = ['#261f18', '#4c3c28', '#735b38', '#9c7f49', '#c7aa6c', '#edd8a6'];
 const INCOME_BREAKS = [40000, 60000, 80000, 100000, 150000];
-let map = null, lib = null, markers = [], mode = 'score';
+let map = null, lib = null, markers = [], fallbackMarkers = [], mode = 'score';
+/* brief-map-layout:start */
+/** Mercator-relative layout from stored coordinates. Row/column labels never fabricate positions. */
+function briefMapLayout(pins, center, spacingKm) {
+  const valid = pins.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng) && Math.abs(p.lat) < 85.051129 && Math.abs(p.lng) <= 180);
+  if (!valid.length) return null;
+  const rad = Math.PI / 180, origin = Number.isFinite(center?.[0]) ? center[0] : valid[0].lng;
+  const lon = (lng) => origin + ((lng - origin + 540) % 360) - 180;
+  const merc = (lat) => Math.log(Math.tan(Math.PI / 4 + lat * rad / 2));
+  const lat = valid.reduce((sum, p) => sum + p.lat, 0) / valid.length;
+  const half = (Number.isFinite(spacingKm) && spacingKm > 0 ? spacingKm : 1) / 222;
+  const pad = half / Math.max(.08, Math.cos(lat * rad));
+  const west = Math.min(...valid.map((p) => lon(p.lng))) - pad, east = Math.max(...valid.map((p) => lon(p.lng))) + pad;
+  const south = Math.max(-85.05, Math.min(...valid.map((p) => p.lat)) - half), north = Math.min(85.05, Math.max(...valid.map((p) => p.lat)) + half);
+  const width = (east - west) * rad, height = merc(north) - merc(south);
+  return {
+    bounds: [[west, south], [east, north]], aspect: width / height,
+    points: valid.map((p) => ({ p, x: (lon(p.lng) - west) * rad / width, y: (merc(north) - merc(p.lat)) / height })),
+  };
+}
+/* brief-map-layout:end */
+function pinElement(p) {
+  const el = document.createElement(D.link.report ? 'a' : 'div'); el.className = 'pinw';
+  el.innerHTML = `<span class="pin">0${p.ai1 ? '<span class="ai">AI 1st</span>' : ''}${p.lsa && D.map.lsaPoints <= D.map.points / 2 ? '<span class="ad">AD</span>' : ''}</span>`;
+  return el;
+}
+function fallbackMap() {
+  const root = $('#fallbackplot'), M = D.map, layout = briefMapLayout(M.pins, M.center, M.km);
+  root.replaceChildren(); fallbackMarkers = [];
+  if (!layout) { $('#mapstatus').textContent = 'No valid coordinates were saved for this scan. The recorded scores and evidence remain available below.'; return null; }
+  const grid = document.createElement('div'); grid.className = 'fallbackgrid'; root.appendChild(grid);
+  for (const { p, x, y } of layout.points) {
+    const el = pinElement(p); el.style.left = (x * 100) + '%'; el.style.top = (y * 100) + '%';
+    grid.appendChild(el); fallbackMarkers.push({ el, p });
+  }
+  const fit = () => {
+    const width = root.clientWidth, height = root.clientHeight;
+    if (!width || !height) return;
+    const w = Math.min(width, height * layout.aspect), h = w / layout.aspect;
+    Object.assign(grid.style, { width: w + 'px', height: h + 'px', left: (width - w) / 2 + 'px', top: (height - h) / 2 + 'px' });
+  };
+  fit(); drawPins();
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(fit).observe(root);
+  else window.addEventListener('resize', fit);
+  window.addEventListener('beforeprint', fit);
+  return layout;
+}
 function quietBase(m) {
   const attempt = (fn) => { try { fn(); } catch { /* this style lacks it */ } };
   for (const l of m.getStyle().layers || []) {
@@ -595,7 +755,7 @@ function exhibitA() {
   const [hi, lo] = s ? (s.a.score >= s.b.score ? [s.a, s.b] : [s.b, s.a]) : [null, null];
   $('#ah2').textContent = s ? `${D.short} scores ${one(hi.score)} of 100 in the ${half(hi.label)}, and ${one(lo.score)} in the ${half(lo.label)}` : `${D.short} scores ${one(D.searches.find((x) => x.scan === M.scan)?.score)} of 100 across ${M.points} points`;
   const ai1 = M.pins.filter((p) => p.ai1).length, rivals = M.pins.filter((p) => p.rival).length;
-  $('#asub').textContent = `“${cap(M.kw)}”, ${M.points} points on ${dayMd(M.at)}. Each square’s number is that point’s score. ${rivals ? `Dashed squares are the ${rivals} points where a rival’s listing was the only one shown. ` : ''}${ai1 ? `A tag marks where Google’s AI answer named ${D.short} first. ` : ''}The map shades each census tract by household income.`;
+  $('#asub').textContent = `“${cap(M.kw)}”${M.market ? ' · ' + M.market : ''}, ${M.points} points on ${dayMd(M.at)}. Each square shows a placement score out of 100, not a ranking position. ${rivals ? `Dashed squares are the ${rivals} points where a rival’s listing was the only one shown. ` : ''}${ai1 ? `A yellow tag marks where Google’s AI answer named ${D.short} first. ` : ''}When available, street-map shading shows census household income.`;
   const hasM = M.pins.some((p) => p.m !== null), hasA = M.pins.some((p) => p.a !== null);
   $('#tabs').innerHTML = [['score', 'Overall', true], ['m', 'Map pack', hasM], ['a', 'AI answer', hasA]].map(([k, t, on]) => `<button type="button" data-mode="${k}" aria-pressed="${k === mode}" ${on ? '' : 'disabled'}>${t}</button>`).join('');
   $('#tabs').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { mode = b.dataset.mode; $('#tabs').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); drawPins(); }));
@@ -611,7 +771,7 @@ function exhibitA() {
       <div class="score"><b>${Math.round(R.score)}</b><span>${esc(R.saw)}${R.ads !== 'None' ? `, below ${esc(R.ads.replace(/^(\d+) /, '$1 '))}` : ', and no ads'}</span></div>
       ${R.aiFirst.length ? `<h4>Google’s AI answer, first three named</h4><ol>${R.aiFirst.map((n, i) => `<li class="${R.you[i] ? 'you' : ''}"><i>${i + 1}</i><span>${esc(n)}${R.you[i] ? '<span class="y">You</span>' : ''}</span></li>`).join('')}</ol>` : R.first.length ? `<h4>The map results, first three</h4><ol>${R.first.map((n, i) => `<li class="${R.youMap?.[i] ? 'you' : ''}"><i>${i + 1}</i><span>${esc(n)}${R.youMap?.[i] ? '<span class="y">You</span>' : ''}</span></li>`).join('')}</ol>` : ''}
       <div class="facts">${R.listingLinks ? `<span>Google listing cited<em>${R.listingLinks} links</em></span>` : ''}${R.inc ? `<span>Median household income<em>${money(R.inc)}</em></span>` : ''}${R.hh !== null ? `<span>Households in the tract<em>${int(R.hh)}</em></span>` : ''}</div>
-      ${R.rec ? '<p class="rec">Screen recording on file</p>' : ''}`;
+      ${R.rec ? '<p class="rec">Screen recording on file</p>' : ''}${D.link.report ? `<p class="when"><a href="${esc(D.link.report + '#scan=' + encodeURIComponent(M.scan) + '&r=' + R.r + '&c=' + R.c)}">Open this point’s evidence →</a></p>` : ''}`;
     void youIdx;
   } else $('#receipt').hidden = true;
   const showAd = M.lsaPoints > 0 && M.lsaPoints <= M.points / 2;
@@ -621,24 +781,37 @@ function exhibitA() {
     <div><h5>Median household income</h5><div class="ramp">${INCOME.map((c) => `<i style="background:${c};opacity:.75"></i>`).join('')}</div><div class="ramp-l"><span>Under $40k</span><span>$150k+</span></div></div><div></div>`;
   const legacy = M.pins.some((p) => p.reading === 'named');
   $('#asrc').innerHTML = `<b>Source:</b> ${esc(D.brand?.name || 'Stakeout Search')}, ${M.points} searches on real phones, ${esc(dayLong(M.at))}, ${esc(timeEt(M.at))}, points ${M.km ? (M.km / 1.609344).toFixed(1).replace(/\.0$/, '') + ' mile' + (Math.round(M.km / 1.609344) === 1 ? '' : 's') + ' apart' : 'on a grid'}. ${M.lsaPoints ? `Local Services Ads ran at ${M.lsaPoints} of the ${M.points} points; the after-ads figures count them. ` : ''}${legacy ? 'That run’s AI answers were read the earlier way, by whether the business was named, not card by card. ' : ''}Scores and the income weighting are explained under How this was measured.`;
-  initMap();
+  const layout = fallbackMap();
+  if (layout) initMap(layout).catch((error) => {
+    console.warn('[brief] street map unavailable', error);
+    $('#mapstatus').textContent = 'Street map unavailable. Recorded points are shown at their relative geographic positions; scores and evidence are unchanged.';
+    $('#fallbackmap').hidden = false;
+    try { map?.remove(); } catch { /* a partial WebGL setup has nothing to remove */ }
+    map = null; markers = [];
+  });
 }
 function drawPins() {
-  for (const { el, p } of markers) {
+  for (const { el, p } of [...fallbackMarkers, ...markers]) {
     const v = valueOf(p);
     const pin = el.firstChild;
     pin.className = 'pin ' + cls(v) + (p.rival ? ' rv' : '') + (D.map.receipt && p.r === D.map.receipt.r && p.c === D.map.receipt.c ? ' sel' : '');
     pin.firstChild.nodeValue = v === null ? '–' : String(Math.round(v));
+    el.title = `R${p.r + 1}·C${p.c + 1}${p.area ? ' · ' + p.area : ''} · ${mode === 'm' ? 'Map pack' : mode === 'a' ? 'AI answer' : 'Overall'}: ${v === null ? 'not shown' : Math.round(v) + ' of 100'}`;
+    if (el.tagName === 'A') { el.href = D.link.report + '#scan=' + encodeURIComponent(D.map.scan) + '&r=' + p.r + '&c=' + p.c + '&mode=' + (mode === 'a' ? 'ai' : 'rank'); el.setAttribute('aria-label', el.title + '. Open recorded point evidence.'); }
   }
 }
-async function initMap() {
-  if (!D.mapStyle?.style) return;
+async function initMap(layout) {
+  if (!D.mapStyle?.style) { $('#mapstatus').textContent = 'Recorded scan points at their geographic positions. No street-map style is available for this report.'; return; }
   const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/vendor/maplibre-gl.css'; document.head.appendChild(css);
   lib = await import('/vendor/maplibre-gl.mjs');
   lib.setWorkerUrl('/maplibre-gl-worker.mjs');
   const M = D.map;
   map = new lib.Map({ container: 'bmap', style: D.mapStyle.style, center: M.center, zoom: 10, attributionControl: false, interactive: false, canvasContextAttributes: { preserveDrawingBuffer: true } });
-  await new Promise((ok) => map.once('load', ok));
+  await new Promise((ok, no) => {
+    const fail = (event) => { map.off('load', ready); no(event.error || new Error('Map failed to load')); };
+    const ready = () => { map.off('error', fail); ok(); };
+    map.once('load', ready); map.once('error', fail);
+  });
   quietBase(map);
   const labels = (map.getStyle().layers || []).find((l) => l.type === 'symbol')?.id;
   if (D.mapStyle.census) {
@@ -652,14 +825,12 @@ async function initMap() {
       for (const l of map.getStyle().layers || []) { const src = l['source-layer']; if ((l.type === 'fill' && src === 'water') || (l.type === 'line' && (src === 'transportation' || src === 'waterway'))) { try { map.moveLayer(l.id, labels); } catch { /* stays */ } } }
     } catch (e) { console.warn('[brief] no income shading', e); }
   }
-  const pts = M.pins.filter((p) => typeof p.lat === 'number' && typeof p.lng === 'number');
-  const half = (Number(M.km) || 1) / 2, cosL = Math.cos((M.center[1] * Math.PI) / 180);
-  const box = [Math.min(...pts.map((p) => p.lng)) - half / (111 * cosL), Math.min(...pts.map((p) => p.lat)) - half / 111, Math.max(...pts.map((p) => p.lng)) + half / (111 * cosL), Math.max(...pts.map((p) => p.lat)) + half / 111];
+  const pts = layout.points.map((row) => row.p);
+  const box = [...layout.bounds[0], ...layout.bounds[1]];
   map.addSource('frame', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]], [box[0], box[1]]]] } } });
-  map.addLayer({ id: 'frame-line', type: 'line', source: 'frame', paint: { 'line-color': '#ff5a1f', 'line-opacity': 0.75, 'line-width': 1.3 } });
+  map.addLayer({ id: 'frame-line', type: 'line', source: 'frame', paint: { 'line-color': '#DE2529', 'line-opacity': 0.75, 'line-width': 1.3 } });
   for (const p of pts) {
-    const el = document.createElement('div'); el.className = 'pinw'; el.title = `R${p.r + 1}·C${p.c + 1}${p.area ? ' · ' + p.area : ''}`;
-    el.innerHTML = `<span class="pin">0${p.ai1 ? '<span class="ai">AI 1st</span>' : ''}${p.lsa && M.lsaPoints <= M.points / 2 ? '<span class="ad">AD</span>' : ''}</span>`;
+    const el = pinElement(p);
     markers.push({ el, p, m: new lib.Marker({ element: el }).setLngLat([p.lng, p.lat]).addTo(map) });
   }
   drawPins();
@@ -672,19 +843,24 @@ async function initMap() {
     overlay();
   };
   fit();
+  // Never hide recorded points until the live map, markers and fitting all succeeded.
+  $('#mapstatus').textContent = 'Recorded scan points at their relative geographic positions. Street-map detail is available in the interactive report.';
+  $('#fallbackmap').hidden = true;
   window.addEventListener('resize', () => requestAnimationFrame(fit));
 }
 /** The divider between the halves, and the line from the receipt's point to its card. */
 function overlay() {
+  if (!map) return;
   const svg = $('#leader'), M = D.map, s = M.split, plate = $('#plate').getBoundingClientRect(), mb = $('#bmap').getBoundingClientRect();
+  const points = M.pins.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng) && Math.abs(p.lat) < 85.051129 && Math.abs(p.lng) <= 180);
   const at = (p) => { const q = map.project([p.lng, p.lat]); return { x: q.x + mb.left - plate.left, y: q.y + mb.top - plate.top }; };
   let html = '';
   document.querySelectorAll('.divlab').forEach((x) => x.remove());
   if (s) {
     const key = s.axis === 'rows' ? 'r' : 'c';
-    const A = M.pins.filter((p) => p[key] === s.cut - 1).map(at), B = M.pins.filter((p) => p[key] === s.cut).map(at);
+    const A = points.filter((p) => p[key] === s.cut - 1).map(at), B = points.filter((p) => p[key] === s.cut).map(at);
     if (A.length && B.length) {
-      const all = M.pins.map(at);
+      const all = points.map(at);
       if (s.axis === 'columns') {
         const x = (A.reduce((a, p) => a + p.x, 0) / A.length + B.reduce((a, p) => a + p.x, 0) / B.length) / 2, y0 = Math.min(...all.map((p) => p.y)) - 34, y1 = Math.max(...all.map((p) => p.y)) + 30;
         html += `<path d="M${x} ${y0} V${y1}" fill="none" stroke="rgba(226,234,240,.62)" stroke-width="1.4" stroke-dasharray="5 5"/>`;
@@ -699,19 +875,21 @@ function overlay() {
         }
       }
       if (window.innerWidth > 1100) {
-        const ya = (A.length ? 0 : 0) + (s.axis === 'rows' ? M.pins.filter((p) => p.r < s.cut).map(at).reduce((a, p, _, l) => a + p.y / l.length, 0) : plate.height * 0.36);
-        const yb = s.axis === 'rows' ? M.pins.filter((p) => p.r >= s.cut).map(at).reduce((a, p, _, l) => a + p.y / l.length, 0) : plate.height * 0.68;
+        const ya = (A.length ? 0 : 0) + (s.axis === 'rows' ? points.filter((p) => p.r < s.cut).map(at).reduce((a, p, _, l) => a + p.y / l.length, 0) : plate.height * 0.36);
+        const yb = s.axis === 'rows' ? points.filter((p) => p.r >= s.cut).map(at).reduce((a, p, _, l) => a + p.y / l.length, 0) : plate.height * 0.68;
         $('#banda').style.top = ya + 'px'; $('#bandb').style.top = yb + 'px';
       }
     }
   }
   const R = M.receipt, rc = $('#receipt');
   if (R && window.innerWidth > 1100 && !rc.hidden) {
-    const p = M.pins.find((q) => q.r === R.r && q.c === R.c), q = at(p), card = rc.getBoundingClientRect();
+    const p = M.pins.find((q) => q.r === R.r && q.c === R.c);
+    if (!p || !Number.isFinite(p.lat) || !Number.isFinite(p.lng)) return;
+    const q = at(p), card = rc.getBoundingClientRect();
     const cx = card.left - plate.left, top = card.top - plate.top + 20, bot = card.bottom - plate.top - 20;
-    const gap = (() => { const ys = [...new Set(M.pins.map((x) => Math.round(at(x).y)))].sort((a, b) => a - b); const i = ys.findIndex((y) => y > q.y + 5); return i >= 0 ? (q.y + ys[i]) / 2 : q.y + 40; })();
+    const gap = (() => { const ys = [...new Set(points.map((x) => Math.round(at(x).y)))].sort((a, b) => a - b); const i = ys.findIndex((y) => y > q.y + 5); return i >= 0 ? (q.y + ys[i]) / 2 : q.y + 40; })();
     const y = Math.min(bot, Math.max(top, gap));
-    html += `<polyline points="${q.x},${q.y + 19} ${q.x},${y} ${cx},${y}" fill="none" stroke="#ff8a4c" stroke-width="1.6"/><circle cx="${cx}" cy="${y}" r="3.5" fill="#ff8a4c"/>`;
+    html += `<polyline points="${q.x},${q.y + 19} ${q.x},${y} ${cx},${y}" fill="none" stroke="#DE2529" stroke-width="1.6"/><circle cx="${cx}" cy="${y}" r="3.5" fill="#DE2529"/>`;
   }
   svg.setAttribute('width', plate.width); svg.setAttribute('height', plate.height); svg.innerHTML = html;
   function lab(t, x, y, anchor) { const d = document.createElement('div'); d.className = 'divlab'; d.textContent = cap(t); d.style.top = y - 12 + 'px'; d.style[anchor === 'end' ? 'right' : 'left'] = (anchor === 'end' ? plate.width - x : x) + 'px'; $('#plate').appendChild(d); }
@@ -759,18 +937,18 @@ function exhibitD() {
   const G = D.google, md = D.marketData;
   if (D.connected && G) {
     const a = D.ledger.actions;
-    $('#dh2').textContent = `The listing turned ${G.views ? int(G.views.now) + ' views' : 'its views'} into ${a.calls ? int(a.calls.now) : 0} calls and ${a.visits ? int(a.visits.now) : 0} site visits. Google Search added ${a.clicks ? int(a.clicks.now) : 0} clicks.`;
+    $('#dh2').textContent = `Google recorded ${a.calls ? int(a.calls.now) : 0} call-button clicks, ${a.visits ? int(a.visits.now) : 0} site visits from the listing, and ${a.clicks ? int(a.clicks.now) : 0} search clicks.`;
     const p = D.periods?.recent;
     $('#dsub').textContent = `${p ? `${dayMd(p.from)} to ${dayLong(p.to)}, from` : 'From'} ${poss(D.short)} connected Google Business Profile, Search Console and Analytics.`;
     const line = (label, x, strong, muted, note) => x ? `<div class="line${strong ? ' strong' : ''}${muted ? ' muted' : ''}"><span>${label}<em>${note ?? (x.was !== undefined ? (x.now === x.was ? 'same as before' : `${x.now > x.was ? '+' : '−'}${x.was && Math.abs(x.now - x.was) / x.was >= 0.1 && x.was >= 20 ? Math.round((100 * Math.abs(x.now - x.was)) / x.was) + '%' : int(Math.abs(x.now - x.was))} from ${int(x.was)}`) : '')}</em></span><b>${int(x.now)}</b></div>` : '';
     $('#dbody').innerHTML = `<div class="flow">
-      <div class="node"><h3>Google Business Profile</h3><p class="src">The listing</p>${line('Views on Search and Maps', G.views)}${line('Calls', G.calls, true)}${line('Website clicks', G.websiteClicks)}${line('Direction requests', G.directions, false, true, G.directions ? `${G.directions.now >= G.directions.was ? '+' : '−'}${int(Math.abs(G.directions.now - G.directions.was))} from ${int(G.directions.was)}; not counted` : '')}</div>
+      <div class="node"><h3>Google Business Profile</h3><p class="src">The listing</p>${line('Views on Search and Maps', G.views)}${line('Call-button clicks', G.calls, true)}${line('Website clicks', G.websiteClicks)}${line('Direction requests', G.directions, false, true, G.directions ? `${G.directions.now >= G.directions.was ? '+' : '−'}${int(Math.abs(G.directions.now - G.directions.was))} from ${int(G.directions.was)}; not counted` : '')}</div>
       <div class="arrow"><svg viewBox="0 0 40 16"><path d="M2 8h32M28 3l6 5-6 5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></div>
       <div class="node"><h3>The website</h3><p class="src">Google Analytics</p>${line('Visits from the listing’s link', G.visits, true)}${line('All visits to the page', G.pageVisits)}</div>
       <div class="arrow"><svg viewBox="0 0 40 16"><path d="M38 8H6M12 3L6 8l6 5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></div>
       <div class="node"><h3>Google Search</h3><p class="src">Search Console</p>${G.gsc ? line('Times shown', G.gsc.impressions) : ''}${line('Clicks', G.clicks, true)}${G.gsc?.position.now ? `<div class="line"><span>Average position<em>${G.gsc.position.was ? `${Math.abs(G.gsc.position.was - G.gsc.position.now).toFixed(1)} places ${G.gsc.position.now < G.gsc.position.was ? 'higher' : 'lower'}` : ''}</em></span><b>${one(G.gsc.position.now)}</b></div>` : ''}</div>
     </div>
-    <div class="total"><b>${int(a.now)}</b><p>verified actions: ${a.calls ? int(a.calls.now) + ' calls' : ''}${a.visits ? ` and ${int(a.visits.now)} visits from the listing` : ''}${a.clicks ? `, plus ${int(a.clicks.now)} Google Search clicks` : ''}. Website clicks on the listing aren’t added again, because its tagged visits already count those people.</p></div>
+    <div class="total"><b>${int(a.now)}</b><p>Google-recorded actions: ${[a.calls && int(a.calls.now) + ' call-button clicks', a.visits && int(a.visits.now) + ' visits from the listing', a.clicks && int(a.clicks.now) + ' Google Search clicks'].filter(Boolean).join(', ')}. Website clicks on the listing are not added again. These sources can still overlap; the total is not unique people, confirmed calls or booked work.</p></div>
     <div class="split2"><div><h4>Discovery and brand</h4>
       ${G.listingTop.length ? `<div class="kv"><span>Listing: top searches that don’t name ${esc(D.short)}<em>${G.listingTop.filter((r) => r.es).length} of them in Spanish</em></span><b>${G.listingTop.filter((r) => !r.branded).length} of ${G.listingTop.length}</b></div>` : ''}
       ${G.gsc ? `<div class="kv"><span>Website: times shown for searches naming ${esc(D.short)}<em>${int(G.brandClicks)} clicks</em></span><b>${int(G.brandShown)} of ${int(G.totalShown)}</b></div>` : ''}
@@ -786,11 +964,11 @@ function exhibitD() {
   const paid = md?.basis === 'top'
     ? (lows.length && highs.length ? ` U.S. top-of-page bids run ${money2(Math.min(...lows))}${Math.max(...highs) > Math.min(...lows) ? ' to ' + money2(Math.max(...highs)) : ''} a click.` : '')
     : (cpcs.length ? ` Advertisers pay ${money2(Math.min(...cpcs))}${Math.max(...cpcs) > Math.min(...cpcs) ? ' to ' + money2(Math.max(...cpcs)) : ''} a click for ${plain.length === 1 ? 'it' : 'them'}.` : '');
-  $('#dh2').textContent = md ? `${md.city || 'The city'} makes ${plain.length === 1 ? 'this search' : `these ${word(plain.length)} searches`} ${int(total)} times a month.${paid}` : `What ${D.short} is missing until its Google accounts are connected`;
-  $('#dsub').textContent = md ? `${md.basis === 'top' ? `Google Ads figures: searches from ${md.city || 'the city'} (12-month averages), prices at U.S. high top-of-page bids` : `Google Ads figures, 12-month averages: searches from ${md.city || 'the city'}, cost per click across ${md.county}`}.${md.note ? ' ' + md.note : ''}${D.googleHidden ? '' : ` ${poss(D.short)} Google accounts aren’t connected, so its calls and visits aren’t counted yet.`}` : `${poss(D.short)} Google accounts aren’t connected, so its calls and visits aren’t counted yet.`;
+  $('#dh2').textContent = md ? `Google estimates ${int(total)} monthly searches for ${plain.length === 1 ? 'this keyword' : `these ${plain.length} keywords`} in ${md.city || 'this market'}.${paid}` : `Google activity and market benchmarks`;
+  $('#dsub').textContent = md ? `${md.basis === 'top' ? `Google Ads figures: searches from ${md.city || 'the city'} (12-month averages), prices at U.S. high top-of-page bids` : `Google Ads figures, 12-month averages: searches from ${md.city || 'the city'}, cost per click across ${md.county}`}.${md.note ? ' ' + md.note : ''}${D.googleHidden ? ' Connected Google activity is excluded from this shared view.' : ' Connected call clicks and site visits are not available.'}` : D.googleHidden ? 'Connected Google activity is excluded from this shared view.' : `${poss(D.short)} Google accounts aren’t connected, so call clicks and site visits aren’t available.`;
   $('#dbody').innerHTML = (md ? `<div class="tscroll"><table class="tbl mkt"><thead><tr><th>Search</th><th class="r" style="width:170px">Searches a month, ${esc(md.city || 'the city')}</th><th class="r" style="width:170px">${md.basis === 'top' ? 'High top-of-page bid, U.S.' : 'Cost per click, ' + esc(md.county)}</th><th class="r" style="width:190px">Top-of-page bids</th><th class="r" style="width:190px">${esc(D.short)} in the top three</th></tr></thead><tbody>` +
     rows.map((r) => `<tr class="${r.brand ? 'brand' : ''}"><td>${esc(r.kw)}${r.brand ? '<span>Searches naming the business</span>' : r.area === 'U.S.' ? (r.via ? `<span>Priced at the U.S. top-of-page bid for “${esc(r.via)}”</span>` : '') : r.via ? `<span>Priced as “${esc(r.via)}”: Google withholds this exact search</span>` : ''}</td><td class="r" data-l="Searches a month, ${esc(md.city || 'the city')}">${r.searches === null ? 'Not reported' : int(r.searches)}</td><td class="r" data-l="${md.basis === 'top' ? 'High top-of-page bid, U.S.' : 'Cost per click, ' + esc(md.county)}">${r.cpc === null ? 'Not reported' : money2(r.cpc)}</td><td class="r" data-l="Top-of-page bids">${r.low !== null && r.high !== null ? `${money2(r.low)} to ${money2(r.high)}` : 'Not reported'}</td><td class="r" data-l="${esc(D.short)} in the top three">${r.brand ? 'Not scanned' : `${r.top3} of ${r.points} points<span>${esc(dayMd(r.at))}</span>`}</td></tr>`).join('') + '</tbody></table></div>' : '') +
-    (D.googleHidden ? '' : `<div class="conn"><h4>Not connected yet</h4><div class="cgrid"><div><b>Google Business Profile</b><p>Calls, website clicks and direction requests from the listing, and the searches that showed it.</p></div><div><b>Search Console</b><p>The searches that showed ${esc(D.website || 'the website')}, and the clicks they sent.</p></div><div><b>Google Analytics</b><p>Visits from the listing’s link, and what those visitors did on the site.</p></div></div><p>Once connected, counted calls and visits replace the sample tap rate in the ledger${md ? `, priced at the same ${esc(md.county)} rates` : ''}.</p></div>`);
+    (D.googleHidden ? '' : `<div class="conn"><h4>Not connected yet</h4><div class="cgrid"><div><b>Google Business Profile</b><p>Call-button clicks, website clicks and direction requests from the listing, and the searches that showed it.</p></div><div><b>Search Console</b><p>The searches that showed ${esc(D.website || 'the website')}, and the clicks they sent.</p></div><div><b>Google Analytics</b><p>Visits from the listing’s link, and what those visitors did on the site.</p></div></div><p>Connected activity can replace the sample tap estimate. Actual booked work and collected revenue still need the business’s own records.</p></div>`);
 }
 
 /* ---- Moves, receipts, method ---- */
@@ -798,7 +976,7 @@ function moves() {
   $('#moves').innerHTML = D.moves.map((m, i) => `<div class="move"><span class="n">${i + 1}</span><div><h3>${esc(m.title)}</h3><p>${esc(m.why)}</p></div><div class="play"><small>In play</small><b>${esc(m.inPlay)}</b><span>${esc(m.inPlayNote)}</span>${m.price ? `<em class="px"><strong>${esc(m.price.split(' a click')[0])}</strong> a click${esc(m.price.split(' a click')[1] ?? '')}</em>` : ''}</div></div>`).join('');
   $('#movesec').hidden = !D.moves.length;
   const k = D.moves.length;
-  $('#mvh2').textContent = k === 1 ? 'One move, and the demand it puts in play' : `${cap(word(k))} moves, ranked by the demand each puts in play`;
+  $('#mvh2').textContent = k === 1 ? 'One priority to work on next' : `${cap(word(k))} priorities for the next month`;
 }
 function receipts() {
   $('#rsub').textContent = `“${cap(D.map.kw)}”, ${dayLong(D.map.at)}, ${timeEt(D.map.at)}.`;
@@ -858,6 +1036,10 @@ function state() {
 }
 function method() {
   $('#mver').textContent = `Scoring version ${D.version}.`;
+  if (!D.financialScope) {
+    $('#index-method').innerHTML = '<b>Saved placement index / 100.</b> This earlier snapshot averaged the latest scan of each non-brand keyword. It did not store the new comparison-group ledger. It is a placement score, not a percentage of calls or revenue. The original scoring and monetary figures are retained.';
+    $('#change-method').innerHTML = '<b>Saved comparisons.</b> This snapshot keeps its original change figures. Full grid, network and surface comparison metadata was not stored. The top-three counts use the saved scored-point denominator, including AI-only points, and are labeled that way above. Unread AI answers received zero AI points under this scoring version; that is not evidence of absence.';
+  }
 }
 
 /** With the account plans a brief is compiled once and kept: the page asks before using a brief credit. */
@@ -890,7 +1072,7 @@ function ask(v) {
 
 async function load() {
   if (!scanId && !shareId && !briefId && !briefToken) return status('<b>No scan chosen.</b> Open this brief from a scan in Stakeout.');
-  const slow = setTimeout(() => { if (!$('#status').hidden) $('#status').innerHTML = 'Loading the brief… The first time, this looks up the area’s Google Ads prices, which can take up to half a minute.'; }, 5000);
+  const slow = setTimeout(() => { if (!$('#status').hidden) $('#status').innerHTML = 'Loading the brief and its recorded evidence… Large scan histories can take a little longer.'; }, 5000);
   try {
     const url = briefToken ? '/api/share/briefs/' + encodeURIComponent(briefToken) : briefId ? savedUrl() : shareId ? '/api/share/' + encodeURIComponent(shareId) + '/brief' : '/api/scans/' + encodeURIComponent(scanId) + '/brief';
     const r = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
@@ -905,7 +1087,7 @@ async function load() {
     clearTimeout(slow);
   }
   $('#status').hidden = true; $('#brief').hidden = false;
-  title(); ledger(); exhibitA(); exhibitB(); exhibitC(); exhibitD(); moves(); receipts(); method(); state();
+  title(); ledger(); priorities(); keywordLedger(); exhibitA(); exhibitB(); exhibitC(); exhibitD(); moves(); receipts(); method(); state();
 }
 load();
 

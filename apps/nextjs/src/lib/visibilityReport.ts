@@ -3,7 +3,7 @@ import { db } from '@stakeout/db';
 import { pinAi } from '@stakeout/core/aiFlags';
 import { oneBoxOf } from '@stakeout/core/localRank';
 import { report } from './reports';
-import { metrics } from '@stakeout/core/grid';
+import { InputError, metrics } from '@stakeout/core/grid';
 import { noLocalResults } from '@stakeout/core/localRank';
 import { prospectKey } from './prospectCore';
 import { searchShare } from './reportSummary';
@@ -17,6 +17,7 @@ import { periods, propertyFor } from '@stakeout/core/googleSite';
 import { gscRequest, pageOf } from '@stakeout/core/googleExplore';
 import { redis } from '@stakeout/core/redis';
 import { isSpanish, otherMarket, placeWords } from './searchTerms';
+import { collectHistory, historyPages, historyReportWhere, historyRevision, historyScope, hydrateHistory, reportComparisonKey, type HistoryCandidate, type ReportPage, type UnavailableScan } from './visibilityHistory';
 
 /**
  * Whether a scan's share link carries Google's numbers (listing activity, Search Console,
@@ -101,6 +102,10 @@ function scanOf(s: Report, link: string) {
     id: s.id,
     link,
     kw: s.keyword,
+    comparisonKey: reportComparisonKey(s),
+    market: [s.city, s.stateCode].filter(Boolean).join(', ') || null,
+    targetType: s.targetType,
+    network: s.network,
     at: s.createdAt,
     size: s.gridSize,
     km: s.spacingKm,
@@ -111,14 +116,42 @@ function scanOf(s: Report, link: string) {
   };
 }
 
-/** Finished scans of the same business by the same account, newest first (at most seven), besides `main`. */
-async function others(userId: string, main: Report, extra: Record<string, unknown> = {}) {
-  return db.gridScan.findMany({
-    where: { userId, id: { not: main.id }, targetBusiness: { equals: main.targetBusiness, mode: 'insensitive' }, status: { in: ['COMPLETED', 'PARTIAL'] }, completedPins: { gt: 0 }, ...extra },
-    select: { id: true, shareToken: true },
-    orderBy: { createdAt: 'desc' },
-    take: 7,
-  });
+const historySelect = {
+  id: true, shareToken: true, createdAt: true, completedPins: true, keyword: true, targetBusiness: true,
+  targetPlaceId: true, targetKgmid: true, targetDomain: true, centerLat: true, centerLng: true, gridSize: true,
+  spacingKm: true, targetType: true, network: true, city: true, stateCode: true,
+} as const;
+
+type HistoryRead = {
+  rows: HistoryCandidate[];
+  selectedIds: Set<string>;
+  sharedOnly: boolean;
+  unavailable: UnavailableScan[];
+  pagination: { page: number; nextPage: number | null; snapshotAt: string; totalScans: number; totalPages: number; historyRevision: string } | null;
+};
+
+/** Read every matching history row, then only the transport page (or all rows for server consumers). */
+async function historyFor(userId: string, main: Report, sharedOnly: boolean, admin: boolean, token: string | null, page?: ReportPage) {
+  const scope = { userId, business: main.targetBusiness, anchorId: main.id, sharedOnly };
+  const snapshotAt = page?.snapshotAt ?? new Date();
+  const rows = await collectHistory(scope, snapshotAt, (query) => db.gridScan.findMany({ ...query, select: historySelect }));
+  const anchor: HistoryCandidate = { ...main, shareToken: token, completedPins: main.pins.filter((pin) => pin.status === 'COMPLETED').length };
+  const all = [anchor, ...rows];
+  const pages = page ? historyPages(all) : null;
+  const selected = pages ? pages[page!.page] : all;
+  if (!selected) throw new InputError('That report page is no longer available. Reload the report.', 400);
+  const hydrated = await hydrateHistory(selected.filter((row) => row.id !== main.id), async (row) => ({
+    r: await report(historyReportWhere(scope, row), { admin, hydrateCensus: false }),
+    link: sharedOnly ? '/share/' + row.shareToken : '/scans/' + row.id,
+  }));
+  const history: HistoryRead = {
+    rows: all,
+    selectedIds: new Set(selected.map((row) => row.id)),
+    sharedOnly,
+    unavailable: hydrated.unavailable,
+    pagination: pages ? { page: page!.page, nextPage: page!.page + 1 < pages.length ? page!.page + 1 : null, snapshotAt: snapshotAt.toISOString(), totalScans: all.length, totalPages: pages.length, historyRevision: historyRevision(all) } : null,
+  };
+  return { more: hydrated.loaded, history };
 }
 
 type Row = Record<string, unknown>;
@@ -315,12 +348,14 @@ async function searchActivity(userId: string, website: string, page: string | nu
 
 export type VisibilityData = Awaited<ReturnType<typeof build>>;
 
-async function build(main: Report, more: { r: Report; link: string }[], mainLink: string, userId: string | null, brand: { name: string; accent: string | null; logo: string | null } | null, withNumbers = false, shareGoogle: boolean | null = null) {
-  const scans = [scanOf(main, mainLink), ...more.map((x) => scanOf(x.r, x.link))].filter((s) => s.pins.length > 0);
+async function build(main: Report, more: { r: Report; link: string }[], mainLink: string, userId: string | null, brand: { name: string; accent: string | null; logo: string | null } | null, withNumbers = false, shareGoogle: boolean | null = null, history?: HistoryRead) {
+  const selected = [scanOf(main, mainLink), ...more.map((x) => scanOf(x.r, x.link))].filter((scan) => !history || history.selectedIds.has(scan.id));
+  const scans = selected.filter((scan) => scan.pins.length > 0);
+  const unavailable = [...(history?.unavailable ?? []), ...selected.filter((scan) => !scan.pins.length).map((scan) => ({ id: scan.id, reason: 'no_completed_points' as const }))];
   // The market: the city of the point nearest the grid's centre.
   const mid = Math.floor(main.gridSize / 2);
   const centre = main.pins.find((p) => p.rowIdx === mid && p.colIdx === mid) ?? main.pins[0];
-  const website = domainOf(main.targetDomain ?? more.find((x) => x.r.targetDomain)?.r.targetDomain);
+  const website = domainOf(main.targetDomain ?? history?.rows.find((row) => row.targetDomain)?.targetDomain ?? more.find((x) => x.r.targetDomain)?.r.targetDomain);
   // What is connected for this account: Google sign-in (Search Console and Analytics), and the
   // listing itself (watched once it is on a seat). Only whether; the numbers live in Connected Accounts.
   const [gsc, listing] = userId
@@ -370,33 +405,37 @@ async function build(main: Report, more: { r: Report; link: string }[], mainLink
     /** For the owner's page: whether the share link carries Google's numbers. */
     shareGoogle,
     scans,
+    scope: history ? {
+      ...historyScope(history.rows, history.sharedOnly, unavailable),
+      loadedScanCount: scans.length,
+      loadedPointCount: scans.reduce((total, scan) => total + scan.pins.length, 0),
+    } : null,
+    pagination: history?.pagination ?? null,
   };
 }
 
 /** For someone signed in: their own scan (an admin: any scan, with its owner's other scans), under the owner's white label when it has one. */
-export async function visibilityForScan(id: string, me: { id: string; role: string }) {
+export async function visibilityForScan(id: string, me: { id: string; role: string }, page?: ReportPage) {
   const admin = me.role === 'ADMIN';
-  const main = await report({ id, ...(admin ? {} : { userId: me.id }) }, { admin });
+  const main = await report({ id, ...(admin ? {} : { userId: me.id }) }, { admin, hydrateCensus: !page || page.page === 0 });
   const owner = admin ? ((await db.gridScan.findUnique({ where: { id }, select: { userId: true } }))?.userId ?? null) : me.id;
-  const list = owner ? await others(owner, main) : [];
-  const more = (await Promise.all(list.map((o) => report({ id: o.id }, { admin }).then((r) => ({ r, link: '/scans/' + o.id })).catch(() => null)))).filter((x): x is { r: Report; link: string } => Boolean(x));
-  return build(main, more, '/scans/' + id, owner, await ownerBrand(owner), true, await shareGoogleOn(id));
+  if (!owner) throw new InputError('Report unavailable.', 404);
+  const { more, history } = await historyFor(owner, main, false, admin, null, page);
+  return build(main, more, '/scans/' + id, owner, await ownerBrand(owner), !page || page.page === 0, await shareGoogleOn(id), history);
 }
 
 /**
  * For a share link: the shared scan, and only those other scans of the business that the owner has
  * shared too (a link shares what was shared, nothing more). Under the owner's brand when they have one.
  */
-export async function visibilityForShare(token: string, brand: { name: string; accent: string | null; logo: string | null } | null) {
-  const main = await report({ shareToken: token });
+export async function visibilityForShare(token: string, brand: { name: string; accent: string | null; logo: string | null } | null, page?: ReportPage) {
+  const main = await report({ shareToken: token }, { hydrateCensus: !page || page.page === 0 });
   const owner = (await db.gridScan.findFirst({ where: { shareToken: token }, select: { userId: true } }))?.userId ?? null;
-  const list = owner ? await others(owner, main, { shareToken: { not: null } }) : [];
-  const more = (
-    await Promise.all(list.map((o) => (o.shareToken ? report({ shareToken: o.shareToken }).then((r) => ({ r, link: '/share/' + o.shareToken })).catch(() => null) : null)))
-  ).filter((x): x is { r: Report; link: string } => Boolean(x));
+  if (!owner) throw new InputError('Report unavailable.', 404);
+  const { more, history } = await historyFor(owner, main, true, false, token, page);
   // Google's numbers go with the link unless the owner turned them off; then the section is left out.
   const on = await shareGoogleOn(main.id);
-  const data = await build(main, more, '/share/' + token, owner, brand, on);
+  const data = await build(main, more, '/share/' + token, owner, brand, on && (!page || page.page === 0), null, history);
   return on ? data : { ...data, google: null };
 }
 
