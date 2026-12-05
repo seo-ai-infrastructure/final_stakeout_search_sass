@@ -41,10 +41,12 @@ export function AppleMapsReport({ scan, shared = false, selected, onSelect, onSh
   const receipt = useRef<HTMLElement>(null);
   const shareInput = useRef<HTMLInputElement>(null);
   const brand = shared && scan.brand ? scan.brand : null;
-  const accent = brand?.accent && /^#[\da-f]{6}$/i.test(brand.accent) ? brand.accent : '#DE2529';
-  const style = { '--apple-accent': accent } as CSSProperties;
+  const brandAccent = brand?.accent && /^#[\da-f]{6}$/i.test(brand.accent) ? brand.accent : null;
+  const accent = brandAccent || '#0A84FF';
+  // The darker blue keeps white button labels readable; branded reports retain their agency color.
+  const style = { '--apple-accent': accent, '--apple-button-accent': brandAccent || '#006EDB' } as CSSProperties;
   const completedUnknown = Math.max(0, summary.completed - summary.observed);
-  const scope = [summary.completed + ' of ' + scan.pins.length + ' searches completed', summary.failed ? summary.failed + ' failed' : '', summary.pending ? summary.pending + ' pending' : ''].filter(Boolean).join(' · ');
+  const scope = [summary.completed + ' of ' + scan.pins.length + (scan.pins.length === 1 ? ' search completed' : ' searches completed'), summary.failed ? summary.failed + ' failed' : '', summary.pending ? summary.pending + ' pending' : ''].filter(Boolean).join(' · ');
 
   function downloadCsv() {
     const url = URL.createObjectURL(new Blob(['\uFEFF', appleReportCsv(scan)], { type: 'text/csv;charset=utf-8;' }));
@@ -73,7 +75,7 @@ export function AppleMapsReport({ scan, shared = false, selected, onSelect, onSh
     {!shared && scan.viewingFor && <div className={styles.qualityNote}>Quality control · Viewing the report for {scan.viewingFor}. <a href="/admin/scans">All scans</a></div>}
     <header className={styles.header}>
       <div className={styles.heading}>
-        <div className={styles.eyebrow}><MapPin size={15} aria-hidden="true" /><span>{brand?.name || 'Stakeout Search'}</span><b>/</b><span>Apple Maps</span></div>
+        <div className={styles.eyebrow}><span className={styles.appIcon} aria-hidden="true"><MapPin size={19} /></span><span>{brand?.name || 'Stakeout Search'}</span><b>/</b><span>Apple Maps</span></div>
         <h1>{scan.targetBusiness}</h1>
         <p className={styles.subtitle}>Apple Maps visibility report</p>
         <div className={styles.query}><strong>{scan.keyword}</strong><span>{scan.gridSize} × {scan.gridSize} grid</span><span>{Number.isFinite(scan.spacingKm) ? (scan.spacingKm / 1.609344).toFixed(1) + ' mi between points' : 'Spacing unavailable'}</span></div>
@@ -98,16 +100,16 @@ export function AppleMapsReport({ scan, shared = false, selected, onSelect, onSh
     {statusActions && <div className={styles.statusActions}>{statusActions}</div>}
 
     <section className={styles.summary} aria-label="Apple Maps ranking summary">
-      <div className={styles.metric}><h2>Top 3 coverage</h2><strong>{summary.top3Rate === null ? '—' : Math.round(summary.top3Rate) + '%'}</strong><p>{summary.top3} of {summary.observed} observed points</p></div>
+      <div className={styles.metric}><h2>Top 3 coverage</h2><strong>{summary.top3Rate === null ? '—' : Math.round(summary.top3Rate) + '%'}</strong><p>{summary.top3} of {summary.observed} observed {summary.observed === 1 ? 'point' : 'points'}</p></div>
       <div className={styles.metric}><h2>Found points</h2><strong>{summary.observed ? <>{summary.found}<small> / {summary.observed}</small></> : '—'}</strong><p>{summary.observed ? 'Business appeared in captured results' : 'No confirmed captures yet'}</p></div>
-      <div className={styles.metric}><h2>Average rank</h2><strong>{summary.average === null ? '—' : '#' + summary.average.toFixed(1)}</strong><p>Across {summary.found} points where found</p></div>
+      <div className={styles.metric}><h2>Average rank</h2><strong>{summary.average === null ? '—' : '#' + summary.average.toFixed(1)}</strong><p>Across {summary.found} {summary.found === 1 ? 'point' : 'points'} where found</p></div>
       <div className={styles.metric}><h2>Best rank</h2><strong>{summary.best === null ? '—' : '#' + summary.best}</strong><p>Best observed Apple Maps position</p></div>
     </section>
-    <p className={styles.method}>Top 3 coverage = points ranked #1–3 ÷ points with a confirmed result. {summary.unavailable ? `${summary.unavailable} points without a confirmed result are excluded${completedUnknown ? `, including ${completedUnknown} completed searches with unavailable ranking data` : ''}. ` : ''}Ranks refer to the businesses captured at each location; the number of saved results can vary.</p>
+    <p className={styles.method}>Top 3 coverage = points ranked #1–3 ÷ points with a confirmed result. {summary.unavailable ? `${summary.unavailable} ${summary.unavailable === 1 ? 'point without a confirmed result is' : 'points without a confirmed result are'} excluded${completedUnknown ? `, including ${completedUnknown} completed ${completedUnknown === 1 ? 'search' : 'searches'} with unavailable ranking data` : ''}. ` : ''}Ranks refer to the businesses captured at each location; the number of saved results can vary.</p>
 
     <div className={styles.workspace}>
       <section className={styles.mapSection} aria-labelledby={'apple-map-heading-' + scan.id}>
-        <div className={styles.sectionHeading}><div><span>01</span><h2 id={'apple-map-heading-' + scan.id}>Visibility by location</h2></div><p>{scan.pins.length} search points</p></div>
+        <div className={styles.sectionHeading}><div><span>01</span><h2 id={'apple-map-heading-' + scan.id}>Visibility by location</h2></div><p>{scan.pins.length} search {scan.pins.length === 1 ? 'point' : 'points'}</p></div>
         <AppleMapsRankMap scan={scan} selected={selected} onSelect={onSelect} />
       </section>
 
@@ -128,7 +130,7 @@ export function AppleMapsReport({ scan, shared = false, selected, onSelect, onSh
           </section>
 
           <section className={styles.resultSection} aria-label="Captured Apple Maps businesses">
-            <div className={styles.listHeading}><h3>Captured results</h3>{savedResults.length > 0 && <span>{savedResults.length} businesses</span>}</div>
+            <div className={styles.listHeading}><h3>Captured results</h3>{savedResults.length > 0 && <span>{savedResults.length} {savedResults.length === 1 ? 'business' : 'businesses'}</span>}</div>
             <p className={styles.listNote}>Businesses in their saved order at this search location.</p>
             {savedResults.length ? <ol className={styles.resultsList}>{savedResults.map((result) => <li key={result.position} className={result.isTarget ? styles.targetResult : undefined}><span className={styles.resultPosition}>{result.position}</span><span>{result.name}{result.isTarget && <small>Tracked business</small>}</span></li>)}</ol> : <p className={styles.emptyCopy}>{observation.noResults ? 'Apple Maps returned no results at this location.' : 'A saved business list is unavailable for this point.'}{observation.state === 'ranked' && !savedResults.length ? ' The recorded rank is shown above.' : ''}</p>}
           </section>
@@ -136,7 +138,7 @@ export function AppleMapsReport({ scan, shared = false, selected, onSelect, onSh
       </aside>
 
       <section className={styles.pointsSection} aria-labelledby={'apple-points-heading-' + scan.id}>
-        <div className={styles.sectionHeading}><div><span>02</span><h2 id={'apple-points-heading-' + scan.id}>Every search point</h2></div><p>{summary.observed} confirmed results</p></div>
+        <div className={styles.sectionHeading}><div><span>02</span><h2 id={'apple-points-heading-' + scan.id}>Every search point</h2></div><p>{summary.observed} confirmed {summary.observed === 1 ? 'result' : 'results'}</p></div>
         <div className={styles.tableScroll} tabIndex={0} aria-label="Scrollable list of Apple Maps search points"><table className={styles.pointsTable}>
           <thead><tr><th scope="col">Point</th><th scope="col">Search area</th><th scope="col">Apple Maps rank</th><th scope="col">Saved results</th><th scope="col">Recording</th><th scope="col"><span className={styles.srOnly}>Review point</span></th></tr></thead>
           <tbody>{points.map((pin) => { const result = appleRankObservation(pin, scan.keyword); return <tr key={pin.id} data-selected={pin.id === selected}>

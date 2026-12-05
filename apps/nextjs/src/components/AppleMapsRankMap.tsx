@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Grid2X2, Map as MapIcon } from 'lucide-react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import '@/lib/mapWorker';
@@ -30,6 +31,34 @@ function pointDescription(pin: GridPinData, keyword: string) {
 }
 
 type Props = { scan: GridScanData; selected: string | null; onSelect: (id: string) => void };
+
+/** A local graphite map treatment; the tile source and its attribution stay unchanged. */
+function styleAppleBasemap(map: maplibregl.Map) {
+  for (const layer of map.getStyle().layers ?? []) {
+    const source = 'source-layer' in layer ? layer['source-layer'] : undefined;
+    try {
+      if (layer.type === 'background') map.setPaintProperty(layer.id, 'background-color', '#202125');
+      else if (layer.type === 'fill' && source === 'water') {
+        map.setPaintProperty(layer.id, 'fill-color', '#142F40');
+        map.setPaintProperty(layer.id, 'fill-outline-color', '#345262');
+      } else if (layer.type === 'fill' && (source === 'park' || /park|wood|grass/i.test(layer.id))) {
+        map.setPaintProperty(layer.id, 'fill-color', '#294132');
+        map.setPaintProperty(layer.id, 'fill-opacity', 0.55);
+      } else if (layer.type === 'fill' && source === 'building') {
+        map.setPaintProperty(layer.id, 'fill-color', '#414145');
+        map.setPaintProperty(layer.id, 'fill-opacity', 0.45);
+      } else if (layer.type === 'line' && source === 'transportation') {
+        const mainRoad = /motorway|trunk/i.test(layer.id);
+        map.setPaintProperty(layer.id, 'line-color', mainRoad ? '#8B8774' : '#62646C');
+        map.setPaintProperty(layer.id, 'line-opacity', mainRoad ? 0.75 : 0.48);
+      } else if (layer.type === 'symbol') {
+        map.setPaintProperty(layer.id, 'text-color', source === 'transportation_name' ? '#B5B5BD' : '#E0E0E5');
+        map.setPaintProperty(layer.id, 'text-halo-color', '#202125');
+        map.setPaintProperty(layer.id, 'text-halo-width', 1.4);
+      }
+    } catch { /* An alternate configured style may omit these paint properties. */ }
+  }
+}
 
 export function AppleMapsRankMap({ scan, selected, onSelect }: Props) {
   const container = useRef<HTMLDivElement>(null);
@@ -67,7 +96,7 @@ export function AppleMapsRankMap({ scan, selected, onSelect }: Props) {
     instance.on('load', () => {
       if (disposed) return;
       loaded = true;
-      try { declutterBasemap(instance); quietBasemap(instance); } catch { /* The saved points work with an alternate basemap too. */ }
+      try { declutterBasemap(instance); quietBasemap(instance); styleAppleBasemap(instance); } catch { /* The saved points work with an alternate basemap too. */ }
       setReady(true); setFailed(false);
     });
     const timeout = window.setTimeout(() => { if (!loaded && !disposed) setFailed(true); }, 12000);
@@ -111,12 +140,13 @@ export function AppleMapsRankMap({ scan, selected, onSelect }: Props) {
   const gridSize = Math.max(1, scan.gridSize);
   const pointsByCell = new Map(scan.pins.map((pin) => [`${pin.rowIdx}:${pin.colIdx}`, pin]));
   const useGrid = mode === 'grid' || failed || !ready || !hasCoordinates;
+  const missingCoordinates = scan.pins.length - located.length;
   return <>
     <div className={styles.mapContext}>
       <p>Where your business appeared in Apple Maps</p>
       <div className={styles.viewToggle} role="group" aria-label="Rank map view">
-        <button type="button" onClick={() => setMode('map')} aria-pressed={mode === 'map' && !failed && hasCoordinates} disabled={failed || !hasCoordinates}>Map</button>
-        <button type="button" onClick={() => setMode('grid')} aria-pressed={mode === 'grid' || failed || !hasCoordinates}>Grid</button>
+        <button type="button" onClick={() => setMode('map')} aria-pressed={mode === 'map' && !failed && hasCoordinates} disabled={failed || !hasCoordinates}><MapIcon size={13} aria-hidden="true" />Map</button>
+        <button type="button" onClick={() => setMode('grid')} aria-pressed={mode === 'grid' || failed || !hasCoordinates}><Grid2X2 size={13} aria-hidden="true" />Grid</button>
       </div>
     </div>
     <div className={styles.mapFrame}>
@@ -138,7 +168,7 @@ export function AppleMapsRankMap({ scan, selected, onSelect }: Props) {
     </div>
     {failed && <p className={styles.mapNotice} role="status">The geographic map is unavailable. Every saved point remains available in the grid and point list.</p>}
     {!failed && !ready && hasCoordinates && mode === 'map' && <p className={styles.mapNotice} role="status">Loading the map. You can inspect the saved grid now.</p>}
-    {located.length < scan.pins.length && <p className={styles.mapNotice}>{scan.pins.length - located.length} points without usable coordinates appear in the grid and point list.</p>}
+    {missingCoordinates > 0 && <p className={styles.mapNotice}>{missingCoordinates} {missingCoordinates === 1 ? 'point without usable coordinates appears' : 'points without usable coordinates appear'} in the grid and point list.</p>}
     <div className={styles.legend} aria-label="Apple Maps rank legend">
       <span><i data-tone="top" /> #1–3</span><span><i data-tone="middle" /> #4–10</span><span><i data-tone="lower" /> #11–25</span><span><i data-tone="absent" /> NF · not found in captured results</span><span><i data-tone="unknown" /> — · ranking unavailable</span>
     </div>
