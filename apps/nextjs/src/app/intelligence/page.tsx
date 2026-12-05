@@ -6,12 +6,16 @@ import { IntelligenceHub } from '@/components/marketing/Intelligence';
 import { CATEGORIES, type BriefingCategory } from '@/lib/intelligence';
 
 /** /intelligence: the research hub. Open to everyone. */
+const title = 'Mobile Search Research | Stakeout Intelligence';
+const description = 'Explore archived mobile AI Overview audits and local call-click forecasting studies, with source evidence, explicit sample sizes, methods and limitations.';
 export const metadata: Metadata = {
-  title: 'Stakeout Intelligence | Stakeout Search',
-  description: 'Device-observed SERP telemetry, split-test variance audits and predictive models, built on searches run on real Android phones.',
-  alternates: { canonical: '/intelligence' },
+  title,
+  description,
+  alternates: { canonical: 'https://www.stakeoutsearch.com/intelligence' },
+  openGraph: { title, description, type: 'website', url: 'https://www.stakeoutsearch.com/intelligence', siteName: 'Stakeout Search' },
+  twitter: { card: 'summary', title, description },
 };
-/** Searches kept with their screen recording, rounded down to the hundred, read at most once an hour. A total only: no scan or customer is named. */
+/** Searches with a saved recording URL, rounded down to the hundred, read at most once an hour. This does not verify each recording or its device/network metadata. No scan or customer is named. */
 const receiptCount = unstable_cache(
   async (): Promise<number | null> => {
     try {

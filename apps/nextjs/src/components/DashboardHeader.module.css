@@ -26,7 +26,8 @@
 .mobileMenu { display: none; }
 .header :is(a, button):focus-visible { outline: 2px solid #ff945e; outline-offset: 3px; }
 @media (min-width: 1100px) and (max-width: 1399px) { .desktopNav .adminBadge { display: none; } }
-@media (max-width: 1239px) {
+/* Leave room for the research destination beside client and account controls. */
+@media (max-width: 1399px) {
   .desktopNav { display: none; }.menuToggle { display: inline-flex; }.mobileMenu { display: block; }.bar { gap: 14px; }
   .backdrop { position: fixed; inset: 64px 0 0; width: 100%; border: 0; background: rgba(0,0,0,.3); cursor: default; }
   .menuPanel { position: absolute; z-index: 1; top: 72px; right: 14px; min-width: 294px; max-width: calc(100vw - 28px); display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 9px; border: 1px solid #2b333f; border-radius: 13px; background: #10151df7; backdrop-filter: blur(20px); box-shadow: 0 18px 45px #0006; }

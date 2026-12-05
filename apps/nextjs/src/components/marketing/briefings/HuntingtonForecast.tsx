@@ -22,7 +22,7 @@ const METHODS: [string, string, number, string][] = [
   ['Business Profile + Search Console + GA4 model', '20.97', 1.12, '1.50'],
 ];
 
-const H2 = ({ children }: { children: React.ReactNode }) => <h2 className="mt-11 max-w-[800px] text-[26px] font-extrabold leading-[1.2]">{children}</h2>;
+const H2 = ({ id, children }: { id: string; children: React.ReactNode }) => <h2 id={id} className="mt-11 max-w-[800px] scroll-mt-24 text-[26px] font-extrabold leading-[1.2]">{children}</h2>;
 const P = ({ children }: { children: React.ReactNode }) => <p className={`mt-3.5 max-w-[800px] text-[17px] leading-[1.65] ${muted}`}>{children}</p>;
 const B = ({ children }: { children: React.ReactNode }) => <strong className="font-bold text-[#f4f4f5]">{children}</strong>;
 const A = ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href} target="_blank" rel="noopener" className="text-[#ff8a57] underline underline-offset-4 hover:text-white">{children}</a>;
@@ -99,14 +99,14 @@ export default function HuntingtonForecast() {
       <P>In the week of September 14, Google recorded six taps on the call button for Brandon J. Broderick’s Huntington office. Our model had forecast 1.52. It was the busiest week in our test, and the model barely moved.</P>
       <P>Zoom out to the full 16 weeks and the same forecast looks remarkably good. Add up the predictions and you get <B>20.97 clicks. Google recorded 21.</B> An agency reporting only the total could walk a client through that result and miss the most important thing about it.</P>
 
-      <H2>Could we have seen a busy week coming?</H2>
+      <H2 id="forecast-data">Could we have seen a busy week coming?</H2>
       <P>We used Stakeout Search to pull 540 days of Google Business Profile history for the personal injury law firm’s office at 215 E. Main Street. From June 11, 2025 through December 2, 2026, the profile recorded 10,507 views, 226 website clicks and 97 taps on the call button. A tap is as far as this data follows the customer. Answered calls, consultations and signed cases would require intake records. See <A href="https://support.google.com/business/answer/9918094">Google’s metric definitions</A>.</P>
       <div className="mt-5 flex max-w-[800px] flex-wrap gap-3"><Tile n="540" t="days of profile history" /><Tile n="10,507" t="profile views" /><Tile n="226" t="website clicks" /><Tile n="97" t="taps on the call button" /></div>
       <P>We paired the profile with two sources for the <A href="https://www.brandonjbroderick.com/new-york/personal-injury-lawyer-huntington">Huntington office page</A>. Search Console supplied Google search impressions and clicks. GA4 supplied sessions that began on that page, across traffic sources. That gave us a question we could actually test. If more people had recently seen the office in search, visited its page or interacted with its profile, could we make a better estimate of next week’s call clicks?</P>
       <P>Each forecast used four weeks of activity ending on the Tuesday before the forecast week. We tested the final 16 complete Monday-to-Sunday weeks in order, using only earlier observations to fit each model. Two simple forecasts gave the models something to beat.</P>
       <div className="mt-6"><Si004WalkForward /></div>
 
-      <H2>The office average was hard to beat</H2>
+      <H2 id="forecast-benchmarks">The office average was hard to beat</H2>
       <Fig title="TABLE 1 // AVERAGE WEEKLY MISS, IN CLICKS (LOWER IS BETTER)" caption="The plain average of all earlier weeks had the smallest weekly miss of the four methods.">
         <MethodBars />
       </Fig>
@@ -122,12 +122,13 @@ export default function HuntingtonForecast() {
       </div>
       <P>The three-source model cut average weekly error by about 16% compared with the recent four-week average. Yet the longer-running office average missed by just 1.04 clicks per week, the smallest error of the four. Adding search impressions, organic clicks and page sessions to the profile model barely changed its weekly error.</P>
 
+      <H2 id="forecast-weekly-error">Where the weekly misses hide</H2>
       <P>October shows how the total came out so close. For the four weeks beginning October 5, 12, 19 and 26, the office recorded zero call clicks. The model forecast a combined 4.76. Those extra clicks on paper almost canceled out its 4.48-click underestimate for the September peak. The two errors have very different implications for someone planning a week at the office.</P>
       <div className="mt-6"><Si004DualDeck /></div>
       <P>The band puts a number on the September miss. With a forecast of 1.52, a week of six or more taps had roughly a 0.5% chance under the model’s own Poisson assumption. Squaring the misses before averaging them, which weights one large miss more heavily than several small ones, puts the three-source model’s typical weekly error at 1.50 clicks, against 1.12 when every miss counts the same. On that measure too, the plain average of earlier weeks comes out ahead, at 1.45.</P>
       <P>This is a low-count series. The 16 test weeks averaged 1.31 call clicks, and five of them recorded none. A forecast that sits near the average will total well and still say little about any one week.</P>
 
-      <H2>What a map grid adds to the story</H2>
+      <H2 id="forecast-grid">What a map grid adds to the story</H2>
       <P>On November 24, Stakeout Search captured 25 mobile Google searches for “personal injury lawyer near me” on a grid centered in nearby Centerport. The firm appeared in the map pack’s top three at 17 points. Google showed an AI answer at all 25. Stakeout marked the business as cited in 21 of those answers, while its own website was cited at seven.</P>
       <Fig title="FIG 3 // THE NOVEMBER 24 GRID: MAP RANK AND AI CITATION AT EACH POINT" caption="The 25 points as scanned. Every top-three point was also cited. Half of the points outside the top three were cited anyway, including three where the scan returned no map rank at all.">
         <SpatialMatrix />
@@ -135,12 +136,12 @@ export default function HuntingtonForecast() {
       <P>The individual search results explain why the distinction matters. All 17 top-three points also had an AI citation for the business. At four of the remaining eight points, it still earned that citation. One was in Commack, where the scan returned no map rank for the firm. A map-only report would have missed the firm’s appearance there.</P>
       <P>The Huntington profile recorded one call click that entire week. Google’s daily totals cannot tie that tap to Commack, a particular query or an AI answer. The available scans covered November 19 through December 4 and varied by keyword and grid. They document what a searcher could see in those places. A consistent series of repeat scans would let us test whether changes in visibility improve a future forecast.</P>
 
-      <H2>What we would put in the client report</H2>
+      <H2 id="forecast-reporting">What we would put in the client report</H2>
       <P>For December 7–13, the office’s long-run average projects <B>1.21 call clicks</B> and the three-source model projects <B>0.94</B>. We’d report that as “about one tap on the profile’s phone button.” We’d show the September spike and the October zeros beside it so the client can see what a weekly estimate leaves out.</P>
       <P>For this office, the most informative reporting pairs an ordinary weekly benchmark for call clicks with a specific search result showing where the firm appeared. If the question changes to “Which searches brought in signed cases?”, the next dataset to connect is the firm’s call tracking and intake history.</P>
 
-      <section className={`mt-11 max-w-[800px] rounded-[14px] border ${line} bg-[#0c0c0e] px-6 pb-6 pt-1`}>
-        <h2 className="mt-5 text-[22px] font-extrabold">How we ran the test</h2>
+      <section id="forecast-method" aria-labelledby="forecast-method-title" className={`mt-11 max-w-[800px] scroll-mt-24 rounded-[14px] border ${line} bg-[#0c0c0e] px-6 pb-6 pt-1`}>
+        <h2 id="forecast-method-title" className="mt-5 text-[22px] font-extrabold">How we ran the test</h2>
         <p className={`mt-3 text-[15px] leading-[1.65] ${muted}`}>We retrieved the data on December 4, 2026. The common daily window ran from August 11, 2025 through December 1, 2026. Daily GA4 session rows counted sessions by date, with unreturned dates treated as zero. Both website reports used a landing-page or page-URL filter containing the Huntington office path. The analysis covers one office.</p>
         <p className={`mt-3 text-[15px] leading-[1.65] ${muted}`}>The first eligible forecast week began September 15, 2025, after the initial 28-day observation window. We used 63 complete target weeks in all. The last 16 ran from August 10 through November 29, 2026. Each forecast used an expanding training window ending with the last complete target week available by its Tuesday cutoff. This simulates the reporting delay using data retrieved in December. Historic revisions may differ from figures visible at the time.</p>
         <p className={`mt-3 text-[15px] leading-[1.65] ${muted}`}>Both fitted models used regularized Poisson regression with training-set standardization and a fixed L2 penalty (alpha = 1): the forecast for a week is exp(β₀ + x·β), where x is the standardized 28-day sums and β is fitted by penalized likelihood on earlier weeks only. The profile model used prior 28-day sums of call clicks, profile views, website clicks and direction requests. The three-source model added page impressions, search clicks and GA4 landing sessions. We scored mean absolute error, so a one-click overestimate and a one-click underestimate count equally. Sixteen test weeks at a single low-volume office are too few to establish a reliable advantage of a few hundredths of a click.</p>

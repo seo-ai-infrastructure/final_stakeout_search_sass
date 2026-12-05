@@ -12,7 +12,17 @@ export const dynamicParams = false;
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const b = briefingBySlug((await params).slug);
   if (!b) return {};
-  return { title: `${b.id}: ${b.title} | Stakeout Intelligence`, description: b.question, alternates: { canonical: '/intelligence/' + b.slug } };
+  const title = `${b.id}: ${b.shortTitle ?? b.title} | Stakeout Intelligence`;
+  const description = b.standfirst ?? b.question;
+  const url = 'https://www.stakeoutsearch.com/intelligence/' + b.slug;
+  return {
+    title,
+    description,
+    alternates: { canonical: url },
+    ...(b.author ? { authors: [{ name: b.author }] } : {}),
+    openGraph: { title, description, url, siteName: 'Stakeout Search', type: 'article', ...(b.published ? { publishedTime: b.published } : {}) },
+    twitter: { card: 'summary', title, description },
+  };
 }
 
 export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
