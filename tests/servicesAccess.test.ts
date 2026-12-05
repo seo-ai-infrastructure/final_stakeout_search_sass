@@ -272,8 +272,7 @@ test('services billing: every current offer uses server-owned prices and a singl
     { service: 'citation_sync', cents: 19700, intake: { business: 'Own Plumbing', address: '123 Main Street', phone: '5551234567' } },
     { service: 'traffic_boost', option: 'starter', cents: 29700, intake: trafficIntake },
     { service: 'traffic_boost', option: 'optimized', cents: 39700, intake: trafficIntake },
-    { service: 'aio_package', option: 'monthly', cents: 79700, intake: { business: 'Own Plumbing', keywords: ['plumber'] } },
-    { service: 'aio_package', option: 'sprint', cents: 99700, intake: { business: 'Own Plumbing', keywords: ['plumber'] } },
+    { service: 'aio_package', option: 'core', cents: 79700, intake: { business: 'Own Plumbing', keywords: ['plumber'] } },
     { service: 'consultation', cents: 49700, intake: {} },
   ];
   for (const offer of offers) {
@@ -301,6 +300,50 @@ test('services billing: old traffic tiers and invented options cannot open a new
   }
   assert.equal(h.payments.length, 0);
   assert.equal(h.queries.some((q) => q.name === 'create'), false);
+});
+
+test('AI recommendation billing: retired prices cannot be selected and the $797 sprint saves its brief', async () => {
+  const h = serviceHarness(true);
+  for (const option of ['monthly', 'sprint', 'consensus', 'takeover', undefined]) {
+    await assert.rejects(h.services.startService(account, { client: 'scan:Own Plumbing', service: 'aio_package', option, intake: { business: 'Own Plumbing', keywords: ['plumber'] } }, origin), /Pick a package/);
+  }
+  assert.equal(h.payments.length, 0);
+  assert.equal(h.queries.some((q) => q.name === 'create'), false);
+  const intake = {
+    business: 'Own Plumbing', keywords: ['water heater replacement'], website: 'https://example.com', phone: '8635550100', dispatchPhone: '8635550101',
+    address: '123 Main Street', priorityMarkets: ['33801', 'Lakeland'], priorityServices: 'Water heater replacements', moneyPages: ['https://example.com/water-heaters'],
+    gbpUrl: 'https://maps.google.com/?cid=123', profileLinks: ['https://yelp.com/biz/example'], accessNotes: 'Owner to send manager invitation.', hours: 'Monday–Friday 8–6',
+    dispatchModel: 'Staffed during business hours', pricingRules: 'Written estimate before work.', responseCapacity: 'Next business day for planned work.',
+    offers: 'Free replacement estimate', differentiators: 'Direct owner contact', exclusions: 'No septic work', assetFolder: 'https://drive.google.com/drive/folders/example', notes: 'Email the agency contact for approvals.',
+  };
+  await h.services.startService(account, {
+    client: 'scan:Own Plumbing', service: 'aio_package', option: 'core', cents: 1,
+    intake: { ...intake, orderTerms: { name: 'Forged premium scope', billing: 'recurring' } },
+  }, origin);
+  const saved = h.queries.find((q) => q.name === 'create')!.args.data[0];
+  assert.equal(saved.cents, 79700);
+  assert.equal(saved.intake.option, 'core');
+  for (const [key, value] of Object.entries(intake)) assert.deepEqual(saved.intake[key], value, `save ${key} for fulfillment`);
+  assert.equal(saved.intake.orderTerms.billing, 'one_time');
+  assert.equal(saved.intake.orderTerms.monthly, false);
+  assert.match(saved.intake.orderTerms.name, /^Multi-Platform AI Recommendation Sprint/);
+  assert.doesNotMatch(saved.intake.orderTerms.name, /Forged/);
+  const checkout = h.payments[0][2];
+  assert.equal(checkout.mode, 'payment');
+  assert.equal(checkout.line_items[0].price_data.unit_amount, 79700);
+  assert.equal('recurring' in checkout.line_items[0].price_data, false);
+  assert.match(checkout.line_items[0].price_data.product_data.description, /7–10 business days after complete intake and access, plus a 30-day post-deploy re-test/);
+  await h.services.confirmService('cs_test_new', account.id);
+  assert.equal(h.emails.length, 1);
+  assert.match(h.emails[0][1], /Multi-Platform AI Recommendation Sprint.*\$797 paid once/);
+  const fulfillment = h.emails[0][2].join('\n');
+  for (const value of Object.values(intake)) assert.ok(fulfillment.includes(Array.isArray(value) ? value.join(', ') : value));
+  assert.match(fulfillment, /1 AI Discovery & Comparison Hub/);
+  const orders = await h.services.ordersFor(admin);
+  const displayed = orders.find((o: any) => o.id === saved.id);
+  assert.equal(displayed.cents, 79700);
+  assert.equal(displayed.monthly, false);
+  assert.ok(displayed.intake.includes('Photos and proof folder: ' + intake.assetFolder));
 });
 
 test('services billing: optional optimization is server-priced, saved, and included in the fulfillment brief', async () => {
@@ -347,6 +390,29 @@ test('services history: retired packages retain original prices and names withou
     assert.doesNotMatch(order.purchaseTerm, /paid once|no automatic renewal/);
     assert.doesNotMatch(h.emails[0][1] + h.emails[0][2].join('\n'), /paid once|no automatic renewal/);
   }
+});
+
+test('AI recommendation history: old $797 and $997 orders keep their purchased price and scope', async () => {
+  for (const [option, cents, label] of [['monthly', 79700, 'One-Month Package'], ['sprint', 99700, '30-Day Setup Sprint']] as const) {
+    const h = serviceHarness(true);
+    Object.assign(h.ownerOrder, { serviceType: 'aio_package', cents, intake: { business: 'Own Plumbing', keywords: ['plumber'], option }, stripeRef: 'sub_legacy' });
+    await h.services.confirmService('cs_test_owner');
+    const [order] = await h.services.ordersFor(account);
+    assert.equal(order.cents, cents);
+    assert.equal(order.serviceName, 'AI Overviews Recommendation Package · ' + label);
+    assert.doesNotMatch(order.purchaseTerm, /paid once|no automatic renewal/);
+    assert.doesNotMatch(h.emails[0][1] + h.emails[0][2].join('\n'), /Multi-Platform AI Recommendation Sprint|1 AI Discovery|30-Day Post-Deploy/);
+  }
+  const stored = serviceHarness();
+  Object.assign(stored.ownerOrder, {
+    serviceType: 'aio_package', cents: 99700, status: 'completed',
+    intake: { option: 'sprint', orderTerms: { name: 'Original setup purchase', delivery: 'Original delivery promise', billing: 'one_time', profileOptimization: false, monthly: false, scope: ['Original agreed scope'] } },
+  });
+  const [order] = await stored.services.ordersFor(admin);
+  assert.equal(order.cents, 99700);
+  assert.equal(order.serviceName, 'Original setup purchase');
+  assert.equal(order.purchaseTerm, 'Original delivery promise · paid once');
+  assert.ok(order.intake.includes('Included: Original agreed scope'));
 });
 
 test('services confirmation: the booking link belongs to this paid checkout, including consultation bundles', async () => {

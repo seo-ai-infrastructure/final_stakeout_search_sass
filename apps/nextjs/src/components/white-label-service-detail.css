@@ -21,6 +21,8 @@
 .wld .wld-eyebrow { margin: 0; color: var(--wld-orange); font-size: 10px; font-weight: 700; line-height: 1.5; letter-spacing: .14em; text-transform: uppercase; }
 .wld .wld-hero { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(280px, .75fr); align-items: start; gap: 80px; padding-block: 35px 58px; }
 .wld .wld-hero h1 { max-width: 700px; margin: 16px 0 0; font-size: clamp(42px, 5.2vw, 66px); font-weight: 600; line-height: 1.04; letter-spacing: -.05em; }
+.wld.wld-ai-sprint .wld-hero-copy { min-width: 0; }
+.wld.wld-ai-sprint .wld-hero h1 { font-size: clamp(36px, 4.6vw, 60px); text-wrap: balance; overflow-wrap: anywhere; }
 .wld .wld-lead { max-width: 620px; margin: 25px 0 0; color: #e3e5e6; font-size: clamp(20px, 2.2vw, 26px); line-height: 1.4; font-weight: 450; letter-spacing: -.025em; }
 .wld .wld-overview { max-width: 640px; margin: 17px 0 0; color: var(--wld-muted); font-size: 15px; line-height: 1.8; }
 .wld .wld-highlights { display: flex; flex-wrap: wrap; gap: 12px 23px; margin: 27px 0 0; padding: 0; list-style: none; }

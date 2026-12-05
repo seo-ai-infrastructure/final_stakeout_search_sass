@@ -63,7 +63,6 @@ const BILLING = {
   sprint: { unit: 'once', option: '30-day sprint', note: '30 days of service. No automatic renewal.' },
 };
 const billing = (monthly: boolean) => monthly ? BILLING.month : BILLING.project;
-const optionName = (service: Service, option: Option) => service.type === 'aio_package' ? (option.monthly ? BILLING.month.option : '30-day setup') : option.name;
 function Tick() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={ORANGE} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mt-0.5 shrink-0">
@@ -118,7 +117,6 @@ export default function WhiteLabelServices() {
   const [loadingCtx, setLoadingCtx] = useState(false);
   const [ordering, setOrdering] = useState<Item[] | null>(null);
   const [tier, setTier] = useState('starter');
-  const [aioMode, setAioMode] = useState('monthly');
   const [calcSvc, setCalcSvc] = useState<'ai' | 'ctr' | 'cit'>('ai');
   const [fee, setFee] = useState(1997);
   const [askClient, setAskClient] = useState(false);
@@ -167,7 +165,7 @@ export default function WhiteLabelServices() {
     requestedServiceRef.current = selectedService.type;
     const selectedOption = selectedService.options?.find((option) => option.key === query.get('option'));
     if (selectedService.type === 'traffic_boost') { setCalcSvc('ctr'); if (selectedOption) setTier(selectedOption.key); }
-    if (selectedService.type === 'aio_package') { setCalcSvc('ai'); if (selectedOption) setAioMode(selectedOption.key); }
+    if (selectedService.type === 'aio_package') setCalcSvc('ai');
     if (selectedService.type === 'citation_sync') setCalcSvc('cit');
   }, [data]);
 
@@ -207,8 +205,7 @@ export default function WhiteLabelServices() {
   const ctr = ctrSvc.options?.find((o) => o.key === tier) ?? ctrSvc.options![0];
   const ctrBase = ctrSvc.options?.find((o) => o.key === 'starter');
   const ctrOptimized = ctrSvc.options?.find((o) => o.key === 'optimized');
-  const aio = aioSvc.options?.find((o) => o.key === aioMode) ?? aioSvc.options![0];
-  const aioOnce = aioSvc.options?.find((o) => !o.monthly);
+  const aio = aioSvc.options?.find((o) => o.key === 'core') ?? aioSvc.options![0];
 
   // An order for a client needs the client: without one, the picker is shown and asks.
   const order = (items: Item[]) => {
@@ -300,17 +297,17 @@ export default function WhiteLabelServices() {
             <ServiceCard
               id="aio_package"
               featured
-              img="/services/wl-ai.webp"
-              alt="Illustration of discovery, comparison, and selection in AI search"
+              img="/services/wl-ai-recommendation.webp"
+              alt="Multi-Platform AI Recommendation Sprint: three-turn audit, discovery hub, and follow-up re-test"
               category="AI discovery"
-              name="AI Search Visibility"
-              line="Build content, entities, and citations for local AI discovery."
-              pick={<div role="group" aria-label="AI Search service option" className={seg}>{aioSvc.options!.map((o) => <button key={o.key} type="button" aria-pressed={o.key === aio.key} onClick={() => setAioMode(o.key)} className={segBtn(o.key === aio.key)}>{optionName(aioSvc, o)}</button>)}</div>}
+              name={aioSvc.name}
+              line="Help Google AI and ChatGPT understand, compare, and recommend your client."
+              pick={<div className="wl-package-label wl-sprint-label"><span aria-hidden="true">✓</span><div><strong>Core Entity &amp; Discovery</strong><span>7–10 business-day build after complete intake and access</span></div></div>}
               price={money(aio.cents / 100)}
-              unit={billing(aio.monthly).unit}
-              note={billing(aio.monthly).note}
-              points={['Turn 1–3 content and entity schema', 'External citation work', 'Before-and-after scans on real phones']}
-              detailHref="/services/ai-search-visibility"
+              unit="one-time"
+              note="One payment. No automatic renewal."
+              points={['Google AI + ChatGPT three-turn baseline audit', 'One Discovery & Comparison Hub', 'Consistent business facts + GBP optimization', '30-day post-deploy comparison re-test']}
+              detailHref="/services/multi-platform-ai-recommendation-sprint"
               disabled={!data.ready || loadingCtx}
               onOrder={() => order([{ service: aioSvc, option: aio }])}
             />
@@ -337,10 +334,10 @@ export default function WhiteLabelServices() {
         <section id="calc" aria-labelledby="calc-title" className="wl-calculator">
           <div className="wl-calculator-intro"><p className="wl-eyebrow">Your agency. Your margin.</p><h2 id="calc-title">Price it your way.</h2><p>Compare your client fee with the wholesale cost of the package you selected.</p></div>
           <div className="wl-calculator-fields">
-            <div><label htmlFor="wl-svc">Service</label><select id="wl-svc" value={calcSvc} onChange={(e) => setCalcSvc(e.target.value as 'ai' | 'ctr' | 'cit')} className={field}><option value="ai">AI Search Visibility</option><option value="ctr">CTR Visibility Booster</option><option value="cit">Local Authority Citations</option></select></div>
+            <div><label htmlFor="wl-svc">Service</label><select id="wl-svc" value={calcSvc} onChange={(e) => setCalcSvc(e.target.value as 'ai' | 'ctr' | 'cit')} className={field}><option value="ai">{aioSvc.name}</option><option value="ctr">CTR Visibility Booster</option><option value="cit">Local Authority Citations</option></select></div>
             <div><label htmlFor="wl-fee">Your client fee ($)</label><input id="wl-fee" type="number" min={0} step={50} inputMode="numeric" value={fee} onChange={(e) => setFee(Math.max(0, Number(e.target.value) || 0))} className={field} /></div>
             <div className="wl-calculation" aria-live="polite" aria-atomic="true"><div><span>Wholesale cost</span><strong>{money(wholesale)}</strong></div><div><span>Resale spread</span><strong>{money(spread)}</strong></div></div>
-            <p className="wl-fine-print">For the selected {calcSvc === 'ctr' ? '30-day sprint' : calc.monthly ? 'one-month service' : 'project'}, before labor, fees, taxes, and other agency costs.</p>
+            <p className="wl-fine-print">For the selected {calcSvc === 'ctr' ? '30-day sprint' : calcSvc === 'ai' ? 'AI Recommendation Sprint' : 'project'}, before labor, fees, taxes, and other agency costs.</p>
           </div>
         </section>
 
@@ -356,7 +353,7 @@ export default function WhiteLabelServices() {
           </div>
         </section>
 
-        {aioOnce && <details className="wl-faq"><summary>What is the AI Search 30-day setup? <Arrow down /></summary><p>A one-time, 30-day setup for AI Search Visibility at {money(aioOnce.cents / 100)}. It includes content and entity schema, external citations, and before-and-after scans on real phones.</p></details>}
+        <details className="wl-faq"><summary>When is the AI Recommendation Sprint delivered? <Arrow down /></summary><p>The build takes 7–10 business days after your client brief, assets, and access are complete. A follow-up three-turn check across Google AI and ChatGPT is included 30 days after deployment, with a plain-English readout.</p></details>
 
         <div id="orders" className="wl-orders-section"><Orders orders={data.orders} admin={data.admin} safe={safe} bookingUrl={data.bookingUrl ?? ''} onChanged={load} /></div>
       </div>
@@ -415,7 +412,7 @@ function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; c
   const has = (t: ServiceType) => items.some((i) => i.service.type === t);
   const citation = has('citation_sync'), traffic = has('traffic_boost'), aioPkg = has('aio_package'), consult = has('consultation');
   const onlyConsult = items.length === 1 && consult;
-  const termOf = (i: Item) => ({ cents: i.option?.cents ?? i.service.cents, monthly: i.option ? i.option.monthly : i.service.monthly, name: i.service.name + (i.option ? ' · ' + optionName(i.service, i.option) : '') });
+  const termOf = (i: Item) => ({ cents: i.option?.cents ?? i.service.cents, monthly: i.option ? i.option.monthly : i.service.monthly, name: i.service.name + (i.option ? ' · ' + i.option.name : '') });
   const total = items.reduce((n, i) => n + termOf(i).cents, 0);
   const priceLabel = usd(total) + (items.length > 1 ? ' total' : onlyConsult ? ' · one session' : ' · ' + (traffic ? BILLING.sprint.unit : billing(termOf(items[0]).monthly).unit));
   const title = items.length > 1 ? 'Custom Agency Bundle' : termOf(items[0]).name;
@@ -431,6 +428,20 @@ function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; c
     description: l?.description ?? '',
     logo: l?.logo ?? '',
     oldNap: '',
+    dispatchPhone: '',
+    priorityMarkets: (ctx?.scan?.weakZipCodes ?? []).slice(0, 10).join(', '),
+    priorityServices: '',
+    moneyPages: '',
+    gbpUrl: l?.mapsUrl ?? (ctx?.client.placeId ? 'https://www.google.com/maps/place/?q=place_id:' + ctx.client.placeId : ''),
+    profileLinks: '',
+    accessNotes: '',
+    dispatchModel: '',
+    pricingRules: '',
+    responseCapacity: '',
+    offers: '',
+    differentiators: '',
+    exclusions: '',
+    assetFolder: '',
     zips: (ctx?.scan?.weakZipCodes ?? []).join(', '),
     keywords: (ctx?.scan?.trackedKeywords ?? []).join(', '),
     destination: 'gbp' as 'gbp' | 'landing',
@@ -484,7 +495,7 @@ function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; c
         t === 'citation_sync'
           ? { business: f.business, address: f.address, phone: f.phone, website: f.website, category: f.category, hours: f.hours, description: f.description, logo: f.logo, photos: photos.map((p) => p.url), oldNap: f.oldNap }
           : t === 'aio_package'
-            ? { business: f.business, keywords: f.keywords, website: f.website, notes: f.notes }
+            ? { business: f.business, keywords: f.keywords, website: f.website, notes: f.notes, phone: f.phone, dispatchPhone: f.dispatchPhone, address: f.address, priorityMarkets: f.priorityMarkets, priorityServices: f.priorityServices, moneyPages: f.moneyPages, gbpUrl: f.gbpUrl, profileLinks: f.profileLinks, accessNotes: f.accessNotes, hours: f.hours, dispatchModel: f.dispatchModel, pricingRules: f.pricingRules, responseCapacity: f.responseCapacity, offers: f.offers, differentiators: f.differentiators, exclusions: f.exclusions, assetFolder: f.assetFolder }
             : t === 'consultation'
               ? { business: f.business, times: f.times, notes: f.notes }
               : { business: f.business, zips: f.zips, keywords: f.keywords, destination: f.destination, url: f.url };
@@ -499,7 +510,7 @@ function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; c
   return (
     <div className="wl-overlay">
       <div className="wl-drawer">
-        <form ref={formRef} onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="wl-order-title" aria-busy={busy} className="wl-order-form">
+        <form ref={formRef} onSubmit={submit} onInvalidCapture={(event) => { const section = (event.target as HTMLElement).closest('details'); if (section) section.open = true; }} role="dialog" aria-modal="true" aria-labelledby="wl-order-title" aria-busy={busy} className="wl-order-form">
           <div className="wl-drawer-heading">
             <div>
               <span className="wl-eyebrow">Your white-label order</span>
@@ -526,9 +537,9 @@ function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; c
               </div>
             ))}
           </div>
-          {items.some((i) => termOf(i).monthly) && <p className="wl-order-terms">One payment covers the service period shown above. No automatic renewal.</p>}
-          <div className="wl-brief-heading"><h3>Client brief</h3><p>Review the details below so we can prepare your order.</p></div>
-          <label className="block text-sm"><span className="font-semibold">{onlyConsult ? 'Client or agency this is about (optional)' : 'Business name'}</span><input required={!onlyConsult} value={f.business} onChange={set('business')} className={input} /></label>
+          <p className="wl-order-terms">One payment covers the scope shown above. No automatic renewal.</p>
+          <div className="wl-brief-heading"><h3>Client brief</h3><p>{aioPkg ? 'Add the details you have now. We confirm any missing facts, assets, and access before the 7–10 business-day build begins.' : 'Review the details below so we can prepare your order.'}</p></div>
+          {!aioPkg && <label className="block text-sm"><span className="font-semibold">{onlyConsult ? 'Client or agency this is about (optional)' : 'Business name'}</span><input required={!onlyConsult} value={f.business} onChange={set('business')} className={input} /></label>}
           {consult && (
             <>
               {!bookingUrl && (
@@ -540,17 +551,58 @@ function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; c
               {bookingUrl && <p className="rounded-lg border border-amber-400/30 bg-amber-500/10 p-3 text-xs text-amber-100">Consultation: you pick your time on Brock&apos;s calendar right after you pay.</p>}
             </>
           )}
-          {(aioPkg || traffic) && (
+          {traffic && !aioPkg && (
             <label className="block text-sm">
-              <span className="font-semibold">{aioPkg ? 'Priority buyer keywords / Turn-1 prompts' : 'Keywords people search'}</span>
+              <span className="font-semibold">Keywords people search</span>
               <textarea required rows={2} value={f.keywords} onChange={set('keywords')} placeholder="emergency plumber near me, water heater repair" className={area} />
-              {aioPkg && <span className="mt-1 block text-xs text-slate-400">We cross-check these against weak S2 cells and Turn 1–3 AI Overview triggers.</span>}
             </label>
           )}
-          {aioPkg && !citation && <label className="block text-sm"><span className="font-semibold">Website</span> <span className="text-slate-400">(optional)</span><input value={f.website} onChange={set('website')} placeholder="https://" className={input} /></label>}
-          {(aioPkg || consult) && (
+          {aioPkg && (
+            <div className="wl-ai-intake">
+              <fieldset className="wl-intake-section">
+                <legend><span>A</span> Business identity &amp; target market</legend>
+                <p className="wl-intake-help">Confirm the facts that should stay consistent across the website and business profiles. Fields marked * are required to continue.</p>
+                <label><span className="font-semibold">Exact business / brand name *</span><input required maxLength={300} value={f.business} onChange={set('business')} className={input} /><span className="wl-field-help">Use the name on Google Business Profile.</span></label>
+                <label><span className="font-semibold">Priority buyer keywords / first questions *</span><textarea required rows={2} value={f.keywords} onChange={set('keywords')} placeholder="emergency plumber near me, water heater replacement" className={area} /><span className="wl-field-help">Up to 25 keywords or prompts, separated by commas or new lines. These set the starting point for the Google AI and ChatGPT audit.</span></label>
+                <div className="wl-intake-pair">
+                  <label><span className="font-semibold">Primary phone</span><input type="tel" maxLength={60} value={f.phone} onChange={set('phone')} className={input} /></label>
+                  <label><span className="font-semibold">After-hours / dispatch phone</span><input type="tel" maxLength={60} value={f.dispatchPhone} onChange={set('dispatchPhone')} className={input} /></label>
+                </div>
+                <label><span className="font-semibold">Primary street address</span><input maxLength={400} value={f.address} onChange={set('address')} className={input} /></label>
+                <label><span className="font-semibold">Priority ZIP codes / cities</span><textarea rows={2} value={f.priorityMarkets} onChange={set('priorityMarkets')} placeholder="Your top 5–10 ZIP codes or cities" className={area} /><span className="wl-field-help">Review any ZIP codes prefilled from the latest scan.</span></label>
+                <label><span className="font-semibold">Website</span><input type="url" maxLength={2000} value={f.website} onChange={set('website')} placeholder="https://" className={input} /></label>
+                <label><span className="font-semibold">Your 1–2 highest-value services</span><textarea rows={2} maxLength={1200} value={f.priorityServices} onChange={set('priorityServices')} placeholder="Which services or case types should the hub focus on?" className={area} /></label>
+                <label><span className="font-semibold">Priority service page URLs</span><textarea rows={2} value={f.moneyPages} onChange={set('moneyPages')} placeholder="Up to 10 full URLs, one per line" className={area} /></label>
+                <label><span className="font-semibold">Google Business Profile / Maps URL</span><input type="url" maxLength={2000} value={f.gbpUrl} onChange={set('gbpUrl')} placeholder="https://" className={input} /></label>
+                <label><span className="font-semibold">Key directory / profile URLs</span><textarea rows={2} value={f.profileLinks} onChange={set('profileLinks')} placeholder="Yelp, Apple Business Connect, Avvo, BBB… up to 20 URLs, one per line" className={area} /></label>
+                <label><span className="font-semibold">Website and profile access notes</span><textarea rows={2} maxLength={1200} value={f.accessNotes} onChange={set('accessNotes')} placeholder="Who can grant access or approve changes?" className={area} /><span className="wl-field-help">Tell us how to coordinate access. Do not enter passwords or sign-in codes.</span></label>
+              </fieldset>
+              <details className="wl-intake-section wl-intake-disclosure">
+                <summary><span><span className="wl-intake-letter">B</span> Facts buyers need to decide</span><Arrow down /></summary>
+                <div className="wl-intake-disclosure-body">
+                  <p className="wl-intake-help">Use the real operating rules your team can honor. You can confirm missing details after purchase.</p>
+                  <label><span className="font-semibold">Business hours</span><textarea rows={2} maxLength={600} value={f.hours} onChange={set('hours')} className={area} /></label>
+                  <label><span className="font-semibold">After-hours / dispatch model</span><textarea rows={2} maxLength={1000} value={f.dispatchModel} onChange={set('dispatchModel')} placeholder="Live staff 24/7, answering service, callback next business day…" className={area} /></label>
+                  <label><span className="font-semibold">Pricing and fee rules</span><textarea rows={3} maxLength={2000} value={f.pricingRules} onChange={set('pricingRules')} placeholder="Estimates, diagnostic fees, upfront quotes, contingency fees, and emergency or after-hours policies" className={area} /></label>
+                  <label><span className="font-semibold">Response time and capacity</span><textarea rows={3} maxLength={1500} value={f.responseCapacity} onChange={set('responseCapacity')} placeholder="Realistic arrival / callback window, parts carried, or who handles the work" className={area} /></label>
+                  <label><span className="font-semibold">Current offers / promotions</span><textarea rows={2} maxLength={1500} value={f.offers} onChange={set('offers')} placeholder="Include the offer terms and end date, if applicable" className={area} /></label>
+                  <label><span className="font-semibold">Top three reasons clients choose you</span><textarea rows={3} maxLength={1500} value={f.differentiators} onChange={set('differentiators')} placeholder="Specific experience, credentials, direct access, service standards, or warranties" className={area} /></label>
+                  <label><span className="font-semibold">Work or areas you do not cover</span><textarea rows={2} maxLength={1500} value={f.exclusions} onChange={set('exclusions')} placeholder="Excluded services, case types, or geographic areas" className={area} /></label>
+                </div>
+              </details>
+              <details className="wl-intake-section wl-intake-disclosure">
+                <summary><span><span className="wl-intake-letter">C</span> Photos &amp; supporting proof</span><Arrow down /></summary>
+                <div className="wl-intake-disclosure-body">
+                  <p className="wl-intake-help">Provide one high-resolution cover image, 5–10 authentic work or office photos, and any case studies, press mentions, or standout reviews.</p>
+                  <label><span className="font-semibold">Shared asset folder URL</span><input type="url" maxLength={2000} value={f.assetFolder} onChange={set('assetFolder')} placeholder="Google Drive, Dropbox, or another shared folder" className={input} /><span className="wl-field-help">Make the folder accessible to the fulfillment team when access is coordinated.</span></label>
+                  <label><span className="font-semibold">Additional fulfillment notes</span><textarea rows={3} maxLength={1500} value={f.notes} onChange={set('notes')} placeholder="Anything else the team should know about the client or supplied assets" className={area} /></label>
+                </div>
+              </details>
+            </div>
+          )}
+          {consult && !aioPkg && (
             <label className="block text-sm">
-              <span className="font-semibold">{consult && !aioPkg ? 'What you want to work through' : 'Agency fulfillment notes'}</span> <span className="text-slate-400">(optional)</span>
+              <span className="font-semibold">What you want to work through</span> <span className="text-slate-400">(optional)</span>
               <textarea rows={3} value={f.notes} onChange={set('notes')} placeholder="Specific service margins, high-ticket jobs to prioritize, or GBP nuances..." className={area} />
             </label>
           )}

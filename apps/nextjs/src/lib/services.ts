@@ -19,7 +19,7 @@ import { usd } from './pricing';
  */
 
 export { SERVICES, STATUSES, isService, servicesOpen, servicesGate, intakeOf, intakeLines, optionOf } from './serviceCatalog';
-export type { Service, ServiceType, Status, CitationIntake, TrafficIntake } from './serviceCatalog';
+export type { Service, ServiceType, Status, CitationIntake, TrafficIntake, AioIntake, ConsultIntake } from './serviceCatalog';
 import { SERVICES, STATUSES, CONSULT_BOOKING_URL, isService, intakeOf, intakeLines, optionOf, line, httpUrl, pickPhotos, newServiceOrderTerms, serviceOrderTerms, serviceOrderSummary, type MediaItem } from './serviceCatalog';
 
 /** A client: one of the account's Google listings, or a business it has scanned but not connected. */

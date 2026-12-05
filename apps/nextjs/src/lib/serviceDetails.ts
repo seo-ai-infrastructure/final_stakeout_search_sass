@@ -1,6 +1,6 @@
 import type { ServiceType } from './serviceCatalog';
 
-export type ServiceDetailSlug = 'google-ads-ctr' | 'ai-search-visibility' | 'local-authority-citations' | 'consultation';
+export type ServiceDetailSlug = 'google-ads-ctr' | 'multi-platform-ai-recommendation-sprint' | 'local-authority-citations' | 'consultation';
 export type ServiceDetail = {
   slug: ServiceDetailSlug;
   service: ServiceType;
@@ -14,7 +14,7 @@ export type ServiceDetail = {
   highlights: string[];
   requirements: { title: string; description: string }[];
   packages?: { key: string; title: string; term: string; description: string }[];
-  approach?: { title: string; description: string; items: { title: string; description: string }[] };
+  approach?: { eyebrow?: string; title: string; description: string; items: { title: string; description: string }[]; note?: string; sources?: { label: string; href: string }[] };
   optimization?: { title: string; description: string; checklist: { title: string; description: string }[]; questions: { stage: string; question: string }[] };
   preview?: { title: string; description: string; rows: { title: string; description: string }[] };
   faqs: { question: string; answer: string }[];
@@ -36,6 +36,7 @@ export const SERVICE_DETAILS: ServiceDetail[] = [
       { key: 'optimized', title: 'Booster + listing optimization', term: '30 days + one-time optimization', description: 'The sprint plus AI Search Listing Optimization for your Google Business Profile and key business listings.' },
     ],
     approach: {
+      eyebrow: 'Campaign method',
       title: 'How the sprint is managed.',
       description: 'Five areas of campaign work, organized around your client’s services, local market, and observed performance.',
       items: [
@@ -44,6 +45,11 @@ export const SERVICE_DETAILS: ServiceDetail[] = [
         { title: 'Balance discovery and allocation', description: 'Use Thompson Sampling, a Bayesian testing approach, to balance exploring new creatives, angles, and search targets with allocating more toward choices supported by observed engagement and conversion data.' },
         { title: 'Refine delivery and measurement', description: 'Review placement and location exclusions, ad schedules, and tracking alignment as part of campaign management.' },
         { title: 'Report the next decision', description: 'Report impressions, clicks, CPC, cost per action, the strongest observed angles, and next steps, alongside the before-and-after phone evidence.' },
+      ],
+      note: 'The allocation method guides our managed campaign testing. Google’s auction determines ad selection and placement.',
+      sources: [
+        { label: 'About Thompson Sampling', href: 'https://web.stanford.edu/~bvr/pubs/TS_Tutorial.pdf' },
+        { label: 'How Google’s ad auction works', href: 'https://support.google.com/google-ads/answer/1722122' },
       ],
     },
     optimization: {
@@ -86,38 +92,53 @@ export const SERVICE_DETAILS: ServiceDetail[] = [
     ],
   },
   {
-    slug: 'ai-search-visibility', service: 'aio_package', category: 'AI search',
-    title: 'AI Search Visibility',
-    lead: 'Build around the questions your buyers ask next.',
-    overview: 'Content and schema work, external citation sources, and real-phone AI Overview captures. Bring your client’s buyer questions; the work is organized around the initial answer and its follow-up comparisons.',
-    image: '/services/wl-ai.webp',
-    imageAlt: 'Illustration of local business information appearing across AI search surfaces.',
-    imageCaption: 'Service illustration. AI responses and results shown in artwork are not client evidence.',
-    highlights: ['Content + schema', 'External source work', 'Before-and-after captures'],
+    slug: 'multi-platform-ai-recommendation-sprint', service: 'aio_package', category: 'Multi-platform AI',
+    title: 'Multi-Platform AI Recommendation Sprint',
+    lead: 'Give buyers a clearer reason to choose you, from the first question to the follow-up.',
+    overview: 'A focused sprint for a single-location business. Audit how Google and ChatGPT present your business, build one AI Discovery & Comparison Hub, and align your website and Google Business Profile around the facts buyers use to choose. A follow-up audit 30 days after deployment is included.',
+    image: '/services/wl-ai-recommendation.webp',
+    imageAlt: 'Illustration of a business being discovered and compared across Google AI and ChatGPT.',
+    imageCaption: 'Service illustration. The artwork is not a captured AI answer or a client results report.',
+    highlights: ['Google AI + ChatGPT', '1 discovery & comparison hub', '30-day re-test included'],
     packages: [
-      { key: 'monthly', title: 'One-month service', term: 'One month', description: 'One month of the AI Search Visibility scope listed below. Paid once.' },
-      { key: 'sprint', title: '30-day setup sprint', term: '30-day project', description: 'A one-time 30-day setup project for AI Search Visibility.' },
+      { key: 'core', title: 'Core Entity & Discovery Sprint', term: 'One-time sprint', description: 'One single-location engagement: a baseline audit, one hub, consistent business facts, listing optimization, and the 30-day post-deploy re-test.' },
     ],
+    approach: {
+      eyebrow: 'Your sprint',
+      title: 'A clear build. A scheduled follow-up.',
+      description: 'The build runs for 7–10 business days once the brief, required access, and assets are complete. The follow-up audit takes place 30 days after deployment.',
+      items: [
+        { title: 'Start with live evidence', description: 'Capture the initial buyer question and two follow-ups across Google AI Overviews / AI Mode and ChatGPT. Document where your business and competitors appear at each turn.' },
+        { title: 'Build the comparison hub', description: 'Create one page around the buyer’s decision criteria, service fit, fees, timelines, and other verified facts that help them compare their options.' },
+        { title: 'Align the business facts', description: 'Standardize the confirmed business information across the website and primary listing. Optimize GBP Services, descriptions, Products / Offers, and the authentic cover and work-photo gallery.' },
+        { title: 'Verify, hand off, and re-test', description: 'Review the published work and crawl / index status, then hand over the updated business-fact map and delivery record. Repeat the three-turn Google and ChatGPT audit 30 days after deployment with a plain-English readout.' },
+      ],
+      note: 'The 30-day follow-up is part of your one-time purchase.',
+    },
     requirements: [
-      { title: 'A client business', description: 'Select the client from your connected listings or previous scans, then confirm the business name.' },
-      { title: 'Buyer keywords and prompts', description: 'Provide at least one priority buyer question. The brief accepts up to 25 keywords or prompts.' },
-      { title: 'Website and context', description: 'Add the website and any useful fulfillment notes, such as the services or buyer questions you want the work to focus on.' },
+      { title: 'Business identity and access', description: 'Bring the exact business name, address, primary and dispatch phones, hours, priority cities / ZIPs, website and money pages, highest-priority services, and buyer questions. Include GBP and directory links so the team can coordinate the access needed for the work.' },
+      { title: 'Facts that help buyers choose', description: 'Confirm pricing and fee rules, realistic response times and capacity, current offers, your three strongest differentiators, and the jobs or locations you do not serve. These details keep the hub and profile accurate.' },
+      { title: 'Photos and existing proof', description: 'Share a folder with one high-resolution cover photo, five to ten authentic work, team, or office photos, and any existing case studies, press mentions, or standout customer reviews.' },
     ],
     preview: {
-      title: 'What the delivery brings together',
-      description: 'An example structure for understanding the work and its supporting captures. This is a format preview, not a completed client report.',
+      title: 'See what your agency receives.',
+      description: 'A sample delivery structure for this sprint. These are the handoff sections and fields, not a completed client audit or performance claim.',
       rows: [
-        { title: 'Buyer questions', description: 'The initial search and the follow-up comparisons included in the brief.' },
-        { title: 'Content and schema', description: 'The relevant content architecture and JSON-LD schema work.' },
-        { title: 'External sources', description: 'The city and niche source work included in fulfillment.' },
-        { title: 'Phone evidence', description: 'Before-and-after AI Overview captures for reviewing what appeared.' },
+        { title: 'Baseline 3-Turn Audit', description: 'The dated prompt sequence, Google and ChatGPT captures, and observed business and competitor appearances across all three turns.' },
+        { title: 'AI Discovery & Comparison Hub', description: 'The published page, buyer comparison criteria, and the verified service and business facts used in the content.' },
+        { title: 'Zero-Drift Entity Lock', description: 'A before-and-after consistency map for the business name, contact details, service areas, fee rules, and core differentiators across the website and primary listing.' },
+        { title: 'GBP & Core Profile Alignment', description: 'A change log for Services and descriptions, Products / Offers, Business Description, and the cover and work-photo gallery.' },
+        { title: '30-Day Post-Deploy Parity Check', description: 'The follow-up three-turn captures on Google and ChatGPT, a comparison with the baseline, and a plain-English explanation of what changed.' },
       ],
     },
     faqs: [
-      { question: 'What work is included?', answer: 'The scope brings together content and schema work, external citation source fulfillment, and before-and-after AI Overview scans. The full list is shown above, and your client brief sets the context for the work.' },
-      { question: 'What does “Turn 1–3” mean?', answer: 'The first buyer question and the follow-up questions or comparisons that come after it. Your priority prompts define the context for the work.' },
-      { question: 'Does the one-month option renew?', answer: 'No. Both options are one-time purchases. You place another order if you want additional work.' },
-      { question: 'Where do I receive the delivery?', answer: 'Your order stays in the services workspace. The team updates its fulfillment status and adds the white-label proof report there when it is ready.' },
+      { question: 'Which platforms are included?', answer: 'The baseline and 30-day follow-up cover Google AI Overviews / AI Mode and ChatGPT. The sprint is built around one single-location business and one AI Discovery & Comparison Hub.' },
+      { question: 'Is the listing optimization included?', answer: 'Yes. GBP Services and descriptions, Business Description, Products / Offers, and the cover and authentic work-photo gallery are included in this sprint. You do not need the separate CTR listing add-on for this work.' },
+      { question: 'When does the sprint start, and when is the follow-up?', answer: 'The 7–10-business-day build starts once the client brief, required access, and assets are complete. The included three-turn follow-up runs 30 days after deployment.' },
+      { question: 'What does “Turn 1–3” mean?', answer: 'The first buyer question, followed by two questions that narrow the need or compare options. The audit records how the business appears through that sequence on each included platform.' },
+      { question: 'Does the sprint guarantee an AI recommendation?', answer: 'The deliverable is the defined audit, hub, business-fact alignment, profile optimization, and follow-up measurement. Recommendations, rankings, and indexing are determined by the platforms and are not guaranteed.' },
+      { question: 'Is there a subscription or another charge for the re-test?', answer: 'No. The price shown is one payment for the complete sprint, including the 30-day post-deploy re-test. There is no automatic renewal.' },
+      { question: 'Where do I receive the delivery?', answer: 'Your order stays in the services workspace. The team updates its fulfillment status and adds the white-label delivery there when it is ready.' },
     ],
   },
   {

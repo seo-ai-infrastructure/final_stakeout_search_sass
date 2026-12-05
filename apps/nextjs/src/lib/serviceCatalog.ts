@@ -25,6 +25,13 @@ const AI_LISTING_SCOPE = [
   'Cover and authentic work photo audit and improvements',
   'Consistent business facts across Google Business Profile and key third-party profiles',
 ];
+const AI_RECOMMENDATION_SCOPE = [
+  'Baseline 3-Turn Audit: live captures across Google AI Overviews/AI Mode and ChatGPT for the initial buyer question and two follow-ups',
+  '1 AI Discovery & Comparison Hub built around buyer comparison criteria and decision-relevant business attributes',
+  'Zero-Drift Entity Lock: consistent verified business facts, service areas, pricing and fee rules, and differentiators across the website and primary listing',
+  'GBP & Core Profile Alignment: Services and descriptions, Business Description, Products/Offers, and authentic Cover/Work photos',
+  '30-Day Post-Deploy Parity Check: a follow-up 3-turn re-test across Google and ChatGPT with a plain-English readout',
+];
 export const SERVICES: Record<ServiceType, Service> = {
   citation_sync: {
     type: 'citation_sync',
@@ -56,15 +63,15 @@ export const SERVICES: Record<ServiceType, Service> = {
   },
   aio_package: {
     type: 'aio_package',
-    name: 'AI Overviews Recommendation Package',
+    name: 'Multi-Platform AI Recommendation Sprint',
     cents: 79700,
-    monthly: true,
+    monthly: false,
     resale: '$1,997–$3,500 per engagement',
-    sla: 'Baseline 5G AIO capture in 48 hrs',
-    blurb: 'We work on getting your client named and recommended when Google’s AI Overviews, AI Mode, Gemini, and ChatGPT answer a local buyer search: in the Turn-1 answer with a clickable phone number, and again when the AI asks its Turn-2 and Turn-3 follow-up comparisons.',
+    sla: 'Build in 7–10 business days after complete intake and access · 30-day post-deploy re-test',
+    blurb: 'One $797 sprint for a single-location business: baseline Google and ChatGPT captures, one AI Discovery & Comparison Hub, consistent business facts, and Google Business Profile alignment. Build in 7–10 business days after complete intake and access, followed by a 30-day post-deploy re-test. One payment; no automatic renewal.',
+    deliverables: [...AI_RECOMMENDATION_SCOPE],
     options: [
-      { key: 'monthly', name: 'One-Month Package', cents: 79700, monthly: true, resaleLow: 1997, resaleHigh: 3500, summary: 'One month of delivery, paid once. Reorder when you want another month; no automatic renewal.', deliverables: ['Turn 1–3 Non-Commodity Facet Architecture & JSON-LD Schema', 'External AI Citation Source Fulfillment on city/niche hubs', 'Before-and-after AI Overview scans on real 5G phones'] },
-      { key: 'sprint', name: '30-Day Setup Sprint', cents: 99700, monthly: false, resaleLow: 1997, resaleHigh: 3500, deliverables: ['Turn 1–3 Non-Commodity Facet Architecture & JSON-LD Schema', 'External AI Citation Source Fulfillment on city/niche hubs', 'Before-and-after AI Overview scans on real 5G phones'] },
+      { key: 'core', name: 'Core Entity & Discovery Sprint', cents: 79700, monthly: false, resaleLow: 1997, resaleHigh: 3500, summary: 'One single-location sprint, paid once. Includes one discovery hub, listing alignment, and a 30-day post-deploy re-test. No automatic renewal.', deliverables: [...AI_RECOMMENDATION_SCOPE] },
     ],
   },
   consultation: {
@@ -107,7 +114,14 @@ export const httpUrl = (v: string) => /^https?:\/\/\S+$/i.test(v);
 
 export type CitationIntake = { business: string; address: string; phone: string; website: string; category: string; hours: string; description: string; logo: string; photos: string[]; oldNap: string };
 export type TrafficIntake = { business: string; zips: string[]; keywords: string[]; destination: 'gbp' | 'landing'; url: string };
-export type AioIntake = { business: string; keywords: string[]; website: string; notes: string };
+export type AioIntake = {
+  business: string; keywords: string[]; website: string; notes: string;
+  phone: string; dispatchPhone: string; address: string; priorityMarkets: string[];
+  priorityServices: string; moneyPages: string[]; gbpUrl: string; profileLinks: string[];
+  accessNotes: string; hours: string; dispatchModel: string; pricingRules: string;
+  responseCapacity: string; offers: string; differentiators: string; exclusions: string;
+  assetFolder: string;
+};
 export type ConsultIntake = { business: string; times: string; notes: string };
 
 /** The agreed scope stored with a new order; later catalog edits must not rename a paid purchase. */
@@ -115,7 +129,7 @@ export type ServiceOrderTerms = { name: string; delivery: string; billing: 'one_
 export function newServiceOrderTerms(svc: Service, option: Option | null): ServiceOrderTerms {
   return {
     name: svc.name + (option ? ' · ' + option.name : ''),
-    delivery: svc.type === 'traffic_boost' ? '30-day sprint' : svc.type === 'consultation' ? 'one-hour consultation' : svc.type === 'citation_sync' ? 'one citation build' : option?.key === 'sprint' ? '30-day setup sprint' : 'one month of delivery',
+    delivery: svc.type === 'traffic_boost' ? '30-day sprint' : svc.type === 'consultation' ? 'one-hour consultation' : svc.type === 'citation_sync' ? 'one citation build' : '7–10 business days after complete intake and access, plus a 30-day post-deploy re-test',
     billing: 'one_time',
     profileOptimization: svc.type === 'traffic_boost' && option?.key === 'optimized',
     monthly: option ? option.monthly : svc.monthly,
@@ -131,6 +145,15 @@ export function serviceOrderTerms(type: string, intake: Record<string, unknown> 
   if (type === 'traffic_boost' && ['starter', 'growth', 'dominate'].includes(String(intake?.option))) {
     const legacyName: Record<string, string> = { starter: 'Starter', growth: 'Growth', dominate: 'Dominate' };
     return { name: 'Google Ads CTR Traffic Campaign · ' + legacyName[String(intake?.option)], delivery: 'one month of campaign delivery', billing: 'unknown', profileOptimization: false, monthly: true };
+  }
+  if (type === 'aio_package') {
+    const legacyNames: Record<string, string> = { monthly: 'One-Month Package', sprint: '30-Day Setup Sprint' };
+    const option = String(intake?.option ?? '');
+    return {
+      name: 'AI Overviews Recommendation Package' + (legacyNames[option] ? ' · ' + legacyNames[option] : ''),
+      delivery: option === 'sprint' ? '30-day setup sprint' : 'one month of delivery',
+      billing: 'unknown', profileOptimization: false, monthly: option !== 'sprint',
+    };
   }
   if (!svc) return { name: type, delivery: 'the ordered service', billing: 'unknown', profileOptimization: false, monthly: false };
   // Older orders lack an agreed billing snapshot; they may predate one-time-only checkout.
@@ -191,14 +214,46 @@ export function pickPhotos(items: MediaItem[], logo: string | null): { url: stri
   return out;
 }
 
+/** Links are stored for the fulfillment team, never fetched by the order endpoint. */
+function intakeLink(raw: unknown, label: string): string {
+  const value = typeof raw === 'string' ? raw.trim() : '';
+  if (!value) return '';
+  if (value.length > 2000) throw new InputError(`${label} is too long. Use a link under 2,000 characters.`);
+  try {
+    const url = new URL(value);
+    if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password || /\s/.test(value)) throw new Error('Invalid web link');
+  } catch {
+    throw new InputError(`${label} should be a website link starting with https://, without a username or password.`);
+  }
+  return value;
+}
+
+function intakeLinks(raw: unknown, label: string, max: number): string[] {
+  const values = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/\r?\n/) : [];
+  const links = [...new Set(values.map((value) => intakeLink(value, label)).filter(Boolean))];
+  if (links.length > max) throw new InputError(`Give up to ${max} ${label.toLowerCase()} links.`);
+  return links;
+}
+
 /** The order form, checked and tidied. */
 export function intakeOf(type: ServiceType, raw: unknown): CitationIntake | TrafficIntake | AioIntake | ConsultIntake {
   const b = (raw ?? {}) as Record<string, unknown>;
   if (type === 'aio_package') {
-    const i: AioIntake = { business: line(b.business), keywords: list(b.keywords, 25), website: line(b.website), notes: block(b.notes, 1500) };
+    const i: AioIntake = {
+      business: line(b.business), keywords: list(b.keywords, 25), website: intakeLink(b.website, 'The website'), notes: block(b.notes, 1500),
+      phone: line(b.phone, 60), dispatchPhone: line(b.dispatchPhone, 60), address: line(b.address, 400),
+      priorityMarkets: list(b.priorityMarkets, 10), priorityServices: block(b.priorityServices, 1200),
+      moneyPages: intakeLinks(b.moneyPages, 'Target page', 10), gbpUrl: intakeLink(b.gbpUrl, 'The Google Business Profile link'),
+      profileLinks: intakeLinks(b.profileLinks, 'Directory profile', 20), accessNotes: block(b.accessNotes, 1200),
+      hours: block(b.hours, 600), dispatchModel: block(b.dispatchModel, 1000), pricingRules: block(b.pricingRules, 2000),
+      responseCapacity: block(b.responseCapacity, 1500), offers: block(b.offers, 1500),
+      differentiators: block(b.differentiators, 1500), exclusions: block(b.exclusions, 1500),
+      assetFolder: intakeLink(b.assetFolder, 'The photo and proof folder link'),
+    };
     if (i.business.length < 2) throw new InputError('Give the business name.');
     if (!i.keywords.length) throw new InputError('Give at least one buyer keyword or prompt.');
-    if (i.website && !httpUrl(i.website)) throw new InputError('The website should start with https://.');
+    if (i.phone && i.phone.replace(/\D/g, '').length < 7) throw new InputError('Give a valid primary phone number, or leave it blank for follow-up.');
+    if (i.dispatchPhone && i.dispatchPhone.replace(/\D/g, '').length < 7) throw new InputError('Give a valid after-hours or dispatch number, or leave it blank for follow-up.');
     return i;
   }
   if (type === 'consultation') {
@@ -242,7 +297,30 @@ export function intakeOf(type: ServiceType, raw: unknown): CitationIntake | Traf
 /** The order form as lines of an email. */
 export function intakeLines(type: string, i: Record<string, unknown>): string[] {
   const s = (v: unknown) => (Array.isArray(v) ? v.join(', ') : String(v ?? '')).trim() || '(not given)';
-  if (type === 'aio_package') return [...(i.option ? [`Package: ${s(i.option)}`] : []), `Business: ${s(i.business)}`, `Buyer keywords and prompts: ${s(i.keywords)}`, `Website: ${s(i.website)}`, `Notes: ${s(i.notes)}`];
+  if (type === 'aio_package') return [
+    ...(i.option ? [`Package: ${s(i.option)}`] : []),
+    `Business: ${s(i.business)}`,
+    `Buyer keywords and prompts: ${s(i.keywords)}`,
+    `Primary phone: ${s(i.phone)}`,
+    `After-hours / dispatch phone: ${s(i.dispatchPhone)}`,
+    `Street address: ${s(i.address)}`,
+    `Priority ZIP codes / cities: ${s(i.priorityMarkets)}`,
+    `Priority services: ${s(i.priorityServices)}`,
+    `Website: ${s(i.website)}`,
+    `Target money pages: ${s(i.moneyPages)}`,
+    `Google Business Profile: ${s(i.gbpUrl)}`,
+    `Directory and review profiles: ${s(i.profileLinks)}`,
+    `Manager access / access coordination: ${s(i.accessNotes)}`,
+    `Hours: ${s(i.hours)}`,
+    `After-hours / dispatch model: ${s(i.dispatchModel)}`,
+    `Pricing and fee rules: ${s(i.pricingRules)}`,
+    `Response time and capacity: ${s(i.responseCapacity)}`,
+    `Current offers: ${s(i.offers)}`,
+    `Top reasons customers choose the business: ${s(i.differentiators)}`,
+    `Hard exclusions: ${s(i.exclusions)}`,
+    `Photos and proof folder: ${s(i.assetFolder)}`,
+    `Notes: ${s(i.notes)}`,
+  ];
   if (type === 'consultation') return [`About: ${s(i.business)}`, CONSULT_BOOKING_URL ? 'Time: booked by the buyer on the calendar page' : `Preferred times: ${s(i.times)}`, `Notes: ${s(i.notes)}`];
   if (type === 'citation_sync') {
     const photos = Array.isArray(i.photos) ? i.photos.map((p) => String(p ?? '').trim()).filter(Boolean) : [];

@@ -15,6 +15,7 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
     if (error instanceof Error && error.message === 'UNAUTHORIZED') redirect('/login?next=' + encodeURIComponent('/services/' + slug));
     throw error;
   }
+  if (slug === 'ai-search-visibility') redirect('/services/multi-platform-ai-recommendation-sprint');
   const detail = serviceDetailBySlug(slug);
   if (!detail) notFound();
   return <WhiteLabelServiceDetail detail={detail} />;

@@ -24,7 +24,7 @@ export default function WhiteLabelServiceDetail({ detail }: { detail: ServiceDet
   const related = SERVICE_DETAILS.filter((item) => item.slug !== detail.slug);
 
   return (
-    <div className="wld">
+    <div className={"wld" + (detail.service === 'aio_package' ? ' wld-ai-sprint' : '')}>
       <div className="wld-wrap">
         <nav className="wld-breadcrumb" aria-label="Breadcrumb">
           <Link href="/services"><ArrowLeft size={15} aria-hidden="true" />Agency services</Link>
@@ -50,7 +50,7 @@ export default function WhiteLabelServiceDetail({ detail }: { detail: ServiceDet
         </header>
 
         <nav className="wld-section-nav" aria-label="On this page">
-          <a href="#scope">What’s included</a>{detail.optimization && <a href="#listing-optimization">Listing optimization</a>}<a href="#requirements">Your brief</a>{detail.preview && <a href="#delivery-preview">Delivery preview</a>}<a href="#packages">Pricing</a><a href="#questions">Questions</a>
+          <a href="#scope">What’s included</a>{detail.service === 'aio_package' && detail.approach && <a href="#approach">Timing</a>}{detail.optimization && <a href="#listing-optimization">Listing optimization</a>}<a href="#requirements">Your brief</a>{detail.preview && <a href="#delivery-preview">Delivery preview</a>}<a href="#packages">Pricing</a><a href="#questions">Questions</a>
         </nav>
 
         <section id="scope" className="wld-section wld-scope" aria-labelledby="scope-title">
@@ -64,7 +64,11 @@ export default function WhiteLabelServiceDetail({ detail }: { detail: ServiceDet
           <figure className="wld-art"><img src={detail.image} alt={detail.imageAlt} width={1280} height={720} /><figcaption>{detail.imageCaption}</figcaption></figure>
         </section>
 
-        {detail.approach && <section className="wld-section wld-approach-section" aria-labelledby="approach-title"><div className="wld-section-heading"><div><p className="wld-eyebrow">Campaign method</p><h2 id="approach-title">{detail.approach.title}</h2></div><p>{detail.approach.description}</p></div><div className="wld-approach-list">{detail.approach.items.map((item, index) => <article key={item.title}><span className="wld-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span><h3>{item.title}</h3><p>{item.description}</p></article>)}</div><div className="wld-method-note"><p>The allocation method guides our managed campaign testing. Google’s auction determines ad selection and placement.</p><div><a href="https://web.stanford.edu/~bvr/pubs/TS_Tutorial.pdf" target="_blank" rel="noopener noreferrer">About Thompson Sampling ↗</a><a href="https://support.google.com/google-ads/answer/1722122" target="_blank" rel="noopener noreferrer">How Google’s ad auction works ↗</a></div></div></section>}
+        {detail.approach && <section id="approach" className="wld-section wld-approach-section" aria-labelledby="approach-title">
+          <div className="wld-section-heading"><div><p className="wld-eyebrow">{detail.approach.eyebrow ?? 'The process'}</p><h2 id="approach-title">{detail.approach.title}</h2></div><p>{detail.approach.description}</p></div>
+          <div className="wld-approach-list">{detail.approach.items.map((item, index) => <article key={item.title}><span className="wld-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span><h3>{item.title}</h3><p>{item.description}</p></article>)}</div>
+          {(detail.approach.note || detail.approach.sources?.length) && <div className="wld-method-note">{detail.approach.note && <p>{detail.approach.note}</p>}{detail.approach.sources?.length ? <div>{detail.approach.sources.map((source) => <a key={source.href} href={source.href} target="_blank" rel="noopener noreferrer">{source.label} ↗</a>)}</div> : null}</div>}
+        </section>}
 
         {detail.optimization && enhanced && first && <section id="listing-optimization" className="wld-section wld-optimization" aria-labelledby="optimization-title">
           <div className="wld-section-heading"><div><p className="wld-eyebrow">One-time add-on · {dollars(enhanced.cents - first.cents)}</p><h2 id="optimization-title">{detail.optimization.title}</h2></div><p>{detail.optimization.description}</p></div>
@@ -73,7 +77,7 @@ export default function WhiteLabelServiceDetail({ detail }: { detail: ServiceDet
         </section>}
 
         <section id="requirements" className="wld-section" aria-labelledby="requirements-title">
-          <div className="wld-section-heading"><div><p className="wld-eyebrow">Before checkout</p><h2 id="requirements-title">Bring the right brief.</h2></div><p>{detail.service === 'consultation' ? 'Tell us what you want to work through. You can book without selecting a client.' : 'Start with a client from your connected listings or previous scans. Review the details before you submit.'}</p></div>
+          <div className="wld-section-heading"><div><p className="wld-eyebrow">Before checkout</p><h2 id="requirements-title">Bring the right brief.</h2></div><p>{detail.service === 'consultation' ? 'Tell us what you want to work through. You can book without selecting a client.' : detail.service === 'aio_package' ? 'Select your client and share the business facts below. The build begins when the brief, access, and assets are complete.' : 'Start with a client from your connected listings or previous scans. Review the details before you submit.'}</p></div>
           <div className="wld-requirements">{detail.requirements.map((item, index) => <article key={item.title}><span className="wld-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span><h3>{item.title}</h3><p>{item.description}</p></article>)}</div>
         </section>
 
