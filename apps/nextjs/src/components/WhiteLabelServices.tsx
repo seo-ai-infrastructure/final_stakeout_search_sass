@@ -4,24 +4,25 @@ import { goPay } from '@/lib/ga';
 import './white-label-services.css';
 
 /**
- * White-Label Services ("Fulfillment" in the header): available services, a resale calculator,
+ * Agency Partner Fulfillment: available services, a resale calculator,
  * the consultation, and every paid order with its status and proof report. An agency picks a
  * client, and the order form opens filled in from the listing and the latest scan. Open to every
  * account. Nothing here appears on scan reports, share links or embeds.
  */
 
 type ServiceType = 'citation_sync' | 'traffic_boost' | 'aio_package' | 'apple_maps' | 'consultation';
-type CalculatorService = 'ai' | 'ctr' | 'cit' | 'apple';
-type Option = { key: string; name: string; cents: number; monthly: boolean; resaleLow: number; resaleHigh: number; badge?: string; summary?: string; deliverables: string[] };
-type Item = { service: Service; option: Option | null };
+type CalculatorService = 'local_pack' | 'full_stack' | 'cit' | 'apple';
+type BillingMode = 'one_time' | 'monthly';
+type Option = { key: string; name: string; cents: number; recurringCents?: number; monthly: boolean; resaleLow: number; resaleHigh: number; badge?: string; summary?: string; deliverables: string[] };
+type Item = { service: Service; option: Option | null; billing?: BillingMode };
 type Service = { type: ServiceType; name: string; cents: number; monthly: boolean; resale: string; blurb?: string; includes?: { title: string; note: string }[]; options?: Option[]; deliverables?: string[]; sla?: string };
 type Client = { id: string; name: string; profile: string | null; location: string | null; placeId: string | null; source: 'listing' | 'scans' };
 type Photo = { url: string; thumb: string };
 type Listing = { name: string; address: string; phone: string; website: string; category: string; hours: string; description: string; logo: string | null; photos: Photo[]; mapsUrl: string | null };
 type Scan = { id: string; keyword: string; gridSize: number; at: string; outerPins: number; weakOuterPinsCount: number; weakZipCodes: string[]; trackedKeywords: string[]; aioCitedDomains: string[] };
 type Ctx = { client: Client; listing: Listing | null; listingProblem: string | null; scan: Scan | null };
-type Order = { id: string; createdAt: string; client: string; service: string; serviceName: string; status: string; cents: number; monthly: boolean; deliverableUrl: string | null; buyer: string | null; intake: string[] | null };
-type Data = { ready: boolean; services: Service[]; clients: Client[]; orders: Order[]; admin: boolean; bookingUrl?: string };
+type Order = { id: string; createdAt: string; client: string; service: string; serviceName: string; status: string; cents: number; monthly: boolean; billing?: BillingMode | 'unknown'; subscriptionStatus?: string | null; cancelAtPeriodEnd?: boolean; currentPeriodEnd?: string | null; canManageBilling?: boolean; deliverableUrl: string | null; buyer: string | null; intake: string[] | null };
+type Data = { ready: boolean; services: Service[]; clients: Client[]; orders: Order[]; admin: boolean; bookingUrl?: string; canManageBilling?: boolean };
 
 const usd = (c: number) => '$' + (c / 100).toLocaleString('en-US', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 });
 const STATUS: Record<string, { label: string; tone: string }> = {
@@ -56,22 +57,25 @@ const cta = 'wl-button';
 const seg = 'wl-segment';
 const segBtn = (on: boolean) => 'wl-segment-button' + (on ? ' is-selected' : '');
 const field = 'wl-field';
-// The current checkout charges once. "monthly" is the delivered service period.
-// Keep these terms together so every purchase surface describes the same offer.
+const OWNER_MONTHLY_NOTE = 'Only the account owner can start monthly auto-renewal. You can still choose a one-month purchase.';
+// "monthly" describes the delivery period; the explicit billing choice controls renewal.
 const BILLING = {
   month: { unit: 'for one month', option: 'One-month service', note: 'One payment. No automatic renewal.' },
   project: { unit: 'one-time', option: 'One-time project', note: 'One payment for the complete project.' },
-  sprint: { unit: 'once', option: '30-day sprint', note: '30 days of service. No automatic renewal.' },
 };
 const billing = (monthly: boolean) => monthly ? BILLING.month : BILLING.project;
 const availableItems = (items: Item[], services: Service[]) => items.length > 0 && items.every((item) => {
   const current = services.find((service) => service.type === item.service.type);
-  return Boolean(current && (!current.options?.length || current.options.some((option) => option.key === item.option?.key)));
+  if (!current) return false;
+  const option = current.options?.find((choice) => choice.key === item.option?.key);
+  if (current.options?.length && !option) return false;
+  return item.billing !== 'monthly' || Boolean(option?.recurringCents && option.recurringCents > 0);
 });
-function resaleExample(service: Service, option: Option | null) {
-  if (option && Number.isFinite(option.resaleLow) && option.resaleLow >= 0) return option.resaleLow;
+const optionCents = (option: Option, mode: BillingMode) => mode === 'monthly' && option.recurringCents ? option.recurringCents : option.cents;
+function resaleExample(service: Service, option: Option | null, mode: BillingMode = 'one_time') {
+  if (option && Number.isFinite(option.resaleLow) && option.resaleLow > 0) return option.resaleLow;
   const listed = /\$\s*([\d,]+(?:\.\d{1,2})?)/.exec(service.resale);
-  return listed ? Number(listed[1].replace(/,/g, '')) : service.type === 'apple_maps' ? 197 : (option?.cents ?? service.cents) / 100;
+  return listed ? Number(listed[1].replace(/,/g, '')) : service.type === 'apple_maps' ? 197 : (option ? optionCents(option, mode) : service.cents) / 100;
 }
 function Tick() {
   return (
@@ -87,10 +91,10 @@ function Arrow({ down = false }: { down?: boolean }) {
 }
 
 /** A shared hierarchy keeps package, price, scope, and next step consistent across services. */
-function ServiceCard({ id, img, alt, name, category, line, pick, price, unit, note, points, detailHref, featured, onOrder, disabled }: { id: ServiceType; img: string; alt: string; name: string; category: string; line: string; pick: React.ReactNode; price: string; unit: string; note: string; points: string[]; detailHref: string; featured?: boolean; onOrder: () => void; disabled: boolean }) {
+function ServiceCard({ id, img, alt, art, name, category, line, pick, price, unit, note, points, detailHref, featured, onOrder, disabled }: { id: ServiceType; img?: string; alt?: string; art?: React.ReactNode; name: string; category: string; line: string; pick: React.ReactNode; price: string; unit: string; note: string; points: string[]; detailHref: string; featured?: boolean; onOrder: () => void; disabled: boolean }) {
   return (
     <article id={'wl-service-' + id} tabIndex={-1} className={'wl-service-card' + (featured ? ' wl-service-featured' : '')}>
-      <div className="wl-service-art"><img src={img} alt={alt} width={1280} height={720} loading="lazy" /></div>
+      <div className="wl-service-art">{art ?? (img ? <img src={img} alt={alt ?? ''} width={1280} height={720} loading="lazy" /> : null)}</div>
       <div className="wl-service-content">
         <div className="wl-service-heading">
           <p className="wl-eyebrow">{category}</p>
@@ -114,6 +118,30 @@ function ServiceCard({ id, img, alt, name, category, line, pick, price, unit, no
   );
 }
 
+/** Workflow illustrations describe the service; they do not simulate client results. */
+function PartnerWorkflowArt({ fullStack = false }: { fullStack?: boolean }) {
+  return (
+    <div className={'wl-workflow-art' + (fullStack ? ' wl-workflow-art-full' : '')}>
+      <div className="wl-workflow-top"><span>{fullStack ? 'Answer engine coverage' : 'Local execution'}</span><strong>{fullStack ? '02' : '01'}</strong></div>
+      {fullStack ? (
+        <>
+          <div className="wl-engine-list" aria-label="Platforms covered">{['Google', 'ChatGPT', 'Claude', 'Perplexity', 'Gemini'].map((engine) => <span key={engine}>{engine}</span>)}</div>
+          <ol className="wl-turn-path"><li><span>Turn 1</span><strong>Discover</strong></li><li><span>Turn 2</span><strong>Compare</strong></li><li><span>Turn 3</span><strong>Decide</strong></li></ol>
+          <p className="wl-workflow-caption"><span className="wl-ready-dot" aria-hidden="true" /> Managed visibility work. Documented evidence.</p>
+        </>
+      ) : (
+        <>
+          <div className="wl-local-workflow">
+            <div className="wl-demand-grid" aria-hidden="true">{Array.from({ length: 25 }, (_, i) => <span key={i} className={i === 12 ? 'is-location' : [6, 8, 16, 18].includes(i) ? 'is-nearby' : undefined}>{i === 12 ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 0 1 14 0Z" /><circle cx="12" cy="10" r="2.5" /></svg> : null}</span>)}</div>
+            <ol className="wl-local-steps"><li><span>01</span><strong>Local demand</strong></li><li><span>02</span><strong>Real devices</strong></li><li><span>03</span><strong>Telemetry receipts</strong></li></ol>
+          </div>
+          <p className="wl-workflow-caption"><span className="wl-ready-dot" aria-hidden="true" /> From local intent to a clear delivery record.</p>
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function WhiteLabelServices() {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
@@ -126,8 +154,8 @@ export default function WhiteLabelServices() {
   const [ctxError, setCtxError] = useState('');
   const [loadingCtx, setLoadingCtx] = useState(false);
   const [ordering, setOrdering] = useState<Item[] | null>(null);
-  const [tier, setTier] = useState('starter');
-  const [calcSvc, setCalcSvc] = useState<CalculatorService>('ctr');
+  const [billingMode, setBillingMode] = useState<BillingMode>('one_time');
+  const [calcSvc, setCalcSvc] = useState<CalculatorService>('local_pack');
   const [clientFees, setClientFees] = useState<Partial<Record<CalculatorService, number>>>({});
   const [askClient, setAskClient] = useState(false);
   const clientRef = useRef<HTMLSelectElement>(null);
@@ -150,7 +178,14 @@ export default function WhiteLabelServices() {
     window.history.replaceState(null, '', '/services');
     if (paid === 'cancelled') {
       setNoticeTone('info');
-      setNotice('Checkout cancelled: nothing was charged.');
+      const cancelledOrder = q.get('service_cancel');
+      if (cancelledOrder) {
+        setNotice('Closing your canceled checkout…');
+        fetch('/api/services/orders/' + encodeURIComponent(cancelledOrder) + '/billing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'cancel_checkout' }) })
+          .then((r) => json<{ ok: boolean }>(r))
+          .then(() => { setNotice('Checkout canceled. You can choose another plan or billing option.'); load(); })
+          .catch((error) => { setNotice(`We couldn’t reset this checkout for a different plan: ${(error as Error).message}`); load(); });
+      } else setNotice('Checkout canceled: nothing was charged.');
       return;
     }
     setNoticeTone('info');
@@ -159,7 +194,7 @@ export default function WhiteLabelServices() {
       .then((r) => json<{ client: string; bookingUrl?: string | null }>(r))
       .then((d) => {
         setNoticeTone('success');
-        setNotice(`Order received for ${d.client}. Follow its progress and access your white-label report in Your orders.`);
+        setNotice(`Order received for ${d.client}. Follow its progress and access your delivery report in Your orders.`);
         setPaidBookingUrl(d.bookingUrl ?? null);
         load();
       })
@@ -180,8 +215,17 @@ export default function WhiteLabelServices() {
     }
     requestedServiceRef.current = selectedService.type;
     const selectedOption = selectedService.options?.find((option) => option.key === query.get('option'));
-    if (selectedService.type === 'traffic_boost') { setCalcSvc('ctr'); if (selectedOption) setTier(selectedOption.key); }
-    if (selectedService.type === 'aio_package') setCalcSvc('ai');
+    if (query.get('option') && !selectedOption) {
+      setNoticeTone('info');
+      setNotice('That package has changed. Review the current fulfillment plans below before starting a new order.');
+      return;
+    }
+    if (selectedService.type === 'traffic_boost') setCalcSvc('local_pack');
+    if (selectedService.type === 'aio_package') setCalcSvc('full_stack');
+    if ((selectedService.type === 'traffic_boost' || selectedService.type === 'aio_package') && query.get('billing') === 'monthly') {
+      if (data.canManageBilling === false) { setNoticeTone('info'); setNotice(OWNER_MONTHLY_NOTE); }
+      else setBillingMode('monthly');
+    }
     if (selectedService.type === 'citation_sync') setCalcSvc('cit');
     if (selectedService.type === 'apple_maps') {
       setCalcSvc('apple');
@@ -195,10 +239,12 @@ export default function WhiteLabelServices() {
   }, [data]);
 
   useEffect(() => {
-    if (!data || !ordering || availableItems(ordering, data.services)) return;
+    if (!data || !ordering) return;
+    const ownerRequired = data.canManageBilling === false && ordering.some((item) => item.billing === 'monthly');
+    if (!ownerRequired && availableItems(ordering, data.services)) return;
     setOrdering(null);
     setNoticeTone('info');
-    setNotice('This service is no longer available for new orders. Please choose an available service below.');
+    setNotice(ownerRequired ? OWNER_MONTHLY_NOTE : 'This service is no longer available for new orders. Please choose an available service below.');
   }, [data, ordering]);
 
   useEffect(() => {
@@ -233,15 +279,24 @@ export default function WhiteLabelServices() {
   const listings = data.clients.filter((c) => c.source === 'listing');
   const scanned = data.clients.filter((c) => c.source === 'scans');
   const svc = (t: ServiceType) => data.services.find((s) => s.type === t);
-  const ctrSvc = svc('traffic_boost'), aioSvc = svc('aio_package'), citeSvc = svc('citation_sync'), appleSvc = svc('apple_maps'), consultSvc = svc('consultation');
-  const ctr = ctrSvc?.options?.find((o) => o.key === tier) ?? ctrSvc?.options?.[0] ?? null;
-  const ctrBase = ctrSvc?.options?.find((o) => o.key === 'starter');
-  const ctrOptimized = ctrSvc?.options?.find((o) => o.key === 'optimized');
-  const aio = aioSvc?.options?.find((o) => o.key === 'core') ?? aioSvc?.options?.[0] ?? null;
-  const cardCount = [ctrSvc, aioSvc, citeSvc, appleSvc].filter(Boolean).length;
+  const localPackSvc = svc('traffic_boost'), fullStackSvc = svc('aio_package'), citeSvc = svc('citation_sync'), appleSvc = svc('apple_maps'), consultSvc = svc('consultation');
+  const localPack = localPackSvc?.options?.find((option) => option.key === 'local_pack') ?? null;
+  const fullStack = fullStackSvc?.options?.find((option) => option.key === 'full_stack') ?? null;
+  const cardCount = [localPack && localPackSvc, fullStack && fullStackSvc, citeSvc, appleSvc].filter(Boolean).length;
+  const partnerOptions = [localPack, fullStack].filter((option): option is Option => Boolean(option));
+  const monthlyAvailable = partnerOptions.length > 0 && partnerOptions.every((option) => typeof option.recurringCents === 'number' && option.recurringCents > 0);
+  const canStartMonthly = data.canManageBilling !== false;
+  const selectedBilling: BillingMode = monthlyAvailable && canStartMonthly ? billingMode : 'one_time';
+  const planBillingNote = (option: Option) => selectedBilling === 'monthly' ? `Save ${usd(option.cents - optionCents(option, selectedBilling))} versus a one-month purchase. Renews monthly until canceled.` : BILLING.month.note;
 
   // Apple Maps can start from new business details without a listing or a prior scan.
   const order = (items: Item[]) => {
+    if (!canStartMonthly && items.some((item) => item.billing === 'monthly')) {
+      setBillingMode('one_time');
+      setNoticeTone('info');
+      setNotice(OWNER_MONTHLY_NOTE);
+      return;
+    }
     if (!availableItems(items, data.services)) {
       setNoticeTone('info');
       setNotice('This service is currently unavailable for new orders. Please choose an available service below.');
@@ -259,13 +314,14 @@ export default function WhiteLabelServices() {
 
   // The calculator: what the agency charges its client against what the picked service costs it.
   const calculatorOptions: { key: CalculatorService; service: Service; option: Option | null }[] = [];
-  if (ctrSvc) calculatorOptions.push({ key: 'ctr', service: ctrSvc, option: ctr });
-  if (aioSvc) calculatorOptions.push({ key: 'ai', service: aioSvc, option: aio });
+  if (localPackSvc && localPack) calculatorOptions.push({ key: 'local_pack', service: localPackSvc, option: localPack });
+  if (fullStackSvc && fullStack) calculatorOptions.push({ key: 'full_stack', service: fullStackSvc, option: fullStack });
   if (citeSvc) calculatorOptions.push({ key: 'cit', service: citeSvc, option: null });
   if (appleSvc) calculatorOptions.push({ key: 'apple', service: appleSvc, option: null });
   const calc = calculatorOptions.find((choice) => choice.key === calcSvc) ?? calculatorOptions[0];
-  const wholesale = calc ? (calc.option?.cents ?? calc.service.cents) / 100 : 0;
-  const fee = calc ? clientFees[calc.key] ?? resaleExample(calc.service, calc.option) : 0;
+  const calcIsPartner = calc?.key === 'local_pack' || calc?.key === 'full_stack';
+  const wholesale = calc ? (calc.option ? optionCents(calc.option, calcIsPartner ? selectedBilling : 'one_time') : calc.service.cents) / 100 : 0;
+  const fee = calc ? clientFees[calc.key] ?? resaleExample(calc.service, calc.option, calcIsPartner ? selectedBilling : 'one_time') : 0;
   const spread = fee - wholesale;
 
   return (
@@ -283,9 +339,9 @@ export default function WhiteLabelServices() {
           <div className="wl-intro">
             <h1>Agency Partner <span>Fulfillment</span></h1>
             <div className="wl-intro-copy">
-              <p>Backend local pack visibility execution built for agencies.</p>
-              <p>We run real-device search and engagement workflows tied to local demand signals backed by verifiable telemetry and receipts your agency can stand behind.</p>
-              <div className="wl-intro-notes"><span><Tick /> White-label deliverables</span><span><Tick /> Your client. Your pricing.</span></div>
+              <p>Backend Local Pack &amp; AI Search Execution Built for Agencies.</p>
+              <p>Deploy real-device local demand signals, Google AI Overview visibility, and multi-turn answer engine visibility for your clients—backed by verifiable telemetry receipts your agency can present as its own.</p>
+              <div className="wl-intro-notes"><span><Tick /> Agency-ready evidence</span><span><Tick /> Your client. Your pricing.</span></div>
             </div>
           </div>
         </header>
@@ -322,42 +378,41 @@ export default function WhiteLabelServices() {
 
         {cardCount > 0 && <section id="services" aria-labelledby="services-title" className="wl-services-section">
           <div className="wl-section-heading">
-            <div><p className="wl-eyebrow">Choose your scope</p><h2 id="services-title">{cardCount === 1 && ctrSvc ? 'One focused sprint. Real local reach.' : 'A specialist for your next step.'}</h2></div>
-            <p>Wholesale fulfillment.<br />Ready for your agency’s clients.</p>
+            <div><p className="wl-eyebrow">Choose your fulfillment plan</p><h2 id="services-title">The right scope. The receipts to back it.</h2></div>
+            <p>Execution for your clients.<br />Evidence for your agency.</p>
           </div>
-          <div className={'wl-service-grid' + (cardCount === 1 ? ' wl-service-grid-single' : '')}>
-            {ctrSvc && <ServiceCard
+          {partnerOptions.length > 0 && <fieldset className="wl-billing-choice"><legend>Choose how you pay</legend><div role="group" aria-label="Fulfillment billing"><button type="button" aria-pressed={selectedBilling === 'one_time'} onClick={() => setBillingMode('one_time')} className={selectedBilling === 'one_time' ? 'is-selected' : ''}><strong>One-month purchase</strong><span>No automatic renewal</span></button>{monthlyAvailable && <button type="button" disabled={!canStartMonthly} aria-describedby={!canStartMonthly ? 'wl-monthly-owner-note' : undefined} aria-pressed={selectedBilling === 'monthly'} onClick={() => setBillingMode('monthly')} className={selectedBilling === 'monthly' ? 'is-selected' : ''} style={!canStartMonthly ? { opacity: .55, cursor: 'not-allowed' } : undefined}><strong>Monthly auto-renew</strong><span>Discounted monthly rate</span></button>}</div><p>{selectedBilling === 'monthly' ? 'Renews each month until canceled. Manage billing or cancel from Your orders.' : 'Pay once for one month of fulfillment at one business location.'}</p>{monthlyAvailable && !canStartMonthly && <p id="wl-monthly-owner-note">{OWNER_MONTHLY_NOTE}</p>}</fieldset>}
+          <div className={'wl-service-grid wl-partner-grid' + (cardCount === 1 ? ' wl-service-grid-single' : '')}>
+            {localPackSvc && localPack && <ServiceCard
               id="traffic_boost"
-              img="/services/wl-ctr.webp"
-              alt="Illustration of a targeted neighborhood and a sponsored local search result"
-              category="Local reach"
-              name="CTR Visibility Booster"
-              line="A 30-day Google Ads sprint focused on your client’s local market."
-              pick={ctrOptimized && ctrBase ? <label className="wl-addon-choice"><input type="checkbox" checked={ctr?.key === 'optimized'} onChange={(event) => setTier(event.target.checked ? 'optimized' : 'starter')} /><span><strong>Add AI Search Listing Optimization</strong><span>+{usd(ctrOptimized.cents - ctrBase.cents)} once · Business Profile work for AI Overviews and AI search</span></span></label> : <div className="wl-package-label">30-day sprint</div>}
-              price={money((ctr?.cents ?? ctrSvc.cents) / 100)}
-              unit={BILLING.sprint.unit}
-              note={BILLING.sprint.note}
-              points={['Google Ads targeted by location and search intent', 'Ad spend included', 'Performance summary and before-and-after 5G scans']}
-              detailHref="/services/google-ads-ctr"
+              art={<PartnerWorkflowArt />}
+              category="Tier 1 · Local demand"
+              name="Local Pack Demand Engine"
+              line="Managed local search and engagement execution, with a clear record of the work performed."
+              pick={<div className="wl-package-label wl-sprint-label"><span aria-hidden="true">✓</span><div><strong>One business location</strong><span>Monthly grid + telemetry summary</span></div></div>}
+              price={money(optionCents(localPack, selectedBilling) / 100)}
+              unit={selectedBilling === 'monthly' ? 'per location / month' : 'per location · one month'}
+              note={planBillingNote(localPack)}
+              points={['Real-device search and engagement workflows', 'Local demand, keyword, and service-area targeting', 'Monthly grid measurements and telemetry summary', 'Delivery receipts your agency can present as its own']}
+              detailHref="/services/local-pack-demand-engine"
               disabled={!data.ready || loadingCtx}
-              onOrder={() => order([{ service: ctrSvc, option: ctr }])}
+              onOrder={() => order([{ service: localPackSvc, option: localPack, billing: selectedBilling }])}
             />}
-            {aioSvc && <ServiceCard
+            {fullStackSvc && fullStack && <ServiceCard
               id="aio_package"
               featured
-              img="/services/wl-ai-recommendation.webp"
-              alt="Multi-Platform AI Recommendation Sprint: three-turn audit, discovery hub, and follow-up re-test"
-              category="AI discovery"
-              name={aioSvc.name}
-              line="Help Google AI and ChatGPT understand, compare, and recommend your client."
-              pick={<div className="wl-package-label wl-sprint-label"><span aria-hidden="true">✓</span><div><strong>Core Entity &amp; Discovery</strong><span>7–10 business-day build after complete intake and access</span></div></div>}
-              price={money((aio?.cents ?? aioSvc.cents) / 100)}
-              unit="one-time"
-              note="One payment. No automatic renewal."
-              points={['Google AI + ChatGPT three-turn baseline audit', 'One Discovery & Comparison Hub', 'Consistent business facts + GBP optimization', '30-day post-deploy comparison re-test']}
-              detailHref="/services/multi-platform-ai-recommendation-sprint"
+              art={<PartnerWorkflowArt fullStack />}
+              category="Tier 2 · Includes everything in Tier 1"
+              name="Full-Stack AI & Multi-Turn Visibility"
+              line="Add Google AI Overview and multi-turn answer engine visibility work to your local execution."
+              pick={<div className="wl-package-label wl-sprint-label"><span aria-hidden="true">✓</span><div><strong>One business location · full coverage</strong><span>Device receipts + citation snapshots every two weeks</span></div></div>}
+              price={money(optionCents(fullStack, selectedBilling) / 100)}
+              unit={selectedBilling === 'monthly' ? 'per location / month' : 'per location · one month'}
+              note={planBillingNote(fullStack)}
+              points={['Everything in Local Pack Demand Engine', 'Google AI Overview visibility work', 'Turn 1–3 coverage across Google, ChatGPT, Claude, Perplexity, and Gemini', 'Device receipts and citation snapshots every two weeks', 'Executive proof deck for your client conversations']}
+              detailHref="/services/full-stack-ai-visibility"
               disabled={!data.ready || loadingCtx}
-              onOrder={() => order([{ service: aioSvc, option: aio }])}
+              onOrder={() => order([{ service: fullStackSvc, option: fullStack, billing: selectedBilling }])}
             />}
             {citeSvc && <ServiceCard
               id="citation_sync"
@@ -386,13 +441,14 @@ export default function WhiteLabelServices() {
               price={money(appleSvc.cents / 100)}
               unit="one-time / location"
               note="One payment. No automatic renewal."
-              points={['Existing Apple Maps listing checked first', 'Business name, address, phone, and category', 'Listing setup and publication follow-through', 'Live Apple Maps link + white-label delivery report']}
+              points={['Existing Apple Maps listing checked first', 'Business name, address, phone, and category', 'Listing setup and publication follow-through', 'Live Apple Maps link + agency delivery report']}
               detailHref="/services/apple-maps-listing"
               disabled={!data.ready || loadingCtx || Boolean(clientId && !ctx)}
               onOrder={() => order([{ service: appleSvc, option: null }])}
             />}
           </div>
-          <div className="wl-fulfillment-note"><Tick /><p>Review the full scope and confirm your client brief before continuing to checkout. Track delivery and access white-label reports in <a href="#orders">your orders</a>.</p></div>
+          <div className="wl-fulfillment-note"><Tick /><p>Reports document the work performed and observed visibility. Rankings and AI recommendations vary. Review the scope before checkout, then track delivery and access receipts in <a href="#orders">your orders</a>.</p></div>
+          {localPack && fullStack && <aside className="wl-upgrade-note"><div><strong>Expanding an existing client’s scope?</strong><p>The current plan difference is {usd(optionCents(fullStack, selectedBilling) - optionCents(localPack, selectedBilling))} per location {selectedBilling === 'monthly' ? 'each month' : 'for a one-month purchase'}. Support will review your current service period and confirm the upgrade scope and charge.</p></div><a href="mailto:support@stakeoutsearch.com?subject=Agency%20Partner%20Fulfillment%20upgrade">Discuss an upgrade <Arrow /></a></aside>}
         </section>}
 
         {calc && <section id="calc" aria-labelledby="calc-title" className="wl-calculator">
@@ -401,12 +457,12 @@ export default function WhiteLabelServices() {
             <div><label htmlFor="wl-svc">Service</label><select id="wl-svc" value={calc.key} onChange={(e) => setCalcSvc(e.target.value as CalculatorService)} className={field}>{calculatorOptions.map((choice) => <option key={choice.key} value={choice.key}>{choice.service.name}</option>)}</select></div>
             <div><label htmlFor="wl-fee">Your client fee ($)</label><input id="wl-fee" type="number" min={0} step={1} inputMode="numeric" value={fee} onChange={(e) => setClientFees((current) => ({ ...current, [calc.key]: Math.max(0, Number(e.target.value) || 0) }))} className={field} /></div>
             <div className="wl-calculation" aria-live="polite" aria-atomic="true"><div><span>Wholesale cost</span><strong>{money(wholesale)}</strong></div><div><span>Resale spread</span><strong>{money(spread)}</strong></div></div>
-            <p className="wl-fine-print">{calc.key === 'apple' ? `For one Apple Maps location. ${money(resaleExample(calc.service, calc.option))} is an editable example client fee.` : `For the selected ${calc.key === 'ctr' ? '30-day sprint' : calc.key === 'ai' ? 'AI Recommendation Sprint' : 'project'}.`} Set your own client fee. Resale spread is before labor, fees, taxes, and other agency costs.</p>
+            <p className="wl-fine-print">{calc.key === 'apple' ? `For one Apple Maps location. ${money(resaleExample(calc.service, calc.option))} is an editable example client fee.` : calcIsPartner ? `For one business location with ${selectedBilling === 'monthly' ? 'monthly auto-renewal' : 'a one-month purchase'}.` : 'For the selected project.'} Set your own client fee. Resale spread is before labor, fees, taxes, and other agency costs.</p>
           </div>
         </section>}
 
         {consultSvc && <section id="wl-service-consultation" tabIndex={-1} aria-labelledby="consult-title" className="wl-consultation">
-          <div className="wl-consultation-art"><img src="/services/wl-consult.webp" alt="Brock Misner: your market, your questions, one focused hour" width={1280} height={720} loading="lazy" /></div>
+          <div className="wl-consultation-art wl-consultation-mark" aria-hidden="true"><span>Private strategy</span><strong>60<span>minutes</span></strong><p>Brock Misner</p><span>One conversation. A clear next step.</span></div>
           <div className="wl-consultation-content">
             <p className="wl-eyebrow">Private strategy session</p><h2 id="consult-title">A second set of eyes.<br />A clear next step.</h2>
             <p>One focused hour with Brock Misner to work through your market, your client, and your questions.</p>
@@ -417,12 +473,12 @@ export default function WhiteLabelServices() {
           </div>
         </section>}
 
-        {aioSvc && <details className="wl-faq"><summary>When is the AI Recommendation Sprint delivered? <Arrow down /></summary><p>The build takes 7–10 business days after your client brief, assets, and access are complete. A follow-up three-turn check across Google AI and ChatGPT is included 30 days after deployment, with a plain-English readout.</p></details>}
+        {(localPack || fullStack) && <details className="wl-faq"><summary>What evidence does my agency receive? <Arrow down /></summary><p>Local Pack Demand Engine includes a monthly grid and telemetry summary. Full-Stack includes that local execution plus device receipts and citation snapshots every two weeks, with an executive proof deck for client reporting. These records show the managed work and observed results across the agreed scope.</p></details>}
         {!cardCount && !consultSvc && <p className="wl-notice wl-notice-warm">No services are available for new orders right now. Your existing orders and reports are below.</p>}
 
         <div id="orders" className="wl-orders-section"><Orders orders={data.orders} admin={data.admin} safe={safe} bookingUrl={data.bookingUrl ?? ''} onChanged={load} /></div>
       </div>
-      {ordering && availableItems(ordering, data.services) && (ctx || ordering.every((i) => i.service.type === 'consultation') || (!clientId && ordering.length === 1 && ordering[0].service.type === 'apple_maps')) && <OrderForm items={ordering} ctx={ctx} safe={safe} bookingUrl={data.bookingUrl ?? ''} onClose={() => setOrdering(null)} />}
+      {ordering && (canStartMonthly || ordering.every((item) => item.billing !== 'monthly')) && availableItems(ordering, data.services) && (ctx || ordering.every((i) => i.service.type === 'consultation') || (!clientId && ordering.length === 1 && ordering[0].service.type === 'apple_maps')) && <OrderForm items={ordering} ctx={ctx} safe={safe} bookingUrl={data.bookingUrl ?? ''} onClose={() => setOrdering(null)} />}
     </div>
   );
 }
@@ -476,10 +532,13 @@ function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; c
   const l = ctx?.listing ?? null;
   const has = (t: ServiceType) => items.some((i) => i.service.type === t);
   const citation = has('citation_sync'), traffic = has('traffic_boost'), aioPkg = has('aio_package'), appleMaps = has('apple_maps'), consult = has('consultation');
+  const fullStackOrder = items.some((item) => item.service.type === 'aio_package' && item.option?.key === 'full_stack');
+  const localExecution = traffic || fullStackOrder;
+  const recurring = items.some((item) => item.billing === 'monthly');
   const onlyConsult = items.length === 1 && consult;
-  const termOf = (i: Item) => ({ cents: i.option?.cents ?? i.service.cents, monthly: i.option ? i.option.monthly : i.service.monthly, name: i.service.name + (i.option ? ' · ' + i.option.name : '') });
+  const termOf = (i: Item) => ({ cents: i.option ? optionCents(i.option, i.billing ?? 'one_time') : i.service.cents, monthly: i.option ? i.option.monthly : i.service.monthly, name: i.service.name + (i.option && !['local_pack', 'full_stack'].includes(i.option.key) && i.option.name !== i.service.name ? ' · ' + i.option.name : '') });
   const total = items.reduce((n, i) => n + termOf(i).cents, 0);
-  const priceLabel = usd(total) + (items.length > 1 ? ' total' : onlyConsult ? ' · one session' : ' · ' + (appleMaps ? 'once / one location' : traffic ? BILLING.sprint.unit : billing(termOf(items[0]).monthly).unit));
+  const priceLabel = usd(total) + (recurring ? ' / month · one location' : items.length > 1 ? ' total' : onlyConsult ? ' · one session' : localExecution ? ' · one month / one location' : ' · ' + (appleMaps ? 'once / one location' : billing(termOf(items[0]).monthly).unit));
   const title = items.length > 1 ? 'Custom Agency Bundle' : termOf(items[0]).name;
   const [f, setF] = useState({
     times: '',
@@ -563,11 +622,11 @@ function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; c
           : t === 'apple_maps'
             ? { business: f.business, address: f.address, phone: f.phone, category: f.category, website: f.website, hours: f.hours, existingAppleUrl: f.existingAppleUrl, notes: f.notes }
             : t === 'aio_package'
-              ? { business: f.business, keywords: f.keywords, website: f.website, notes: f.notes, phone: f.phone, dispatchPhone: f.dispatchPhone, address: f.address, priorityMarkets: f.priorityMarkets, priorityServices: f.priorityServices, moneyPages: f.moneyPages, gbpUrl: f.gbpUrl, profileLinks: f.profileLinks, accessNotes: f.accessNotes, hours: f.hours, dispatchModel: f.dispatchModel, pricingRules: f.pricingRules, responseCapacity: f.responseCapacity, offers: f.offers, differentiators: f.differentiators, exclusions: f.exclusions, assetFolder: f.assetFolder }
+              ? { business: f.business, keywords: f.keywords, website: f.website, notes: f.notes, phone: f.phone, dispatchPhone: f.dispatchPhone, address: f.address, priorityMarkets: f.priorityMarkets, priorityServices: f.priorityServices, moneyPages: f.moneyPages, gbpUrl: fullStackOrder && f.destination === 'gbp' ? f.url : f.gbpUrl, profileLinks: f.profileLinks, accessNotes: f.accessNotes, hours: f.hours, dispatchModel: f.dispatchModel, pricingRules: f.pricingRules, responseCapacity: f.responseCapacity, offers: f.offers, differentiators: f.differentiators, exclusions: f.exclusions, assetFolder: f.assetFolder, zips: f.zips, destination: f.destination, url: f.url }
               : t === 'consultation'
                 ? { business: f.business, times: f.times, notes: f.notes }
                 : { business: f.business, zips: f.zips, keywords: f.keywords, destination: f.destination, url: f.url };
-      const d = await json<{ url: string }>(await fetch('/api/services', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client: ctx?.client.id ?? (items.length === 1 && appleMaps ? 'manual:apple_maps' : undefined), items: items.map((i) => ({ service: i.service.type, option: i.option?.key, intake: intakeFor(i.service.type) })) }) }));
+      const d = await json<{ url: string }>(await fetch('/api/services', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client: ctx?.client.id ?? (items.length === 1 && appleMaps ? 'manual:apple_maps' : undefined), items: items.map((i) => ({ service: i.service.type, option: i.option?.key, billing: i.service.type === 'consultation' ? 'one_time' : i.billing ?? 'one_time', intake: intakeFor(i.service.type) })) }) }));
       goPay(d.url, 'whitelabel');
     } catch (err) {
       setProblem((err as Error).message);
@@ -581,7 +640,7 @@ function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; c
         <form ref={formRef} onSubmit={submit} onInvalidCapture={(event) => { const section = (event.target as HTMLElement).closest('details'); if (section) section.open = true; }} role="dialog" aria-modal="true" aria-labelledby="wl-order-title" aria-busy={busy} className="wl-order-form">
           <div className="wl-drawer-heading">
             <div>
-              <span className="wl-eyebrow">Your white-label order</span>
+              <span className="wl-eyebrow">Your agency fulfillment order</span>
               <h2 id="wl-order-title">{title}</h2>
             </div>
             <button type="button" onClick={onClose} disabled={busy} className="wl-close" aria-label="Close order brief">Close <span aria-hidden="true">×</span></button>
@@ -605,8 +664,8 @@ function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; c
               </div>
             ))}
           </div>
-          <p className="wl-order-terms">One payment covers the scope shown above. No automatic renewal.</p>
-          <div className="wl-brief-heading"><h3>Client brief</h3><p>{appleMaps ? 'Enter the facts for one business location. We check for an existing Apple Maps listing before setup and confirm timing after reviewing your brief.' : aioPkg ? 'Add the details you have now. We confirm any missing facts, assets, and access before the 7–10 business-day build begins.' : 'Review the details below so we can prepare your order.'}</p></div>
+          <p className="wl-order-terms">{recurring ? `${usd(total)} per location, billed automatically each month until canceled. Manage billing or cancel from Your orders.` : localExecution ? 'One payment covers one month of fulfillment at one business location. No automatic renewal.' : 'One payment covers the scope shown above. No automatic renewal.'}</p>
+          <div className="wl-brief-heading"><h3>Client brief</h3><p>{appleMaps ? 'Enter the facts for one business location. We check for an existing Apple Maps listing before setup and confirm timing after reviewing your brief.' : fullStackOrder ? 'Confirm the local execution targets and the business facts for Google AI and multi-turn answer engine work. We coordinate missing assets and access before execution begins.' : 'Review the details below so we can prepare your order.'}</p></div>
           {!aioPkg && !appleMaps && <label className="block text-sm"><span className="font-semibold">{onlyConsult ? 'Client or agency this is about (optional)' : 'Business name'}</span><input required={!onlyConsult} value={f.business} onChange={set('business')} className={input} /></label>}
           {appleMaps && (
             <fieldset className="wl-intake-section">
@@ -647,7 +706,7 @@ function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; c
                 <legend><span>A</span> Business identity &amp; target market</legend>
                 <p className="wl-intake-help">Confirm the facts that should stay consistent across the website and business profiles. Fields marked * are required to continue.</p>
                 <label><span className="font-semibold">Exact business / brand name *</span><input required maxLength={300} value={f.business} onChange={set('business')} className={input} /><span className="wl-field-help">Use the name on Google Business Profile.</span></label>
-                <label><span className="font-semibold">Priority buyer keywords / first questions *</span><textarea required rows={2} value={f.keywords} onChange={set('keywords')} placeholder="emergency plumber near me, water heater replacement" className={area} /><span className="wl-field-help">Up to 25 keywords or prompts, separated by commas or new lines. These set the starting point for the Google AI and ChatGPT audit.</span></label>
+                <label><span className="font-semibold">Priority buyer keywords / first questions *</span><textarea required rows={2} value={f.keywords} onChange={set('keywords')} placeholder="emergency plumber near me, water heater replacement" className={area} /><span className="wl-field-help">Up to 25 keywords or prompts, separated by commas or new lines. These guide the local execution and Turn 1–3 visibility work across Google, ChatGPT, Claude, Perplexity, and Gemini.</span></label>
                 <div className="wl-intake-pair">
                   <label><span className="font-semibold">Primary phone</span><input type="tel" maxLength={60} value={f.phone} onChange={set('phone')} className={input} /></label>
                   <label><span className="font-semibold">After-hours / dispatch phone</span><input type="tel" maxLength={60} value={f.dispatchPhone} onChange={set('dispatchPhone')} className={input} /></label>
@@ -655,9 +714,9 @@ function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; c
                 <label><span className="font-semibold">Primary street address</span><input maxLength={400} value={f.address} onChange={set('address')} className={input} /></label>
                 <label><span className="font-semibold">Priority ZIP codes / cities</span><textarea rows={2} value={f.priorityMarkets} onChange={set('priorityMarkets')} placeholder="Your top 5–10 ZIP codes or cities" className={area} /><span className="wl-field-help">Review any ZIP codes prefilled from the latest scan.</span></label>
                 <label><span className="font-semibold">Website</span><input type="url" maxLength={2000} value={f.website} onChange={set('website')} placeholder="https://" className={input} /></label>
-                <label><span className="font-semibold">Your 1–2 highest-value services</span><textarea rows={2} maxLength={1200} value={f.priorityServices} onChange={set('priorityServices')} placeholder="Which services or case types should the hub focus on?" className={area} /></label>
+                <label><span className="font-semibold">Your 1–2 highest-value services</span><textarea rows={2} maxLength={1200} value={f.priorityServices} onChange={set('priorityServices')} placeholder="Which services or case types should the fulfillment work prioritize?" className={area} /></label>
                 <label><span className="font-semibold">Priority service page URLs</span><textarea rows={2} value={f.moneyPages} onChange={set('moneyPages')} placeholder="Up to 10 full URLs, one per line" className={area} /></label>
-                <label><span className="font-semibold">Google Business Profile / Maps URL</span><input type="url" maxLength={2000} value={f.gbpUrl} onChange={set('gbpUrl')} placeholder="https://" className={input} /></label>
+                {(!fullStackOrder || f.destination === 'landing') && <label><span className="font-semibold">Google Business Profile / Maps URL</span><input type="url" maxLength={2000} value={f.gbpUrl} onChange={set('gbpUrl')} placeholder="https://" className={input} /></label>}
                 <label><span className="font-semibold">Key directory / profile URLs</span><textarea rows={2} value={f.profileLinks} onChange={set('profileLinks')} placeholder="Yelp, Apple Business Connect, Avvo, BBB… up to 20 URLs, one per line" className={area} /></label>
                 <label><span className="font-semibold">Website and profile access notes</span><textarea rows={2} maxLength={1200} value={f.accessNotes} onChange={set('accessNotes')} placeholder="Who can grant access or approve changes?" className={area} /><span className="wl-field-help">Tell us how to coordinate access. Do not enter passwords or sign-in codes.</span></label>
               </fieldset>
@@ -763,31 +822,31 @@ function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; c
               </label>
             </>
           )}
-          {traffic && (
+          {localExecution && (
             <>
               <label className="block text-sm">
-                <span className="font-semibold">ZIP codes to target</span> <span className="text-slate-400">(the weak outer points of the latest scan)</span>
+                <span className="font-semibold">ZIP codes for local execution</span> <span className="text-slate-400">(review the areas prefilled from your latest scan)</span>
                 <textarea required rows={2} value={f.zips} onChange={set('zips')} placeholder="33801, 33803" className={area} />
               </label>
               <fieldset className="text-sm">
-                <legend className="font-semibold">Where the ads send people</legend>
-                <div role="group" aria-label="Ad destination" className={seg + ' mt-2'}>
-                  <button type="button" aria-pressed={f.destination === 'gbp'} onClick={() => pickDestination('gbp')} className={segBtn(f.destination === 'gbp')}>Promoted GBP pin</button>
+                <legend className="font-semibold">Search and engagement destination</legend>
+                <div role="group" aria-label="Search and engagement destination" className={seg + ' mt-2'}>
+                  <button type="button" aria-pressed={f.destination === 'gbp'} onClick={() => pickDestination('gbp')} className={segBtn(f.destination === 'gbp')}>Google Business Profile</button>
                   <button type="button" aria-pressed={f.destination === 'landing'} onClick={() => pickDestination('landing')} className={segBtn(f.destination === 'landing')}>Local landing page</button>
                 </div>
               </fieldset>
               <label className="block text-sm">
                 <span className="font-semibold">{f.destination === 'gbp' ? 'Google listing link (Maps)' : 'Landing page address'}</span>
-                <input required value={f.url} onChange={set('url')} placeholder="https://" className={input} />
+                <input required type="url" maxLength={2000} value={f.url} onChange={set('url')} placeholder="https://" className={input} />
               </label>
             </>
           )}
           {problem && <p role="alert" className="wl-notice wl-notice-error">{problem}</p>}
           <div className="wl-checkout-footer">
             <button type="submit" disabled={busy} className={cta}>
-              {busy ? 'Opening secure checkout…' : `Continue to checkout${safe ? '' : ` · ${usd(total)}`}`} {!busy && <Arrow />}
+              {busy ? 'Opening secure checkout…' : `Continue to checkout${safe ? '' : ` · ${usd(total)}${recurring ? '/month' : ''}`}`} {!busy && <Arrow />}
             </button>
-            <p>Review and pay securely on Stripe in the next step.</p>
+            <p>{recurring ? 'Review the monthly renewal terms and pay securely on Stripe in the next step.' : 'Review and pay securely on Stripe in the next step.'}</p>
           </div>
         </form>
       </div>
@@ -814,7 +873,7 @@ function Orders({ orders, admin, safe, bookingUrl, onChanged }: { orders: Order[
             <h2 id="orders-title">Your orders</h2>
             <span className="wl-orders-count">{orders.length}</span>
           </div>
-          <p>Track fulfillment and access your white-label reports.</p>
+          <p>Track fulfillment and access your delivery reports.</p>
         </div>
         <div className="wl-order-filters">
           <div role="group" aria-label="Filter orders" className="wl-order-tabs">
@@ -836,8 +895,8 @@ function Orders({ orders, admin, safe, bookingUrl, onChanged }: { orders: Order[
                 <th className="py-3 pr-3 font-semibold">Client</th>
                 <th className="py-3 pr-3 font-semibold">Product</th>
                 <th className="py-3 pr-3 font-semibold">Status</th>
-                {!safe && <th className="py-3 pr-3 font-semibold">Amount paid</th>}
-                <th className="py-3 font-semibold">White-label report</th>
+                {!safe && <th className="py-3 pr-3 font-semibold">Order amount</th>}
+                <th className="py-3 font-semibold">Delivery report</th>
               </tr>
             </thead>
             <tbody>
@@ -869,7 +928,28 @@ function OrderRow({ o, admin, safe, bookingUrl, onChanged }: { o: Order; admin: 
   const [link, setLink] = useState(o.deliverableUrl ?? '');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  const [billingBusy, setBillingBusy] = useState<'cancel' | 'portal' | null>(null);
+  const [billingProblem, setBillingProblem] = useState('');
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const changed = status !== o.status || link !== (o.deliverableUrl ?? '');
+  async function manageBilling(action: 'cancel' | 'portal') {
+    setBillingBusy(action);
+    setBillingProblem('');
+    try {
+      const result = await json<{ ok?: boolean; url?: string }>(await fetch('/api/services/orders/' + encodeURIComponent(o.id) + '/billing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }) }));
+      if (action === 'portal') {
+        if (!result.url) throw new Error('The billing settings link is unavailable. Please try again.');
+        window.location.assign(result.url);
+      } else {
+        setConfirmCancel(false);
+        onChanged();
+      }
+    } catch (error) {
+      setBillingProblem((error as Error).message);
+    } finally {
+      setBillingBusy(null);
+    }
+  }
   async function save() {
     setBusy(true);
     setProblem('');
@@ -896,7 +976,20 @@ function OrderRow({ o, admin, safe, bookingUrl, onChanged }: { o: Order; admin: 
           </details>
         )}
       </td>
-      <td className="py-3 pr-3">{o.serviceName}</td>
+      <td className="py-3 pr-3">{o.serviceName}
+        {o.billing === 'monthly' && <div className="wl-order-billing">
+          <p>{o.subscriptionStatus === 'canceled' ? 'Monthly plan ended' : o.cancelAtPeriodEnd ? 'Renewal canceled' : 'Monthly auto-renew'}</p>
+          {o.currentPeriodEnd && <p>{o.cancelAtPeriodEnd ? 'Ends ' : 'Current period through '}{dateOf(o.currentPeriodEnd)}</p>}
+          {o.subscriptionStatus && !['active', 'canceled'].includes(o.subscriptionStatus) && <p>Status: {o.subscriptionStatus.replace(/_/g, ' ')}</p>}
+          {o.canManageBilling && <div className="wl-billing-actions">
+            <button type="button" disabled={Boolean(billingBusy)} onClick={() => manageBilling('portal')}>{billingBusy === 'portal' ? 'Opening billing…' : 'Manage billing'}</button>
+            {!o.cancelAtPeriodEnd && o.subscriptionStatus !== 'canceled' && <button type="button" disabled={Boolean(billingBusy)} aria-expanded={confirmCancel} onClick={() => setConfirmCancel(true)}>Cancel renewal</button>}
+          </div>}
+          {o.canManageBilling && confirmCancel && <div className="wl-cancel-confirm" role="group" aria-label={`Confirm cancellation for ${o.client}`}><p>Cancel automatic renewal? This plan will end at the close of its current billing period{o.currentPeriodEnd ? ` on ${dateOf(o.currentPeriodEnd)}` : ''}.</p><div><button type="button" disabled={Boolean(billingBusy)} onClick={() => manageBilling('cancel')}>{billingBusy === 'cancel' ? 'Canceling…' : 'Confirm cancellation'}</button><button type="button" disabled={Boolean(billingBusy)} onClick={() => setConfirmCancel(false)}>Keep auto-renew</button></div></div>}
+          {billingProblem && <p role="alert" className="wl-error-text">{billingProblem}</p>}
+        </div>}
+        {o.billing === 'one_time' && o.monthly && <p className="wl-order-billing">One-month purchase · no automatic renewal</p>}
+      </td>
       <td className="py-3 pr-3">
         {admin ? (
           <select aria-label={`Status of the order for ${o.client}`} value={status} onChange={(e) => setStatus(e.target.value)} className="min-h-[36px] rounded-lg border border-slate-700 bg-slate-950 px-2 text-xs">
@@ -906,14 +999,14 @@ function OrderRow({ o, admin, safe, bookingUrl, onChanged }: { o: Order; admin: 
           <span className={'inline-block rounded-full border px-2 py-0.5 text-xs font-semibold ' + tag.tone}>{tag.label}</span>
         )}
       </td>
-      {!safe && <td className="py-3 pr-3 whitespace-nowrap">{usd(o.cents)}</td>}
+      {!safe && <td className="py-3 pr-3 whitespace-nowrap">{usd(o.cents)}{o.billing === 'monthly' ? '/month' : ''}</td>}
       <td className="py-3">
         {admin ? (
           <div className="flex flex-wrap items-center gap-2">
             <input aria-label={`Proof report link for ${o.client}`} aria-describedby={o.service === 'apple_maps' ? `apple-proof-${o.id}` : undefined} value={link} onChange={(e) => setLink(e.target.value)} placeholder="https:// link to the report" className="min-h-[36px] w-56 rounded-lg border border-slate-700 bg-slate-950 px-2 text-xs" />
             {o.deliverableUrl && <a href={o.deliverableUrl} target="_blank" rel="noreferrer" className="wl-order-link text-xs font-semibold hover:underline">Open</a>}
             <button type="button" onClick={save} disabled={!changed || busy} className="wl-order-save min-h-[36px] rounded-lg px-3 text-xs font-bold disabled:bg-slate-800 disabled:text-slate-500">{busy ? 'Saving…' : 'Save'}</button>
-            {o.service === 'apple_maps' && <p id={`apple-proof-${o.id}`} className="w-full text-xs text-slate-400">Before marking this order Live or Completed, add a white-label delivery report that includes the public live Apple Maps URL.</p>}
+            {o.service === 'apple_maps' && <p id={`apple-proof-${o.id}`} className="w-full text-xs text-slate-400">Before marking this order Live or Completed, add an agency delivery report that includes the public live Apple Maps URL.</p>}
             {problem && <span role="alert" className="block w-full text-xs text-rose-300">{problem}</span>}
           </div>
         ) : o.deliverableUrl ? (

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { db } from '@stakeout/db';
+import { db, type Prisma } from '@stakeout/db';
 import { InputError } from '@stakeout/core/grid';
 import { getListed } from '@stakeout/core/citeSites';
 import { weekOf, type GbpLocation } from '@stakeout/core/gbp';
@@ -13,14 +13,14 @@ import { paymentAlertRecipients } from './billing';
 import { usd } from './pricing';
 
 /**
- * White-label services an agency orders for a client: a citation build (once) and a local traffic
- * campaign (one 30-day purchase, media included). Both are fulfilled by hand; each order is a row in
- * service_orders, from checkout to the proof report. Open to every account.
+ * Agency partner services for a client location. Partner tiers offer either one prepaid month
+ * or explicit monthly auto-renewal; other services remain one-time purchases. Each order keeps
+ * its purchased scope and billing terms, from checkout through fulfillment and delivery reports.
  */
 
 export { SERVICES, STATUSES, isService, servicesOpen, servicesGate, intakeOf, intakeLines, optionOf } from './serviceCatalog';
 export type { Service, ServiceType, Status, CitationIntake, AppleIntake, TrafficIntake, AioIntake, ConsultIntake } from './serviceCatalog';
-import { SERVICES, STATUSES, CONSULT_BOOKING_URL, isService, isServiceAvailable, intakeOf, intakeLines, optionOf, line, httpUrl, pickPhotos, newServiceOrderTerms, serviceOrderTerms, serviceOrderSummary, type MediaItem } from './serviceCatalog';
+import { SERVICES, STATUSES, CONSULT_BOOKING_URL, PARTNER_OFFER_VERSION, isService, isServiceAvailable, intakeOf, intakeLines, optionOf, line, httpUrl, pickPhotos, newServiceOrderTerms, serviceOrderTerms, serviceOrderSummary, type AioIntake, type MediaItem, type Service, type ServiceBilling, type ServiceOrderTerms } from './serviceCatalog';
 
 /** A client: one of the account's Google listings, or a business it has scanned but not connected. */
 export type Client = { id: string; name: string; profile: string | null; location: string | null; placeId: string | null; source: 'listing' | 'scans' };
@@ -179,7 +179,87 @@ export async function clientContext(u: { id: string; role: string }, clientId: s
   return { client, listing, listingProblem, scan };
 }
 
-type Buy = { service?: unknown; option?: unknown; intake?: unknown };
+type Buy = { service?: unknown; option?: unknown; billing?: unknown; intake?: unknown };
+const partnerType = (type: string) => type === 'traffic_boost' || type === 'aio_package';
+const endedSubscription = (status: string | undefined) => status === 'canceled' || status === 'incomplete_expired';
+type CheckoutState = { state: 'pending' | 'open' | 'expired'; request: Record<string, unknown>; url?: string };
+type SubscriptionState = { status: string; customerId: string | null; currentPeriodStart: string | null; currentPeriodEnd: string | null; paidThrough: string | null; cancelAtPeriodEnd: boolean; latestInvoiceId: string | null; latestInvoiceStatus: string | null; resumeStatus?: string };
+const orderIntake = (order: { intake: unknown }) => (order.intake ?? {}) as Record<string, unknown>;
+const checkoutState = (order: { intake: unknown }) => orderIntake(order).checkoutState as CheckoutState | undefined;
+const subscriptionState = (order: { intake: unknown }) => orderIntake(order).subscriptionState as SubscriptionState | undefined;
+type PreparedService = { id: string; svc: Service; client: { id: string; name: string; placeId?: string | null }; cents: number; terms: ServiceOrderTerms; name: string; intake: Record<string, unknown> };
+
+/** Reserve before provider IO. A retry reuses the saved request and idempotency key, never a second subscription. */
+async function startPartnerCheckout(u: { id: string; email: string }, item: PreparedService, origin: string): Promise<{ url: string }> {
+  const locationKey = item.client.placeId ? 'place:' + item.client.placeId : item.client.id;
+  const customer = await knownCustomer(u.id);
+  const monthly = item.terms.billing === 'monthly';
+  const metadata = { kind: 'service', orderId: item.id, service: item.svc.type, userId: u.id, billing: item.terms.billing, offerVersion: PARTNER_OFFER_VERSION };
+  const request: Record<string, unknown> = {
+    mode: monthly ? 'subscription' : 'payment', client_reference_id: u.id,
+    ...(customer ? { customer } : { customer_email: u.email }), metadata,
+    ...(monthly ? { subscription_data: { metadata } } : { payment_intent_data: { description: item.name + ' for ' + item.client.name, metadata } }),
+    line_items: [{ quantity: 1, price_data: {
+      currency: 'usd', unit_amount: item.cents,
+      ...(monthly ? { recurring: { interval: 'month' } } : {}),
+      product_data: { name: 'Stakeout Search · ' + item.name, description: `For ${item.client.name}. One business location. ${monthly ? 'Renews monthly until canceled; cancellation takes effect at the end of the paid billing period.' : 'One month of delivery; paid once with no automatic renewal.'} Ad spend included.` },
+    } }],
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    success_url: origin + '/services?service_paid={CHECKOUT_SESSION_ID}',
+    cancel_url: origin + '/services?service_paid=cancelled&service_cancel=' + encodeURIComponent(item.id),
+  };
+  const reserved = await db.$transaction(async (tx) => {
+    // Account-scoped locking also serializes aliases for the same physical location.
+    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext('partner-services'), hashtext(${u.id}))`;
+    const existing = await tx.serviceOrder.findMany({ where: {
+      userId: u.id, serviceType: { in: ['traffic_boost', 'aio_package'] },
+      OR: [{ locationId: item.client.id }, { intake: { path: ['locationKey'], equals: locationKey } }],
+    }, orderBy: { createdAt: 'desc' } });
+    for (const order of existing) {
+      if (order.stripeRef.startsWith('sub_') && !endedSubscription(subscriptionState(order)?.status)) return order;
+      const pending = checkoutState(order);
+      if (order.status !== 'awaiting_payment' || !pending || pending.state === 'expired') continue;
+      return order;
+    }
+    return tx.serviceOrder.create({ data: {
+      id: item.id, userId: u.id, locationId: item.client.id, clientName: item.client.name, serviceType: item.svc.type,
+      stripeRef: 'pending:' + item.id, checkoutId: 'pending:' + item.id, cents: item.cents,
+      intake: { ...item.intake, locationKey, checkoutState: { state: 'pending', request } } as Prisma.InputJsonValue,
+    } });
+  });
+  if (reserved.stripeRef.startsWith('sub_')) {
+    await serviceSubEvent(reserved.stripeRef);
+    const updated = await db.serviceOrder.findUniqueOrThrow({ where: { id: reserved.id } });
+    if (endedSubscription(subscriptionState(updated)?.status)) return startPartnerCheckout(u, item, origin);
+    throw new InputError('This location already has monthly partner billing. Manage that order or contact support to change tiers.', 409);
+  }
+  const saved = checkoutState(reserved)!;
+  const sameChoice = reserved.serviceType === item.svc.type && serviceOrderTerms(reserved.serviceType, orderIntake(reserved)).billing === item.terms.billing && reserved.cents === item.cents;
+  const recovered = reserved.checkoutId.startsWith('cs_')
+    ? { session: await stripe<Session>('/checkout/sessions/' + encodeURIComponent(reserved.checkoutId)), released: false }
+    : reserved.id !== item.id ? await recoverReservedCheckout(reserved) : { session: null, released: false };
+  if (recovered.released) return startPartnerCheckout(u, item, origin);
+  if (recovered.session) {
+    const current = recovered.session;
+    if (current.status === 'expired') {
+      await serviceCheckoutExpired(current.id);
+      return startPartnerCheckout(u, item, origin);
+    }
+    if (current.status === 'complete') return { url: origin + '/services?service_paid=' + encodeURIComponent(current.id) };
+    if (!sameChoice) throw new InputError('A checkout is already open for this location. Cancel that checkout before choosing a different tier or billing option.', 409);
+    if (current.status === 'open' && current.url) return { url: current.url };
+    throw new InputError('This checkout is still being processed. Retry shortly or contact support.', 409);
+  }
+  if (!sameChoice) throw new InputError('A checkout is already reserved for this location. Cancel it before choosing a different tier or billing option.', 409);
+  const made = await stripe<Session>('/checkout/sessions', 'POST', saved.request, 'partner-service-' + reserved.id);
+  if (!made.id?.startsWith('cs_') || !made.url) throw new InputError('Checkout did not return a payment page. Retry to resume the same order.', 502);
+  // A fast webhook may already have bound and paid this reservation. Never overwrite its state.
+  await db.serviceOrder.updateMany({ where: { id: reserved.id, checkoutId: reserved.checkoutId, status: 'awaiting_payment' }, data: {
+    checkoutId: made.id, stripeRef: made.id,
+    intake: { ...orderIntake(reserved), checkoutState: { ...saved, state: 'open', url: made.url } } as Prisma.InputJsonValue,
+  } });
+  return { url: made.url };
+}
 
 /** The Stripe customer an account already has (a plan, a credit subscription or a pocket test), whose saved card checkout then offers. */
 async function knownCustomer(userId: string): Promise<string | null> {
@@ -188,10 +268,9 @@ async function knownCustomer(userId: string): Promise<string | null> {
 }
 
 /**
- * Stripe's checkout for one service, or for several at once ({ items }: the "stack"): one payment,
- * one order per product. Every product is paid once: a monthly one covers a single month and does
- * not renew (it is ordered again to keep it running). Consultations and explicit Apple Maps
- * new-business intake need no existing client or connected Google listing.
+ * Stripe Checkout with server-owned pricing and explicit billing choice. A partner checkout
+ * covers one tier at one client location, either prepaid once or renewing monthly. Other services
+ * remain one-time purchases, and existing paid bundles retain their original fulfillment path.
  */
 export async function startService(u: { id: string; email: string; role: string }, body: Buy & { client?: unknown; items?: unknown }, origin: string): Promise<{ url: string }> {
   const asked: Buy[] = Array.isArray(body.items) ? (body.items as Buy[]).slice(0, Object.keys(SERVICES).length) : [body];
@@ -208,15 +287,26 @@ export async function startService(u: { id: string; email: string; role: string 
     if (seen.has(b.service)) throw new InputError('Each product can be in an order once.');
     seen.add(b.service);
     const svc = SERVICES[b.service], opt = optionOf(svc, b.option);
+    if (b.billing !== undefined && b.billing !== 'one_time' && b.billing !== 'monthly') throw new InputError('Choose one month or monthly auto-renewal.');
+    const billing: ServiceBilling = b.billing === 'monthly' ? 'monthly' : 'one_time';
     if (!found && svc.type !== 'consultation' && !manualApple) throw new InputError('Pick a client first.');
     const checked = intakeOf(svc.type, b.intake);
+    if (svc.type === 'aio_package' && opt?.key === 'full_stack') {
+      const campaign = checked as AioIntake;
+      if (!campaign.zips.length) throw new InputError('Give at least one five-digit ZIP code for the local campaign.');
+      if (!httpUrl(campaign.url)) throw new InputError('Give the campaign destination link, starting with https://.');
+    }
     const id = randomUUID();
     const client = manualApple ? { id: 'manual:apple_maps:' + id, name: checked.business } : svc.type === 'consultation' && !found ? { id: 'consultation', name: checked.business } : found!;
-    const terms = newServiceOrderTerms(svc, opt);
-    return { id, svc, client, cents: opt?.cents ?? svc.cents, terms, name: terms.name, intake: { ...checked, ...(opt ? { option: opt.key } : {}), orderTerms: terms } };
+    const terms = newServiceOrderTerms(svc, opt, billing);
+    return { id, svc, client, cents: billing === 'monthly' ? opt!.recurringCents! : opt?.cents ?? svc.cents, terms, name: terms.name, intake: { ...checked, ...(opt ? { option: opt.key } : {}), orderTerms: terms } };
   });
+  if (lines.some((item) => partnerType(item.svc.type))) {
+    if (lines.length !== 1) throw new InputError('Choose one partner tier per business location. Tier 2 includes Tier 1; consultations are ordered separately.');
+    return startPartnerCheckout(u, lines[0], origin);
+  }
   const meta = { kind: 'service', orderId: lines[0].id, service: lines.map((l) => l.svc.type).join(','), userId: u.id };
-  const about = lines.length > 1 ? `Stakeout white-label bundle for ${lines[0].client.name}` : `Stakeout ${lines[0].name} for ${lines[0].client.name}`;
+  const about = lines.length > 1 ? `Stakeout services for ${lines[0].client.name}` : `Stakeout ${lines[0].name} for ${lines[0].client.name}`;
   const session = (who: Record<string, unknown>) =>
     stripe<{ id: string; url: string }>(
       '/checkout/sessions',
@@ -264,16 +354,16 @@ async function alertService(o: Order) {
     if (!mailerConfigured()) return;
     const buyer = await db.user.findUnique({ where: { id: o.userId }, select: { email: true } });
     const t = serviceOrderTerms(o.serviceType, o.intake as Record<string, unknown> | null);
-    const price = usd(o.cents) + (t.billing === 'one_time' ? ' paid once' : '');
+    const price = usd(o.cents) + (t.billing === 'one_time' ? ' paid once' : t.billing === 'monthly' ? ' per month, auto-renewing' : '');
     const lines = [
       `${buyer?.email ?? 'An account'} ordered ${t.name} for ${o.clientName}: ${price}.`,
       ...serviceOrderSummary(t),
       ...intakeLines(o.serviceType, (o.intake ?? {}) as Record<string, unknown>),
-      'Set it up by hand, then mark it live and add the proof link on the White-Label Services page.',
+      'Set it up, then mark it live and add the delivery report on the Partner Services page. Fulfillment status does not cancel monthly billing.',
       `Stripe: ${o.stripeRef}.`,
     ];
     for (const to of await paymentAlertRecipients())
-      await sendNoticeEmail(to, `Service order: ${t.name}, ${o.clientName}, ${price}`, lines, { label: 'Open White-Label Services', url: appUrl('/services') }).catch((e) =>
+      await sendNoticeEmail(to, `Service order: ${t.name}, ${o.clientName}, ${price}`, lines, { label: 'Open Partner Services', url: appUrl('/services') }).catch((e) =>
         console.error('[services] order alert not sent to', to, (e as Error).message),
       );
   } catch (e) {
@@ -281,7 +371,108 @@ async function alertService(o: Order) {
   }
 }
 
-type Session = { id: string; status?: string; payment_status?: string; amount_total?: number; amount_subtotal?: number; currency?: string; client_reference_id?: string; metadata?: Record<string, string>; subscription?: string | { id: string } | null };
+type Session = { id: string; url?: string | null; mode?: string; status?: string; payment_status?: string; amount_total?: number; amount_subtotal?: number; currency?: string; client_reference_id?: string; metadata?: Record<string, string>; customer?: string | { id: string } | null; subscription?: string | { id: string } | null };
+type ServiceInvoice = { id: string; status?: string; paid?: boolean; currency?: string; amount_paid?: number; lines?: { data?: { period?: { end?: number }; subscription_item?: string | null; parent?: { subscription_item_details?: { subscription_item?: string | null } } }[] } };
+type ServiceSubscription = { id: string; status: string; customer: string | { id: string }; metadata?: Record<string, string>; cancel_at_period_end?: boolean; current_period_start?: number; current_period_end?: number; pause_collection?: unknown; latest_invoice?: ServiceInvoice | string | null; items?: { has_more?: boolean; data?: { id: string; quantity?: number; current_period_start?: number; current_period_end?: number; price?: { unit_amount?: number | null; currency?: string; recurring?: { interval?: string; interval_count?: number } } }[] } };
+const objectId = (value: string | { id: string } | null | undefined) => typeof value === 'string' ? value : value?.id ?? null;
+const isoTime = (seconds: number | null | undefined) => typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000).toISOString() : null;
+const subscriptionPeriods = (sub: ServiceSubscription) => ({
+  start: sub.items?.data?.[0]?.current_period_start ?? sub.current_period_start,
+  end: sub.items?.data?.[0]?.current_period_end ?? sub.current_period_end,
+});
+function sessionMatchesNewOrder(session: Session, order: Order): boolean {
+  const terms = serviceOrderTerms(order.serviceType, orderIntake(order));
+  return session.metadata?.kind === 'service' && session.metadata.orderId === order.id && session.metadata.userId === order.userId && session.metadata.service === order.serviceType
+    && session.metadata.offerVersion === PARTNER_OFFER_VERSION && session.metadata.billing === terms.billing
+    && session.client_reference_id === order.userId && session.currency === 'usd' && (session.amount_subtotal ?? session.amount_total) === order.cents
+    && terms.unitCents === order.cents && session.mode === (terms.billing === 'monthly' ? 'subscription' : 'payment')
+    && (terms.billing === 'monthly' ? !session.subscription || Boolean(objectId(session.subscription)?.startsWith('sub_')) : !session.subscription);
+}
+function subscriptionBelongsTo(sub: ServiceSubscription, order: Order): boolean {
+  return sub.metadata?.kind === 'service' && sub.metadata.orderId === order.id && sub.metadata.userId === order.userId
+    && sub.metadata.service === order.serviceType && sub.metadata.billing === 'monthly' && sub.metadata.offerVersion === PARTNER_OFFER_VERSION;
+}
+function subscriptionPriceMatches(sub: ServiceSubscription, order: Order): boolean {
+  const items = sub.items?.data ?? [], item = items[0];
+  return items.length === 1 && !sub.items?.has_more && item.quantity === 1 && item.price?.unit_amount === order.cents
+    && item.price.currency === 'usd' && item.price.recurring?.interval === 'month' && (item.price.recurring.interval_count ?? 1) === 1;
+}
+async function readServiceSubscription(id: string): Promise<ServiceSubscription> {
+  const sub = await stripe<ServiceSubscription>('/subscriptions/' + encodeURIComponent(id) + '?expand[]=latest_invoice');
+  if (typeof sub.latest_invoice === 'string') sub.latest_invoice = await stripe<ServiceInvoice>('/invoices/' + encodeURIComponent(sub.latest_invoice));
+  return sub;
+}
+function monthlyState(order: Order, sub: ServiceSubscription): SubscriptionState {
+  const previous = subscriptionState(order), period = subscriptionPeriods(sub), itemId = sub.items?.data?.[0]?.id;
+  const invoice = typeof sub.latest_invoice === 'object' ? sub.latest_invoice : null;
+  const paidPeriod = invoice?.lines?.data?.some((item) => (item.subscription_item ?? item.parent?.subscription_item_details?.subscription_item) === itemId && typeof item.period?.end === 'number' && item.period.end >= (period.end ?? Infinity));
+  // A paid invoice may be settled partly or fully with an existing customer credit balance.
+  const paid = subscriptionPriceMatches(sub, order) && invoice?.status === 'paid' && invoice.currency === 'usd' && paidPeriod;
+  return {
+    status: sub.status, customerId: objectId(sub.customer), currentPeriodStart: isoTime(period.start), currentPeriodEnd: isoTime(period.end),
+    paidThrough: paid ? isoTime(period.end) : previous?.paidThrough ?? null,
+    cancelAtPeriodEnd: Boolean(sub.cancel_at_period_end), latestInvoiceId: invoice?.id ?? null, latestInvoiceStatus: invoice?.status ?? null,
+    ...(previous?.resumeStatus ? { resumeStatus: previous.resumeStatus } : {}),
+  };
+}
+
+/** Resolve an uncertain create response before releasing or replacing its reservation. */
+async function recoverReservedCheckout(order: Order): Promise<{ session: Session | null; released: boolean }> {
+  const saved = checkoutState(order);
+  if (!saved) throw new InputError('This checkout reservation could not be recovered.', 409);
+  const expires = Number(saved.request.expires_at);
+  const query = new URLSearchParams({ limit: '100', 'created[gte]': String(Math.floor(order.createdAt.getTime() / 1000) - 60), 'created[lte]': String(expires) });
+  if (typeof saved.request.customer === 'string') query.set('customer', saved.request.customer);
+  let found: Session | null = null;
+  for (let page = 0; page < 20; page++) {
+    const result = await stripe<{ data: Session[]; has_more: boolean }>('/checkout/sessions?' + query.toString());
+    for (const session of result.data ?? []) {
+      if (session.metadata?.orderId !== order.id || session.metadata?.kind !== 'service') continue;
+      if (found && found.id !== session.id) throw new InputError('More than one checkout matched this reservation. Contact support before continuing.', 409);
+      if (!sessionMatchesNewOrder(session, order)) throw new InputError('Checkout recovery could not verify the saved order.', 409);
+      found = session;
+    }
+    if (!result.has_more) {
+      if (found) {
+        const resolved = await serviceOrderForSession(found.id, order.userId);
+        return { session: resolved.session ?? found, released: false };
+      }
+      // A new session cannot use this original expires_at once less than 30 minutes remain.
+      // Leave an extra minute for a request already in flight, and require a complete provider lookup.
+      if (Number.isFinite(expires) && Date.now() / 1000 > expires - 1740) {
+        const released = await db.serviceOrder.updateMany({ where: { id: order.id, checkoutId: 'pending:' + order.id, status: 'awaiting_payment' }, data: {
+          intake: { ...orderIntake(order), checkoutState: { ...saved, state: 'expired' } } as Prisma.InputJsonValue,
+        } });
+        if (released.count) return { session: null, released: true };
+        throw new InputError('This checkout changed while it was being recovered. Reload your orders.', 409);
+      }
+      return { session: null, released: false };
+    }
+    const last = result.data?.at(-1)?.id;
+    if (!last) break;
+    query.set('starting_after', last);
+  }
+  throw new InputError('Checkout recovery is incomplete. Contact support before starting another order for this location.', 409);
+}
+
+/** Find a checkout even when its webhook arrives before the creation response has been saved. */
+async function serviceOrderForSession(sessionId: string, expectUser?: string): Promise<{ order: Order | null; session?: Session }> {
+  let order = await db.serviceOrder.findUnique({ where: { checkoutId: sessionId } });
+  if (order) {
+    if (expectUser && order.userId !== expectUser) throw new InputError('Unknown order.', 404);
+    return { order };
+  }
+  const session = await stripe<Session>('/checkout/sessions/' + encodeURIComponent(sessionId));
+  if (session.metadata?.kind !== 'service' || !session.metadata.orderId) return { order: null, session };
+  order = await db.serviceOrder.findUnique({ where: { id: session.metadata.orderId } });
+  if (!order) return { order: null, session };
+  if (expectUser && order.userId !== expectUser) throw new InputError('Unknown order.', 404);
+  if ((order.checkoutId !== 'pending:' + order.id && order.checkoutId !== sessionId) || !sessionMatchesNewOrder(session, order)) throw new InputError('Checkout could not be matched to this order.', 409);
+  await db.serviceOrder.updateMany({ where: { id: order.id, checkoutId: 'pending:' + order.id, status: 'awaiting_payment' }, data: { checkoutId: sessionId, stripeRef: sessionId } });
+  order = await db.serviceOrder.findUniqueOrThrow({ where: { id: order.id } });
+  if (order.checkoutId !== sessionId) throw new InputError('Checkout could not be matched to this order.', 409);
+  return { order, session };
+}
 
 /**
  * Records a paid service checkout, once: the order moves to intake_submitted and the admins get
@@ -289,38 +480,136 @@ type Session = { id: string; status?: string; payment_status?: string; amount_to
  * Null when the checkout is not a service order.
  */
 export async function confirmService(sessionId: string, expectUser?: string): Promise<(Order & { bookingUrl: string | null }) | null> {
-  const order = await db.serviceOrder.findUnique({ where: { checkoutId: sessionId } });
+  const resolved = await serviceOrderForSession(sessionId, expectUser);
+  const order = resolved.order;
   if (!order) return null;
-  if (expectUser && order.userId !== expectUser) throw new InputError('Unknown order.', 404);
   // Every product bought in this checkout (one, or a stack).
   const all = await db.serviceOrder.findMany({ where: { OR: [{ checkoutId: sessionId }, { checkoutId: { startsWith: sessionId + '#' } }] }, orderBy: { checkoutId: 'asc' } });
   const bookingUrl = all.some((o) => o.userId === order.userId && o.serviceType === 'consultation') ? CONSULT_BOOKING_URL || null : null;
   const waiting = all.filter((o) => o.status === 'awaiting_payment');
   if (!waiting.length) return { ...order, bookingUrl };
-  const s = await stripe<Session>('/checkout/sessions/' + encodeURIComponent(sessionId));
+  const s = resolved.session ?? await stripe<Session>('/checkout/sessions/' + encodeURIComponent(sessionId));
   const paid = s.status === 'complete' && (s.payment_status === 'paid' || s.payment_status === 'no_payment_required');
   const total = all.reduce((n, o) => n + o.cents, 0);
-  if (!paid || s.metadata?.kind !== 'service' || s.metadata?.orderId !== order.id || s.client_reference_id !== order.userId || s.currency !== 'usd' || (s.amount_subtotal ?? s.amount_total) !== total)
+  if (!paid || s.id !== sessionId || s.metadata?.kind !== 'service' || s.metadata?.orderId !== order.id || s.client_reference_id !== order.userId || s.currency !== 'usd' || (s.amount_subtotal ?? s.amount_total) !== total)
     throw new InputError('Payment is pending or could not be matched to this order.', 409);
+  const terms = serviceOrderTerms(order.serviceType, orderIntake(order));
+  let state: SubscriptionState | undefined;
+  if (terms.offerVersion === PARTNER_OFFER_VERSION) {
+    if (all.length !== 1 || !sessionMatchesNewOrder(s, order)) throw new InputError('Payment does not match the selected tier and billing option.', 409);
+    if (terms.billing === 'monthly') {
+      if (!objectId(s.subscription)?.startsWith('sub_')) throw new InputError('The monthly subscription has not been created yet.', 409);
+      const subscription = await readServiceSubscription(objectId(s.subscription)!);
+      if (subscription.id !== objectId(s.subscription) || !subscriptionBelongsTo(subscription, order) || !subscriptionPriceMatches(subscription, order) || !objectId(subscription.customer) || objectId(s.customer) !== objectId(subscription.customer))
+        throw new InputError('Monthly billing could not be matched to this order.', 409);
+      state = monthlyState(order, subscription);
+      if (subscription.status !== 'active' || subscription.pause_collection || !state.paidThrough || Date.parse(state.paidThrough) <= Date.now())
+        throw new InputError('The first monthly payment is not complete yet.', 409);
+    }
+  }
   const sub = typeof s.subscription === 'string' ? s.subscription : (s.subscription?.id ?? null);
   for (const o of waiting) {
-    const moved = await db.serviceOrder.updateMany({ where: { id: o.id, status: 'awaiting_payment' }, data: { status: 'intake_submitted', ...(sub ? { stripeRef: sub } : {}) } });
+    const moved = await db.serviceOrder.updateMany({ where: { id: o.id, status: 'awaiting_payment' }, data: { status: 'intake_submitted', ...(sub ? { stripeRef: sub } : {}), ...(state ? { intake: { ...orderIntake(o), subscriptionState: state } as Prisma.InputJsonValue } : {}) } });
     if (moved.count) await alertService(await db.serviceOrder.findUniqueOrThrow({ where: { id: o.id } }));
   }
   return { ...(await db.serviceOrder.findUniqueOrThrow({ where: { id: order.id } })), bookingUrl };
 }
 
-/** A monthly service's subscription changed: a failed card pauses it, a cancellation completes it, a fixed card resumes it. */
+/** Refetch the current subscription so duplicate or out-of-order webhooks cannot revive unpaid work. */
 export async function serviceSubEvent(subscriptionId: string) {
-  const order = await db.serviceOrder.findFirst({ where: { stripeRef: subscriptionId } });
-  if (!order || order.status === 'awaiting_payment') return;
-  const s = await stripe<{ status?: string }>('/subscriptions/' + encodeURIComponent(subscriptionId));
-  const st = s.status ?? '';
-  const next = ['canceled', 'incomplete_expired'].includes(st) ? 'completed' : ['past_due', 'unpaid', 'paused'].includes(st) ? 'paused' : order.status === 'paused' ? 'live' : order.status;
-  if (next !== order.status) await db.serviceOrder.update({ where: { id: order.id }, data: { status: next } });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const order = await db.serviceOrder.findFirst({ where: { stripeRef: subscriptionId } });
+    if (!order || order.status === 'awaiting_payment') return;
+    const sub = await readServiceSubscription(subscriptionId);
+    const terms = serviceOrderTerms(order.serviceType, orderIntake(order));
+    if (terms.offerVersion !== PARTNER_OFFER_VERSION) {
+      if (sub.metadata?.userId && sub.metadata.userId !== order.userId) throw new InputError('Monthly billing ownership did not match this order.', 409);
+      const next = endedSubscription(sub.status) ? 'completed' : ['past_due', 'unpaid', 'paused'].includes(sub.status) ? 'paused' : order.status === 'paused' ? 'live' : order.status;
+      if (await saveSubscriptionState(order, next, monthlyState(order, sub))) return;
+    } else {
+      if (!subscriptionBelongsTo(sub, order)) throw new InputError('Monthly billing ownership did not match this order.', 409);
+      if (await applyServiceSubscription(order, sub)) return;
+    }
+  }
+  throw new InputError('Billing changed during reconciliation. Please retry.', 503);
 }
 
-export type OrderView = { id: string; createdAt: string; client: string; service: string; serviceName: string; status: string; cents: number; monthly: boolean; purchaseTerm: string; profileOptimization: boolean; deliverableUrl: string | null; buyer: string | null; intake: string[] | null };
+async function saveSubscriptionState(order: Order, status: string, state: SubscriptionState): Promise<boolean> {
+  const saved = await db.serviceOrder.updateMany({ where: { id: order.id, status: order.status, updatedAt: order.updatedAt, intake: { equals: order.intake as Prisma.InputJsonValue } }, data: {
+    status, intake: { ...orderIntake(order), subscriptionState: state } as Prisma.InputJsonValue,
+  } });
+  return Boolean(saved.count);
+}
+
+async function applyServiceSubscription(order: Order, sub: ServiceSubscription) {
+  const state = monthlyState(order, sub);
+  const paid = sub.status === 'active' && !sub.pause_collection && subscriptionPriceMatches(sub, order) && Boolean(state.paidThrough && Date.parse(state.paidThrough) > Date.now());
+  let status = order.status;
+  if (endedSubscription(sub.status)) status = 'completed';
+  else if (!paid) {
+    if (status !== 'paused' && status !== 'completed') state.resumeStatus = status;
+    status = 'paused';
+  } else if (status === 'paused' && state.resumeStatus) {
+    status = state.resumeStatus;
+    delete state.resumeStatus;
+  }
+  return saveSubscriptionState(order, status, state);
+}
+
+/** An expired hosted Checkout releases its reservation only after reading Stripe's actual state. */
+export async function serviceCheckoutExpired(sessionId: string) {
+  const resolved = await serviceOrderForSession(sessionId);
+  const order = resolved.order;
+  if (!order || order.status !== 'awaiting_payment' || !checkoutState(order)) return;
+  const session = resolved.session ?? await stripe<Session>('/checkout/sessions/' + encodeURIComponent(sessionId));
+  if (session.status !== 'expired' || !sessionMatchesNewOrder(session, order)) throw new InputError('This checkout has not expired.', 409);
+  await db.serviceOrder.updateMany({ where: { id: order.id, status: 'awaiting_payment', checkoutId: sessionId }, data: {
+    intake: { ...orderIntake(order), checkoutState: { ...checkoutState(order), state: 'expired' } } as Prisma.InputJsonValue,
+  } });
+}
+
+/** Buyer-owned billing actions. Fulfillment admins cannot cancel or open another account's billing. */
+export async function serviceBillingAction(u: { id: string }, id: string, action: unknown, origin: string): Promise<{ ok: true } | { url: string }> {
+  const order = await db.serviceOrder.findUnique({ where: { id } });
+  if (!order || order.userId !== u.id) throw new InputError('Unknown order.', 404);
+  if (action === 'cancel_checkout') {
+    const saved = checkoutState(order);
+    if (order.status !== 'awaiting_payment' || !saved) throw new InputError('This order is already paid or cannot be canceled as an unpaid checkout.', 409);
+    if (saved.state === 'expired') return { ok: true };
+    let sessionId = order.checkoutId;
+    if (sessionId.startsWith('pending:')) {
+      const recovered = await recoverReservedCheckout(order);
+      if (recovered.released) return { ok: true };
+      sessionId = recovered.session?.id ?? (await stripe<Session>('/checkout/sessions', 'POST', saved.request, 'partner-service-' + order.id)).id;
+    }
+    const session = await stripe<Session>('/checkout/sessions/' + encodeURIComponent(sessionId));
+    if (!sessionMatchesNewOrder(session, order) || session.status === 'complete' || session.payment_status === 'paid') throw new InputError('The checkout completed or changed. Reload your orders before changing billing.', 409);
+    if (session.status === 'open') await stripe('/checkout/sessions/' + encodeURIComponent(sessionId) + '/expire', 'POST', {}, 'expire-partner-' + order.id);
+    await serviceCheckoutExpired(sessionId);
+    return { ok: true };
+  }
+  if (action !== 'cancel' && action !== 'portal') throw new InputError('Unknown billing action.');
+  const terms = serviceOrderTerms(order.serviceType, orderIntake(order));
+  if (terms.billing !== 'monthly' || order.status === 'awaiting_payment' || !order.stripeRef.startsWith('sub_')) throw new InputError('This order has no monthly subscription to manage.', 409);
+  const subscription = await readServiceSubscription(order.stripeRef);
+  if (!subscriptionBelongsTo(subscription, order) || subscription.id !== order.stripeRef) throw new InputError('Monthly billing ownership did not match this order.', 409);
+  if (action === 'portal') {
+    const customer = objectId(subscription.customer);
+    if (!customer) throw new InputError('The billing customer could not be found.', 409);
+    const configuration = (process.env.STRIPE_SERVICES_PORTAL_CONFIGURATION ?? '').trim();
+    const portal = await stripe<{ url: string }>('/billing_portal/sessions', 'POST', { customer, return_url: origin + '/services', ...(configuration ? { configuration } : {}) });
+    return { url: portal.url };
+  }
+  if (!endedSubscription(subscription.status) && !subscription.cancel_at_period_end)
+    await stripe('/subscriptions/' + encodeURIComponent(subscription.id), 'POST', { cancel_at_period_end: true, proration_behavior: 'none' }, 'cancel-partner-' + order.id + '-' + randomUUID());
+  await serviceSubEvent(subscription.id);
+  const updated = await db.serviceOrder.findUniqueOrThrow({ where: { id: order.id } });
+  const state = subscriptionState(updated);
+  if (!endedSubscription(state?.status) && !state?.cancelAtPeriodEnd) throw new InputError('Cancellation is not confirmed yet. Please retry.', 503);
+  return { ok: true };
+}
+
+export type OrderView = { id: string; createdAt: string; client: string; service: string; serviceName: string; status: string; cents: number; monthly: boolean; billing: ServiceBilling | 'unknown'; subscriptionStatus: string | null; cancelAtPeriodEnd: boolean; currentPeriodEnd: string | null; canManageBilling: boolean; purchaseTerm: string; profileOptimization: boolean; deliverableUrl: string | null; buyer: string | null; intake: string[] | null };
 
 /** Paid orders, newest first: an admin sees everyone's (to fulfil them), with the order form. */
 export async function ordersFor(u: { id: string; role: string }): Promise<OrderView[]> {
@@ -329,6 +618,7 @@ export async function ordersFor(u: { id: string; role: string }): Promise<OrderV
   const emails = admin ? new Map((await db.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.userId))] } }, select: { id: true, email: true } })).map((x) => [x.id, x.email])) : new Map<string, string>();
   return rows.map((r) => {
     const t = serviceOrderTerms(r.serviceType, r.intake as Record<string, unknown> | null);
+    const billing = subscriptionState(r);
     return {
       id: r.id,
       createdAt: r.createdAt.toISOString(),
@@ -338,11 +628,16 @@ export async function ordersFor(u: { id: string; role: string }): Promise<OrderV
       status: r.status,
       cents: r.cents,
       monthly: t.monthly,
-      purchaseTerm: t.delivery + (t.billing === 'one_time' ? ' · paid once' : ''),
+      billing: t.billing,
+      subscriptionStatus: billing?.status ?? null,
+      cancelAtPeriodEnd: billing?.cancelAtPeriodEnd ?? false,
+      currentPeriodEnd: billing?.currentPeriodEnd ?? null,
+      canManageBilling: r.userId === u.id && t.billing === 'monthly' && r.stripeRef.startsWith('sub_') && !endedSubscription(billing?.status),
+      purchaseTerm: t.delivery + (t.billing === 'one_time' ? ' · paid once' : t.billing === 'monthly' ? ' · renews monthly until canceled' : ''),
       profileOptimization: t.profileOptimization,
       deliverableUrl: r.deliverableUrl,
       buyer: emails.get(r.userId) ?? null,
-      intake: admin ? [...serviceOrderSummary(t), ...intakeLines(r.serviceType, (r.intake ?? {}) as Record<string, unknown>)] : null,
+      intake: admin ? [...serviceOrderSummary(t), ...(billing ? [`Billing status: ${billing.status}`, `Current billing period ends: ${billing.currentPeriodEnd ?? '(pending)'}`, `Paid through: ${billing.paidThrough ?? '(payment pending)'}`, `Latest invoice: ${billing.latestInvoiceId ?? '(none)'} · ${billing.latestInvoiceStatus ?? '(unknown)'}`, `Cancellation at period end: ${billing.cancelAtPeriodEnd ? 'yes' : 'no'}`] : []), ...intakeLines(r.serviceType, (r.intake ?? {}) as Record<string, unknown>)] : null,
     };
   });
 }

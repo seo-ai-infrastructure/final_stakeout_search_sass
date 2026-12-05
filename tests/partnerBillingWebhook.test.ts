@@ -1,0 +1,105 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import ts from 'typescript';
+import { InputError } from '../packages/core/grid';
+import { stripeSignatureValid } from '../apps/nextjs/src/lib/stripe';
+
+// Exercise the production webhook router with real signature verification and no payment IO.
+function webhookHarness(failServiceSync = false) {
+  const calls: { name: string; args: unknown[] }[] = [];
+  const record = (name: string) => async (...args: unknown[]) => {
+    calls.push({ name, args });
+    if (failServiceSync && name === 'serviceSubEvent') throw new Error('Stripe temporarily unavailable');
+    return null;
+  };
+  const deps: Record<string, unknown> = {
+    '@stakeout/db': { db: { paymentOrder: { findUnique: record('paymentLookup') } } },
+    '@stakeout/core/grid': { InputError },
+    '@/lib/api': { errorResponse: (error: Error & { status?: number }) => Response.json({ error: error.message }, { status: error.status ?? 503 }) },
+    '@/lib/billing': { fulfill: record('fulfill') },
+    '@/lib/pocket': { fulfilPocket: record('fulfilPocket') },
+    '@/lib/webinar': { fulfilReplay: record('fulfilReplay') },
+    '@/lib/course': { fulfilCourse: record('fulfilCourse') },
+    '@/lib/lab': { fulfilStripe: record('fulfilLab') },
+    '@/lib/gbpBilling': { activate: record('activate'), grantPoints: record('grantPoints'), subscriptionEvent: record('subscriptionEvent') },
+    '@/lib/creditSub': { settle: record('settle') },
+    '@/lib/services': { confirmService: record('confirmService'), serviceSubEvent: record('serviceSubEvent'), serviceCheckoutExpired: record('serviceCheckoutExpired') },
+    '@/lib/stripe': { stripeSignatureValid },
+    '@/lib/adClick': { adClickToStripe: record('adClickToStripe') },
+  };
+  const filename = join(__dirname, '../apps/nextjs/src/app/api/webhooks/stripe/route.ts');
+  const js = ts.transpileModule(readFileSync(filename, 'utf8'), { fileName: filename, compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
+  const loaded: { exports: any } = { exports: {} };
+  new Function('require', 'module', 'exports', js)((name: string) => {
+    assert.ok(Object.prototype.hasOwnProperty.call(deps, name), 'Unstubbed dependency: ' + name);
+    return deps[name];
+  }, loaded, loaded.exports);
+  async function deliver(type: string, object: Record<string, unknown>, validSignature = true) {
+    const previous = process.env.STRIPE_WEBHOOK_SECRET;
+    const secret = 'whsec_partner_billing_test_only';
+    process.env.STRIPE_WEBHOOK_SECRET = secret;
+    const raw = JSON.stringify({ id: 'evt_partner_fixture', type, data: { object } });
+    const timestamp = Math.floor(Date.now() / 1000);
+    const signature = createHmac('sha256', validSignature ? secret : 'incorrect_test_secret').update(timestamp + '.' + raw).digest('hex');
+    try {
+      return await loaded.exports.POST(new Request('https://www.stakeoutsearch.com/api/webhooks/stripe', {
+        method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': `t=${timestamp},v1=${signature}` }, body: raw,
+      })) as Response;
+    } finally {
+      if (previous === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
+      else process.env.STRIPE_WEBHOOK_SECRET = previous;
+    }
+  }
+  return { calls, deliver };
+}
+
+test('partner billing webhook: signed paid, failed and action-required invoices reconcile both Stripe subscription shapes', async () => {
+  for (const type of ['invoice.paid', 'invoice.payment_succeeded', 'invoice.payment_failed', 'invoice.payment_action_required']) {
+    for (const subscription of [{ subscription: 'sub_partner' }, { parent: { subscription_details: { subscription: 'sub_partner' } } }]) {
+      const h = webhookHarness();
+      const response = await h.deliver(type, { id: 'in_partner', ...subscription });
+      assert.equal(response.status, 200, type);
+      assert.deepEqual(h.calls.filter(c => c.name === 'serviceSubEvent'), [{ name: 'serviceSubEvent', args: ['sub_partner'] }], type);
+      assert.equal(h.calls.some(c => c.name === 'confirmService'), false, 'an invoice must not restart checkout fulfillment');
+    }
+  }
+});
+
+test('partner billing webhook: lifecycle events reconcile service orders without changing other subscription families', async () => {
+  for (const type of ['customer.subscription.updated', 'customer.subscription.deleted', 'customer.subscription.paused', 'customer.subscription.resumed']) {
+    const h = webhookHarness();
+    assert.equal((await h.deliver(type, { id: 'sub_partner', metadata: { kind: 'service' } })).status, 200);
+    assert.deepEqual(h.calls, [{ name: 'serviceSubEvent', args: ['sub_partner'] }]);
+  }
+  const gbp = webhookHarness();
+  assert.equal((await gbp.deliver('customer.subscription.updated', { id: 'sub_gbp', metadata: { kind: 'gbp' } })).status, 200);
+  assert.deepEqual(gbp.calls, [{ name: 'subscriptionEvent', args: ['sub_gbp'] }]);
+  const credits = webhookHarness();
+  assert.equal((await credits.deliver('customer.subscription.deleted', { id: 'sub_credit', metadata: { kind: 'credits' } })).status, 200);
+  assert.deepEqual(credits.calls, [{ name: 'settle', args: ['sub_credit'] }]);
+});
+
+test('partner billing webhook: paid service checkout confirms its order and expiration only releases service reservations', async () => {
+  const paid = webhookHarness();
+  assert.equal((await paid.deliver('checkout.session.completed', { id: 'cs_partner', mode: 'subscription', subscription: 'sub_partner', metadata: { kind: 'service' } })).status, 200);
+  assert.deepEqual(paid.calls.filter(c => c.name === 'confirmService'), [{ name: 'confirmService', args: ['cs_partner'] }]);
+  assert.equal(paid.calls.some(c => ['activate', 'fulfill', 'serviceCheckoutExpired'].includes(c.name)), false);
+  const expired = webhookHarness();
+  assert.equal((await expired.deliver('checkout.session.expired', { id: 'cs_partner', metadata: { kind: 'service' } })).status, 200);
+  assert.deepEqual(expired.calls, [{ name: 'serviceCheckoutExpired', args: ['cs_partner'] }]);
+  const other = webhookHarness();
+  assert.equal((await other.deliver('checkout.session.expired', { id: 'cs_other', metadata: { kind: 'pocket' } })).status, 200);
+  assert.deepEqual(other.calls, []);
+});
+
+test('partner billing webhook: forged events cannot mutate subscriptions and reconciliation failures remain retryable', async () => {
+  const forged = webhookHarness();
+  assert.equal((await forged.deliver('customer.subscription.deleted', { id: 'sub_partner', metadata: { kind: 'service' } }, false)).status, 401);
+  assert.deepEqual(forged.calls, []);
+  const failed = webhookHarness(true);
+  assert.equal((await failed.deliver('invoice.payment_failed', { id: 'in_partner', subscription: 'sub_partner' })).status, 503);
+  assert.deepEqual(failed.calls, [{ name: 'serviceSubEvent', args: ['sub_partner'] }]);
+});

@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ArrowLeft, ArrowRight, Check, ChevronDown, Clock3, FileText, LockKeyhole, Square } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, Clock3, FileText, LockKeyhole, MapPin, Radio, Repeat2 } from 'lucide-react';
 import { CONSULT_BOOKING_URL, SERVICES, isServiceAvailable } from '@/lib/serviceCatalog';
 import { SERVICE_DETAILS, serviceOrderHref, type ServiceDetail } from '@/lib/serviceDetails';
 import './white-label-service-detail.css';
@@ -12,24 +12,33 @@ export default function WhiteLabelServiceDetail({ detail }: { detail: ServiceDet
   const singlePackage = detail.singlePackage ?? {
     title: detail.service === 'consultation' ? 'Private consultation' : 'Complete citation build',
     term: detail.service === 'consultation' ? 'One 60-minute session' : 'One-time project',
-    description: detail.service === 'consultation' ? 'One-to-one with Brock, with your recording and action checklist.' : 'The complete build, indexing pass, and white-label handoff.',
+    description: detail.service === 'consultation' ? 'One-to-one with Brock, with your recording and action checklist.' : 'The complete build, indexing pass, and unbranded handoff.',
   };
   const packages = detail.packages
     ? detail.packages.flatMap((item) => {
       const option = service.options?.find((option) => option.key === item.key);
-      return option ? [{ ...item, cents: option.cents, href: serviceOrderHref(detail.service, item.key), deliverables: option.deliverables }] : [];
+      return option ? [{ ...item, cents: option.cents, recurringCents: option.recurringCents, monthly: option.monthly, href: serviceOrderHref(detail.service, item.key, 'one_time'), deliverables: option.deliverables }] : [];
     })
-    : [{ key: detail.service, ...singlePackage, cents: service.cents, href: serviceOrderHref(detail.service), deliverables: service.deliverables ?? [] }];
+    : [{ key: detail.service, ...singlePackage, cents: service.cents, recurringCents: undefined, monthly: service.monthly, href: serviceOrderHref(detail.service, undefined, 'one_time'), deliverables: service.deliverables ?? [] }];
   const first = packages[0];
-  const enhanced = packages.find((item) => item.key === 'optimized');
+  const hasRenewal = packages.some((item) => typeof item.recurringCents === 'number' && item.recurringCents > 0);
+  const billingChoices = packages.flatMap((item) => [
+    { ...item, choiceKey: item.key + '-one-time', renews: false, label: item.monthly ? 'One month, paid once' : item.title, savings: 0 },
+    ...(typeof item.recurringCents === 'number' && item.recurringCents > 0 ? [{ ...item, choiceKey: item.key + '-monthly', renews: true, label: 'Monthly auto-renew', cents: item.recurringCents, href: serviceOrderHref(detail.service, item.key, 'monthly'), savings: Math.max(0, item.cents - item.recurringCents) }] : []),
+  ]);
   const scope = detail.service === 'consultation'
     ? ['60-minute one-to-one session with Brock Misner', 'Unedited HD recording and action checklist', CONSULT_BOOKING_URL ? 'Choose your time on the calendar after payment' : 'Submit preferred times for confirmation by email']
     : first?.deliverables ?? service.deliverables ?? [];
   const timing = detail.service === 'consultation' && CONSULT_BOOKING_URL ? 'Choose your time after payment' : service.sla;
   const related = SERVICE_DETAILS.filter((item) => item.slug !== detail.slug && isServiceAvailable(item.service));
+  const fullStack = SERVICES.aio_package.options?.find((option) => option.key === 'full_stack');
+  const upgrade = detail.service === 'traffic_boost' && first && fullStack && isServiceAvailable('aio_package') ? {
+    once: fullStack.cents - first.cents,
+    monthly: typeof fullStack.recurringCents === 'number' && typeof first.recurringCents === 'number' ? fullStack.recurringCents - first.recurringCents : null,
+  } : null;
 
   return (
-    <div className={"wld" + (detail.service === 'aio_package' ? ' wld-ai-sprint' : '')}>
+    <div className={"wld" + (detail.service === 'aio_package' ? ' wld-full-stack' : '')}>
       <div className="wld-wrap">
         <nav className="wld-breadcrumb" aria-label="Breadcrumb">
           <Link href="/services"><ArrowLeft size={15} aria-hidden="true" />Agency Partner Fulfillment</Link>
@@ -45,17 +54,17 @@ export default function WhiteLabelServiceDetail({ detail }: { detail: ServiceDet
             <ul className="wld-highlights">{detail.highlights.map((item) => <li key={item}><Check size={15} aria-hidden="true" />{item}</li>)}</ul>
           </div>
           <aside className="wld-purchase" aria-label="Price and next step">
-            <p className="wld-eyebrow">{packages.length > 1 ? 'Choose your scope' : 'Your service'}</p>
-            {first && <p className="wld-price">{packages.length > 1 && <span>From</span>}<strong>{dollars(first.cents)}</strong></p>}
-            <p className="wld-price-note">One payment. No automatic renewal.</p>
-            <a href="#packages" className="wld-button">{packages.length > 1 ? 'Compare the options' : 'Review your order'}<ArrowRight size={17} aria-hidden="true" /></a>
+            <p className="wld-eyebrow">{detail.service === 'aio_package' ? 'The complete monthly scope' : 'Your service'}</p>
+            {first && <p className="wld-price"><strong>{dollars(first.cents)}</strong><span>{first.monthly ? 'one location · one month · paid once' : 'one payment'}</span></p>}
+            <p className="wld-price-note">{hasRenewal && first?.recurringCents ? <><strong>{dollars(first.recurringCents)} / location / month</strong> with optional auto-renew. Choose your billing below.</> : 'No automatic renewal.'}</p>
+            <a href="#packages" className="wld-button">{hasRenewal ? 'Choose your billing' : 'Review your order'}<ArrowRight size={17} aria-hidden="true" /></a>
             <div className="wld-next-step"><FileText size={16} aria-hidden="true" /><p>Confirm the client brief in your workspace before continuing to checkout.</p></div>
             <p className="wld-account-note"><LockKeyhole size={13} aria-hidden="true" />For your signed-in Stakeout account</p>
           </aside>
         </header>
 
         <nav className="wld-section-nav" aria-label="On this page">
-          <a href="#scope">What’s included</a>{detail.service === 'aio_package' && detail.approach && <a href="#approach">Timing</a>}{detail.optimization && <a href="#listing-optimization">Listing optimization</a>}<a href="#requirements">Your brief</a>{detail.preview && <a href="#delivery-preview">Delivery preview</a>}<a href="#packages">Pricing</a><a href="#questions">Questions</a>
+          <a href="#scope">What’s included</a>{detail.approach && <a href="#approach">How it works</a>}<a href="#requirements">Your brief</a>{detail.preview && <a href="#delivery-preview">Delivery preview</a>}<a href="#packages">Pricing</a><a href="#questions">Questions</a>
         </nav>
 
         <section id="scope" className="wld-section wld-scope" aria-labelledby="scope-title">
@@ -63,10 +72,9 @@ export default function WhiteLabelServiceDetail({ detail }: { detail: ServiceDet
             <p className="wld-eyebrow">The work</p>
             <h2 id="scope-title">A defined scope.<br />A clear handoff.</h2>
             <ul className="wld-scope-list">{scope.map((item, index) => <li key={item}><span className="wld-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span><p>{item}</p></li>)}</ul>
-            {detail.optimization && enhanced && <p className="wld-addon-link"><a href="#listing-optimization">Explore the AI Search Listing Optimization add-on<ArrowRight size={15} aria-hidden="true" /></a></p>}
             {timing && <p className="wld-timing"><Clock3 size={16} aria-hidden="true" /><span>{timing}</span></p>}
           </div>
-          <figure className="wld-art"><img src={detail.image} alt={detail.imageAlt} width={1280} height={720} /><figcaption>{detail.imageCaption}</figcaption></figure>
+          <figure className="wld-art">{detail.illustration ? <ServiceIllustration kind={detail.illustration} /> : detail.image ? <img src={detail.image} alt={detail.imageAlt ?? detail.title} width={1280} height={720} /> : null}<figcaption>{detail.imageCaption}</figcaption></figure>
         </section>
 
         {detail.approach && <section id="approach" className="wld-section wld-approach-section" aria-labelledby="approach-title">
@@ -75,14 +83,8 @@ export default function WhiteLabelServiceDetail({ detail }: { detail: ServiceDet
           {(detail.approach.note || detail.approach.sources?.length) && <div className="wld-method-note">{detail.approach.note && <p>{detail.approach.note}</p>}{detail.approach.sources?.length ? <div>{detail.approach.sources.map((source) => <a key={source.href} href={source.href} target="_blank" rel="noopener noreferrer">{source.label} ↗</a>)}</div> : null}</div>}
         </section>}
 
-        {detail.optimization && enhanced && first && <section id="listing-optimization" className="wld-section wld-optimization" aria-labelledby="optimization-title">
-          <div className="wld-section-heading"><div><p className="wld-eyebrow">One-time add-on · {dollars(enhanced.cents - first.cents)}</p><h2 id="optimization-title">{detail.optimization.title}</h2></div><p>{detail.optimization.description}</p></div>
-          <div className="wld-optimization-grid"><div><h3 className="wld-checklist-heading">Optimization delivery checklist</h3><p className="wld-checklist-note">An outline of the work covered. This is not a completed client audit.</p><ul className="wld-checklist">{detail.optimization.checklist.map((item) => <li key={item.title}><Square size={17} aria-hidden="true" /><div><h4>{item.title}</h4><p>{item.description}</p></div></li>)}</ul></div><aside className="wld-buyer-questions" aria-label="Illustrative buyer questions"><p className="wld-eyebrow">From discovery to comparison</p><h3>Make the business details useful at each step.</h3><p>These are illustrative buyer questions, not captured AI answers.</p><ol>{detail.optimization.questions.map((item) => <li key={item.stage}><span>{item.stage}</span><p>{item.question}</p></li>)}</ol><a href="https://developers.google.com/search/docs/appearance/ai-features" target="_blank" rel="noopener noreferrer">Google’s AI search guidance ↗</a></aside></div>
-          <div className="wld-optimization-purchase"><p><strong>{dollars(enhanced.cents)} total</strong><span>30-day sprint + one-time listing optimization</span></p><Link className="wld-button" href={enhanced.href}>Choose the sprint + optimization<ArrowRight size={16} aria-hidden="true" /></Link></div>
-        </section>}
-
         <section id="requirements" className="wld-section" aria-labelledby="requirements-title">
-          <div className="wld-section-heading"><div><p className="wld-eyebrow">Before checkout</p><h2 id="requirements-title">Bring the right brief.</h2></div><p>{detail.requirementsIntro ?? (detail.service === 'consultation' ? 'Tell us what you want to work through. You can book without selecting a client.' : detail.service === 'aio_package' ? 'Select your client and share the business facts below. The build begins when the brief, access, and assets are complete.' : 'Start with a client from your connected listings or previous scans. Review the details before you submit.')}</p></div>
+          <div className="wld-section-heading"><div><p className="wld-eyebrow">Before checkout</p><h2 id="requirements-title">Bring the right brief.</h2></div><p>{detail.requirementsIntro ?? (detail.service === 'consultation' ? 'Tell us what you want to work through. You can book without selecting a client.' : 'Start with a client from your connected listings or previous scans. Review the details before you submit.')}</p></div>
           <div className="wld-requirements">{detail.requirements.map((item, index) => <article key={item.title}><span className="wld-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span><h3>{item.title}</h3><p>{item.description}</p></article>)}</div>
         </section>
 
@@ -92,8 +94,18 @@ export default function WhiteLabelServiceDetail({ detail }: { detail: ServiceDet
         </section>}
 
         <section id="packages" className="wld-section wld-packages-section" aria-labelledby="packages-title">
-          <div className="wld-section-heading"><div><p className="wld-eyebrow">Simple billing</p><h2 id="packages-title">{packages.length > 1 ? 'Choose the scope you need.' : 'One service. One payment.'}</h2></div><p>Review your brief in the services workspace. Payment is taken at checkout; fulfillment and delivery stay with your order.</p></div>
-          <div className={'wld-package-grid' + (packages.length === 1 ? ' wld-single-package' : '')}>{packages.map((item) => <article className="wld-package" key={item.key}><div><p className="wld-package-term">{item.term}</p><h3>{item.title}</h3><p className="wld-package-description">{item.description}</p></div><p className="wld-package-price"><strong>{dollars(item.cents)}</strong><span>one payment</span></p><p className="wld-package-billing">No automatic renewal</p><Link className="wld-button" href={item.href}>Continue with this option<ArrowRight size={16} aria-hidden="true" /></Link></article>)}</div>
+          <div className="wld-section-heading"><div><p className="wld-eyebrow">Clear billing</p><h2 id="packages-title">{hasRenewal ? 'The same monthly scope. Your choice of billing.' : 'One service. One payment.'}</h2></div><p>{hasRenewal ? 'Both choices cover one location and the complete monthly scope above. A one-month purchase does not renew. Auto-renew continues monthly until you cancel.' : 'Review your brief in the services workspace. Payment is taken at checkout; fulfillment and delivery stay with your order.'}</p></div>
+          <div className={'wld-package-grid' + (billingChoices.length === 1 ? ' wld-single-package' : '')}>{billingChoices.map((item) => (
+            <article className={'wld-package' + (item.renews ? ' wld-package-renewal' : '')} key={item.choiceKey}>
+              <div className="wld-package-heading"><p className="wld-package-term">{item.renews ? <><Repeat2 size={14} aria-hidden="true" />Optional monthly renewal</> : item.term}</p>{item.savings > 0 && <span className="wld-savings">Save {dollars(item.savings)} / month</span>}</div>
+              <h3>{item.label}</h3>
+              <p className="wld-package-description">{item.description}</p>
+              <p className="wld-package-price"><strong>{dollars(item.cents)}</strong><span>{item.renews ? '/ location / month' : item.monthly ? '/ location · one month' : 'one payment'}</span></p>
+              <p className="wld-package-billing">{item.renews ? 'Renews each month. Cancel renewal at any time; cancellation takes effect at the end of the paid billing period.' : 'One payment. No automatic renewal.'}</p>
+              <Link className="wld-button" href={item.href}>{item.renews ? 'Choose monthly auto-renew' : item.monthly ? 'Choose one month' : 'Continue with this option'}<ArrowRight size={16} aria-hidden="true" /></Link>
+            </article>
+          ))}</div>
+          {upgrade && upgrade.once > 0 && <aside className="wld-upgrade"><div><p className="wld-eyebrow">Room to expand</p><h3>Add the complete AI visibility scope.</h3><p>Full-Stack includes this tier. The difference is {dollars(upgrade.once)} for a one-month purchase{upgrade.monthly !== null && upgrade.monthly > 0 ? ` or ${dollars(upgrade.monthly)} per month with auto-renew` : ''}. <a href="mailto:support@stakeoutsearch.com">Contact support</a> to coordinate an upgrade for an existing order.</p></div><Link href="/services/full-stack-ai-visibility">Explore Full-Stack<ArrowRight size={16} aria-hidden="true" /></Link></aside>}
           <p className="wld-fulfillment"><Check size={15} aria-hidden="true" />Your team handles the client relationship. Track fulfillment and access the delivery in your Stakeout services workspace.</p>
         </section>
 
@@ -101,6 +113,49 @@ export default function WhiteLabelServiceDetail({ detail }: { detail: ServiceDet
 
         {related.length > 0 && <section className="wld-related" aria-labelledby="related-title"><div><p className="wld-eyebrow">Agency services</p><h2 id="related-title">Explore another service.</h2></div><div>{related.map((item) => <Link href={'/services/' + item.slug} key={item.slug}><span>{item.title}</span><ArrowRight size={16} aria-hidden="true" /></Link>)}</div></section>}
       </div>
+    </div>
+  );
+}
+
+/** A scope diagram, deliberately without invented rankings, captured answers, or client metrics. */
+function ServiceIllustration({ kind }: { kind: 'local_pack' | 'full_stack' }) {
+  if (kind === 'local_pack') return (
+    <div className="wld-diagram wld-local-diagram">
+      <div className="wld-diagram-topline"><span><Radio size={13} aria-hidden="true" />Local demand / Device evidence</span><span>Illustrative workflow</span></div>
+      <div className="wld-diagram-title"><p>One location.<br /><strong>A visible local footprint.</strong></p><span className="wld-diagram-number" aria-hidden="true">01</span></div>
+      <div className="wld-grid-canvas" aria-hidden="true">
+        <svg viewBox="0 0 440 270" fill="none">
+          <defs><linearGradient id="wld-grid-area" x1="55" y1="35" x2="385" y2="235" gradientUnits="userSpaceOnUse"><stop stopColor="#f98e44" stopOpacity=".16" /><stop offset="1" stopColor="#f98e44" stopOpacity=".025" /></linearGradient></defs>
+          <path d="M0 47H440M0 103H440M0 159H440M0 215H440M55 0V270M121 0V270M187 0V270M253 0V270M319 0V270M385 0V270" stroke="#293238" strokeWidth="1" />
+          <path d="M-12 231L130 86L249 196L454 30" stroke="#35434a" strokeWidth="16" /><path d="M-12 231L130 86L249 196L454 30" stroke="#142026" strokeWidth="10" />
+          <rect x="55" y="35" width="330" height="200" rx="13" fill="url(#wld-grid-area)" stroke="#b87545" strokeOpacity=".7" strokeDasharray="5 6" />
+          {Array.from({ length: 25 }, (_, index) => <circle key={index} cx={88 + (index % 5) * 66} cy={55 + Math.floor(index / 5) * 40} r={index === 12 ? 10 : 4} fill={index === 12 ? '#ff963f' : '#e8ae7d'} fillOpacity={index === 12 ? 1 : .7} />)}
+          <circle cx="220" cy="135" r="24" stroke="#ff963f" strokeOpacity=".35" /><circle cx="220" cy="135" r="43" stroke="#ff963f" strokeOpacity=".16" />
+        </svg>
+        <span className="wld-grid-location"><MapPin size={14} />Client location</span>
+        <span className="wld-grid-label">Target market / Capture grid</span>
+      </div>
+      <div className="wld-receipt-fields" aria-label="Monthly receipt contents">
+        <div><span>Capture</span><strong>Real-device grid</strong></div>
+        <div><span>Context</span><strong>Location + query</strong></div>
+        <div><span>Handoff</span><strong>Monthly telemetry</strong></div>
+      </div>
+      <div className="wld-diagram-footer"><FileText size={16} aria-hidden="true" /><span>Evidence for your agency’s client reporting</span></div>
+    </div>
+  );
+
+  return (
+    <div className="wld-diagram wld-ai-diagram">
+      <div className="wld-diagram-topline"><span><Radio size={13} aria-hidden="true" />Five platforms / Three turns</span><span>Illustrative workflow</span></div>
+      <div className="wld-diagram-title"><p>Follow the question.<br /><strong>Document the answer.</strong></p><span className="wld-diagram-number" aria-hidden="true">02</span></div>
+      <ul className="wld-platforms" aria-label="Included platforms">{['Google', 'ChatGPT', 'Claude', 'Perplexity', 'Gemini'].map((platform) => <li key={platform}>{platform}</li>)}</ul>
+      <ol className="wld-turn-path">
+        <li><span className="wld-turn-marker">1</span><div><strong>Discover</strong><p>The initial buyer question</p></div><span className="wld-turn-stage">Turn 1</span></li>
+        <li><span className="wld-turn-marker">2</span><div><strong>Narrow the need</strong><p>Service, area, and requirements</p></div><span className="wld-turn-stage">Turn 2</span></li>
+        <li><span className="wld-turn-marker">3</span><div><strong>Compare the options</strong><p>Fit, evidence, and next questions</p></div><span className="wld-turn-stage">Turn 3</span></li>
+      </ol>
+      <div className="wld-ai-receipts"><div><Radio size={16} aria-hidden="true" /><span><strong>Every two weeks</strong>Unrooted 5G phone captures</span></div><div><FileText size={16} aria-hidden="true" /><span><strong>Executive proof deck</strong>Citation audit + snapshots</span></div></div>
+      <div className="wld-diagram-footer"><Check size={15} aria-hidden="true" /><span>Local Pack Demand Engine included</span></div>
     </div>
   );
 }

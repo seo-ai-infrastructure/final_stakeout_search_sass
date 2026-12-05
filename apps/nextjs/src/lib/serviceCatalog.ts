@@ -6,8 +6,10 @@ import { InputError } from '@stakeout/core/grid';
  */
 
 export type ServiceType = 'citation_sync' | 'apple_maps' | 'traffic_boost' | 'aio_package' | 'consultation';
-/** An offer's price and delivery scope. `monthly` means one month of delivery, never an automatic renewal. */
-export type Option = { key: string; name: string; cents: number; monthly: boolean; resaleLow: number; resaleHigh: number; badge?: string; summary?: string; deliverables: string[] };
+export type ServiceBilling = 'one_time' | 'monthly';
+export const PARTNER_OFFER_VERSION = 'agency_partner_v1';
+/** `monthly` describes delivery scope. Recurring billing is a separate, explicit checkout choice. */
+export type Option = { key: string; name: string; cents: number; recurringCents?: number; monthly: boolean; resaleLow: number; resaleHigh: number; badge?: string; summary?: string; deliverables: string[] };
 /** A service card shows either a short blurb or a list of what is included, each with a note. */
 export type Service = { type: ServiceType; name: string; cents: number; monthly: boolean; resale: string; blurb?: string; includes?: { title: string; note: string }[]; options?: Option[]; deliverables?: string[]; sla?: string };
 const CTR_SPRINT_SCOPE = [
@@ -31,6 +33,21 @@ const AI_RECOMMENDATION_SCOPE = [
   'Zero-Drift Entity Lock: consistent verified business facts, service areas, pricing and fee rules, and differentiators across the website and primary listing',
   'GBP & Core Profile Alignment: Services and descriptions, Business Description, Products/Offers, and authentic Cover/Work photos',
   '30-Day Post-Deploy Parity Check: a follow-up 3-turn re-test across Google and ChatGPT with a plain-English readout',
+];
+const LOCAL_PACK_SCOPE = [
+  'Managed local demand campaign for one business location, with ad spend included',
+  'Local radius and ZIP targeting aligned to priority services and buyer intent',
+  'Campaign testing, exclusions, schedules, and conversion tracking',
+  'Monthly real-device local grid scan, search visibility telemetry, and evidence receipts',
+  'Monthly performance report with findings and recommended next steps',
+];
+const FULL_STACK_SCOPE = [
+  ...LOCAL_PACK_SCOPE,
+  'Entity, content, and source alignment for Google AI Overviews and multi-turn recommendations',
+  'Turn 1, Turn 2, and Turn 3 captures showing the initial buyer question and two follow-ups',
+  'Coverage across Google, ChatGPT, Claude, Perplexity, and Gemini',
+  'Live captures on unrooted 5G Android devices every two weeks',
+  'Citation audit, evidence snapshots, and an unbranded executive proof deck connecting findings to next actions',
 ];
 export const SERVICES: Record<ServiceType, Service> = {
   citation_sync: {
@@ -65,28 +82,27 @@ export const SERVICES: Record<ServiceType, Service> = {
   },
   traffic_boost: {
     type: 'traffic_boost',
-    name: 'CTR Visibility Booster — 30-Day Sprint',
+    name: 'Local Pack Demand Engine',
     cents: 29700,
     monthly: true,
-    resale: '$697–$897 per sprint',
-    sla: '30-day campaign · Before-and-after 5G scan',
-    blurb: 'A flat-rate, 30-day Google Ads CTR sprint with ad spend included, structured local campaigns, and testing guided by observed engagement and conversions. Pay $297 once, or $397 total with one-time AI Search Listing Optimization for your client’s Google Business Profile. No automatic renewal.',
+    resale: '$600–$900 per location/month',
+    sla: 'One business location · Monthly grid scan and telemetry',
+    blurb: 'Managed local demand, targeted campaigns, and monthly grid and visibility telemetry for one business location. Choose one month for $297 with no renewal, or monthly auto-renewal for $277. Ad spend is included.',
     options: [
-      { key: 'starter', name: '30-Day Sprint', cents: 29700, monthly: true, resaleLow: 697, resaleHigh: 897, summary: 'One 30-day campaign, paid once. Ad spend included; no automatic renewal.', deliverables: [...CTR_SPRINT_SCOPE] },
-      { key: 'optimized', name: 'Sprint + AI Search Listing Optimization', cents: 39700, monthly: true, resaleLow: 697, resaleHigh: 897, summary: 'The $297 sprint plus $100 for one-time AI Search Listing Optimization for AI Overviews and AI search. $397 total; no automatic renewal.', deliverables: [...CTR_SPRINT_SCOPE, ...AI_LISTING_SCOPE] },
+      { key: 'local_pack', name: 'Tier 1', cents: 29700, recurringCents: 27700, monthly: true, resaleLow: 600, resaleHigh: 900, summary: '$297 for one month without renewal, or $277 per month with optional auto-renewal. One business location; ad spend included.', deliverables: [...LOCAL_PACK_SCOPE] },
     ],
   },
   aio_package: {
     type: 'aio_package',
-    name: 'Multi-Platform AI Recommendation Sprint',
+    name: 'Full-Stack AI & Multi-Turn Visibility',
     cents: 79700,
-    monthly: false,
-    resale: '$1,997–$3,500 per engagement',
-    sla: 'Build in 7–10 business days after complete intake and access · 30-day post-deploy re-test',
-    blurb: 'One $797 sprint for a single-location business: baseline Google and ChatGPT captures, one AI Discovery & Comparison Hub, consistent business facts, and Google Business Profile alignment. Build in 7–10 business days after complete intake and access, followed by a 30-day post-deploy re-test. One payment; no automatic renewal.',
-    deliverables: [...AI_RECOMMENDATION_SCOPE],
+    monthly: true,
+    resale: '$1,500–$2,500 per location/month',
+    sla: 'One business location · Real-device evidence every two weeks',
+    blurb: 'Everything in Local Pack Demand Engine, plus AI Overviews and multi-turn visibility across Google, ChatGPT, Claude, Perplexity, and Gemini. Includes real-device evidence every two weeks, a citation audit, and an executive proof deck. Choose one month for $797 with no renewal, or monthly auto-renewal for $747.',
+    deliverables: [...FULL_STACK_SCOPE],
     options: [
-      { key: 'core', name: 'Core Entity & Discovery Sprint', cents: 79700, monthly: false, resaleLow: 1997, resaleHigh: 3500, summary: 'One single-location sprint, paid once. Includes one discovery hub, listing alignment, and a 30-day post-deploy re-test. No automatic renewal.', deliverables: [...AI_RECOMMENDATION_SCOPE] },
+      { key: 'full_stack', name: 'Tier 2', cents: 79700, recurringCents: 74700, monthly: true, resaleLow: 1500, resaleHigh: 2500, summary: '$797 for one month without renewal, or $747 per month with optional auto-renewal. Includes Tier 1 for the same business location.', deliverables: [...FULL_STACK_SCOPE] },
     ],
   },
   consultation: {
@@ -105,7 +121,7 @@ export const SERVICE_AVAILABILITY: Record<ServiceType, boolean> = {
   citation_sync: false,
   apple_maps: false,
   traffic_boost: true,
-  aio_package: false,
+  aio_package: true,
   consultation: true,
 };
 export function isServiceAvailable(type: ServiceType): boolean {
@@ -133,7 +149,7 @@ export type Status = (typeof STATUSES)[number];
 export const servicesOpen = (u: { role: string } | null | undefined) => Boolean(u && u.role !== 'BLOCKED');
 export function servicesGate(u: { role: string } | null | undefined) {
   if (!u) throw new InputError('Sign in required.', 401);
-  if (!servicesOpen(u)) throw new InputError('White-Label Services is not open on this account yet.', 403);
+  if (!servicesOpen(u)) throw new InputError('Partner Services is not open on this account yet.', 403);
 }
 
 export const line = (v: unknown, max = 300) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
@@ -146,6 +162,7 @@ export type AppleIntake = { business: string; address: string; phone: string; ca
 export type TrafficIntake = { business: string; zips: string[]; keywords: string[]; destination: 'gbp' | 'landing'; url: string };
 export type AioIntake = {
   business: string; keywords: string[]; website: string; notes: string;
+  zips: string[]; destination: 'gbp' | 'landing'; url: string;
   phone: string; dispatchPhone: string; address: string; priorityMarkets: string[];
   priorityServices: string; moneyPages: string[]; gbpUrl: string; profileLinks: string[];
   accessNotes: string; hours: string; dispatchModel: string; pricingRules: string;
@@ -155,28 +172,33 @@ export type AioIntake = {
 export type ConsultIntake = { business: string; times: string; notes: string };
 
 /** The agreed scope stored with a new order; later catalog edits must not rename a paid purchase. */
-export type ServiceOrderTerms = { name: string; delivery: string; billing: 'one_time' | 'unknown'; profileOptimization: boolean; monthly: boolean; scope?: string[] };
-export function newServiceOrderTerms(svc: Service, option: Option | null): ServiceOrderTerms {
+export type ServiceOrderTerms = { name: string; delivery: string; billing: ServiceBilling | 'unknown'; profileOptimization: boolean; monthly: boolean; scope?: string[]; offerVersion?: string; unitCents?: number };
+export function newServiceOrderTerms(svc: Service, option: Option | null, billing: ServiceBilling = 'one_time'): ServiceOrderTerms {
+  const partner = svc.type === 'traffic_boost' || svc.type === 'aio_package';
+  if (billing === 'monthly' && (!partner || !option?.recurringCents)) throw new InputError('Monthly auto-renewal is not offered for this service.');
   return {
     name: svc.name + (option ? ' · ' + option.name : ''),
-    delivery: svc.type === 'traffic_boost' ? '30-day sprint' : svc.type === 'consultation' ? 'one-hour consultation' : svc.type === 'citation_sync' ? 'one citation build' : svc.type === 'apple_maps' ? 'Apple Maps listing setup for one business location; timing confirmed after intake, Apple publication varies' : '7–10 business days after complete intake and access, plus a 30-day post-deploy re-test',
-    billing: 'one_time',
-    profileOptimization: svc.type === 'traffic_boost' && option?.key === 'optimized',
+    delivery: partner ? 'one month of delivery for one business location' : svc.type === 'consultation' ? 'one-hour consultation' : svc.type === 'citation_sync' ? 'one citation build' : 'Apple Maps listing setup for one business location; timing confirmed after intake, Apple publication varies',
+    billing,
+    profileOptimization: false,
     monthly: option ? option.monthly : svc.monthly,
     scope: [...(option?.deliverables ?? svc.deliverables ?? svc.includes?.map((x) => x.title + ': ' + x.note) ?? [])],
+    ...(partner ? { offerVersion: PARTNER_OFFER_VERSION, unitCents: billing === 'monthly' ? option!.recurringCents! : option?.cents ?? svc.cents } : {}),
   };
 }
 
 /** Historical prices remain the order row's cents; retired package names are display-only. */
 export function serviceOrderTerms(type: string, intake: Record<string, unknown> | null | undefined): ServiceOrderTerms {
   const stored = intake?.orderTerms as Partial<ServiceOrderTerms> | undefined;
-  if (stored && stored.billing === 'one_time' && typeof stored.name === 'string' && typeof stored.delivery === 'string' && typeof stored.profileOptimization === 'boolean' && typeof stored.monthly === 'boolean' && (stored.scope === undefined || Array.isArray(stored.scope) && stored.scope.every((x) => typeof x === 'string'))) return stored as ServiceOrderTerms;
+  if (stored && (stored.billing === 'one_time' || stored.billing === 'monthly') && typeof stored.name === 'string' && typeof stored.delivery === 'string' && typeof stored.profileOptimization === 'boolean' && typeof stored.monthly === 'boolean' && (stored.scope === undefined || Array.isArray(stored.scope) && stored.scope.every((x) => typeof x === 'string'))) return stored as ServiceOrderTerms;
   const svc = isService(type) ? SERVICES[type] : null;
   if (type === 'traffic_boost' && ['starter', 'growth', 'dominate'].includes(String(intake?.option))) {
     const legacyName: Record<string, string> = { starter: 'Starter', growth: 'Growth', dominate: 'Dominate' };
     return { name: 'Google Ads CTR Traffic Campaign · ' + legacyName[String(intake?.option)], delivery: 'one month of campaign delivery', billing: 'unknown', profileOptimization: false, monthly: true };
   }
+  if (type === 'traffic_boost' && intake?.option === 'optimized') return { name: 'CTR Visibility Booster — 30-Day Sprint · Sprint + AI Search Listing Optimization', delivery: '30-day sprint', billing: 'unknown', profileOptimization: true, monthly: true };
   if (type === 'aio_package') {
+    if (intake?.option === 'core') return { name: 'Multi-Platform AI Recommendation Sprint · Core Entity & Discovery Sprint', delivery: '7–10 business days after complete intake and access, plus a 30-day post-deploy re-test', billing: 'unknown', profileOptimization: false, monthly: false };
     const legacyNames: Record<string, string> = { monthly: 'One-Month Package', sprint: '30-Day Setup Sprint' };
     const option = String(intake?.option ?? '');
     return {
@@ -194,7 +216,7 @@ export function serviceOrderTerms(type: string, intake: Record<string, unknown> 
 export function serviceOrderSummary(terms: ServiceOrderTerms): string[] {
   return [
     'Delivery: ' + terms.delivery + '.',
-    terms.billing === 'one_time' ? 'Payment: paid once; no automatic renewal.' : 'Payment: original purchase terms apply.',
+    terms.billing === 'one_time' ? 'Payment: paid once; no automatic renewal.' : terms.billing === 'monthly' ? 'Payment: renews automatically each month until canceled; cancellation takes effect at the end of the paid billing period.' : 'Payment: original purchase terms apply.',
     ...(terms.profileOptimization ? ['Included add-on: AI Search Listing Optimization — one-time Google Business Profile optimization for AI Overviews and AI search.'] : []),
     ...(terms.scope ?? []).map((item) => 'Included: ' + item),
   ];
@@ -284,6 +306,7 @@ export function intakeOf(type: ServiceType, raw: unknown): CitationIntake | Appl
   if (type === 'aio_package') {
     const i: AioIntake = {
       business: line(b.business), keywords: list(b.keywords, 25), website: intakeLink(b.website, 'The website'), notes: block(b.notes, 1500),
+      zips: list(b.zips).filter((z) => /^\d{5}$/.test(z)), destination: b.destination === 'landing' ? 'landing' : 'gbp', url: intakeLink(b.url, 'The campaign destination'),
       phone: line(b.phone, 60), dispatchPhone: line(b.dispatchPhone, 60), address: line(b.address, 400),
       priorityMarkets: list(b.priorityMarkets, 10), priorityServices: block(b.priorityServices, 1200),
       moneyPages: intakeLinks(b.moneyPages, 'Target page', 10), gbpUrl: intakeLink(b.gbpUrl, 'The Google Business Profile link'),
@@ -356,6 +379,8 @@ export function intakeLines(type: string, i: Record<string, unknown>): string[] 
     ...(i.option ? [`Package: ${s(i.option)}`] : []),
     `Business: ${s(i.business)}`,
     `Buyer keywords and prompts: ${s(i.keywords)}`,
+    ...(Array.isArray(i.zips) && i.zips.length ? [`Campaign ZIP codes: ${s(i.zips)}`] : []),
+    ...(i.url ? [`Campaign destination: ${i.destination === 'landing' ? 'local landing page' : 'Google listing'}, ${s(i.url)}`] : []),
     `Primary phone: ${s(i.phone)}`,
     `After-hours / dispatch phone: ${s(i.dispatchPhone)}`,
     `Street address: ${s(i.address)}`,

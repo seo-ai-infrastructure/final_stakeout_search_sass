@@ -1,16 +1,18 @@
 import type { ServiceType } from './serviceCatalog';
 
-export type ServiceDetailSlug = 'google-ads-ctr' | 'multi-platform-ai-recommendation-sprint' | 'local-authority-citations' | 'apple-maps-listing' | 'consultation';
+export type ServiceDetailSlug = 'local-pack-demand-engine' | 'full-stack-ai-visibility' | 'local-authority-citations' | 'apple-maps-listing' | 'consultation';
+export type ArchivedServiceDetailSlug = 'google-ads-ctr' | 'multi-platform-ai-recommendation-sprint';
 export type ServiceDetail = {
-  slug: ServiceDetailSlug;
+  slug: ServiceDetailSlug | ArchivedServiceDetailSlug;
   service: ServiceType;
   category: string;
   title: string;
   lead: string;
   overview: string;
-  image: string;
-  imageAlt: string;
+  image?: string;
+  imageAlt?: string;
   imageCaption: string;
+  illustration?: 'local_pack' | 'full_stack';
   highlights: string[];
   requirementsIntro?: string;
   requirements: { title: string; description: string }[];
@@ -22,8 +24,8 @@ export type ServiceDetail = {
   faqs: { question: string; answer: string }[];
 };
 
-/** Product explanations only. The checkout catalog remains the source of every price. */
-export const SERVICE_DETAILS: ServiceDetail[] = [
+/** Previous product explanations are retained for reference, never used to rewrite a purchased order. */
+export const ARCHIVED_SERVICE_DETAILS: ServiceDetail[] = [
   {
     slug: 'google-ads-ctr', service: 'traffic_boost', category: 'Local advertising',
     title: 'CTR Visibility Booster',
@@ -257,11 +259,121 @@ export const SERVICE_DETAILS: ServiceDetail[] = [
   },
 ];
 
+/** Current explanations only. Prices and the purchased scope come from the checkout catalog. */
+export const SERVICE_DETAILS: ServiceDetail[] = [
+  {
+    slug: 'local-pack-demand-engine', service: 'traffic_boost', category: 'Tier 1 · Local Pack',
+    title: 'Local Pack Demand Engine',
+    lead: 'Local demand execution. Real-device evidence your agency can use.',
+    overview: 'A month of managed local-demand traffic for one client location, focused on its services, proximity, and grid coverage. Your agency receives a monthly real-device grid and telemetry summary to explain the work and the visibility observed.',
+    illustration: 'local_pack',
+    imageCaption: 'Illustrative workflow. Grid points and receipt fields explain the delivery format; they are not a client scan or performance result.',
+    highlights: ['One client location', 'Managed local demand', 'Monthly grid + telemetry'],
+    packages: [
+      { key: 'local_pack', title: 'Local Pack Demand Engine', term: 'One location · One month', description: 'Managed local-demand traffic, proximity and grid coverage work, and a monthly real-device grid with a telemetry summary.' },
+    ],
+    approach: {
+      eyebrow: 'Monthly execution',
+      title: 'A clear market. A visible record of the work.',
+      description: 'The work follows your client’s location, priority services, and target market. The monthly handoff connects delivery activity with what was observed on real devices.',
+      items: [
+        { title: 'Confirm the location and demand', description: 'Review the business, target ZIP codes, priority buyer searches, and destination with your agency before execution.' },
+        { title: 'Manage local-demand traffic', description: 'Run the local-demand campaign around the agreed services and market, with media included in the package.' },
+        { title: 'Review proximity and grid coverage', description: 'Use real-device grid observations to document the client’s search visibility across the target area.' },
+        { title: 'Deliver the monthly receipts', description: 'Provide the real-device grid and telemetry summary for your agency’s client reporting and next-step decisions.' },
+      ],
+      note: 'The receipts document execution and observed visibility. Rankings and customer outcomes are not guaranteed.',
+    },
+    requirementsIntro: 'Choose one client location and confirm the market and campaign brief. The team coordinates any remaining access and launch details with your agency.',
+    requirements: [
+      { title: 'Client and location', description: 'Select a business from your connected listings or previous Stakeout scans, and confirm the location covered by this order.' },
+      { title: 'Local market and searches', description: 'Provide the target ZIP codes and priority service keywords. Review any values prefilled from a previous scan.' },
+      { title: 'Campaign destination', description: 'Provide the client’s Google Maps listing or local landing page, plus any access or approval details the team needs to coordinate.' },
+    ],
+    preview: {
+      title: 'A monthly handoff built for your client conversation.',
+      description: 'Example report structure. The sections below show what the handoff covers; no client results or sample performance numbers are presented.',
+      rows: [
+        { title: 'Location and campaign scope', description: 'The business location, target market, priority searches, destination, and service period.' },
+        { title: 'Real-device grid', description: 'The captured grid and observed local search visibility, with the query and location context needed to interpret it.' },
+        { title: 'Telemetry summary', description: 'A monthly record of the delivered local-demand activity and the available supporting receipts.' },
+        { title: 'Readout and next steps', description: 'A clear explanation of the observations and the priorities your agency can discuss with its client.' },
+      ],
+    },
+    faqs: [
+      { question: 'What does one location cover?', answer: 'One client business location and the target market agreed in its brief. Additional client locations need their own package.' },
+      { question: 'Is media included?', answer: 'Yes. The managed local-demand package includes media. Review the location, target searches, and campaign destination in the order brief.' },
+      { question: 'Can I buy only one month?', answer: 'Yes. Choose the one-month purchase for one payment with no automatic renewal. The optional auto-renew choice provides the same scope each month at the recurring price shown below.' },
+      { question: 'How does cancellation work with auto-renew?', answer: 'You can cancel renewal at any time. Cancellation takes effect at the end of the current paid billing period.' },
+      { question: 'What can the receipts demonstrate?', answer: 'They show the delivered activity and the search visibility observed on real devices. They do not guarantee a ranking position or establish that a change in organic rankings was caused by the traffic.' },
+      { question: 'Does this include the full AI visibility work?', answer: 'Full-Stack AI & Multi-Turn Visibility includes this package and adds the AI platform, multi-turn, and executive reporting work. Contact support to coordinate an upgrade for an existing order.' },
+    ],
+  },
+  {
+    slug: 'full-stack-ai-visibility', service: 'aio_package', category: 'Tier 2 · Full-Stack AI',
+    title: 'Full-Stack AI & Multi-Turn Visibility',
+    lead: 'Connect local demand with the answers your client’s buyers see next.',
+    overview: 'Everything in Local Pack Demand Engine, plus Google AI Overview entity, content, and source work; multi-turn visibility across Google, ChatGPT, Claude, Perplexity, and Gemini; and an executive proof deck your agency can present as its own.',
+    illustration: 'full_stack',
+    imageCaption: 'Illustrative coverage and reporting workflow. Platform names and turn stages show the scope; they are not captured answers, recommendations, or client results.',
+    highlights: ['Local Pack Demand Engine included', 'Five platforms · Turns 1–3', 'Device captures every two weeks'],
+    packages: [
+      { key: 'full_stack', title: 'Full-Stack AI & Multi-Turn Visibility', term: 'One location · One month', description: 'The complete local-demand package plus AI entity, content, and source work, multi-turn captures, citation snapshots, and an unbranded executive proof deck.' },
+    ],
+    approach: {
+      eyebrow: 'One connected scope',
+      title: 'From local discovery to the follow-up questions.',
+      description: 'Local-demand execution and AI visibility work run within the same monthly package. The reporting shows the questions, sources, and device observations behind the readout.',
+      items: [
+        { title: 'Include the complete local-demand tier', description: 'Carry out the Local Pack Demand Engine scope for the same client location, including the monthly real-device grid and telemetry summary.' },
+        { title: 'Work on the business facts and sources', description: 'Review and improve the entity information, relevant content, and source consistency that support the client’s Google AI Overview visibility.' },
+        { title: 'Follow the buyer through three turns', description: 'Capture an initial buyer question and two follow-ups across Google, ChatGPT, Claude, Perplexity, and Gemini. Record how the business and cited sources appear as the question becomes more specific.' },
+        { title: 'Return device evidence and an executive readout', description: 'Provide unrooted 5G real-phone captures every two weeks, citation audit snapshots, and an unbranded executive proof deck for your agency’s reporting.' },
+      ],
+      note: 'The scope covers execution, observation, and reporting. A recommendation, citation, or ranking on any platform is not guaranteed.',
+    },
+    requirementsIntro: 'Use one client location for the local-demand and AI work. Share the campaign target, confirmed business facts, buyer questions, and access coordination in the same brief.',
+    requirements: [
+      { title: 'Location, services, and campaign target', description: 'Confirm the business location, priority ZIP codes or cities, high-value services, buyer searches, and the campaign destination for the included local-demand work.' },
+      { title: 'Business facts and access', description: 'Provide the website and profile links, hours, service areas, fee rules, availability, differentiators, and exclusions. Identify who can grant access or approve changes; do not submit passwords.' },
+      { title: 'Buyer questions and supporting proof', description: 'Share the questions customers ask before choosing, along with relevant photos, case studies, reviews, and other authentic business evidence the team can use.' },
+    ],
+    preview: {
+      title: 'Evidence your agency can bring to the decision-maker.',
+      description: 'Example executive proof-deck structure. These are delivery sections, not a completed client audit or a promise of placement.',
+      rows: [
+        { title: 'Local-demand grid and telemetry', description: 'The monthly grid, local campaign scope, and telemetry summary included in Tier 1.' },
+        { title: 'Turn 1–3 visibility captures', description: 'The initial buyer question and two follow-ups across the five included platforms, with the observed answers and sources.' },
+        { title: 'Every-two-week device receipts', description: 'Unrooted 5G real-phone captures with the query, platform, and location context needed to interpret the observations.' },
+        { title: 'Citation audit and snapshots', description: 'The sources and business references observed in the captured answers, along with the relevant entity, content, and source-work notes.' },
+        { title: 'Executive proof deck', description: 'An unbranded account of the work, evidence, and next priorities that your agency can present as its own.' },
+      ],
+    },
+    faqs: [
+      { question: 'Is Local Pack Demand Engine included?', answer: 'Yes. Full-Stack includes the complete Tier 1 scope for the same location. You do not need to buy both tiers for that location.' },
+      { question: 'Which platforms are covered?', answer: 'Google, ChatGPT, Claude, Perplexity, and Gemini. Google AI Overview entity, content, and source work is included alongside the multi-turn visibility captures.' },
+      { question: 'What do Turns 1–3 mean?', answer: 'An initial buyer question followed by two questions that narrow the need or compare options. The captures document the answers and sources observed across that sequence.' },
+      { question: 'How often do I receive device evidence?', answer: 'Unrooted 5G real-phone captures are provided every two weeks during the service period. The monthly scope also includes the local grid and telemetry summary, citation snapshots, and executive proof deck.' },
+      { question: 'Can my agency present the delivery as its own?', answer: 'Yes. The executive proof deck is unbranded so your agency can use it in its client reporting.' },
+      { question: 'Does this guarantee an AI recommendation?', answer: 'No. The package delivers the defined execution, visibility captures, citation audit, and reporting. Platforms determine their own answers, citations, and rankings.' },
+      { question: 'How do the billing choices differ?', answer: 'Both choices include the same monthly scope for one location. The one-month purchase does not renew. Optional auto-renew bills monthly at the recurring price shown below; you can cancel renewal at any time, effective at the end of the paid billing period.' },
+    ],
+  },
+  ...ARCHIVED_SERVICE_DETAILS.filter((detail) => detail.service !== 'traffic_boost' && detail.service !== 'aio_package'),
+];
+
+export const SERVICE_DETAIL_ALIASES: Readonly<Record<string, ServiceDetailSlug>> = {
+  'google-ads-ctr': 'local-pack-demand-engine',
+  'multi-platform-ai-recommendation-sprint': 'full-stack-ai-visibility',
+  'ai-search-visibility': 'full-stack-ai-visibility',
+};
+export const canonicalServiceDetailSlug = (slug: string) => SERVICE_DETAIL_ALIASES[slug] ?? slug;
 export const serviceDetailBySlug = (slug: string) => SERVICE_DETAILS.find((detail) => detail.slug === slug) ?? null;
 
 /** Returns to the account workspace with the chosen service and option selected. */
-export function serviceOrderHref(service: ServiceType, option?: string) {
+export function serviceOrderHref(service: ServiceType, option?: string, billing?: 'one_time' | 'monthly') {
   const query = new URLSearchParams({ service });
   if (option) query.set('option', option);
+  if (billing) query.set('billing', billing);
   return '/services?' + query.toString() + '#services';
 }

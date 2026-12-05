@@ -8,7 +8,7 @@ import { fulfilCourse } from '@/lib/course';
 import { fulfilStripe as fulfilLab } from '@/lib/lab';
 import { activate, grantPoints, subscriptionEvent } from '@/lib/gbpBilling';
 import { settle } from '@/lib/creditSub';
-import { confirmService, serviceSubEvent } from '@/lib/services';
+import { confirmService, serviceSubEvent, serviceCheckoutExpired } from '@/lib/services';
 import { stripeSignatureValid } from '@/lib/stripe';
 import { adClickToStripe } from '@/lib/adClick';
 
@@ -43,7 +43,7 @@ export async function POST(req: Request) {
         await activate(id).catch((err) => {
           if (!(err instanceof InputError && err.status === 409)) throw err;
         });
-      // A white-label service order (a citation build, or a monthly traffic campaign).
+      // A partner service order: verify the paid scope and billing choice before fulfillment.
       if (typeof id === 'string' && e.data?.object?.metadata?.kind === 'service')
         await confirmService(id).catch((err) => {
           if (!(err instanceof InputError && err.status === 409)) throw err;
@@ -87,8 +87,13 @@ export async function POST(req: Request) {
     if ((e.type === 'customer.subscription.updated' || e.type === 'customer.subscription.deleted') && e.data?.object?.metadata?.kind === 'gbp' && typeof e.data.object.id === 'string')
       await subscriptionEvent(e.data.object.id);
     // A monthly service's card failed, it was cancelled, or it resumed.
-    if ((e.type === 'customer.subscription.updated' || e.type === 'customer.subscription.deleted') && e.data?.object?.metadata?.kind === 'service' && typeof e.data.object.id === 'string')
+    if (['customer.subscription.updated', 'customer.subscription.deleted', 'customer.subscription.paused', 'customer.subscription.resumed'].includes(e.type ?? '') && e.data?.object?.metadata?.kind === 'service' && typeof e.data.object.id === 'string')
       await serviceSubEvent(e.data.object.id);
+    if (['invoice.paid', 'invoice.payment_succeeded', 'invoice.payment_failed', 'invoice.payment_action_required'].includes(e.type ?? '')) {
+      const subscription = o?.subscription ?? o?.parent?.subscription_details?.subscription;
+      if (typeof subscription === 'string') await serviceSubEvent(subscription);
+    }
+    if (e.type === 'checkout.session.expired' && o?.metadata?.kind === 'service' && typeof o.id === 'string') await serviceCheckoutExpired(o.id);
     return Response.json({ ok: true });
   } catch (e) {
     return errorResponse(e);

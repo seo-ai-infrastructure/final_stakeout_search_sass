@@ -1,16 +1,56 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SERVICES, SERVICE_AVAILABILITY, availableServices, isServiceAvailable, intakeLines, intakeOf, isService, optionOf, pickPhotos, servicesGate, servicesOpen, newServiceOrderTerms, serviceOrderTerms, serviceOrderSummary, type AioIntake, type AppleIntake } from '../apps/nextjs/src/lib/serviceCatalog';
+import { SERVICES, SERVICE_AVAILABILITY, PARTNER_OFFER_VERSION, availableServices, isServiceAvailable, intakeLines, intakeOf, isService, optionOf, pickPhotos, servicesGate, servicesOpen, newServiceOrderTerms, serviceOrderTerms, serviceOrderSummary, type AioIntake, type AppleIntake, type ServiceOrderTerms } from '../apps/nextjs/src/lib/serviceCatalog';
 
-test('services availability: only CTR and consultation are sold while hidden offers remain defined', () => {
-  assert.deepEqual(availableServices().map((service) => service.type), ['traffic_boost', 'consultation']);
-  for (const type of ['citation_sync', 'apple_maps', 'aio_package'] as const) {
+// Historical checkout snapshots are independent of the current sale catalog. Retired
+// option keys must remain readable without making them purchasable again.
+const LEGACY_STARTER_TERMS: ServiceOrderTerms = {
+  name: 'CTR Visibility Booster — 30-Day Sprint · 30-Day Sprint',
+  delivery: '30-day sprint', billing: 'one_time', profileOptimization: false, monthly: true,
+  scope: [
+    '30-day Google Ads campaign with ad spend included: radius and ZIP targeting with intent-matched exact and phrase keywords',
+    'Structured campaigns and ad groups with negative keywords',
+    'Thompson Sampling testing and reallocation across creative, ad angles, and search targets using observed engagement and conversions',
+    'Exclusions, schedules, and tracking setup',
+    'Report covering impressions, clicks, CPC, cost per action, top-performing angles, and next steps',
+    'Before-and-after real-phone 5G scan and white-label proof report',
+  ],
+};
+const LEGACY_OPTIMIZED_TERMS: ServiceOrderTerms = {
+  name: 'CTR Visibility Booster — 30-Day Sprint · Sprint + AI Search Listing Optimization',
+  delivery: '30-day sprint', billing: 'one_time', profileOptimization: true, monthly: true,
+  scope: [
+    ...LEGACY_STARTER_TERMS.scope!,
+    'AI Search Listing Optimization: Google Business Profile Services and service descriptions',
+    'Google Business Profile Products and Offers with clear terms',
+    'A fact-based Google Business Profile Business Description',
+    'Cover and authentic work photo audit and improvements',
+    'Consistent business facts across Google Business Profile and key third-party profiles',
+  ],
+};
+const LEGACY_CORE_TERMS: ServiceOrderTerms = {
+  name: 'Multi-Platform AI Recommendation Sprint · Core Entity & Discovery Sprint',
+  delivery: '7–10 business days after complete intake and access, plus a 30-day post-deploy re-test',
+  billing: 'one_time', profileOptimization: false, monthly: false,
+  scope: [
+    'Baseline 3-Turn Audit: live captures across Google AI Overviews/AI Mode and ChatGPT for the initial buyer question and two follow-ups',
+    '1 AI Discovery & Comparison Hub built around buyer comparison criteria and decision-relevant business attributes',
+    'Zero-Drift Entity Lock: consistent verified business facts, service areas, pricing and fee rules, and differentiators across the website and primary listing',
+    'GBP & Core Profile Alignment: Services and descriptions, Business Description, Products/Offers, and authentic Cover/Work photos',
+    '30-Day Post-Deploy Parity Check: a follow-up 3-turn re-test across Google and ChatGPT with a plain-English readout',
+  ],
+};
+
+test('services availability: both partner tiers and consultation are sold while Apple Maps and citations remain hidden', () => {
+  assert.deepEqual(availableServices().map((service) => service.type), ['traffic_boost', 'aio_package', 'consultation']);
+  for (const type of ['citation_sync', 'apple_maps'] as const) {
     assert.equal(SERVICE_AVAILABILITY[type], false);
     assert.equal(isServiceAvailable(type), false);
     assert.equal(isService(type), true, 'temporarily hidden services remain valid historical service types');
     assert.equal(SERVICES[type].type, type);
   }
-  for (const type of ['traffic_boost', 'consultation'] as const) assert.equal(isServiceAvailable(type), true);
+  for (const type of ['traffic_boost', 'aio_package', 'consultation'] as const) assert.equal(isServiceAvailable(type), true);
+  assert.doesNotMatch(JSON.stringify(availableServices()), /\bCTR\b|white[ -]label|30-Day Sprint|Discovery & Comparison Hub/i, 'new sale copy must not expose the retired positioning');
 });
 
 test('services: wholesale services are open to signed-in accounts, including free accounts', () => {
@@ -21,7 +61,7 @@ test('services: wholesale services are open to signed-in accounts, including fre
     ['Pre-Build Citation Audit & Existing Listing Check', '100 Manual High-Authority, Niche & Local Directory Submissions', 'Indexing Pass Included', 'Unbranded White-Label Report + Full Account Logins'],
     'the four things the build delivers, in order',
   );
-  assert.deepEqual([SERVICES.traffic_boost.cents, SERVICES.traffic_boost.monthly], [29700, true], '$297 once for 30 days, media included');
+  assert.deepEqual([SERVICES.traffic_boost.cents, SERVICES.traffic_boost.monthly], [29700, true], '$297 base price covers one month; renewal is an explicit separate choice');
   assert.equal(isService('citation_sync'), true);
   assert.equal(isService('ads'), false);
   assert.equal(servicesOpen({ role: 'ADMIN' }), true);
@@ -138,29 +178,33 @@ test('services: the traffic order form needs ZIP codes, keywords and where the a
   assert.ok(intakeLines('traffic_boost', ok as Record<string, unknown>).includes('ZIP codes: 33801, 33803'));
 });
 
-test('white-label services: fixed sprint prices and a single $797 AI recommendation offer', () => {
-  assert.deepEqual(SERVICES.traffic_boost.options?.map((o) => [o.key, o.cents, o.monthly]), [['starter', 29700, true], ['optimized', 39700, true]]);
-  assert.deepEqual(SERVICES.aio_package.options?.map((o) => [o.key, o.cents, o.monthly]), [['core', 79700, false]]);
-  assert.equal(SERVICES.aio_package.name, 'Multi-Platform AI Recommendation Sprint');
-  assert.deepEqual([SERVICES.aio_package.cents, SERVICES.aio_package.monthly], [79700, false]);
+test('partner catalog: approved one-month and optional recurring prices, resale ranges, and current option keys', () => {
+  assert.deepEqual(SERVICES.traffic_boost.options?.map((o) => [o.key, o.cents, o.recurringCents, o.monthly]), [['local_pack', 29700, 27700, true]]);
+  assert.deepEqual(SERVICES.aio_package.options?.map((o) => [o.key, o.cents, o.recurringCents, o.monthly]), [['full_stack', 79700, 74700, true]]);
+  assert.equal(SERVICES.traffic_boost.name, 'Local Pack Demand Engine');
+  assert.equal(SERVICES.aio_package.name, 'Full-Stack AI & Multi-Turn Visibility');
+  assert.deepEqual([SERVICES.aio_package.cents, SERVICES.aio_package.monthly], [79700, true]);
   assert.deepEqual([SERVICES.consultation.cents, SERVICES.consultation.monthly], [49700, false]);
-  assert.equal(optionOf(SERVICES.traffic_boost, 'optimized')?.cents, 39700);
-  for (const retired of ['growth', 'dominate']) assert.throws(() => optionOf(SERVICES.traffic_boost, retired), /package/);
-  assert.throws(() => optionOf(SERVICES.traffic_boost, 'nope'), /package/);
+  const local = optionOf(SERVICES.traffic_boost, 'local_pack')!;
+  const full = optionOf(SERVICES.aio_package, 'full_stack')!;
+  assert.deepEqual([local.resaleLow, local.resaleHigh], [600, 900]);
+  assert.deepEqual([full.resaleLow, full.resaleHigh], [1500, 2500]);
+  assert.equal(local.cents - local.recurringCents!, 2000, '$20 discount requires the recurring choice');
+  assert.equal(full.cents - full.recurringCents!, 5000, '$50 discount requires the recurring choice');
+  for (const retired of ['starter', 'optimized', 'growth', 'dominate', 'nope', undefined]) assert.throws(() => optionOf(SERVICES.traffic_boost, retired), /package/);
+  for (const retired of ['core', 'monthly', 'sprint', undefined]) assert.throws(() => optionOf(SERVICES.aio_package, retired), /package/);
   assert.equal(optionOf(SERVICES.citation_sync, undefined), null);
   assert.ok(isService('aio_package') && isService('consultation'));
   assert.throws(() => intakeOf('aio_package', { business: 'X Co', keywords: '' }), /keyword/);
   assert.deepEqual((intakeOf('aio_package', { business: 'X Co', keywords: 'a, b' }) as { keywords: string[] }).keywords, ['a', 'b']);
   // The time is picked on the calendar page after payment, so the form asks for none.
   assert.ok(intakeLines('consultation', intakeOf('consultation', { times: '' }) as Record<string, unknown>).includes('Time: booked by the buyer on the calendar page'));
-  assert.equal(optionOf(SERVICES.aio_package, 'core')?.name, 'Core Entity & Discovery Sprint');
-  for (const retired of ['monthly', 'sprint', undefined]) assert.throws(() => optionOf(SERVICES.aio_package, retired), /package/);
-  assert.doesNotMatch(JSON.stringify(SERVICES), /\/mo\b|Monthly Retainer/);
 });
 
-test('AI recommendation intake: business facts, access coordination and proof links reach fulfillment', () => {
+test('full-stack intake: local execution targets, business facts, access coordination and proof links reach fulfillment', () => {
   const input = {
     business: '  Example   Plumbing ', keywords: 'water heater repair, emergency plumber', website: 'https://example.com', notes: 'Approval contact: Taylor',
+    zips: '33801, 33803, 33801, 3380, abcde', destination: 'landing', url: 'https://example.com/emergency',
     phone: '(863) 555-0100', dispatchPhone: '+1 863 555 0101', address: '123 Example Avenue, Lakeland, FL 33801',
     priorityMarkets: '33801, Lakeland Highlands, 33801', priorityServices: 'Water heater replacement\nEmergency leak repair',
     moneyPages: 'https://example.com/water-heaters\nhttps://example.com/emergency\nhttps://example.com/water-heaters',
@@ -172,23 +216,32 @@ test('AI recommendation intake: business facts, access coordination and proof li
   };
   const checked = intakeOf('aio_package', input) as AioIntake;
   assert.equal(checked.business, 'Example Plumbing');
+  assert.deepEqual(checked.zips, ['33801', '33803'], 'local targeting is deduplicated and limited to valid ZIP codes');
+  assert.equal(checked.destination, 'landing');
+  assert.equal(checked.url, input.url);
   assert.deepEqual(checked.priorityMarkets, ['33801', 'Lakeland Highlands']);
   assert.deepEqual(checked.moneyPages, ['https://example.com/water-heaters', 'https://example.com/emergency']);
   assert.equal(checked.priorityServices, input.priorityServices, 'multiline business facts stay readable');
   const rendered = intakeLines('aio_package', checked as unknown as Record<string, unknown>).join('\n');
-  for (const value of Object.values(checked)) {
-    const expected = Array.isArray(value) ? value.join(', ') : value;
+  for (const [field, value] of Object.entries(checked)) {
+    const expected = field === 'destination' ? 'local landing page' : Array.isArray(value) ? value.join(', ') : value;
     assert.ok(rendered.includes(expected), `fulfillment brief keeps ${expected}`);
   }
+  assert.match(rendered, /Campaign ZIP codes: 33801, 33803/);
+  assert.match(rendered, /Campaign destination: local landing page, https:\/\/example.com\/emergency/);
   const minimal = intakeOf('aio_package', { business: 'Example Plumbing', keywords: ['plumber'] }) as AioIntake;
   assert.equal(minimal.phone, '');
   assert.deepEqual(minimal.profileLinks, []);
+  assert.deepEqual(minimal.zips, [], 'old AI intake without a local campaign remains readable');
+  assert.equal(minimal.destination, 'gbp');
+  assert.equal(minimal.url, '');
+  assert.doesNotMatch(intakeLines('aio_package', minimal as unknown as Record<string, unknown>).join('\n'), /Campaign ZIP codes|Campaign destination/);
   assert.ok(intakeLines('aio_package', { business: 'Older order', keywords: ['plumber'], website: '', notes: 'Legacy notes' }).includes('Notes: Legacy notes'), 'older intake shapes still display');
 });
 
 test('AI recommendation intake: supplied links and phone numbers are validated and text is bounded', () => {
   const base = { business: 'Example Plumbing', keywords: ['plumber'] };
-  for (const field of ['website', 'gbpUrl', 'assetFolder']) {
+  for (const field of ['website', 'gbpUrl', 'assetFolder', 'url']) {
     assert.throws(() => intakeOf('aio_package', { ...base, [field]: 'javascript:alert(1)' }), /https/);
     assert.throws(() => intakeOf('aio_package', { ...base, [field]: 'https://name:password@example.com' }), /password/);
     assert.throws(() => intakeOf('aio_package', { ...base, [field]: 'https://example.com/' + 'x'.repeat(2000) }), /too long/);
@@ -203,8 +256,62 @@ test('AI recommendation intake: supplied links and phone numbers are validated a
   assert.equal(checked.priorityMarkets.length, 10);
 });
 
-test('AI recommendation terms: current scope and legacy purchases retain their own promises', () => {
-  const terms = newServiceOrderTerms(SERVICES.aio_package, optionOf(SERVICES.aio_package, 'core'));
+test('partner terms: one-month purchases are the default and recurring purchases save the agreed price and renewal scope', () => {
+  assert.equal(PARTNER_OFFER_VERSION, 'agency_partner_v1');
+  for (const [type, key, cents, recurringCents, name] of [
+    ['traffic_boost', 'local_pack', 29700, 27700, 'Local Pack Demand Engine · Tier 1'],
+    ['aio_package', 'full_stack', 79700, 74700, 'Full-Stack AI & Multi-Turn Visibility · Tier 2'],
+  ] as const) {
+    const service = SERVICES[type];
+    const option = optionOf(service, key)!;
+    const once = newServiceOrderTerms(service, option);
+    assert.equal(once.name, name);
+    assert.equal(once.billing, 'one_time', 'recurring delivery must not opt the buyer into recurring charges');
+    assert.equal(once.monthly, true);
+    assert.equal(once.unitCents, cents);
+    assert.equal(once.offerVersion, PARTNER_OFFER_VERSION);
+    assert.equal(once.delivery, 'one month of delivery for one business location');
+    assert.equal(once.profileOptimization, false, 'the retired $100 add-on is not attached to the new tiers');
+    assert.deepEqual(once.scope, option.deliverables);
+    assert.notEqual(once.scope, option.deliverables, 'the agreed scope is a snapshot, not the live catalog array');
+    assert.deepEqual(newServiceOrderTerms(service, option, 'one_time'), once);
+    assert.match(serviceOrderSummary(once).join('\n'), /paid once; no automatic renewal/);
+    assert.deepEqual(serviceOrderTerms(type, { option: key, orderTerms: once }), once);
+
+    const monthly = newServiceOrderTerms(service, option, 'monthly');
+    assert.equal(monthly.billing, 'monthly');
+    assert.equal(monthly.unitCents, recurringCents);
+    assert.equal(monthly.monthly, true);
+    assert.equal(monthly.offerVersion, PARTNER_OFFER_VERSION);
+    assert.equal(monthly.name, once.name);
+    assert.equal(monthly.delivery, once.delivery);
+    assert.deepEqual(monthly.scope, once.scope, 'the discount changes the payment arrangement, not the fulfillment promise');
+    assert.deepEqual(serviceOrderTerms(type, { option: key, orderTerms: monthly }), monthly);
+    assert.match(serviceOrderSummary(monthly).join('\n'), /renews automatically each month until canceled; cancellation takes effect at the end of the paid billing period/);
+    assert.doesNotMatch(serviceOrderSummary(monthly).join('\n'), /paid once|no automatic renewal/);
+  }
+
+  const local = newServiceOrderTerms(SERVICES.traffic_boost, optionOf(SERVICES.traffic_boost, 'local_pack'));
+  const full = newServiceOrderTerms(SERVICES.aio_package, optionOf(SERVICES.aio_package, 'full_stack'));
+  assert.match(local.scope!.join('\n'), /Monthly real-device local grid scan.*telemetry.*receipts/);
+  assert.deepEqual(full.scope?.slice(0, local.scope?.length), local.scope, 'Full-Stack includes all Tier 1 execution');
+  const fullScope = full.scope!.join('\n');
+  assert.match(fullScope, /Google AI Overviews/);
+  assert.match(fullScope, /Turn 1, Turn 2, and Turn 3/);
+  for (const platform of ['Google', 'ChatGPT', 'Claude', 'Perplexity', 'Gemini']) assert.ok(fullScope.includes(platform));
+  assert.match(fullScope, /5G Android devices every two weeks/);
+  assert.match(fullScope, /Citation audit.*evidence snapshots.*executive proof deck/);
+  assert.doesNotMatch(fullScope, /Discovery.*Hub|30-day post-deploy re-test|AI Search Listing Optimization/);
+  for (const type of ['apple_maps', 'citation_sync', 'consultation'] as const) {
+    assert.throws(() => newServiceOrderTerms(SERVICES[type], null, 'monthly'), /not offered/);
+    assert.equal(newServiceOrderTerms(SERVICES[type], null).billing, 'one_time');
+  }
+  assert.throws(() => newServiceOrderTerms(SERVICES.traffic_boost, null, 'monthly'), /not offered/, 'a subscription requires a current priced option');
+});
+
+test('historical AI recommendation terms: core and earlier purchases retain their original names, timelines, and promises', () => {
+  const terms = serviceOrderTerms('aio_package', { option: 'core', orderTerms: LEGACY_CORE_TERMS });
+  assert.deepEqual(terms, LEGACY_CORE_TERMS);
   assert.equal(terms.billing, 'one_time');
   assert.equal(terms.monthly, false);
   assert.equal(terms.scope?.length, 5);
@@ -213,6 +320,13 @@ test('AI recommendation terms: current scope and legacy purchases retain their o
   assert.ok(terms.scope?.some((s) => s.startsWith('1 AI Discovery & Comparison Hub')));
   assert.ok(terms.scope?.some((s) => s.includes('Google AI Overviews/AI Mode and ChatGPT')));
   assert.deepEqual(serviceOrderTerms('aio_package', { option: 'core', orderTerms: terms }), terms);
+  assert.doesNotMatch(serviceOrderSummary(terms).join('\n'), /Full-Stack|every two weeks|Claude|Perplexity|Gemini/);
+  const coreWithoutSnapshot = serviceOrderTerms('aio_package', { option: 'core' });
+  assert.equal(coreWithoutSnapshot.name, LEGACY_CORE_TERMS.name);
+  assert.equal(coreWithoutSnapshot.delivery, LEGACY_CORE_TERMS.delivery);
+  assert.equal(coreWithoutSnapshot.monthly, false);
+  assert.equal(coreWithoutSnapshot.billing, 'unknown');
+  assert.equal(coreWithoutSnapshot.scope, undefined, 'an unsnapshotted old order must not inherit the new monthly scope');
   for (const [option, name, delivery, monthly] of [
     ['monthly', 'One-Month Package', 'one month of delivery', true],
     ['sprint', '30-Day Setup Sprint', '30-day setup sprint', false],
@@ -229,10 +343,11 @@ test('AI recommendation terms: current scope and legacy purchases retain their o
   }
 });
 
-test('service terms: new purchases save the agreed scope; historical traffic options keep their names', () => {
-  const service = SERVICES.traffic_boost;
-  const starter = newServiceOrderTerms(service, optionOf(service, 'starter'));
-  const optimized = newServiceOrderTerms(service, optionOf(service, 'optimized'));
+test('historical traffic terms: saved starter and optimized scopes survive the new partner catalog', () => {
+  const starter = serviceOrderTerms('traffic_boost', { option: 'starter', orderTerms: LEGACY_STARTER_TERMS });
+  const optimized = serviceOrderTerms('traffic_boost', { option: 'optimized', orderTerms: LEGACY_OPTIMIZED_TERMS });
+  assert.deepEqual(starter, LEGACY_STARTER_TERMS);
+  assert.deepEqual(optimized, LEGACY_OPTIMIZED_TERMS);
   assert.equal(starter.delivery, '30-day sprint');
   assert.equal(starter.profileOptimization, false);
   assert.equal(optimized.profileOptimization, true);
@@ -244,13 +359,26 @@ test('service terms: new purchases save the agreed scope; historical traffic opt
   assert.ok(optimized.scope?.some((item) => item.includes('Business Description')));
   assert.ok(optimized.scope?.some((item) => item.includes('third-party profiles')));
   assert.deepEqual(optimized.scope?.slice(0, starter.scope?.length), starter.scope, 'the optimized purchase includes the complete base sprint scope');
+  assert.doesNotMatch(serviceOrderSummary(optimized).join('\n'), /Local Pack Demand Engine|Full-Stack|every two weeks/);
   for (const option of ['starter', 'growth', 'dominate']) {
     const legacy = serviceOrderTerms('traffic_boost', { option });
     assert.equal(legacy.name, 'Google Ads CTR Traffic Campaign · ' + option[0].toUpperCase() + option.slice(1));
     assert.equal(legacy.profileOptimization, false);
     assert.equal(legacy.billing, 'unknown');
+    assert.equal(legacy.monthly, true);
+    assert.equal(legacy.delivery, 'one month of campaign delivery');
+    assert.equal(legacy.scope, undefined);
     assert.doesNotMatch(serviceOrderSummary(legacy).join('\n'), /paid once|no automatic renewal/);
   }
+  const optimizedWithoutSnapshot = serviceOrderTerms('traffic_boost', { option: 'optimized' });
+  assert.equal(optimizedWithoutSnapshot.name, LEGACY_OPTIMIZED_TERMS.name);
+  assert.equal(optimizedWithoutSnapshot.delivery, '30-day sprint');
+  assert.equal(optimizedWithoutSnapshot.profileOptimization, true);
+  assert.equal(optimizedWithoutSnapshot.billing, 'unknown');
+  assert.equal(optimizedWithoutSnapshot.monthly, true);
+  assert.equal(optimizedWithoutSnapshot.scope, undefined);
+  assert.match(serviceOrderSummary(optimizedWithoutSnapshot).join('\n'), /Included add-on: AI Search Listing Optimization/);
+  assert.doesNotMatch(serviceOrderSummary(optimizedWithoutSnapshot).join('\n'), /paid once|no automatic renewal/);
   const saved = { ...optimized, name: 'Name agreed at checkout', delivery: 'Scope agreed at checkout' };
   assert.deepEqual(serviceOrderTerms('traffic_boost', { option: 'optimized', orderTerms: saved }), saved, 'later catalog changes cannot silently replace agreed terms');
 });

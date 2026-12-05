@@ -3,10 +3,18 @@ import { notFound, redirect } from 'next/navigation';
 import WhiteLabelServiceDetail from '@/components/WhiteLabelServiceDetail';
 import { requireServiceAccount } from '@/lib/serviceAccess';
 import { isServiceAvailable } from '@/lib/serviceCatalog';
-import { serviceDetailBySlug } from '@/lib/serviceDetails';
+import { canonicalServiceDetailSlug, serviceDetailBySlug } from '@/lib/serviceDetails';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Service Details | Stakeout Search', robots: { index: false, follow: false } };
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const { slug } = await params;
+  const detail = serviceDetailBySlug(canonicalServiceDetailSlug(slug));
+  return {
+    title: detail ? detail.title + ' | Stakeout Search' : 'Agency Partner Fulfillment | Stakeout Search',
+    description: detail?.overview,
+    robots: { index: false, follow: false },
+  };
+}
 
 export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -16,7 +24,7 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
     if (error instanceof Error && error.message === 'UNAUTHORIZED') redirect('/login?next=' + encodeURIComponent('/services/' + slug));
     throw error;
   }
-  const canonicalSlug = slug === 'ai-search-visibility' ? 'multi-platform-ai-recommendation-sprint' : slug;
+  const canonicalSlug = canonicalServiceDetailSlug(slug);
   const detail = serviceDetailBySlug(canonicalSlug);
   if (!detail) notFound();
   if (!isServiceAvailable(detail.service)) redirect('/services');
