@@ -616,7 +616,7 @@ export function GeoGridDashboard({
       el.style.boxShadow = aioTriggered && aiRing ? `0 0 0 4px ${AI_TRIGGER_RING}` : '';
       // A point where Google showed one business only: a gold outline, whoever holds it.
       const solo = p.proxyMeta?.rankFrom === 'single_business' && mapMode === 'rank';
-      el.style.outline = selected === p.id ? '2px solid #ff8a4c' : solo ? '2px solid #fde047' : '';
+      el.style.outline = selected === p.id ? '2px solid #DE2529' : solo ? '2px solid #fde047' : '';
       el.style.outlineOffset = selected === p.id ? '6px' : solo ? '3px' : '';
       el.style.opacity = (mapFocus || pinPasses(p, rank, { bpFilters, rankBand, legendBand })) && !(mapMode === 'combined' && recommendedOnly && combined?.kind !== 'ai') ? '1' : '0.25';
       // What the page showed, in words (rank view): why a point is N/A or 1-Box rather than a rank.
@@ -645,7 +645,7 @@ export function GeoGridDashboard({
     const home = document.createElement('div');
     home.title = scan.targetBusiness;
     home.setAttribute('aria-label', scan.targetBusiness + ': the centre of the grid');
-    home.style.cssText = 'width:19px;height:19px;display:grid;place-items:center;color:#fff;border-radius:50%;background:#d84e1d;border:1px solid #ff976a;box-shadow:0 0 0 4px #ff5a1f25;pointer-events:none';
+    home.style.cssText = 'width:19px;height:19px;display:grid;place-items:center;color:#fff;border-radius:50%;background:#DE2529;border:1px solid #f1787b;box-shadow:0 0 0 4px #de252925;pointer-events:none';
     home.textContent = '⌂';
     // Offset up and to the right: the business usually sits on the grid's centre point, whose pin must stay readable.
     markers.push(new maplibregl.Marker({ element: home, offset: [19, -19] }).setLngLat([scan.centerLng, scan.centerLat]).addTo(m));

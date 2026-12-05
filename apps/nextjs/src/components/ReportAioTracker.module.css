@@ -1,7 +1,8 @@
 .report-aio {
   --aio-line: #303639;
   --aio-muted: #a1aaad;
-  --aio-orange: #ff813b;
+  --aio-accent: var(--report-accent, #DE2529);
+  --aio-accent-ink: var(--report-accent-ink, #f1787b);
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--aio-line);
@@ -12,7 +13,7 @@
   container-type: inline-size;
 }
 .report-aio-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 20px 22px 17px; }
-.report-aio-eyebrow { margin: 0 0 6px; color: var(--aio-orange); font-size: 10px; font-weight: 700; letter-spacing: .15em; text-transform: uppercase; }
+.report-aio-eyebrow { margin: 0 0 6px; color: var(--aio-accent-ink); font-size: 10px; font-weight: 700; letter-spacing: .15em; text-transform: uppercase; }
 .report-aio-heading h2 { margin: 0; font-size: 20px; font-weight: 650; line-height: 1.25; letter-spacing: -.025em; }
 .report-aio-badge { flex-shrink: 0; padding: 5px 8px; border: 1px solid var(--aio-line); border-radius: 4px; color: #bdc5c7; font-size: 10px; }
 .report-aio-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--aio-line); border-bottom: 1px solid var(--aio-line); background: #101619; }
@@ -28,8 +29,8 @@
 .report-aio-trigger-values small { color: var(--aio-muted); font-size: 11px; }
 .report-aio-stat-divider { height: 23px; width: 1px; background: var(--aio-line); }
 .report-aio-focus { margin: 0; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; text-align: inherit; font: inherit; }
-.report-aio-focus:hover { color: var(--aio-orange); }
-.report-aio-focus:focus-visible, .report-aio-point:focus-visible, .report-aio-table-scroll:focus-visible { outline: 2px solid var(--aio-orange); outline-offset: 4px; border-radius: 3px; }
+.report-aio-focus:hover { color: var(--aio-accent-ink); }
+.report-aio-focus:focus-visible, .report-aio-point:focus-visible, .report-aio-table-scroll:focus-visible { outline: 2px solid var(--aio-accent-ink); outline-offset: 4px; border-radius: 3px; }
 .report-aio-breakdown { padding: 20px 22px 15px; }
 .report-aio-section-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 15px; margin-bottom: 12px; }
 .report-aio-section-heading h3 { margin: 0; font-size: 12px; font-weight: 650; letter-spacing: .035em; text-transform: uppercase; }
@@ -38,7 +39,7 @@
 .report-aio-flag-label { font-size: 12px; }
 .report-aio-flag-label > small { display: block; margin-top: 2px; color: var(--aio-muted); font-size: 10px; }
 .report-aio-bar { overflow: hidden; height: 5px; background: #353d41; }
-.report-aio-bar > span { display: block; height: 100%; background: var(--aio-orange); }
+.report-aio-bar > span { display: block; height: 100%; background: var(--aio-accent); }
 .report-aio-bar-possible > span { background: #b8a479; }
 .report-aio-ratio { text-align: right; font-size: 12px; white-space: nowrap; }
 .report-aio-ratio strong { font-weight: 600; }
@@ -57,8 +58,8 @@
 .report-aio-table tbody tr:hover { background: #1a2125; }
 .report-aio-point { border: 0; padding: 0; background: none; color: #e8eeed; cursor: pointer; text-align: left; font: inherit; font-weight: 550; }
 .report-aio-point > span { white-space: nowrap; }
-.report-aio-point > span > span { color: var(--aio-orange); }
-.report-aio-point:hover { color: var(--aio-orange); }
+.report-aio-point > span > span { color: var(--aio-accent-ink); }
+.report-aio-point:hover { color: var(--aio-accent-ink); }
 .report-aio-point > small { display: block; max-width: 150px; margin-top: 3px; color: #9aa5a9; font-size: 9px; font-weight: 400; }
 .report-aio-trigger { color: #9eaaae; }
 .report-aio-yes { color: #e6b4f7; }
