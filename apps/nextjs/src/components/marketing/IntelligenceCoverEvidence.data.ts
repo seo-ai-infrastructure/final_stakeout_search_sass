@@ -1,0 +1,95 @@
+/**
+ * Published SI-001 case evidence, extracted from
+ * public/intelligence/aio-position-zero/index.html:
+ *   article-data.grid.points and article-data.cases (R5C4)
+ *   article-media.hero
+ *
+ * All 64 actual GPS captures are retained. This is one Nov 28 Lakeland case,
+ * not the full 1,794-capture archive. Outcomes describe the AI Overview opening,
+ * not map-pack rankings. The configured 9x9 grid has only 64 recorded points.
+ */
+export type CoverOpeningOutcome = 'target' | 'other' | 'generic';
+
+export type CoverCapturePoint = readonly [
+  pin: string,
+  latitude: number,
+  longitude: number,
+  openingOutcome: CoverOpeningOutcome,
+];
+
+export const AIO_COVER_CASE = {
+  scanId: 'cmx0vzkv30005jvrp5x2t3pfa',
+  pin: 'R5C4',
+  capturedAt: '2026-11-28T16:19:27.717-05:00',
+  query: 'emergency plumber near me',
+  target: 'Stuart’s Plumbing',
+  frameSrc: '/intelligence/aio-position-zero/media/072c34574b8e804d.png',
+  receiptHref: '/intelligence/aio-position-zero#receipt',
+} as const;
+
+export const AIO_COVER_POINTS = [
+  ['R1C1', 28.050845, -81.953805, 'generic'],
+  ['R1C2', 28.059376, -81.940507, 'target'],
+  ['R1C3', 28.06472, -81.925221, 'target'],
+  ['R1C4', 28.066539, -81.908909, 'target'],
+  ['R1C5', 28.052069, -81.908909, 'target'],
+  ['R1C6', 28.049716, -81.892938, 'target'],
+  ['R1C7', 28.06472, -81.892597, 'target'],
+  ['R1C8', 28.059376, -81.877311, 'generic'],
+  ['R1C9', 28.050845, -81.864013, 'target'],
+  ['R2C1', 28.039662, -81.964278, 'other'],
+  ['R2C2', 28.042912, -81.939119, 'target'],
+  ['R2C3', 28.049716, -81.92488, 'target'],
+  ['R2C4', 28.034283, -81.924146, 'target'],
+  ['R2C5', 28.037599, -81.908909, 'target'],
+  ['R2C6', 28.034283, -81.893672, 'target'],
+  ['R2C7', 28.042912, -81.878699, 'target'],
+  ['R2C8', 28.032396, -81.867737, 'target'],
+  ['R2C9', 28.039662, -81.85354, 'target'],
+  ['R3C1', 28.026531, -81.97127, 'target'],
+  ['R3C2', 28.019307, -81.956578, 'target'],
+  ['R3C3', 28.032396, -81.950081, 'generic'],
+  ['R3C4', 28.025096, -81.93589, 'target'],
+  ['R3C5', 28.023129, -81.908909, 'generic'],
+  ['R3C6', 28.015893, -81.894714, 'target'],
+  ['R3C7', 28.025096, -81.881928, 'target'],
+  ['R3C8', 28.019307, -81.86124, 'target'],
+  ['R3C9', 28.026531, -81.846549, 'generic'],
+  ['R4C1', 28.012278, -81.974341, 'target'],
+  ['R4C2', 28.005065, -81.957909, 'target'],
+  ['R4C3', 28.012143, -81.941451, 'target'],
+  ['R4C4', 28.015893, -81.923104, 'target'],
+  ['R4C5', 28.008659, -81.908909, 'target'],
+  ['R4C6', 28.001423, -81.894716, 'target'],
+  ['R4C7', 28.012143, -81.876368, 'target'],
+  ['R4C8', 28.005065, -81.85991, 'target'],
+  ['R4C9', 28.012278, -81.843477, 'target'],
+  ['R5C1', 27.997798, -81.9733, 'generic'],
+  ['R5C2', 27.991214, -81.95393, 'target'],
+  ['R5C3', 27.998393, -81.939555, 'target'],
+  ['R5C4', 28.001423, -81.923102, 'target'],
+  ['R5C5', 27.994189, -81.908909, 'target'],
+  ['R5C6', 27.986995, -81.887177, 'target'],
+  ['R5C7', 27.998393, -81.878263, 'target'],
+  ['R5C8', 27.991214, -81.863889, 'target'],
+  ['R5C9', 27.997798, -81.844518, 'target'],
+  ['R6C1', 27.984002, -81.968215, 'target'],
+  ['R6C2', 27.971755, -81.959406, 'target'],
+  ['R6C3', 27.979253, -81.945074, 'target'],
+  ['R6C4', 27.986995, -81.930641, 'target'],
+  ['R6C5', 27.980559, -81.916752, 'target'],
+  ['R6C6', 27.980559, -81.901067, 'target'],
+  ['R6C7', 27.979253, -81.872744, 'generic'],
+  ['R6C8', 27.971755, -81.858412, 'target'],
+  ['R6C9', 27.984002, -81.849603, 'target'],
+  ['R7C1', 27.961827, -81.947427, 'target'],
+  ['R7C2', 27.954841, -81.933031, 'target'],
+  ['R7C3', 27.970479, -81.932303, 'generic'],
+  ['R7C4', 27.96584, -81.916999, 'target'],
+  ['R7C5', 27.96584, -81.900819, 'target'],
+  ['R7C6', 27.951235, -81.900697, 'target'],
+  ['R7C7', 27.970479, -81.885515, 'target'],
+  ['R7C8', 27.954841, -81.884787, 'target'],
+  ['R7C9', 27.961827, -81.870391, 'target'],
+  ['R8C1', 27.951235, -81.917121, 'generic'],
+] as const satisfies readonly CoverCapturePoint[];
