@@ -9,12 +9,17 @@ const dollars = (cents: number) => '$' + (cents / 100).toLocaleString('en-US', {
 /** Account-only explanations. Prices and scope are read from the same catalog as checkout. */
 export default function WhiteLabelServiceDetail({ detail }: { detail: ServiceDetail }) {
   const service = SERVICES[detail.service];
+  const singlePackage = detail.singlePackage ?? {
+    title: detail.service === 'consultation' ? 'Private consultation' : 'Complete citation build',
+    term: detail.service === 'consultation' ? 'One 60-minute session' : 'One-time project',
+    description: detail.service === 'consultation' ? 'One-to-one with Brock, with your recording and action checklist.' : 'The complete build, indexing pass, and white-label handoff.',
+  };
   const packages = detail.packages
     ? detail.packages.flatMap((item) => {
       const option = service.options?.find((option) => option.key === item.key);
       return option ? [{ ...item, cents: option.cents, href: serviceOrderHref(detail.service, item.key), deliverables: option.deliverables }] : [];
     })
-    : [{ key: detail.service, title: detail.service === 'consultation' ? 'Private consultation' : 'Complete citation build', term: detail.service === 'consultation' ? 'One 60-minute session' : 'One-time project', description: detail.service === 'consultation' ? 'One-to-one with Brock, with your recording and action checklist.' : 'The complete build, indexing pass, and white-label handoff.', cents: service.cents, href: serviceOrderHref(detail.service), deliverables: service.deliverables ?? [] }];
+    : [{ key: detail.service, ...singlePackage, cents: service.cents, href: serviceOrderHref(detail.service), deliverables: service.deliverables ?? [] }];
   const first = packages[0];
   const enhanced = packages.find((item) => item.key === 'optimized');
   const scope = detail.service === 'consultation'
@@ -77,7 +82,7 @@ export default function WhiteLabelServiceDetail({ detail }: { detail: ServiceDet
         </section>}
 
         <section id="requirements" className="wld-section" aria-labelledby="requirements-title">
-          <div className="wld-section-heading"><div><p className="wld-eyebrow">Before checkout</p><h2 id="requirements-title">Bring the right brief.</h2></div><p>{detail.service === 'consultation' ? 'Tell us what you want to work through. You can book without selecting a client.' : detail.service === 'aio_package' ? 'Select your client and share the business facts below. The build begins when the brief, access, and assets are complete.' : 'Start with a client from your connected listings or previous scans. Review the details before you submit.'}</p></div>
+          <div className="wld-section-heading"><div><p className="wld-eyebrow">Before checkout</p><h2 id="requirements-title">Bring the right brief.</h2></div><p>{detail.requirementsIntro ?? (detail.service === 'consultation' ? 'Tell us what you want to work through. You can book without selecting a client.' : detail.service === 'aio_package' ? 'Select your client and share the business facts below. The build begins when the brief, access, and assets are complete.' : 'Start with a client from your connected listings or previous scans. Review the details before you submit.')}</p></div>
           <div className="wld-requirements">{detail.requirements.map((item, index) => <article key={item.title}><span className="wld-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span><h3>{item.title}</h3><p>{item.description}</p></article>)}</div>
         </section>
 

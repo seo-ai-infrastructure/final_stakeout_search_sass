@@ -81,7 +81,7 @@ test('services APIs: every catalog, context, checkout, update and confirmation r
   const h = routeHarness(null);
   const responses: Response[] = [
     await h.catalog.GET(),
-    await h.catalog.POST(request('/api/services?preview=true', 'POST', {})),
+    await h.catalog.POST(request('/api/services?preview=true', 'POST', { client: 'manual:apple_maps', service: 'apple_maps', intake: { business: 'New Plumbing', address: '123 Main Street', phone: '8635550100', category: 'Plumber' } })),
     await h.context.GET(request('/api/services/context?client=foreign-client&preview=true')),
     await h.orders.PATCH(request('/api/services/orders/foreign-order', 'PATCH', { status: 'completed' }), { params: Promise.resolve({ id: 'foreign-order' }) }),
     await h.confirm.POST(request('/api/services/confirm', 'POST', { session: 'cs_others_checkout' })),
@@ -102,7 +102,8 @@ test('services access: free signed-in accounts are allowed and keep the existing
   assert.equal(response.status, 200);
   privateResponse(response);
   const data = await response.json();
-  assert.equal(data.services.length, 4);
+  assert.equal(data.services.length, 5);
+  assert.equal(data.services.find((s: any) => s.type === 'apple_maps').cents, 9700);
   assert.equal(data.admin, false);
   assert.deepEqual(h.calls.map((c) => c.name).sort(), ['clients', 'orders']);
   assert.ok(h.calls.every((c) => c.args[0] === account), 'do not substitute a new identity or demand an active subscription');
@@ -166,7 +167,7 @@ test('services middleware: anonymous page and private preview requests go to log
     '@stakeout/core/brandHost': brandHost,
   });
   const req = (path: string, cookie?: string) => ({ url: origin + path, nextUrl: new URL(origin + path), headers: new Headers({ host: 'www.stakeoutsearch.com' }), cookies: { get: () => cookie ? { value: cookie } : undefined } });
-  for (const path of ['/services', '/services?preview=true', '/services?next=https://other.example', '/services/google-ads-ctr?preview=true']) {
+  for (const path of ['/services', '/services?preview=true', '/services?next=https://other.example', '/services/google-ads-ctr?preview=true', '/services/apple-maps-listing']) {
     const response = middleware.middleware(req(path));
     assert.equal(response.kind, 'redirect');
     const destination = new URL(response.url);
@@ -200,7 +201,7 @@ function serviceHarness(notify = false) {
         return rows.filter((r) => (!args.where.userId || r.userId === args.where.userId) && r.status !== args.where.status?.not);
       },
       async updateMany(args: any) { queries.push({ name: 'move', args }); const row = rows.find((r) => r.id === args.where.id && r.status === args.where.status); if (!row) return { count: 0 }; Object.assign(row, args.data); return { count: 1 }; },
-      async update(args: any) { queries.push({ name: 'update', args }); return {}; },
+      async update(args: any) { queries.push({ name: 'update', args }); const row = rows.find((r) => r.id === args.where.id)!; Object.assign(row, args.data); return row; },
       async createMany(args: any) { queries.push({ name: 'create', args }); rows.push(...args.data.map((r: any) => ({ ...r, status: 'awaiting_payment', createdAt: new Date(), deliverableUrl: null }))); return { count: args.data.length }; },
     },
     user: { async findMany() { return [{ id: account.id, email: account.email }, { id: 'other-agency', email: 'other@example.com' }]; }, async findUnique() { return { email: account.email }; } },
@@ -238,6 +239,64 @@ test('services ownership: client context and checkout cannot select a different 
   assert.equal(h.queries.some((q) => q.name === 'latest' || q.name === 'create'), false);
 });
 
+const appleIntake = { business: 'New Plumbing', address: '123 Example Street, Lakeland, FL 33801', phone: '8635550100', category: 'Plumber' };
+
+test('Apple Maps checkout: new businesses can pay $97 once without a Google profile or scan', async () => {
+  const h = serviceHarness(true);
+  const result = await h.services.startService(account, {
+    client: 'manual:apple_maps',
+    items: [{ service: 'apple_maps', cents: 1, monthly: true, intake: appleIntake }],
+  }, origin);
+  assert.equal(result.url, 'https://checkout.example/new');
+  assert.equal(h.queries.some((q) => q.name === 'scans' || q.name === 'latest'), false, 'a Google listing or scan is not a prerequisite');
+  const payload = h.payments[0][2];
+  assert.equal(payload.mode, 'payment');
+  assert.equal(payload.client_reference_id, account.id);
+  assert.deepEqual(payload.line_items.map((l: any) => [l.quantity, l.price_data.currency, l.price_data.unit_amount]), [[1, 'usd', 9700]], 'the catalog owns price and quantity');
+  assert.equal(payload.line_items[0].price_data.recurring, undefined);
+  const order = h.rows.find((r) => r.checkoutId === 'cs_test_new')! as any;
+  assert.equal(order.userId, account.id);
+  assert.equal(order.locationId, 'manual:apple_maps:' + order.id, 'manual locations are unique to the new order');
+  assert.equal(order.clientName, appleIntake.business);
+  assert.equal(order.cents, 9700);
+  assert.equal(order.intake.orderTerms.billing, 'one_time');
+  assert.equal(order.intake.orderTerms.monthly, false);
+  assert.equal(order.status, 'awaiting_payment');
+  await assert.rejects(h.services.confirmService('cs_test_new', 'another-account'), isStatus(404));
+  assert.equal(h.payments.length, 1, 'foreign confirmation is rejected before a provider request');
+  const confirmation = await h.services.confirmService('cs_test_new', account.id);
+  assert.equal(confirmation.status, 'intake_submitted');
+  assert.equal(confirmation.bookingUrl, null);
+  assert.equal(h.emails.length, 1);
+  const notice = h.emails[0][2].join('\n');
+  assert.match(notice, /Apple Maps Listing Setup.*\$97 paid once/);
+  assert.match(notice, /Primary category: Plumber/);
+  assert.match(notice, /Live Apple Maps listing URL/);
+  await h.services.confirmService('cs_test_new', account.id);
+  assert.equal(h.emails.length, 1, 'repeated confirmation does not trigger duplicate fulfillment');
+});
+
+test('Apple Maps checkout: only the explicit manual sentinel can bypass existing client selection', async () => {
+  for (const client of [undefined, 'scan:Other Plumbing', 'manual:apple_maps:foreign-order']) {
+    const h = serviceHarness();
+    await assert.rejects(h.services.startService(account, { client, service: 'apple_maps', intake: appleIntake }, origin), /Pick a client/);
+    assert.equal(h.payments.length, 0);
+    assert.equal(h.queries.some((q) => q.name === 'create'), false);
+    assert.ok(h.queries.filter((q) => q.name === 'scans').every((q) => q.args.where.userId === account.id));
+  }
+  for (const items of [[{ service: 'citation_sync', intake: appleIntake }], [{ service: 'consultation', intake: {} }], [{ service: 'apple_maps', intake: appleIntake }, { service: 'consultation', intake: {} }]]) {
+    const h = serviceHarness();
+    await assert.rejects(h.services.startService(account, { client: 'manual:apple_maps', items }, origin), /one Apple Maps listing setup/);
+    assert.equal(h.payments.length, 0);
+  }
+  const invalid = serviceHarness();
+  await assert.rejects(invalid.services.startService(account, { client: 'manual:apple_maps', service: 'apple_maps', intake: { ...appleIntake, category: '' } }, origin), /business category/);
+  assert.equal(invalid.payments.length, 0, 'required intake is validated before checkout');
+  const own = serviceHarness();
+  await own.services.startService(account, { client: 'scan:Own Plumbing', service: 'apple_maps', intake: appleIntake }, origin);
+  assert.equal((own.rows.find((r) => r.checkoutId === 'cs_test_new')! as any).locationId, 'scan:Own Plumbing', 'an existing owned client still works');
+});
+
 test('services ownership: ordinary accounts only receive their own orders; fulfillment updates require admin', async () => {
   const h = serviceHarness();
   h.ownerOrder.status = 'completed';
@@ -252,6 +311,43 @@ test('services ownership: ordinary accounts only receive their own orders; fulfi
   const all = await h.services.ordersFor(admin);
   assert.equal(all.length, 2);
   assert.ok(all.every((o: any) => o.buyer && Array.isArray(o.intake)));
+});
+
+test('Apple Maps fulfillment: live and completed orders require and retain the delivery report', async () => {
+  const h = serviceHarness();
+  Object.assign(h.ownerOrder, { serviceType: 'apple_maps', status: 'intake_submitted', cents: 9700 });
+  for (const status of ['live', 'completed']) {
+    await assert.rejects(h.services.updateOrder(admin, h.ownerOrder.id, { status }), /delivery report link containing the live Apple Maps listing URL/);
+    assert.equal(h.ownerOrder.status, 'intake_submitted');
+  }
+  assert.equal(h.queries.some((q) => q.name === 'update'), false, 'missing proof cannot advance fulfillment');
+  const report = 'https://reports.example.com/apple-maps/new-plumbing';
+  await h.services.updateOrder(admin, h.ownerOrder.id, { status: 'live', deliverableUrl: report });
+  assert.equal(h.ownerOrder.status, 'live');
+  assert.equal(h.ownerOrder.deliverableUrl, report);
+  await h.services.updateOrder(admin, h.ownerOrder.id, { status: 'completed' });
+  assert.equal(h.ownerOrder.status, 'completed');
+  assert.equal(h.ownerOrder.deliverableUrl, report, 'an existing delivery report carries forward');
+  const writes = h.queries.filter((q) => q.name === 'update').length;
+  for (const deliverableUrl of ['', '   ', null]) {
+    await assert.rejects(h.services.updateOrder(admin, h.ownerOrder.id, { deliverableUrl }), /delivery report link containing the live Apple Maps listing URL/);
+  }
+  assert.equal(h.queries.filter((q) => q.name === 'update').length, writes, 'clearing a completed order report never reaches the database');
+  assert.equal(h.ownerOrder.deliverableUrl, report);
+  await h.services.updateOrder(admin, h.ownerOrder.id, { status: 'paused', deliverableUrl: '' });
+  assert.equal(h.ownerOrder.status, 'paused');
+  assert.equal(h.ownerOrder.deliverableUrl, null, 'the report may be removed while delivery is paused');
+  await assert.rejects(h.services.updateOrder(admin, h.ownerOrder.id, { status: 'completed' }), /live Apple Maps listing URL/);
+});
+
+test('services fulfillment: the Apple report requirement does not change other products', async () => {
+  for (const serviceType of ['citation_sync', 'traffic_boost', 'aio_package', 'consultation']) {
+    const h = serviceHarness();
+    Object.assign(h.ownerOrder, { serviceType, status: 'intake_submitted' });
+    await h.services.updateOrder(admin, h.ownerOrder.id, { status: 'completed', deliverableUrl: '' });
+    assert.equal(h.ownerOrder.status, 'completed');
+    assert.equal(h.ownerOrder.deliverableUrl, null);
+  }
 });
 
 test('services ownership: a checkout cannot be confirmed for another account, while provider fulfillment remains usable', async () => {

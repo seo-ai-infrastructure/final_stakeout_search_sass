@@ -1,6 +1,6 @@
 import type { ServiceType } from './serviceCatalog';
 
-export type ServiceDetailSlug = 'google-ads-ctr' | 'multi-platform-ai-recommendation-sprint' | 'local-authority-citations' | 'consultation';
+export type ServiceDetailSlug = 'google-ads-ctr' | 'multi-platform-ai-recommendation-sprint' | 'local-authority-citations' | 'apple-maps-listing' | 'consultation';
 export type ServiceDetail = {
   slug: ServiceDetailSlug;
   service: ServiceType;
@@ -12,7 +12,9 @@ export type ServiceDetail = {
   imageAlt: string;
   imageCaption: string;
   highlights: string[];
+  requirementsIntro?: string;
   requirements: { title: string; description: string }[];
+  singlePackage?: { title: string; term: string; description: string };
   packages?: { key: string; title: string; term: string; description: string }[];
   approach?: { eyebrow?: string; title: string; description: string; items: { title: string; description: string }[]; note?: string; sources?: { label: string; href: string }[] };
   optimization?: { title: string; description: string; checklist: { title: string; description: string }[]; questions: { stage: string; question: string }[] };
@@ -170,6 +172,57 @@ export const SERVICE_DETAILS: ServiceDetail[] = [
       { question: 'What happens to the account logins?', answer: 'Full account logins are included in the unbranded white-label handoff so your client can access the listings.' },
       { question: 'Does this include an indexing pass?', answer: 'Yes. An indexing pass is part of the build. It is a submission and indexing service; search engines decide what they index.' },
       { question: 'Is this an ongoing subscription?', answer: 'No. It is one payment for the citation build. The delivery report appears in your services workspace when it is ready.' },
+    ],
+  },
+  {
+    slug: 'apple-maps-listing', service: 'apple_maps', category: 'Apple Maps',
+    title: 'Apple Maps Listing Setup',
+    lead: 'Put your client on the map. Bring back a live listing.',
+    overview: 'A focused listing service for one business location. We check its existing Apple Maps presence, prepare the business details, and follow the listing through publication. Your agency receives the live Apple Maps link and a white-label delivery report.',
+    image: '/services/wl-apple-maps.svg',
+    imageAlt: 'Illustration of a business location on a map beside an Apple Maps listing delivery card.',
+    imageCaption: 'Service illustration. The map and business card are an example, not a live client listing.',
+    highlights: ['1 business location', 'Live Apple Maps link', 'White-label handoff'],
+    singlePackage: {
+      title: 'Apple Maps Listing Setup',
+      term: 'One business location · One-time setup',
+      description: 'An existing-listing check, business-detail preparation, publication follow-through, and a white-label report with the live Apple Maps link.',
+    },
+    approach: {
+      eyebrow: 'From brief to delivery',
+      title: 'A clear path to a published listing.',
+      description: 'Your agency supplies the business facts. We handle the listing work and keep its progress with your order.',
+      items: [
+        { title: 'Check the existing presence', description: 'Review Apple Maps for an existing listing before creating a new record. If the business already appears, we identify the appropriate listing and any business-detail corrections needed.' },
+        { title: 'Prepare and submit the business', description: 'Organize the business name, address, phone, primary category, website, and hours around the details you confirm in the brief.' },
+        { title: 'Follow publication and deliver', description: 'Track the listing through publication, check its public Apple Maps page, and add the live link and confirmed business details to your white-label handoff.' },
+      ],
+      note: 'Timing is confirmed after intake. Apple’s publication timing varies; a pending submission remains in progress.',
+    },
+    requirementsIntro: 'Enter a new business directly, or prefill the brief from a client already in your workspace. A connected Google listing or previous Stakeout scan is optional.',
+    requirements: [
+      { title: 'Business identity', description: 'Provide the exact business name, full business address, phone number, and primary category for the location being ordered.' },
+      { title: 'Customer-facing details', description: 'Add the website and opening hours when available. Review the details before checkout so the published listing reflects the business accurately.' },
+      { title: 'Existing Apple Maps presence', description: 'If you have an existing Apple Maps link, include it with any corrections or useful notes. A business with no existing listing can start with the same brief.' },
+    ],
+    preview: {
+      title: 'A live link your agency can hand over.',
+      description: 'An example of the delivery report structure. These fields show what is recorded; they are not a completed order or a real client result.',
+      rows: [
+        { title: 'Business and location', description: 'The business name and location covered, with the existing-listing check and any relevant correction notes.' },
+        { title: 'Published business details', description: 'The name, address, phone, category, website, and opening hours confirmed for the listing.' },
+        { title: 'Live Apple Maps URL', description: 'The public listing link and the date it was checked, so your team and client can open the published place card.' },
+        { title: 'White-label handoff', description: 'A client-ready record of the work and delivery, available with the order in your services workspace.' },
+      ],
+    },
+    faqs: [
+      { question: 'What does the one-time price cover?', answer: 'One business location: an existing-listing check, business-detail preparation, submission and publication follow-through, and a white-label handoff with the live Apple Maps link. There is no automatic renewal.' },
+      { question: 'Can I order for a brand-new business?', answer: 'Yes. Enter the business details directly in the order brief. You do not need a connected Google Business Profile or a previous Stakeout scan.' },
+      { question: 'What if the business is already on Apple Maps?', answer: 'Include the existing listing link in your brief. We check the business’s current presence before creating a new record and review the corrections needed for the appropriate listing.' },
+      { question: 'How long does publication take?', answer: 'Timing is confirmed after we review the completed brief. Publication timing varies with Apple, and progress stays visible with your order. We do not promise a fixed publication date.' },
+      { question: 'What counts as delivered?', answer: 'The handoff includes the publicly live Apple Maps URL and a white-label record of the business details checked. A submission that is still pending remains in progress. If publication cannot proceed, the team will explain the issue and next steps on your order.' },
+      { question: 'Are Bing, Yelp, or Google listings included?', answer: 'The scope of this order is Apple Maps for one business location. Bing, Yelp, Google listings, and ongoing listing management are not included.' },
+      { question: 'Does this guarantee a ranking position?', answer: 'The service covers the listing work and live-link handoff. Apple determines publication and ranking; a specific ranking position is not part of the offer.' },
     ],
   },
   {

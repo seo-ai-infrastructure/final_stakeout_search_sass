@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SERVICES, intakeLines, intakeOf, isService, optionOf, pickPhotos, servicesGate, servicesOpen, newServiceOrderTerms, serviceOrderTerms, serviceOrderSummary, type AioIntake } from '../apps/nextjs/src/lib/serviceCatalog';
+import { SERVICES, intakeLines, intakeOf, isService, optionOf, pickPhotos, servicesGate, servicesOpen, newServiceOrderTerms, serviceOrderTerms, serviceOrderSummary, type AioIntake, type AppleIntake } from '../apps/nextjs/src/lib/serviceCatalog';
 
 test('services: wholesale services are open to signed-in accounts, including free accounts', () => {
   assert.deepEqual([SERVICES.citation_sync.cents, SERVICES.citation_sync.monthly], [19700, false], '$197 once');
@@ -32,6 +32,51 @@ test('services: the citation order form needs the name, address and phone', () =
   assert.ok(lines.includes('Phone: (863) 877-3108') && lines.includes('Category: (not given)'));
   assert.ok(lines.some((x) => x.startsWith('Existing listings or old NAP variations to watch for during audit: Old: 123 Main St')), 'the audit notes reach the order email under the new label');
   assert.ok(lines.includes('Description: (not given)') && lines.includes('Photos: (not given)'), 'both are optional');
+});
+
+test('Apple Maps: $97 buys one location once with a saved fulfillment scope', () => {
+  const service = SERVICES.apple_maps;
+  assert.equal(isService('apple_maps'), true);
+  assert.equal(service.name, 'Apple Maps Listing Setup');
+  assert.deepEqual([service.cents, service.monthly], [9700, false]);
+  assert.equal(optionOf(service, undefined), null);
+  const terms = newServiceOrderTerms(service, null);
+  assert.equal(terms.billing, 'one_time');
+  assert.equal(terms.monthly, false);
+  assert.match(terms.delivery, /one business location/);
+  assert.match(terms.delivery, /timing confirmed after intake, Apple publication varies/);
+  assert.ok(terms.scope?.some((s) => /Existing Apple Maps listing check/.test(s)));
+  assert.ok(terms.scope?.some((s) => /Live Apple Maps listing URL/.test(s)));
+  assert.match(serviceOrderSummary(terms).join('\n'), /paid once; no automatic renewal/);
+  assert.deepEqual(serviceOrderTerms('apple_maps', { orderTerms: terms }), terms);
+  assert.doesNotMatch(JSON.stringify(service), /guaranteed|2[–-]3 days|owns.*logins|Apple ID/i);
+});
+
+test('Apple Maps intake: a new business needs no Google listing, scan, or account credentials', () => {
+  const base = { business: '  New   Plumbing ', address: '123 Example Street, Lakeland, FL 33801', phone: '(863) 555-0100', category: 'Plumber' };
+  const checked = intakeOf('apple_maps', base) as AppleIntake;
+  assert.equal(checked.business, 'New Plumbing');
+  assert.equal(checked.website, '');
+  assert.equal(checked.existingAppleUrl, '');
+  assert.equal(checked.logo, '');
+  assert.deepEqual(checked.photos, []);
+  for (const [field, message] of [['business', /business name/], ['address', /business address/], ['phone', /phone number/], ['category', /business category/]] as const) {
+    assert.throws(() => intakeOf('apple_maps', { ...base, [field]: '' }), message);
+  }
+  const full = intakeOf('apple_maps', {
+    ...base, website: 'https://example.com', hours: 'Mon–Fri 08:00–18:00\nSat 09:00–12:00',
+    existingAppleUrl: 'https://maps.apple.com/?address=123+Example+Street', notes: 'Check the previous trading name before creating a listing.',
+    logo: 'https://example.com/logo.png', photos: ['https://example.com/storefront.jpg'],
+  }) as AppleIntake;
+  const rendered = intakeLines('apple_maps', full as unknown as Record<string, unknown>).join('\n');
+  for (const value of Object.values(full)) assert.ok(rendered.includes(Array.isArray(value) ? value.join(', ') : value));
+  assert.match(rendered, /check before creating or updating/);
+  assert.match(rendered, /Location scope: one business location/);
+  assert.equal((intakeOf('apple_maps', { ...base, notes: 'x'.repeat(2000) }) as AppleIntake).notes.length, 1500);
+  for (const field of ['website', 'existingAppleUrl', 'logo']) {
+    assert.throws(() => intakeOf('apple_maps', { ...base, [field]: 'javascript:alert(1)' }), /https/);
+    assert.throws(() => intakeOf('apple_maps', { ...base, [field]: 'https://user:password@example.com' }), /password/);
+  }
 });
 
 test('services: the citation order form takes a description and up to ten photo links', () => {

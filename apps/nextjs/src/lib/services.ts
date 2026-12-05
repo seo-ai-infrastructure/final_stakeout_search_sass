@@ -19,7 +19,7 @@ import { usd } from './pricing';
  */
 
 export { SERVICES, STATUSES, isService, servicesOpen, servicesGate, intakeOf, intakeLines, optionOf } from './serviceCatalog';
-export type { Service, ServiceType, Status, CitationIntake, TrafficIntake, AioIntake, ConsultIntake } from './serviceCatalog';
+export type { Service, ServiceType, Status, CitationIntake, AppleIntake, TrafficIntake, AioIntake, ConsultIntake } from './serviceCatalog';
 import { SERVICES, STATUSES, CONSULT_BOOKING_URL, isService, intakeOf, intakeLines, optionOf, line, httpUrl, pickPhotos, newServiceOrderTerms, serviceOrderTerms, serviceOrderSummary, type MediaItem } from './serviceCatalog';
 
 /** A client: one of the account's Google listings, or a business it has scanned but not connected. */
@@ -190,23 +190,29 @@ async function knownCustomer(userId: string): Promise<string | null> {
 /**
  * Stripe's checkout for one service, or for several at once ({ items }: the "stack"): one payment,
  * one order per product. Every product is paid once: a monthly one covers a single month and does
- * not renew (it is ordered again to keep it running). A consultation needs no client.
+ * not renew (it is ordered again to keep it running). Consultations and explicit Apple Maps
+ * new-business intake need no existing client or connected Google listing.
  */
 export async function startService(u: { id: string; email: string; role: string }, body: Buy & { client?: unknown; items?: unknown }, origin: string): Promise<{ url: string }> {
-  const asked: Buy[] = Array.isArray(body.items) ? (body.items as Buy[]).slice(0, 4) : [body];
+  const asked: Buy[] = Array.isArray(body.items) ? (body.items as Buy[]).slice(0, Object.keys(SERVICES).length) : [body];
   if (!asked.length) throw new InputError('Pick at least one product.');
-  const found = (await clientsFor(u)).find((c) => c.id === body.client);
+  // Only this explicit Apple intake can start without an existing account-owned client.
+  // Never turn an unknown or foreign client ID into a new-business order.
+  const manualApple = body.client === 'manual:apple_maps';
+  if (manualApple && (asked.length !== 1 || asked[0]?.service !== 'apple_maps')) throw new InputError('New-business intake is available for one Apple Maps listing setup at a time.');
+  const found = manualApple ? undefined : (await clientsFor(u)).find((c) => c.id === body.client);
   const seen = new Set<string>();
   const lines = asked.map((b) => {
     if (!isService(b.service)) throw new InputError('Unknown service.');
     if (seen.has(b.service)) throw new InputError('Each product can be in an order once.');
     seen.add(b.service);
     const svc = SERVICES[b.service], opt = optionOf(svc, b.option);
-    if (!found && svc.type !== 'consultation') throw new InputError('Pick a client first.');
+    if (!found && svc.type !== 'consultation' && !manualApple) throw new InputError('Pick a client first.');
     const checked = intakeOf(svc.type, b.intake);
-    const client = svc.type === 'consultation' && !found ? { id: 'consultation', name: checked.business } : found!;
+    const id = randomUUID();
+    const client = manualApple ? { id: 'manual:apple_maps:' + id, name: checked.business } : svc.type === 'consultation' && !found ? { id: 'consultation', name: checked.business } : found!;
     const terms = newServiceOrderTerms(svc, opt);
-    return { id: randomUUID(), svc, client, cents: opt?.cents ?? svc.cents, terms, name: terms.name, intake: { ...checked, ...(opt ? { option: opt.key } : {}), orderTerms: terms } };
+    return { id, svc, client, cents: opt?.cents ?? svc.cents, terms, name: terms.name, intake: { ...checked, ...(opt ? { option: opt.key } : {}), orderTerms: terms } };
   });
   const meta = { kind: 'service', orderId: lines[0].id, service: lines.map((l) => l.svc.type).join(','), userId: u.id };
   const about = lines.length > 1 ? `Stakeout white-label bundle for ${lines[0].client.name}` : `Stakeout ${lines[0].name} for ${lines[0].client.name}`;
@@ -355,6 +361,10 @@ export async function updateOrder(u: { role: string }, id: string, body: { statu
     const v = line(body.deliverableUrl, 1000);
     if (v && !httpUrl(v)) throw new InputError('The proof link should start with https://.');
     data.deliverableUrl = v || null;
+  }
+  if (row.serviceType === 'apple_maps' && ['live', 'completed'].includes(data.status ?? row.status)) {
+    const report = data.deliverableUrl === undefined ? row.deliverableUrl : data.deliverableUrl;
+    if (!report) throw new InputError('Apple Maps orders marked live or completed need a delivery report link containing the live Apple Maps listing URL.');
   }
   await db.serviceOrder.update({ where: { id }, data });
 }

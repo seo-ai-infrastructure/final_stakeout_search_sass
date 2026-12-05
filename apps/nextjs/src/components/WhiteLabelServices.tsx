@@ -4,13 +4,14 @@ import { goPay } from '@/lib/ga';
 import './white-label-services.css';
 
 /**
- * White-Label Services ("Fulfillment" in the header): three services on cards, a resale calculator,
+ * White-Label Services ("Fulfillment" in the header): four services on cards, a resale calculator,
  * the consultation, and every paid order with its status and proof report. An agency picks a
  * client, and the order form opens filled in from the listing and the latest scan. Open to every
  * account. Nothing here appears on scan reports, share links or embeds.
  */
 
-type ServiceType = 'citation_sync' | 'traffic_boost' | 'aio_package' | 'consultation';
+type ServiceType = 'citation_sync' | 'traffic_boost' | 'aio_package' | 'apple_maps' | 'consultation';
+type CalculatorService = 'ai' | 'ctr' | 'cit' | 'apple';
 type Option = { key: string; name: string; cents: number; monthly: boolean; resaleLow: number; resaleHigh: number; badge?: string; summary?: string; deliverables: string[] };
 type Item = { service: Service; option: Option | null };
 type Service = { type: ServiceType; name: string; cents: number; monthly: boolean; resale: string; blurb?: string; includes?: { title: string; note: string }[]; options?: Option[]; deliverables?: string[]; sla?: string };
@@ -117,7 +118,7 @@ export default function WhiteLabelServices() {
   const [loadingCtx, setLoadingCtx] = useState(false);
   const [ordering, setOrdering] = useState<Item[] | null>(null);
   const [tier, setTier] = useState('starter');
-  const [calcSvc, setCalcSvc] = useState<'ai' | 'ctr' | 'cit'>('ai');
+  const [calcSvc, setCalcSvc] = useState<CalculatorService>('ai');
   const [fee, setFee] = useState(1997);
   const [askClient, setAskClient] = useState(false);
   const clientRef = useRef<HTMLSelectElement>(null);
@@ -167,6 +168,16 @@ export default function WhiteLabelServices() {
     if (selectedService.type === 'traffic_boost') { setCalcSvc('ctr'); if (selectedOption) setTier(selectedOption.key); }
     if (selectedService.type === 'aio_package') setCalcSvc('ai');
     if (selectedService.type === 'citation_sync') setCalcSvc('cit');
+    if (selectedService.type === 'apple_maps') {
+      setCalcSvc('apple');
+      setFee(197);
+      requestAnimationFrame(() => {
+        const target = document.getElementById('wl-service-apple_maps');
+        target?.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+        target?.focus({ preventScroll: true });
+        requestedServiceRef.current = null;
+      });
+    }
   }, [data]);
 
   useEffect(() => {
@@ -201,15 +212,18 @@ export default function WhiteLabelServices() {
   const listings = data.clients.filter((c) => c.source === 'listing');
   const scanned = data.clients.filter((c) => c.source === 'scans');
   const svc = (t: ServiceType) => data.services.find((s) => s.type === t)!;
-  const ctrSvc = svc('traffic_boost'), aioSvc = svc('aio_package'), citeSvc = svc('citation_sync'), consultSvc = svc('consultation');
+  const ctrSvc = svc('traffic_boost'), aioSvc = svc('aio_package'), citeSvc = svc('citation_sync'), appleSvc = svc('apple_maps'), consultSvc = svc('consultation');
   const ctr = ctrSvc.options?.find((o) => o.key === tier) ?? ctrSvc.options![0];
   const ctrBase = ctrSvc.options?.find((o) => o.key === 'starter');
   const ctrOptimized = ctrSvc.options?.find((o) => o.key === 'optimized');
   const aio = aioSvc.options?.find((o) => o.key === 'core') ?? aioSvc.options![0];
 
-  // An order for a client needs the client: without one, the picker is shown and asks.
+  // Apple Maps can start from new business details without a listing or a prior scan.
   const order = (items: Item[]) => {
-    if (ctx) return setOrdering(items);
+    if (ctx || (!clientId && items.length === 1 && items[0].service.type === 'apple_maps')) {
+      setAskClient(false);
+      return setOrdering(items);
+    }
     requestedServiceRef.current = items[0].service.type;
     setAskClient(true);
     clientRef.current?.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -217,7 +231,7 @@ export default function WhiteLabelServices() {
   };
 
   // The calculator: what the agency charges its client against what the picked service costs it.
-  const calc = calcSvc === 'ctr' ? { cents: ctr.cents, monthly: true } : calcSvc === 'cit' ? { cents: citeSvc.cents, monthly: false } : { cents: aio.cents, monthly: aio.monthly };
+  const calc = calcSvc === 'ctr' ? { cents: ctr.cents, monthly: true } : calcSvc === 'cit' ? { cents: citeSvc.cents, monthly: false } : calcSvc === 'apple' ? { cents: appleSvc.cents, monthly: false } : { cents: aio.cents, monthly: aio.monthly };
   const wholesale = calc.cents / 100;
   const spread = fee - wholesale;
 
@@ -237,7 +251,7 @@ export default function WhiteLabelServices() {
             <h1>Your brand.<br /><span>Our execution.</span></h1>
             <div className="wl-intro-copy">
               <p>White-label fulfillment for your agency.</p>
-              <p>Local advertising, AI search visibility, and citations. Choose a clear scope, add your client, and manage delivery in one place.</p>
+              <p>Local advertising, AI search visibility, citations, and Apple Maps. Choose a clear scope, add your client, and manage delivery in one place.</p>
               <div className="wl-intro-notes"><span><Tick /> White-label deliverables</span><span><Tick /> Your client. Your pricing.</span></div>
             </div>
           </div>
@@ -258,17 +272,18 @@ export default function WhiteLabelServices() {
           <div className="wl-client-row">
             <div className="wl-client-heading">
               <span className="wl-step-number" aria-hidden="true">01</span>
-              <div><label id="client-pick" htmlFor="client">Start with your client</label><p>Their listing and latest scan prefill your order brief.</p></div>
+              <div><label id="client-pick" htmlFor="client">Start with your client</label><p>Choose an existing client to prefill your order brief.</p></div>
             </div>
             <select ref={clientRef} id="client" value={clientId} onChange={(e) => setClientId(e.target.value)} className={field} aria-describedby={askClient && !clientId ? 'wl-client-help' : undefined}>
-              <option value="">Select a client…</option>
+              <option value="">Select a client, or add a new Apple Maps business…</option>
               {listings.length > 0 && <optgroup label="Google listings">{listings.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>}
               {scanned.length > 0 && <optgroup label="From your scans (no listing connected)">{scanned.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>}
             </select>
           </div>
+          <p className="wl-client-message">New business for Apple Maps? Start its order below and enter the details directly. No Google listing or previous scan is needed.</p>
           {askClient && !clientId && <p id="wl-client-help" role="alert" className="wl-client-message">{data.clients.length ? 'Select a client, then start your service order below.' : 'Run a scan for your client first. Clients appear here from your scans and connected listings.'}</p>}
           {loadingCtx && <p role="status" className="wl-client-message">Loading this client’s listing and latest scan…</p>}
-          {ctxError && <p role="alert" className="wl-client-message wl-error-text">{ctxError}</p>}
+          {ctxError && <div role="alert" className="wl-client-message wl-error-text"><p>{ctxError}</p><p>Select another client, or clear the selection to enter a new Apple Maps business.</p><button type="button" onClick={() => { setClientId(''); setAskClient(false); requestedServiceRef.current = null; }} className="min-h-[44px] text-left font-semibold underline underline-offset-4">Clear selection for a new Apple Maps business</button></div>}
           {ctx && <details className="wl-client-details"><summary><span><span className="wl-ready-dot" /> {ctx.client.name} is ready</span><span>View client details <Arrow down /></span></summary><ClientSummary ctx={ctx} /></details>}
         </section>
 
@@ -327,6 +342,22 @@ export default function WhiteLabelServices() {
               disabled={!data.ready || loadingCtx}
               onOrder={() => order([{ service: citeSvc, option: null }])}
             />
+            <ServiceCard
+              id="apple_maps"
+              img="/services/wl-apple-maps.svg"
+              alt="Illustration of a business location and its Apple Maps listing delivery"
+              category="Maps discovery"
+              name={appleSvc.name}
+              line="Add your client’s business location to Apple Maps, with a clear delivery record."
+              pick={<div className="wl-package-label"><span aria-hidden="true">✓</span> One business location</div>}
+              price={money(appleSvc.cents / 100)}
+              unit="one-time / location"
+              note="One payment. No automatic renewal."
+              points={['Existing Apple Maps listing checked first', 'Business name, address, phone, and category', 'Listing setup and publication follow-through', 'Live Apple Maps link + white-label delivery report']}
+              detailHref="/services/apple-maps-listing"
+              disabled={!data.ready || loadingCtx || Boolean(clientId && !ctx)}
+              onOrder={() => order([{ service: appleSvc, option: null }])}
+            />
           </div>
           <div className="wl-fulfillment-note"><Tick /><p>Review the full scope and confirm your client brief before continuing to checkout. Track delivery and access white-label reports in <a href="#orders">your orders</a>.</p></div>
         </section>
@@ -334,10 +365,10 @@ export default function WhiteLabelServices() {
         <section id="calc" aria-labelledby="calc-title" className="wl-calculator">
           <div className="wl-calculator-intro"><p className="wl-eyebrow">Your agency. Your margin.</p><h2 id="calc-title">Price it your way.</h2><p>Compare your client fee with the wholesale cost of the package you selected.</p></div>
           <div className="wl-calculator-fields">
-            <div><label htmlFor="wl-svc">Service</label><select id="wl-svc" value={calcSvc} onChange={(e) => setCalcSvc(e.target.value as 'ai' | 'ctr' | 'cit')} className={field}><option value="ai">{aioSvc.name}</option><option value="ctr">CTR Visibility Booster</option><option value="cit">Local Authority Citations</option></select></div>
+            <div><label htmlFor="wl-svc">Service</label><select id="wl-svc" value={calcSvc} onChange={(e) => { const next = e.target.value as CalculatorService; setCalcSvc(next); if (next === 'apple') setFee(197); }} className={field}><option value="ai">{aioSvc.name}</option><option value="ctr">CTR Visibility Booster</option><option value="cit">Local Authority Citations</option><option value="apple">{appleSvc.name}</option></select></div>
             <div><label htmlFor="wl-fee">Your client fee ($)</label><input id="wl-fee" type="number" min={0} step={50} inputMode="numeric" value={fee} onChange={(e) => setFee(Math.max(0, Number(e.target.value) || 0))} className={field} /></div>
             <div className="wl-calculation" aria-live="polite" aria-atomic="true"><div><span>Wholesale cost</span><strong>{money(wholesale)}</strong></div><div><span>Resale spread</span><strong>{money(spread)}</strong></div></div>
-            <p className="wl-fine-print">For the selected {calcSvc === 'ctr' ? '30-day sprint' : calcSvc === 'ai' ? 'AI Recommendation Sprint' : 'project'}, before labor, fees, taxes, and other agency costs.</p>
+            <p className="wl-fine-print">{calcSvc === 'apple' ? 'For one Apple Maps location. The $197 client fee is an editable example.' : `For the selected ${calcSvc === 'ctr' ? '30-day sprint' : calcSvc === 'ai' ? 'AI Recommendation Sprint' : 'project'}.`} Resale spread is before labor, fees, taxes, and other agency costs.</p>
           </div>
         </section>
 
@@ -357,7 +388,7 @@ export default function WhiteLabelServices() {
 
         <div id="orders" className="wl-orders-section"><Orders orders={data.orders} admin={data.admin} safe={safe} bookingUrl={data.bookingUrl ?? ''} onChanged={load} /></div>
       </div>
-      {ordering && (ctx || ordering.every((i) => i.service.type === 'consultation')) && <OrderForm items={ordering} ctx={ctx} safe={safe} bookingUrl={data.bookingUrl ?? ''} onClose={() => setOrdering(null)} />}
+      {ordering && (ctx || ordering.every((i) => i.service.type === 'consultation') || (!clientId && ordering.length === 1 && ordering[0].service.type === 'apple_maps')) && <OrderForm items={ordering} ctx={ctx} safe={safe} bookingUrl={data.bookingUrl ?? ''} onClose={() => setOrdering(null)} />}
     </div>
   );
 }
@@ -410,11 +441,11 @@ const area = 'wl-field wl-intake-input wl-textarea';
 function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; ctx: Ctx | null; safe: boolean; bookingUrl: string; onClose: () => void }) {
   const l = ctx?.listing ?? null;
   const has = (t: ServiceType) => items.some((i) => i.service.type === t);
-  const citation = has('citation_sync'), traffic = has('traffic_boost'), aioPkg = has('aio_package'), consult = has('consultation');
+  const citation = has('citation_sync'), traffic = has('traffic_boost'), aioPkg = has('aio_package'), appleMaps = has('apple_maps'), consult = has('consultation');
   const onlyConsult = items.length === 1 && consult;
   const termOf = (i: Item) => ({ cents: i.option?.cents ?? i.service.cents, monthly: i.option ? i.option.monthly : i.service.monthly, name: i.service.name + (i.option ? ' · ' + i.option.name : '') });
   const total = items.reduce((n, i) => n + termOf(i).cents, 0);
-  const priceLabel = usd(total) + (items.length > 1 ? ' total' : onlyConsult ? ' · one session' : ' · ' + (traffic ? BILLING.sprint.unit : billing(termOf(items[0]).monthly).unit));
+  const priceLabel = usd(total) + (items.length > 1 ? ' total' : onlyConsult ? ' · one session' : ' · ' + (appleMaps ? 'once / one location' : traffic ? BILLING.sprint.unit : billing(termOf(items[0]).monthly).unit));
   const title = items.length > 1 ? 'Custom Agency Bundle' : termOf(items[0]).name;
   const [f, setF] = useState({
     times: '',
@@ -428,6 +459,7 @@ function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; c
     description: l?.description ?? '',
     logo: l?.logo ?? '',
     oldNap: '',
+    existingAppleUrl: '',
     dispatchPhone: '',
     priorityMarkets: (ctx?.scan?.weakZipCodes ?? []).slice(0, 10).join(', '),
     priorityServices: '',
@@ -494,12 +526,14 @@ function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; c
       const intakeFor = (t: ServiceType) =>
         t === 'citation_sync'
           ? { business: f.business, address: f.address, phone: f.phone, website: f.website, category: f.category, hours: f.hours, description: f.description, logo: f.logo, photos: photos.map((p) => p.url), oldNap: f.oldNap }
-          : t === 'aio_package'
-            ? { business: f.business, keywords: f.keywords, website: f.website, notes: f.notes, phone: f.phone, dispatchPhone: f.dispatchPhone, address: f.address, priorityMarkets: f.priorityMarkets, priorityServices: f.priorityServices, moneyPages: f.moneyPages, gbpUrl: f.gbpUrl, profileLinks: f.profileLinks, accessNotes: f.accessNotes, hours: f.hours, dispatchModel: f.dispatchModel, pricingRules: f.pricingRules, responseCapacity: f.responseCapacity, offers: f.offers, differentiators: f.differentiators, exclusions: f.exclusions, assetFolder: f.assetFolder }
-            : t === 'consultation'
-              ? { business: f.business, times: f.times, notes: f.notes }
-              : { business: f.business, zips: f.zips, keywords: f.keywords, destination: f.destination, url: f.url };
-      const d = await json<{ url: string }>(await fetch('/api/services', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client: ctx?.client.id, items: items.map((i) => ({ service: i.service.type, option: i.option?.key, intake: intakeFor(i.service.type) })) }) }));
+          : t === 'apple_maps'
+            ? { business: f.business, address: f.address, phone: f.phone, category: f.category, website: f.website, hours: f.hours, existingAppleUrl: f.existingAppleUrl, notes: f.notes }
+            : t === 'aio_package'
+              ? { business: f.business, keywords: f.keywords, website: f.website, notes: f.notes, phone: f.phone, dispatchPhone: f.dispatchPhone, address: f.address, priorityMarkets: f.priorityMarkets, priorityServices: f.priorityServices, moneyPages: f.moneyPages, gbpUrl: f.gbpUrl, profileLinks: f.profileLinks, accessNotes: f.accessNotes, hours: f.hours, dispatchModel: f.dispatchModel, pricingRules: f.pricingRules, responseCapacity: f.responseCapacity, offers: f.offers, differentiators: f.differentiators, exclusions: f.exclusions, assetFolder: f.assetFolder }
+              : t === 'consultation'
+                ? { business: f.business, times: f.times, notes: f.notes }
+                : { business: f.business, zips: f.zips, keywords: f.keywords, destination: f.destination, url: f.url };
+      const d = await json<{ url: string }>(await fetch('/api/services', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client: ctx?.client.id ?? (items.length === 1 && appleMaps ? 'manual:apple_maps' : undefined), items: items.map((i) => ({ service: i.service.type, option: i.option?.key, intake: intakeFor(i.service.type) })) }) }));
       goPay(d.url, 'whitelabel');
     } catch (err) {
       setProblem((err as Error).message);
@@ -538,8 +572,24 @@ function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; c
             ))}
           </div>
           <p className="wl-order-terms">One payment covers the scope shown above. No automatic renewal.</p>
-          <div className="wl-brief-heading"><h3>Client brief</h3><p>{aioPkg ? 'Add the details you have now. We confirm any missing facts, assets, and access before the 7–10 business-day build begins.' : 'Review the details below so we can prepare your order.'}</p></div>
-          {!aioPkg && <label className="block text-sm"><span className="font-semibold">{onlyConsult ? 'Client or agency this is about (optional)' : 'Business name'}</span><input required={!onlyConsult} value={f.business} onChange={set('business')} className={input} /></label>}
+          <div className="wl-brief-heading"><h3>Client brief</h3><p>{appleMaps ? 'Enter the facts for one business location. We check for an existing Apple Maps listing before setup and confirm timing after reviewing your brief.' : aioPkg ? 'Add the details you have now. We confirm any missing facts, assets, and access before the 7–10 business-day build begins.' : 'Review the details below so we can prepare your order.'}</p></div>
+          {!aioPkg && !appleMaps && <label className="block text-sm"><span className="font-semibold">{onlyConsult ? 'Client or agency this is about (optional)' : 'Business name'}</span><input required={!onlyConsult} value={f.business} onChange={set('business')} className={input} /></label>}
+          {appleMaps && (
+            <fieldset className="wl-intake-section">
+              <legend>Apple Maps business details</legend>
+              <p className="wl-intake-help">{ctx ? 'Review the facts prefilled from your selected client.' : 'A new business can start here. No Google listing or previous scan is needed.'} Fields marked * are required.</p>
+              <label><span className="font-semibold">Business name *</span><input required minLength={2} maxLength={300} autoComplete="organization" value={f.business} onChange={set('business')} className={input} /></label>
+              <label><span className="font-semibold">Full business address *</span><textarea required rows={2} minLength={5} maxLength={400} autoComplete="street-address" value={f.address} onChange={set('address')} placeholder="Street, suite, city, state / region, postal code, and country" className={area} /></label>
+              <div className="wl-intake-pair">
+                <label><span className="font-semibold">Business phone *</span><input required type="tel" maxLength={60} autoComplete="tel" value={f.phone} onChange={set('phone')} className={input} /></label>
+                <label><span className="font-semibold">Primary business category *</span><input required minLength={2} maxLength={120} value={f.category} onChange={set('category')} placeholder="Plumber, law firm, restaurant…" className={input} /></label>
+              </div>
+              <label><span className="font-semibold">Website (optional)</span><input type="url" maxLength={2000} value={f.website} onChange={set('website')} placeholder="https://" className={input} /></label>
+              <label><span className="font-semibold">Business hours (optional)</span><textarea rows={2} maxLength={600} value={f.hours} onChange={set('hours')} placeholder="Mon–Fri 9 AM–5 PM; Sat–Sun closed" className={area} /></label>
+              <label><span className="font-semibold">Existing Apple Maps listing URL (optional)</span><input type="url" maxLength={2000} value={f.existingAppleUrl} onChange={set('existingAppleUrl')} placeholder="https://maps.apple.com/…" className={input} /><span className="wl-field-help">If the business is already on Apple Maps, share its link so we can review the existing listing.</span></label>
+              <label><span className="font-semibold">Fulfillment notes (optional)</span><textarea rows={3} maxLength={1500} value={f.notes} onChange={set('notes')} placeholder="Old business details, suite or entrance information, or anything else we should know" className={area} /></label>
+            </fieldset>
+          )}
           {consult && (
             <>
               {!bookingUrl && (
@@ -826,9 +876,10 @@ function OrderRow({ o, admin, safe, bookingUrl, onChanged }: { o: Order; admin: 
       <td className="py-3">
         {admin ? (
           <div className="flex flex-wrap items-center gap-2">
-            <input aria-label={`Proof report link for ${o.client}`} value={link} onChange={(e) => setLink(e.target.value)} placeholder="https:// link to the report" className="min-h-[36px] w-56 rounded-lg border border-slate-700 bg-slate-950 px-2 text-xs" />
+            <input aria-label={`Proof report link for ${o.client}`} aria-describedby={o.service === 'apple_maps' ? `apple-proof-${o.id}` : undefined} value={link} onChange={(e) => setLink(e.target.value)} placeholder="https:// link to the report" className="min-h-[36px] w-56 rounded-lg border border-slate-700 bg-slate-950 px-2 text-xs" />
             {o.deliverableUrl && <a href={o.deliverableUrl} target="_blank" rel="noreferrer" className="wl-order-link text-xs font-semibold hover:underline">Open</a>}
             <button type="button" onClick={save} disabled={!changed || busy} className="wl-order-save min-h-[36px] rounded-lg px-3 text-xs font-bold disabled:bg-slate-800 disabled:text-slate-500">{busy ? 'Saving…' : 'Save'}</button>
+            {o.service === 'apple_maps' && <p id={`apple-proof-${o.id}`} className="w-full text-xs text-slate-400">Before marking this order Live or Completed, add a white-label delivery report that includes the public live Apple Maps URL.</p>}
             {problem && <span role="alert" className="block w-full text-xs text-rose-300">{problem}</span>}
           </div>
         ) : o.deliverableUrl ? (

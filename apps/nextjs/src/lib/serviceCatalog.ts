@@ -5,7 +5,7 @@ import { InputError } from '@stakeout/core/grid';
  * what an agency fills in. Kept free of the database so it can be tested on its own.
  */
 
-export type ServiceType = 'citation_sync' | 'traffic_boost' | 'aio_package' | 'consultation';
+export type ServiceType = 'citation_sync' | 'apple_maps' | 'traffic_boost' | 'aio_package' | 'consultation';
 /** An offer's price and delivery scope. `monthly` means one month of delivery, never an automatic renewal. */
 export type Option = { key: string; name: string; cents: number; monthly: boolean; resaleLow: number; resaleHigh: number; badge?: string; summary?: string; deliverables: string[] };
 /** A service card shows either a short blurb or a list of what is included, each with a note. */
@@ -46,6 +46,21 @@ export const SERVICES: Record<ServiceType, Service> = {
       { title: '100 Manual High-Authority, Niche & Local Directory Submissions', note: 'rich media included: logo, photos, hours, categories & unique descriptions' },
       { title: 'Indexing Pass Included', note: 'pushes new live profile URLs for faster search & AI discovery' },
       { title: 'Unbranded White-Label Report + Full Account Logins', note: 'delivered in 7–10 business days—your client owns every listing forever, zero Yext-style lock-in' },
+    ],
+  },
+  apple_maps: {
+    type: 'apple_maps',
+    name: 'Apple Maps Listing Setup',
+    cents: 9700,
+    monthly: false,
+    resale: '',
+    sla: 'Timing confirmed after intake; Apple publication varies',
+    blurb: 'Apple Maps listing setup for one business location. We check for an existing listing, prepare the business details, submit the creation or update, and follow through to a live listing URL and an unbranded handoff report. Pay $97 once; no automatic renewal. A Google Business Profile or previous scan is not required.',
+    deliverables: [
+      'Existing Apple Maps listing check before creating or updating one business location',
+      'Business name, address, phone, website, hours, and primary category prepared from your intake',
+      'Listing submission and follow-through; timing confirmed after intake, Apple publication varies',
+      'Live Apple Maps listing URL and an unbranded white-label handoff report',
     ],
   },
   traffic_boost: {
@@ -95,7 +110,7 @@ export function optionOf(svc: Service, key: unknown): Option | null {
   if (!o) throw new InputError('Pick a package first.');
   return o;
 }
-export const isService = (v: unknown): v is ServiceType => v === 'citation_sync' || v === 'traffic_boost' || v === 'aio_package' || v === 'consultation';
+export const isService = (v: unknown): v is ServiceType => v === 'citation_sync' || v === 'apple_maps' || v === 'traffic_boost' || v === 'aio_package' || v === 'consultation';
 /** awaiting_payment is never shown: it is a checkout that was opened and not (yet) paid. */
 export const STATUSES = ['awaiting_payment', 'intake_submitted', 'live', 'completed', 'paused'] as const;
 export type Status = (typeof STATUSES)[number];
@@ -113,6 +128,7 @@ const list = (v: unknown, max = 40) => [...new Set((Array.isArray(v) ? v : typeo
 export const httpUrl = (v: string) => /^https?:\/\/\S+$/i.test(v);
 
 export type CitationIntake = { business: string; address: string; phone: string; website: string; category: string; hours: string; description: string; logo: string; photos: string[]; oldNap: string };
+export type AppleIntake = { business: string; address: string; phone: string; category: string; website: string; hours: string; existingAppleUrl: string; notes: string; logo: string; photos: string[] };
 export type TrafficIntake = { business: string; zips: string[]; keywords: string[]; destination: 'gbp' | 'landing'; url: string };
 export type AioIntake = {
   business: string; keywords: string[]; website: string; notes: string;
@@ -129,7 +145,7 @@ export type ServiceOrderTerms = { name: string; delivery: string; billing: 'one_
 export function newServiceOrderTerms(svc: Service, option: Option | null): ServiceOrderTerms {
   return {
     name: svc.name + (option ? ' · ' + option.name : ''),
-    delivery: svc.type === 'traffic_boost' ? '30-day sprint' : svc.type === 'consultation' ? 'one-hour consultation' : svc.type === 'citation_sync' ? 'one citation build' : '7–10 business days after complete intake and access, plus a 30-day post-deploy re-test',
+    delivery: svc.type === 'traffic_boost' ? '30-day sprint' : svc.type === 'consultation' ? 'one-hour consultation' : svc.type === 'citation_sync' ? 'one citation build' : svc.type === 'apple_maps' ? 'Apple Maps listing setup for one business location; timing confirmed after intake, Apple publication varies' : '7–10 business days after complete intake and access, plus a 30-day post-deploy re-test',
     billing: 'one_time',
     profileOptimization: svc.type === 'traffic_boost' && option?.key === 'optimized',
     monthly: option ? option.monthly : svc.monthly,
@@ -236,8 +252,21 @@ function intakeLinks(raw: unknown, label: string, max: number): string[] {
 }
 
 /** The order form, checked and tidied. */
-export function intakeOf(type: ServiceType, raw: unknown): CitationIntake | TrafficIntake | AioIntake | ConsultIntake {
+export function intakeOf(type: ServiceType, raw: unknown): CitationIntake | AppleIntake | TrafficIntake | AioIntake | ConsultIntake {
   const b = (raw ?? {}) as Record<string, unknown>;
+  if (type === 'apple_maps') {
+    const i: AppleIntake = {
+      business: line(b.business), address: line(b.address, 400), phone: line(b.phone, 60), category: line(b.category, 120),
+      website: intakeLink(b.website, 'The website'), hours: block(b.hours, 600),
+      existingAppleUrl: intakeLink(b.existingAppleUrl, 'The existing Apple Maps listing'), notes: block(b.notes, 1500),
+      logo: intakeLink(b.logo, 'The logo'), photos: photoLinks(b.photos),
+    };
+    if (i.business.length < 2) throw new InputError('Give the business name.');
+    if (i.address.length < 5) throw new InputError('Give the business address.');
+    if (i.phone.replace(/\D/g, '').length < 7) throw new InputError('Give the business phone number.');
+    if (i.category.length < 2) throw new InputError('Give the primary business category.');
+    return i;
+  }
   if (type === 'aio_package') {
     const i: AioIntake = {
       business: line(b.business), keywords: list(b.keywords, 25), website: intakeLink(b.website, 'The website'), notes: block(b.notes, 1500),
@@ -297,6 +326,18 @@ export function intakeOf(type: ServiceType, raw: unknown): CitationIntake | Traf
 /** The order form as lines of an email. */
 export function intakeLines(type: string, i: Record<string, unknown>): string[] {
   const s = (v: unknown) => (Array.isArray(v) ? v.join(', ') : String(v ?? '')).trim() || '(not given)';
+  if (type === 'apple_maps') {
+    const photos = Array.isArray(i.photos) ? i.photos.map((p) => String(p ?? '').trim()).filter(Boolean) : [];
+    return [
+      'Location scope: one business location',
+      `Business: ${s(i.business)}`, `Address: ${s(i.address)}`, `Phone: ${s(i.phone)}`,
+      `Primary category: ${s(i.category)}`, `Website: ${s(i.website)}`, `Hours: ${s(i.hours)}`,
+      `Existing Apple Maps listing to check before creating or updating: ${s(i.existingAppleUrl)}`,
+      `Notes: ${s(i.notes)}`,
+      ...(i.logo ? [`Optional logo reference: ${s(i.logo)}`] : []),
+      ...photos.map((p, n) => `Optional photo reference ${n + 1}: ${p}`),
+    ];
+  }
   if (type === 'aio_package') return [
     ...(i.option ? [`Package: ${s(i.option)}`] : []),
     `Business: ${s(i.business)}`,
