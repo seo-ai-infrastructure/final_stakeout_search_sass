@@ -14,13 +14,13 @@ import { usd } from './pricing';
 
 /**
  * White-label services an agency orders for a client: a citation build (once) and a local traffic
- * campaign (monthly, media included). Both are fulfilled by hand; each order is a row in
+ * campaign (one 30-day purchase, media included). Both are fulfilled by hand; each order is a row in
  * service_orders, from checkout to the proof report. Open to every account.
  */
 
 export { SERVICES, STATUSES, isService, servicesOpen, servicesGate, intakeOf, intakeLines, optionOf } from './serviceCatalog';
 export type { Service, ServiceType, Status, CitationIntake, TrafficIntake } from './serviceCatalog';
-import { SERVICES, STATUSES, isService, intakeOf, intakeLines, optionOf, line, httpUrl, pickPhotos, type MediaItem } from './serviceCatalog';
+import { SERVICES, STATUSES, CONSULT_BOOKING_URL, isService, intakeOf, intakeLines, optionOf, line, httpUrl, pickPhotos, newServiceOrderTerms, serviceOrderTerms, serviceOrderSummary, type MediaItem } from './serviceCatalog';
 
 /** A client: one of the account's Google listings, or a business it has scanned but not connected. */
 export type Client = { id: string; name: string; profile: string | null; location: string | null; placeId: string | null; source: 'listing' | 'scans' };
@@ -179,13 +179,6 @@ export async function clientContext(u: { id: string; role: string }, clientId: s
   return { client, listing, listingProblem, scan };
 }
 
-/** What an order of a service costs and how it is billed: its option's terms when it has options. */
-function termsOf(type: string, option: unknown) {
-  const svc = isService(type) ? SERVICES[type] : null;
-  const opt = svc?.options?.find((o) => o.key === option) ?? null;
-  return { svc, opt, name: svc ? svc.name + (opt ? ' · ' + opt.name : '') : type, monthly: opt ? opt.monthly : Boolean(svc?.monthly) };
-}
-
 type Buy = { service?: unknown; option?: unknown; intake?: unknown };
 
 /** The Stripe customer an account already has (a plan, a credit subscription or a pocket test), whose saved card checkout then offers. */
@@ -212,7 +205,8 @@ export async function startService(u: { id: string; email: string; role: string 
     if (!found && svc.type !== 'consultation') throw new InputError('Pick a client first.');
     const checked = intakeOf(svc.type, b.intake);
     const client = svc.type === 'consultation' && !found ? { id: 'consultation', name: checked.business } : found!;
-    return { id: randomUUID(), svc, client, cents: opt?.cents ?? svc.cents, monthly: opt ? opt.monthly : svc.monthly, name: svc.name + (opt ? ' · ' + opt.name : ''), intake: { ...checked, ...(opt ? { option: opt.key } : {}) } };
+    const terms = newServiceOrderTerms(svc, opt);
+    return { id: randomUUID(), svc, client, cents: opt?.cents ?? svc.cents, terms, name: terms.name, intake: { ...checked, ...(opt ? { option: opt.key } : {}), orderTerms: terms } };
   });
   const meta = { kind: 'service', orderId: lines[0].id, service: lines.map((l) => l.svc.type).join(','), userId: u.id };
   const about = lines.length > 1 ? `Stakeout white-label bundle for ${lines[0].client.name}` : `Stakeout ${lines[0].name} for ${lines[0].client.name}`;
@@ -231,7 +225,7 @@ export async function startService(u: { id: string; email: string; role: string 
           price_data: {
             currency: 'usd',
             unit_amount: l.cents,
-            product_data: { name: `Stakeout Search · ${l.name}`, description: `For ${l.client.name}.${l.monthly ? ' One month; does not renew.' : ''}${l.svc.type === 'traffic_boost' ? ' Ad spend included.' : ''}` },
+            product_data: { name: `Stakeout Search · ${l.name}`, description: `For ${l.client.name}. ${l.terms.delivery}; paid once. No automatic renewal.${l.svc.type === 'traffic_boost' ? ' Ad spend included.' : ''}${l.terms.profileOptimization ? ' Includes AI Search Listing Optimization: one-time Google Business Profile optimization for AI Overviews and AI search.' : ''}` },
           },
         })),
         success_url: origin + '/services?service_paid={CHECKOUT_SESSION_ID}',
@@ -262,17 +256,17 @@ async function alertService(o: Order) {
   try {
     if (!mailerConfigured()) return;
     const buyer = await db.user.findUnique({ where: { id: o.userId }, select: { email: true } });
-    const t = termsOf(o.serviceType, (o.intake as Record<string, unknown> | null)?.option);
-    const svc = { name: t.name };
-    const price = usd(o.cents) + (t.monthly ? ' a month' : '');
+    const t = serviceOrderTerms(o.serviceType, o.intake as Record<string, unknown> | null);
+    const price = usd(o.cents) + (t.billing === 'one_time' ? ' paid once' : '');
     const lines = [
       `${buyer?.email ?? 'An account'} ordered ${t.name} for ${o.clientName}: ${price}.`,
+      ...serviceOrderSummary(t),
       ...intakeLines(o.serviceType, (o.intake ?? {}) as Record<string, unknown>),
       'Set it up by hand, then mark it live and add the proof link on the White-Label Services page.',
       `Stripe: ${o.stripeRef}.`,
     ];
     for (const to of await paymentAlertRecipients())
-      await sendNoticeEmail(to, `Service order: ${svc?.name ?? o.serviceType}, ${o.clientName}, ${price}`, lines, { label: 'Open White-Label Services', url: appUrl('/services') }).catch((e) =>
+      await sendNoticeEmail(to, `Service order: ${t.name}, ${o.clientName}, ${price}`, lines, { label: 'Open White-Label Services', url: appUrl('/services') }).catch((e) =>
         console.error('[services] order alert not sent to', to, (e as Error).message),
       );
   } catch (e) {
@@ -287,14 +281,15 @@ type Session = { id: string; status?: string; payment_status?: string; amount_to
  * the order form. Called when the buyer comes back from Stripe and again by Stripe's webhook.
  * Null when the checkout is not a service order.
  */
-export async function confirmService(sessionId: string, expectUser?: string): Promise<Order | null> {
+export async function confirmService(sessionId: string, expectUser?: string): Promise<(Order & { bookingUrl: string | null }) | null> {
   const order = await db.serviceOrder.findUnique({ where: { checkoutId: sessionId } });
   if (!order) return null;
   if (expectUser && order.userId !== expectUser) throw new InputError('Unknown order.', 404);
   // Every product bought in this checkout (one, or a stack).
   const all = await db.serviceOrder.findMany({ where: { OR: [{ checkoutId: sessionId }, { checkoutId: { startsWith: sessionId + '#' } }] }, orderBy: { checkoutId: 'asc' } });
+  const bookingUrl = all.some((o) => o.userId === order.userId && o.serviceType === 'consultation') ? CONSULT_BOOKING_URL || null : null;
   const waiting = all.filter((o) => o.status === 'awaiting_payment');
-  if (!waiting.length) return order;
+  if (!waiting.length) return { ...order, bookingUrl };
   const s = await stripe<Session>('/checkout/sessions/' + encodeURIComponent(sessionId));
   const paid = s.status === 'complete' && (s.payment_status === 'paid' || s.payment_status === 'no_payment_required');
   const total = all.reduce((n, o) => n + o.cents, 0);
@@ -305,7 +300,7 @@ export async function confirmService(sessionId: string, expectUser?: string): Pr
     const moved = await db.serviceOrder.updateMany({ where: { id: o.id, status: 'awaiting_payment' }, data: { status: 'intake_submitted', ...(sub ? { stripeRef: sub } : {}) } });
     if (moved.count) await alertService(await db.serviceOrder.findUniqueOrThrow({ where: { id: o.id } }));
   }
-  return db.serviceOrder.findUniqueOrThrow({ where: { id: order.id } });
+  return { ...(await db.serviceOrder.findUniqueOrThrow({ where: { id: order.id } })), bookingUrl };
 }
 
 /** A monthly service's subscription changed: a failed card pauses it, a cancellation completes it, a fixed card resumes it. */
@@ -318,7 +313,7 @@ export async function serviceSubEvent(subscriptionId: string) {
   if (next !== order.status) await db.serviceOrder.update({ where: { id: order.id }, data: { status: next } });
 }
 
-export type OrderView = { id: string; createdAt: string; client: string; service: string; serviceName: string; status: string; cents: number; monthly: boolean; deliverableUrl: string | null; buyer: string | null; intake: string[] | null };
+export type OrderView = { id: string; createdAt: string; client: string; service: string; serviceName: string; status: string; cents: number; monthly: boolean; purchaseTerm: string; profileOptimization: boolean; deliverableUrl: string | null; buyer: string | null; intake: string[] | null };
 
 /** Paid orders, newest first: an admin sees everyone's (to fulfil them), with the order form. */
 export async function ordersFor(u: { id: string; role: string }): Promise<OrderView[]> {
@@ -326,7 +321,7 @@ export async function ordersFor(u: { id: string; role: string }): Promise<OrderV
   const rows = await db.serviceOrder.findMany({ where: { ...(admin ? {} : { userId: u.id }), status: { not: 'awaiting_payment' } }, orderBy: { createdAt: 'desc' }, take: 200 });
   const emails = admin ? new Map((await db.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.userId))] } }, select: { id: true, email: true } })).map((x) => [x.id, x.email])) : new Map<string, string>();
   return rows.map((r) => {
-    const t = termsOf(r.serviceType, (r.intake as Record<string, unknown> | null)?.option);
+    const t = serviceOrderTerms(r.serviceType, r.intake as Record<string, unknown> | null);
     return {
       id: r.id,
       createdAt: r.createdAt.toISOString(),
@@ -336,9 +331,11 @@ export async function ordersFor(u: { id: string; role: string }): Promise<OrderV
       status: r.status,
       cents: r.cents,
       monthly: t.monthly,
+      purchaseTerm: t.delivery + (t.billing === 'one_time' ? ' · paid once' : ''),
+      profileOptimization: t.profileOptimization,
       deliverableUrl: r.deliverableUrl,
       buyer: emails.get(r.userId) ?? null,
-      intake: admin ? intakeLines(r.serviceType, (r.intake ?? {}) as Record<string, unknown>) : null,
+      intake: admin ? [...serviceOrderSummary(t), ...intakeLines(r.serviceType, (r.intake ?? {}) as Record<string, unknown>)] : null,
     };
   });
 }

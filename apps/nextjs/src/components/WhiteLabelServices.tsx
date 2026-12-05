@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { Montserrat } from 'next/font/google';
 import { goPay } from '@/lib/ga';
+import './white-label-services.css';
 
 /**
  * White-Label Services ("Fulfillment" in the header): three services on cards, a resale calculator,
@@ -9,8 +9,6 @@ import { goPay } from '@/lib/ga';
  * client, and the order form opens filled in from the listing and the latest scan. Open to every
  * account. Nothing here appears on scan reports, share links or embeds.
  */
-
-const montserrat = Montserrat({ subsets: ['latin'], weight: ['500', '600', '700', '800'], display: 'swap' });
 
 type ServiceType = 'citation_sync' | 'traffic_boost' | 'aio_package' | 'consultation';
 type Option = { key: string; name: string; cents: number; monthly: boolean; resaleLow: number; resaleHigh: number; badge?: string; summary?: string; deliverables: string[] };
@@ -50,22 +48,22 @@ async function json<T>(r: Response): Promise<T> {
   return d as T;
 }
 
-const money = (n: number) => '$' + n.toLocaleString('en-US');
+const money = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(n);
 const ORANGE = '#FF7A1A';
-const wrap = 'mx-auto w-full max-w-[1120px] px-5';
-const card = 'rounded-[14px] border border-white/[0.12] bg-[#0F131B]';
-const cta = 'flex min-h-[50px] w-full items-center justify-center rounded-[10px] bg-[#FF7A1A] px-5 text-base font-extrabold text-[#1A0B02] hover:bg-[#FF8F3D] disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-400';
-const seg = 'flex gap-1 rounded-[10px] border border-white/[0.12] bg-[#0A0D13] p-1';
-const segBtn = (on: boolean) => 'min-h-[44px] flex-1 rounded-[7px] px-2 text-sm font-bold ' + (on ? 'bg-[#FF7A1A] text-[#1A0B02]' : 'text-[#F4F5F7] hover:bg-white/5');
-const field = 'min-h-[46px] w-full rounded-[9px] border border-white/[0.12] bg-[#0A0D13] px-3 text-base font-semibold text-[#F4F5F7]';
-const muted = 'text-[#B8C0CC]';
-/** The short lines on each card; the full scope is under "See deliverables" and on the order form. */
-const CTR_LINES: Record<string, [string, string]> = {
-  starter: ['1–2 weak ZIP clusters targeted', 'Monthly before-and-after phone scan'],
-  growth: ['3–5 weak ZIP and S2 cells targeted', 'Monthly before-and-after phone scan'],
-  dominate: ['Full-metro S2 cell coverage', 'Before-and-after phone scans every two weeks'],
+const wrap = 'wl-wrap';
+const cta = 'wl-button';
+const seg = 'wl-segment';
+const segBtn = (on: boolean) => 'wl-segment-button' + (on ? ' is-selected' : '');
+const field = 'wl-field';
+// The current checkout charges once. "monthly" is the delivered service period.
+// Keep these terms together so every purchase surface describes the same offer.
+const BILLING = {
+  month: { unit: 'for one month', option: 'One-month service', note: 'One payment. No automatic renewal.' },
+  project: { unit: 'one-time', option: 'One-time project', note: 'One payment for the complete project.' },
+  sprint: { unit: 'once', option: '30-day sprint', note: '30 days of service. No automatic renewal.' },
 };
-
+const billing = (monthly: boolean) => monthly ? BILLING.month : BILLING.project;
+const optionName = (service: Service, option: Option) => service.type === 'aio_package' ? (option.monthly ? BILLING.month.option : '30-day setup') : option.name;
 function Tick() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={ORANGE} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mt-0.5 shrink-0">
@@ -75,30 +73,33 @@ function Tick() {
   );
 }
 
-/** One service card: picture, name, one line, a way to buy it, three short points, the order button and the full scope. */
-function ServiceCard({ img, alt, name, line, pick, price, unit, note, points, full, featured, onOrder, disabled }: { img: string; alt: string; name: string; line: string; pick: React.ReactNode; price: string; unit: string; note?: string; points: string[]; full: string[]; featured?: boolean; onOrder: () => void; disabled: boolean }) {
+function Arrow({ down = false }: { down?: boolean }) {
+  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={down ? 'wl-chevron' : undefined}>{down ? <path d="m6 9 6 6 6-6" /> : <><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></>}</svg>;
+}
+
+/** A shared hierarchy keeps package, price, scope, and next step consistent across services. */
+function ServiceCard({ id, img, alt, name, category, line, pick, price, unit, note, points, detailHref, featured, onOrder, disabled }: { id: ServiceType; img: string; alt: string; name: string; category: string; line: string; pick: React.ReactNode; price: string; unit: string; note: string; points: string[]; detailHref: string; featured?: boolean; onOrder: () => void; disabled: boolean }) {
   return (
-    <article className={card + ' flex flex-col p-3.5 pb-5 ' + (featured ? '!border-[#FF7A1A]' : '')}>
-      <img src={img} alt={alt} width={1280} height={720} loading="lazy" className="aspect-video w-full rounded-[10px] object-cover" />
-      <div className="flex flex-1 flex-col gap-3 px-2 pt-[18px]">
-        <h2 className="text-[25px] font-extrabold leading-[1.15]">{name}</h2>
-        <p className={'text-base leading-[1.45] ' + muted}>{line}</p>
-        {pick}
-        <p>
-          <span className="text-[38px] font-extrabold tabular-nums">{price}</span>
-          <span className={'text-lg ' + muted}> {unit}</span>
-          {note && <span className="mt-0.5 block text-[13.5px] text-[#939DAC]">{note}</span>}
-        </p>
-        <ul className="flex flex-col gap-2.5 border-t border-white/[0.12] pt-3.5">
-          {points.map((p) => <li key={p} className="flex gap-2.5 text-[15px] leading-normal"><Tick /><span>{p}</span></li>)}
+    <article id={'wl-service-' + id} tabIndex={-1} className={'wl-service-card' + (featured ? ' wl-service-featured' : '')}>
+      <div className="wl-service-art"><img src={img} alt={alt} width={1280} height={720} loading="lazy" /></div>
+      <div className="wl-service-content">
+        <div className="wl-service-heading">
+          <p className="wl-eyebrow">{category}</p>
+          <h3>{name}</h3>
+          <p className="wl-service-description">{line}</p>
+        </div>
+        <div className="wl-service-picker">{pick}</div>
+        <div className="wl-service-price" aria-live="polite" aria-atomic="true">
+          <p><strong>{price}</strong><span>{unit}</span></p>
+          <p className="wl-billing-note">{note}</p>
+        </div>
+        <ul className="wl-service-points">
+          {points.map((p) => <li key={p}><Tick /><span>{p}</span></li>)}
         </ul>
-        <button type="button" disabled={disabled} onClick={onOrder} className={cta + ' mt-auto'}>Order now</button>
-        <details className="text-center text-[14.5px]">
-          <summary className={'inline-flex min-h-[44px] cursor-pointer list-none items-center underline underline-offset-4 hover:text-white ' + muted}>See deliverables</summary>
-          <ul className="mt-1 flex flex-col gap-2 text-left">
-            {full.map((d) => <li key={d} className="flex gap-2.5 text-sm leading-normal text-[#D6DBE3]"><Tick /><span>{d}</span></li>)}
-          </ul>
-        </details>
+        <div className="wl-service-actions">
+          <button type="button" disabled={disabled} onClick={onOrder} aria-label={`Start an order for ${name}`} className={cta}>Start order <Arrow /></button>
+          <a href={detailHref} className="wl-service-detail" aria-label={`${name}: full scope and example`}>Full scope &amp; example <Arrow /></a>
+        </div>
       </div>
     </article>
   );
@@ -108,18 +109,22 @@ export default function WhiteLabelServices() {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [confirmError, setConfirmError] = useState('');
+  const [paidBookingUrl, setPaidBookingUrl] = useState<string | null>(null);
+  const [noticeTone, setNoticeTone] = useState<'success' | 'info'>('success');
   const [clientId, setClientId] = useState('');
   const [ctx, setCtx] = useState<Ctx | null>(null);
   const [ctxError, setCtxError] = useState('');
   const [loadingCtx, setLoadingCtx] = useState(false);
   const [ordering, setOrdering] = useState<Item[] | null>(null);
-  const [tier, setTier] = useState('growth');
+  const [tier, setTier] = useState('starter');
   const [aioMode, setAioMode] = useState('monthly');
   const [calcSvc, setCalcSvc] = useState<'ai' | 'ctr' | 'cit'>('ai');
   const [fee, setFee] = useState(1997);
   const [askClient, setAskClient] = useState(false);
-  const [justPaid, setJustPaid] = useState(false);
   const clientRef = useRef<HTMLSelectElement>(null);
+  const requestedServiceRef = useRef<ServiceType | null>(null);
+  const queryAppliedRef = useRef(false);
   // Wholesale prices always show: the screen-share mode went with the old page.
   const safe = false;
 
@@ -136,29 +141,56 @@ export default function WhiteLabelServices() {
     if (!paid) return;
     window.history.replaceState(null, '', '/services');
     if (paid === 'cancelled') {
+      setNoticeTone('info');
       setNotice('Checkout cancelled: nothing was charged.');
       return;
     }
+    setNoticeTone('info');
+    setNotice('Confirming your order…');
     fetch('/api/services/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session: paid }) })
-      .then((r) => json<{ client: string }>(r))
+      .then((r) => json<{ client: string; bookingUrl?: string | null }>(r))
       .then((d) => {
-        setNotice(`Order received for ${d.client}. It is set up by hand; its status and proof report show below.`);
-        setJustPaid(true);
+        setNoticeTone('success');
+        setNotice(`Order received for ${d.client}. Follow its progress and access your white-label report in Your orders.`);
+        setPaidBookingUrl(d.bookingUrl ?? null);
         load();
       })
-      .catch((e) => setNotice((e as Error).message));
+      .catch((e) => { setNotice(''); setConfirmError((e as Error).message); });
   }, []);
+
+  useEffect(() => {
+    if (!data || queryAppliedRef.current) return;
+    queryAppliedRef.current = true;
+    const query = new URLSearchParams(window.location.search);
+    const selectedService = data.services.find((service) => service.type === query.get('service'));
+    if (!selectedService) return;
+    requestedServiceRef.current = selectedService.type;
+    const selectedOption = selectedService.options?.find((option) => option.key === query.get('option'));
+    if (selectedService.type === 'traffic_boost') { setCalcSvc('ctr'); if (selectedOption) setTier(selectedOption.key); }
+    if (selectedService.type === 'aio_package') { setCalcSvc('ai'); if (selectedOption) setAioMode(selectedOption.key); }
+    if (selectedService.type === 'citation_sync') setCalcSvc('cit');
+  }, [data]);
 
   useEffect(() => {
     setCtx(null);
     setCtxError('');
-    if (!clientId) return;
+    if (!clientId) { setLoadingCtx(false); return; }
     setAskClient(false);
     let live = true;
     setLoadingCtx(true);
     fetch('/api/services/context?client=' + encodeURIComponent(clientId), { cache: 'no-store' })
       .then((r) => json<Ctx>(r))
-      .then((d) => live && setCtx(d))
+      .then((d) => {
+        if (!live) return;
+        setCtx(d);
+        const requestedService = requestedServiceRef.current;
+        if (requestedService) requestAnimationFrame(() => {
+          const target = document.getElementById('wl-service-' + requestedService);
+          target?.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+          target?.focus({ preventScroll: true });
+          requestedServiceRef.current = null;
+        });
+      })
       .catch((e) => live && setCtxError((e as Error).message))
       .finally(() => live && setLoadingCtx(false));
     return () => {
@@ -166,21 +198,22 @@ export default function WhiteLabelServices() {
     };
   }, [clientId]);
 
-  if (error) return <div className={wrap + ' py-5'}><p role="alert" className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-4 text-rose-100">{error}</p></div>;
-  if (!data) return <div className={wrap + ' py-5 text-slate-400'}>Loading…</div>;
+  if (error) return <div className="wl-services"><div className={wrap + ' wl-loading'}><p role="alert" className="wl-notice wl-notice-error">{error}</p></div></div>;
+  if (!data) return <div className="wl-services"><div className={wrap + ' wl-loading'} role="status"><span className="wl-eyebrow">Agency services</span><p>Loading your workspace…</p></div></div>;
   const listings = data.clients.filter((c) => c.source === 'listing');
   const scanned = data.clients.filter((c) => c.source === 'scans');
   const svc = (t: ServiceType) => data.services.find((s) => s.type === t)!;
   const ctrSvc = svc('traffic_boost'), aioSvc = svc('aio_package'), citeSvc = svc('citation_sync'), consultSvc = svc('consultation');
   const ctr = ctrSvc.options?.find((o) => o.key === tier) ?? ctrSvc.options![0];
+  const ctrBase = ctrSvc.options?.find((o) => o.key === 'starter');
+  const ctrOptimized = ctrSvc.options?.find((o) => o.key === 'optimized');
   const aio = aioSvc.options?.find((o) => o.key === aioMode) ?? aioSvc.options![0];
   const aioOnce = aioSvc.options?.find((o) => !o.monthly);
-  const ctrLines = CTR_LINES[ctr.key] ?? [ctr.summary ?? '', ctr.deliverables[2] ?? ''];
-  const oneMonth = 'One month per order. It does not renew.';
 
   // An order for a client needs the client: without one, the picker is shown and asks.
   const order = (items: Item[]) => {
     if (ctx) return setOrdering(items);
+    requestedServiceRef.current = items[0].service.type;
     setAskClient(true);
     clientRef.current?.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     clientRef.current?.focus({ preventScroll: true });
@@ -189,177 +222,143 @@ export default function WhiteLabelServices() {
   // The calculator: what the agency charges its client against what the picked service costs it.
   const calc = calcSvc === 'ctr' ? { cents: ctr.cents, monthly: true } : calcSvc === 'cit' ? { cents: citeSvc.cents, monthly: false } : { cents: aio.cents, monthly: aio.monthly };
   const wholesale = calc.cents / 100;
-  const spread = Math.max(0, fee - wholesale);
+  const spread = fee - wholesale;
 
   return (
-    <div className={montserrat.className + ' bg-[#07090E] pb-12 text-[#F4F5F7]'}>
-      <nav aria-label="On this page" className={wrap + ' flex flex-wrap justify-end gap-x-6 border-b border-white/[0.12] text-[14.5px] font-semibold'}>
-        {[['#services', 'Services'], ['#calc', 'Resale calculator'], ['#orders', 'Your orders']].map(([href, label]) => <a key={href} href={href} className="inline-flex min-h-[48px] items-center text-[#F4F5F7] hover:text-[#FDBA74]">{label}</a>)}
-      </nav>
+    <div className="wl-services">
+      <div className={wrap}>
+        <header className="wl-page-header">
+          <div className="wl-topline">
+            <p className="wl-eyebrow"><span className="wl-brand-mark" aria-hidden="true" /> Stakeout / Agency services</p>
+            <nav aria-label="On this page" className="wl-page-nav">
+              <a href="#services">Services</a>
+              <a href="#calc">Resale calculator</a>
+              <a href="#orders">Your orders <span>{data.orders.length}</span></a>
+            </nav>
+          </div>
+          <div className="wl-intro">
+            <h1>Your brand.<br /><span>Our execution.</span></h1>
+            <div className="wl-intro-copy">
+              <p>White-label fulfillment for your agency.</p>
+              <p>Local advertising, AI search visibility, and citations. Choose a clear scope, add your client, and manage delivery in one place.</p>
+              <div className="wl-intro-notes"><span><Tick /> White-label deliverables</span><span><Tick /> Your client. Your pricing.</span></div>
+            </div>
+          </div>
+        </header>
 
-      <section className={wrap + ' pb-10 pt-[52px] text-center'}>
-        <h1 className="text-[clamp(38px,6vw,64px)] font-extrabold leading-[1.05] tracking-[-0.02em]">Your brand. <span className="text-[#FF7A1A]">Our execution.</span></h1>
-        <p className="mt-3.5 text-[clamp(19px,2.4vw,27px)] leading-[1.3]">White-label services for the clients you want to keep.</p>
-        <p className={'mt-3 text-[17px] ' + muted}>Local ads, AI visibility, and citations. Clear scopes. Tangible deliverables.</p>
-        <a href="#services" className={cta + ' mt-[26px] !inline-flex !w-auto !px-[30px]'}>Explore services</a>
-      </section>
-
-      {(notice || !data.ready || (justPaid && data.bookingUrl && data.orders[0]?.service === 'consultation')) && (
-        <div className={wrap + ' mb-6 space-y-3'}>
-          {notice && <p role="status" className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-100">{notice}</p>}
-          {justPaid && data.bookingUrl && data.orders[0]?.service === 'consultation' && (
-            <p className="rounded-lg border border-amber-400/40 bg-amber-500/10 p-3 text-sm text-amber-100">
-              Your consultation is paid. <a href={data.bookingUrl} target="_blank" rel="noreferrer" className="font-bold underline">Pick your time on Brock&apos;s calendar</a>.
-            </p>
-          )}
-          {!data.ready && <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-100">Stripe is not set up, so orders cannot be paid yet.</p>}
-        </div>
-      )}
-
-      <section aria-labelledby="client-pick" className={wrap + ' mb-4'}>
-        <div className={card + ' p-5 ' + (askClient ? '!border-[#FF7A1A]' : '')}>
-          <label id="client-pick" htmlFor="client" className="block text-base font-bold">Which client is this for?</label>
-          <p className={'mt-1 text-sm ' + muted}>Their listing and latest scan fill in the order form for you.</p>
-          <select ref={clientRef} id="client" value={clientId} onChange={(e) => setClientId(e.target.value)} className={field + ' mt-3 max-w-xl'}>
-            <option value="">Pick a client…</option>
-            {listings.length > 0 && (
-              <optgroup label="Google listings">
-                {listings.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </optgroup>
+        {(notice || confirmError || !data.ready || paidBookingUrl) && (
+          <div className="wl-notices">
+            {notice && <p role="status" className={'wl-notice' + (noticeTone === 'info' ? ' wl-notice-warm' : '')}>{notice}</p>}
+            {confirmError && <p role="alert" className="wl-notice wl-notice-error">We couldn’t confirm this checkout: {confirmError}</p>}
+            {paidBookingUrl && (
+              <p className="wl-notice wl-notice-warm">Your consultation is paid. <a href={paidBookingUrl} target="_blank" rel="noreferrer">Pick your time on Brock&apos;s calendar <span aria-hidden="true">↗</span></a></p>
             )}
-            {scanned.length > 0 && (
-              <optgroup label="From your scans (no listing connected)">
-                {scanned.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </optgroup>
-            )}
-          </select>
-          {askClient && !clientId && <p role="alert" className="mt-3 text-sm font-semibold text-[#FDBA74]">{data.clients.length ? 'Pick a client here, then press Order now.' : 'Run a scan for the client first: clients come from your scans and connected listings.'}</p>}
-          {loadingCtx && <p className={'mt-3 text-sm ' + muted}>Reading the listing and its latest scan…</p>}
-          {ctxError && <p role="alert" className="mt-3 text-sm text-rose-300">{ctxError}</p>}
-          {ctx && <ClientSummary ctx={ctx} />}
-        </div>
-      </section>
-
-      <section id="services" aria-label="Services" className={wrap + ' grid scroll-mt-4 grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3'}>
-        <ServiceCard
-          img="/services/wl-ctr.webp"
-          alt="A targeted neighbourhood on a map and a phone showing a sponsored local result"
-          name="Local Ads & CTR"
-          line="Reach the right market with a focused local campaign."
-          pick={
-            <div role="group" aria-label="Package" className={seg}>
-              {ctrSvc.options!.map((o) => <button key={o.key} type="button" aria-pressed={o.key === ctr.key} onClick={() => setTier(o.key)} className={segBtn(o.key === ctr.key)}>{o.name}</button>)}
-            </div>
-          }
-          price={money(ctr.cents / 100)}
-          unit="/ month"
-          note={oneMonth}
-          points={[ctrLines[0], 'Ad spend included', ctrLines[1]]}
-          full={[...ctr.deliverables, ...(ctrSvc.sla ? [ctrSvc.sla] : [])]}
-          disabled={!data.ready || loadingCtx}
-          onOrder={() => order([{ service: ctrSvc, option: ctr }])}
-        />
-        <ServiceCard
-          featured
-          img="/services/wl-ai.webp"
-          alt="AI search answers leading to your client"
-          name="AI Search Visibility"
-          line="Build your client’s presence in local AI discovery."
-          pick={
-            <div role="group" aria-label="Billing" className={seg}>
-              {aioSvc.options!.map((o) => <button key={o.key} type="button" aria-pressed={o.key === aio.key} onClick={() => setAioMode(o.key)} className={segBtn(o.key === aio.key)}>{o.monthly ? 'Monthly' : '30-day setup'}</button>)}
-            </div>
-          }
-          price={money(aio.cents / 100)}
-          unit={aio.monthly ? '/ month' : 'once'}
-          note={aio.monthly ? oneMonth : undefined}
-          points={['Turn 1–3 content and entity schema', 'External citation work', 'Before-and-after scans on real phones']}
-          full={[...aio.deliverables, ...(aioSvc.sla ? [aioSvc.sla] : [])]}
-          disabled={!data.ready || loadingCtx}
-          onOrder={() => order([{ service: aioSvc, option: aio }])}
-        />
-        <ServiceCard
-          img="/services/wl-citations.webp"
-          alt="Your client’s details linked to niche, city and industry listings"
-          name="Local Authority Citations"
-          line="Create a consistent footprint in your client’s niche and city."
-          pick={<span className="self-start rounded-full border border-white/[0.12] px-3 py-[5px] text-[13.5px] font-semibold">One-time build</span>}
-          price={money(citeSvc.cents / 100)}
-          unit="once"
-          points={['Existing listings audited first', '100 manual directory listings', 'Business details, photos and descriptions']}
-          full={[...(citeSvc.deliverables ?? []), ...(citeSvc.sla ? [citeSvc.sla] : [])]}
-          disabled={!data.ready || loadingCtx}
-          onOrder={() => order([{ service: citeSvc, option: null }])}
-        />
-      </section>
-
-      <section id="calc" className={wrap + ' mt-11 scroll-mt-4'}>
-        <div className={card + ' flex flex-wrap items-center gap-[26px] p-[26px]'}>
-          <div className="min-w-0 flex-[1_1_240px]">
-            <h2 className="text-[30px] font-extrabold leading-tight">Price it your way.</h2>
-            <p className={'mt-2.5 text-base leading-normal ' + muted}>Model your resale spread before other agency costs.</p>
+            {!data.ready && <p className="wl-notice wl-notice-warm">Checkout is temporarily unavailable. You can still review packages and prepare your client details.</p>}
           </div>
-          <div className="flex min-w-0 flex-[2_1_420px] flex-col gap-3.5">
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
-              <div>
-                <label htmlFor="wl-svc" className={'mb-1.5 block text-[13.5px] ' + muted}>Service</label>
-                <select id="wl-svc" value={calcSvc} onChange={(e) => setCalcSvc(e.target.value as 'ai' | 'ctr' | 'cit')} className={field}>
-                  <option value="ai">AI Search Visibility</option>
-                  <option value="ctr">Local Ads &amp; CTR</option>
-                  <option value="cit">Local Authority Citations</option>
-                </select>
-              </div>
-              <div>
-                <label htmlFor="wl-fee" className={'mb-1.5 block text-[13.5px] ' + muted}>Your client fee</label>
-                <input id="wl-fee" type="number" min={0} step={50} inputMode="numeric" value={fee} onChange={(e) => setFee(Math.max(0, Number(e.target.value) || 0))} className={field + ' tabular-nums'} />
-              </div>
-              <div>
-                <span className={'mb-1.5 block text-[13.5px] ' + muted}>Wholesale fee</span>
-                <div className={field + ' flex items-center tabular-nums'}>{money(wholesale)}</div>
-              </div>
+        )}
+
+        <section aria-labelledby="client-pick" className={'wl-client-panel' + (askClient ? ' needs-client' : '')}>
+          <div className="wl-client-row">
+            <div className="wl-client-heading">
+              <span className="wl-step-number" aria-hidden="true">01</span>
+              <div><label id="client-pick" htmlFor="client">Start with your client</label><p>Their listing and latest scan prefill your order brief.</p></div>
             </div>
-            <div className="rounded-[10px] border border-[#FF7A1A] bg-[#FF7A1A]/10 px-4 py-3.5" aria-live="polite">
-              <p className={'text-[13.5px] ' + muted}>Illustrative resale spread</p>
-              <p className="mt-1 text-[30px] font-extrabold tabular-nums text-[#FF7A1A]">{money(spread)}{calc.monthly ? ' / month' : ''}</p>
-            </div>
-            <p className="text-[13.5px] text-[#939DAC]">Before labor, fees, taxes and other costs. Uses the package picked on the card above.</p>
+            <select ref={clientRef} id="client" value={clientId} onChange={(e) => setClientId(e.target.value)} className={field} aria-describedby={askClient && !clientId ? 'wl-client-help' : undefined}>
+              <option value="">Select a client…</option>
+              {listings.length > 0 && <optgroup label="Google listings">{listings.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>}
+              {scanned.length > 0 && <optgroup label="From your scans (no listing connected)">{scanned.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>}
+            </select>
           </div>
-        </div>
-      </section>
-
-      <ol className={wrap + ' mt-11 flex flex-wrap justify-between gap-6'}>
-        {['Choose the service', 'Add the client', 'Pay and send the brief'].map((step, n) => (
-          <li key={step} className="flex flex-[1_1_180px] flex-col items-center gap-3">
-            <span aria-hidden="true" className="flex h-[38px] w-[38px] items-center justify-center rounded-full border-2 border-[#FF7A1A] font-extrabold">{n + 1}</span>
-            <span className="text-lg font-bold">{step}</span>
-          </li>
-        ))}
-      </ol>
-
-      <section className={wrap + ' mt-11'}>
-        <div className={card + ' flex flex-wrap items-stretch overflow-hidden'}>
-          <img src="/services/wl-consult.webp" alt="Brock Misner: your market, your questions, one focused hour" width={1280} height={720} loading="lazy" className="h-auto w-full min-w-0 flex-[1_1_380px] object-cover" />
-          <div className="flex min-w-0 flex-[1_1_320px] flex-col justify-center gap-3 p-[26px]">
-            <h2 className="text-[26px] font-extrabold leading-tight">Need a second set of eyes?</h2>
-            <p className={'text-base leading-normal ' + muted}>A 60-minute private strategy session with Brock Misner. Live one-to-one, an HD recording, and an action checklist.</p>
-            <p><span className="text-[34px] font-extrabold tabular-nums">{money(consultSvc.cents / 100)}</span><span className={'text-[17px] ' + muted}> once</span></p>
-            <button type="button" disabled={!data.ready} onClick={() => setOrdering([{ service: consultSvc, option: null }])} className={cta}>Book the consultation</button>
-            <p className="text-[13.5px] text-[#939DAC]">{data.bookingUrl ? 'You pick your time on the calendar right after paying.' : 'Give your preferred times when you order; Brock confirms one by email.'}</p>
-          </div>
-        </div>
-      </section>
-
-      {aioOnce && (
-        <section className={wrap + ' mt-9'}>
-          <details className="border-y border-white/[0.12] px-1 py-[18px]">
-            <summary className="flex min-h-[44px] cursor-pointer items-center text-lg font-bold">What is the AI setup option?</summary>
-            <p className={'mt-2.5 text-base leading-[1.55] ' + muted}>A one-time, 30-day setup for AI Search Visibility at {money(aioOnce.cents / 100)}, with the same deliverables as a month of the monthly option.</p>
-          </details>
+          {askClient && !clientId && <p id="wl-client-help" role="alert" className="wl-client-message">{data.clients.length ? 'Select a client, then start your service order below.' : 'Run a scan for your client first. Clients appear here from your scans and connected listings.'}</p>}
+          {loadingCtx && <p role="status" className="wl-client-message">Loading this client’s listing and latest scan…</p>}
+          {ctxError && <p role="alert" className="wl-client-message wl-error-text">{ctxError}</p>}
+          {ctx && <details className="wl-client-details"><summary><span><span className="wl-ready-dot" /> {ctx.client.name} is ready</span><span>View client details <Arrow down /></span></summary><ClientSummary ctx={ctx} /></details>}
         </section>
-      )}
 
-      <div id="orders" className={wrap + ' mt-9 scroll-mt-4'}>
-        <Orders orders={data.orders} admin={data.admin} safe={safe} bookingUrl={data.bookingUrl ?? ''} onChanged={load} />
+        <section id="services" aria-labelledby="services-title" className="wl-services-section">
+          <div className="wl-section-heading">
+            <div><p className="wl-eyebrow">Choose your scope</p><h2 id="services-title">A specialist for every next step.</h2></div>
+            <p>Wholesale fulfillment.<br />Ready for your agency’s clients.</p>
+          </div>
+          <div className="wl-service-grid">
+            <ServiceCard
+              id="traffic_boost"
+              img="/services/wl-ctr.webp"
+              alt="Illustration of a targeted neighborhood and a sponsored local search result"
+              category="Local reach"
+              name="CTR Visibility Booster"
+              line="A 30-day Google Ads sprint focused on your client’s local market."
+              pick={ctrOptimized && ctrBase ? <label className="wl-addon-choice"><input type="checkbox" checked={ctr.key === 'optimized'} onChange={(event) => setTier(event.target.checked ? 'optimized' : 'starter')} /><span><strong>Add AI Search Listing Optimization</strong><span>+{usd(ctrOptimized.cents - ctrBase.cents)} once · Business Profile work for AI Overviews and AI search</span></span></label> : <div className="wl-package-label">30-day sprint</div>}
+              price={money(ctr.cents / 100)}
+              unit={BILLING.sprint.unit}
+              note={BILLING.sprint.note}
+              points={['Google Ads targeted by location and search intent', 'Ad spend included', 'Performance summary and before-and-after 5G scans']}
+              detailHref="/services/google-ads-ctr"
+              disabled={!data.ready || loadingCtx}
+              onOrder={() => order([{ service: ctrSvc, option: ctr }])}
+            />
+            <ServiceCard
+              id="aio_package"
+              featured
+              img="/services/wl-ai.webp"
+              alt="Illustration of discovery, comparison, and selection in AI search"
+              category="AI discovery"
+              name="AI Search Visibility"
+              line="Build content, entities, and citations for local AI discovery."
+              pick={<div role="group" aria-label="AI Search service option" className={seg}>{aioSvc.options!.map((o) => <button key={o.key} type="button" aria-pressed={o.key === aio.key} onClick={() => setAioMode(o.key)} className={segBtn(o.key === aio.key)}>{optionName(aioSvc, o)}</button>)}</div>}
+              price={money(aio.cents / 100)}
+              unit={billing(aio.monthly).unit}
+              note={billing(aio.monthly).note}
+              points={['Turn 1–3 content and entity schema', 'External citation work', 'Before-and-after scans on real phones']}
+              detailHref="/services/ai-search-visibility"
+              disabled={!data.ready || loadingCtx}
+              onOrder={() => order([{ service: aioSvc, option: aio }])}
+            />
+            <ServiceCard
+              id="citation_sync"
+              img="/services/wl-citations.webp"
+              alt="Illustration of business details connected to local and industry directories"
+              category="Business authority"
+              name="Local Authority Citations"
+              line="Create a consistent business footprint across relevant directories."
+              pick={<div className="wl-package-label"><span aria-hidden="true">✓</span> One-time citation build</div>}
+              price={money(citeSvc.cents / 100)}
+              unit={billing(citeSvc.monthly).unit}
+              note={billing(citeSvc.monthly).note}
+              points={['Existing listings audited first', '100 manual directory listings', 'Business details, photos and descriptions']}
+              detailHref="/services/local-authority-citations"
+              disabled={!data.ready || loadingCtx}
+              onOrder={() => order([{ service: citeSvc, option: null }])}
+            />
+          </div>
+          <div className="wl-fulfillment-note"><Tick /><p>Review the full scope and confirm your client brief before continuing to checkout. Track delivery and access white-label reports in <a href="#orders">your orders</a>.</p></div>
+        </section>
+
+        <section id="calc" aria-labelledby="calc-title" className="wl-calculator">
+          <div className="wl-calculator-intro"><p className="wl-eyebrow">Your agency. Your margin.</p><h2 id="calc-title">Price it your way.</h2><p>Compare your client fee with the wholesale cost of the package you selected.</p></div>
+          <div className="wl-calculator-fields">
+            <div><label htmlFor="wl-svc">Service</label><select id="wl-svc" value={calcSvc} onChange={(e) => setCalcSvc(e.target.value as 'ai' | 'ctr' | 'cit')} className={field}><option value="ai">AI Search Visibility</option><option value="ctr">CTR Visibility Booster</option><option value="cit">Local Authority Citations</option></select></div>
+            <div><label htmlFor="wl-fee">Your client fee ($)</label><input id="wl-fee" type="number" min={0} step={50} inputMode="numeric" value={fee} onChange={(e) => setFee(Math.max(0, Number(e.target.value) || 0))} className={field} /></div>
+            <div className="wl-calculation" aria-live="polite" aria-atomic="true"><div><span>Wholesale cost</span><strong>{money(wholesale)}</strong></div><div><span>Resale spread</span><strong>{money(spread)}</strong></div></div>
+            <p className="wl-fine-print">For the selected {calcSvc === 'ctr' ? '30-day sprint' : calc.monthly ? 'one-month service' : 'project'}, before labor, fees, taxes, and other agency costs.</p>
+          </div>
+        </section>
+
+        <section id="wl-service-consultation" tabIndex={-1} aria-labelledby="consult-title" className="wl-consultation">
+          <div className="wl-consultation-art"><img src="/services/wl-consult.webp" alt="Brock Misner: your market, your questions, one focused hour" width={1280} height={720} loading="lazy" /></div>
+          <div className="wl-consultation-content">
+            <p className="wl-eyebrow">Private strategy session</p><h2 id="consult-title">A second set of eyes.<br />A clear next step.</h2>
+            <p>One focused hour with Brock Misner to work through your market, your client, and your questions.</p>
+            <ul><li><Tick /> 60 minutes, one-to-one</li><li><Tick /> HD session recording</li><li><Tick /> An action checklist</li></ul>
+            <div className="wl-consultation-purchase"><p><strong>{money(consultSvc.cents / 100)}</strong><span>one session</span></p><button type="button" disabled={!data.ready} onClick={() => setOrdering([{ service: consultSvc, option: null }])} className={cta}>Book a consultation <Arrow /></button></div>
+            <p className="wl-fine-print">{data.bookingUrl ? 'Choose your time on Brock’s calendar after checkout.' : 'Share your preferred times in the order brief. Brock confirms by email.'}</p>
+            <a href="/services/consultation" className="wl-consultation-detail">Explore the consultation <Arrow /></a>
+          </div>
+        </section>
+
+        {aioOnce && <details className="wl-faq"><summary>What is the AI Search 30-day setup? <Arrow down /></summary><p>A one-time, 30-day setup for AI Search Visibility at {money(aioOnce.cents / 100)}. It includes content and entity schema, external citations, and before-and-after scans on real phones.</p></details>}
+
+        <div id="orders" className="wl-orders-section"><Orders orders={data.orders} admin={data.admin} safe={safe} bookingUrl={data.bookingUrl ?? ''} onChanged={load} /></div>
       </div>
       {ordering && (ctx || ordering.every((i) => i.service.type === 'consultation')) && <OrderForm items={ordering} ctx={ctx} safe={safe} bookingUrl={data.bookingUrl ?? ''} onClose={() => setOrdering(null)} />}
     </div>
@@ -370,8 +369,8 @@ function ClientSummary({ ctx }: { ctx: Ctx }) {
   const l = ctx.listing;
   const s = ctx.scan;
   return (
-    <div className="mt-4 grid gap-4 md:grid-cols-2">
-      <div className="rounded-lg border border-slate-800 bg-slate-950 p-4 text-sm">
+    <div className="wl-client-summary">
+      <div className="wl-client-summary-panel">
         <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Google listing</p>
         {l ? (
           <div className="mt-2 flex gap-3">
@@ -389,7 +388,7 @@ function ClientSummary({ ctx }: { ctx: Ctx }) {
           <p className="mt-2 text-slate-300">{ctx.listingProblem ? `Could not read the listing: ${ctx.listingProblem}` : 'No Google listing connected for this client; fill the details in by hand.'}</p>
         )}
       </div>
-      <div className="rounded-lg border border-slate-800 bg-slate-950 p-4 text-sm">
+      <div className="wl-client-summary-panel">
         <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Latest scan</p>
         {s ? (
           <dl className="mt-2 grid grid-cols-[auto,1fr] gap-x-3 gap-y-1">
@@ -407,8 +406,8 @@ function ClientSummary({ ctx }: { ctx: Ctx }) {
   );
 }
 
-const input = 'mt-1 min-h-[44px] w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-slate-100 placeholder:text-slate-500';
-const area = 'mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500';
+const input = 'wl-field wl-intake-input';
+const area = 'wl-field wl-intake-input wl-textarea';
 
 /** The order form, filled in from the listing and the latest scan, then on to Stripe. */
 function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; ctx: Ctx | null; safe: boolean; bookingUrl: string; onClose: () => void }) {
@@ -416,9 +415,9 @@ function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; c
   const has = (t: ServiceType) => items.some((i) => i.service.type === t);
   const citation = has('citation_sync'), traffic = has('traffic_boost'), aioPkg = has('aio_package'), consult = has('consultation');
   const onlyConsult = items.length === 1 && consult;
-  const termOf = (i: Item) => ({ cents: i.option?.cents ?? i.service.cents, monthly: i.option ? i.option.monthly : i.service.monthly, name: i.service.name + (i.option ? ' · ' + i.option.name : '') });
+  const termOf = (i: Item) => ({ cents: i.option?.cents ?? i.service.cents, monthly: i.option ? i.option.monthly : i.service.monthly, name: i.service.name + (i.option ? ' · ' + optionName(i.service, i.option) : '') });
   const total = items.reduce((n, i) => n + termOf(i).cents, 0);
-  const priceLabel = items.length > 1 ? usd(total) + ' today' : usd(total) + (termOf(items[0]).monthly ? '/mo' : onlyConsult ? ' one hour' : ' once');
+  const priceLabel = usd(total) + (items.length > 1 ? ' total' : onlyConsult ? ' · one session' : ' · ' + (traffic ? BILLING.sprint.unit : billing(termOf(items[0]).monthly).unit));
   const title = items.length > 1 ? 'Custom Agency Bundle' : termOf(items[0]).name;
   const [f, setF] = useState({
     times: '',
@@ -442,6 +441,27 @@ function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; c
   const [photoProblem, setPhotoProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  const formRef = useRef<HTMLFormElement>(null);
+  const closeRef = useRef(onClose);
+  const busyRef = useRef(busy);
+  useEffect(() => { closeRef.current = onClose; busyRef.current = busy; }, [onClose, busy]);
+  useEffect(() => {
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    formRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busyRef.current) { event.preventDefault(); closeRef.current(); return; }
+      if (event.key !== 'Tab') return;
+      const focusable = Array.from(formRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex="0"]') ?? []).filter((element) => element.getClientRects().length > 0);
+      const first = focusable[0], last = focusable[focusable.length - 1];
+      if (!first) { event.preventDefault(); return; }
+      if (event.shiftKey && (document.activeElement === first || !formRef.current?.contains(document.activeElement))) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && (document.activeElement === last || !formRef.current?.contains(document.activeElement))) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', handleKey);
+    return () => { document.body.style.overflow = previousOverflow; document.removeEventListener('keydown', handleKey); previousFocus?.focus({ preventScroll: true }); };
+  }, []);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   function addPhoto() {
     const url = photoLink.trim();
@@ -477,43 +497,44 @@ function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; c
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/70">
-      <div className="h-full w-full max-w-lg overflow-y-auto border-l border-white/10 bg-[#0E1422]">
-        <form onSubmit={submit} role="dialog" aria-modal="true" aria-label={title} className="space-y-4 p-6 sm:p-7">
-          <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-4">
+    <div className="wl-overlay">
+      <div className="wl-drawer">
+        <form ref={formRef} onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="wl-order-title" aria-busy={busy} className="wl-order-form">
+          <div className="wl-drawer-heading">
             <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#FF6A28]">100% White-Label Intake</span>
-              <h2 className="mt-1 text-xl font-bold">{title}</h2>
+              <span className="wl-eyebrow">Your white-label order</span>
+              <h2 id="wl-order-title">{title}</h2>
             </div>
-            <button type="button" onClick={onClose} className="min-h-[44px] rounded-lg border border-white/10 bg-white/5 px-3 text-sm text-slate-300 hover:bg-white/10">Close</button>
+            <button type="button" onClick={onClose} disabled={busy} className="wl-close" aria-label="Close order brief">Close <span aria-hidden="true">×</span></button>
           </div>
-          <div className="space-y-2.5 rounded-xl border border-white/5 bg-[#0B101B] p-4">
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-slate-400">Selected Fulfillment</span>
-              <span className="font-bold tabular-nums">{safe ? 'Agency Wholesale Account' : priceLabel}</span>
+          <div className="wl-order-summary">
+            <div className="wl-order-total">
+              <span>Order total</span>
+              <strong>{safe ? 'Agency Wholesale Account' : priceLabel}</strong>
             </div>
             {ctx && !onlyConsult && <div className="flex items-center justify-between text-xs"><span className="text-slate-400">Client</span><span>{ctx.client.name}</span></div>}
             {items.map((i) => (
-              <div key={i.service.type} className="space-y-1.5 border-t border-white/5 pt-2">
-                <div className="flex items-start justify-between gap-3 text-xs font-semibold">
+              <div key={i.service.type} className="wl-order-scope">
+                <div className="flex items-start justify-between gap-3 text-sm font-semibold">
                   <span>{termOf(i).name}</span>
                   {!safe && items.length > 1 && <span className="shrink-0 tabular-nums">{usd(termOf(i).cents)}{termOf(i).monthly ? ' · one month' : ''}</span>}
                 </div>
-                {i.service.sla && <div className="text-[11px] text-slate-400">{i.service.type === 'consultation' && bookingUrl ? 'You pick the time on the calendar after checkout' : i.service.sla}</div>}
+                {i.service.sla && <div className="wl-fine-print">{i.service.type === 'consultation' && bookingUrl ? 'Choose your time on the calendar after checkout.' : i.service.sla}</div>}
                 <ul className="space-y-1">
-                  {(i.option?.deliverables ?? i.service.deliverables ?? []).map((d) => <li key={d} className="flex items-start gap-2 text-xs"><span aria-hidden="true" className="text-emerald-400">✓</span><span>{d}</span></li>)}
+                  {(i.option?.deliverables ?? i.service.deliverables ?? []).map((d) => <li key={d} className="flex items-start gap-2 text-sm"><Tick /><span>{d}</span></li>)}
                 </ul>
               </div>
             ))}
           </div>
-          {items.some((i) => termOf(i).monthly) && <p className="text-xs text-slate-400">Monthly products run for one month from setup and do not renew. Order again to keep one running.</p>}
+          {items.some((i) => termOf(i).monthly) && <p className="wl-order-terms">One payment covers the service period shown above. No automatic renewal.</p>}
+          <div className="wl-brief-heading"><h3>Client brief</h3><p>Review the details below so we can prepare your order.</p></div>
           <label className="block text-sm"><span className="font-semibold">{onlyConsult ? 'Client or agency this is about (optional)' : 'Business name'}</span><input required={!onlyConsult} value={f.business} onChange={set('business')} className={input} /></label>
           {consult && (
             <>
               {!bookingUrl && (
                 <label className="block text-sm">
                   <span className="font-semibold">Consultation: times that suit you</span> <span className="text-slate-400">(two or three, with your time zone)</span>
-                  <textarea required rows={3} value={f.times} onChange={set('times')} placeholder="Thu Dec 4 at 2:00 PM ET, or Fri Dec 5 at 11:30 AM ET" className={area} />
+                  <textarea required rows={3} value={f.times} onChange={set('times')} placeholder="Tuesday at 2:00 PM ET, or Thursday at 11:30 AM ET" className={area} />
                 </label>
               )}
               {bookingUrl && <p className="rounded-lg border border-amber-400/30 bg-amber-500/10 p-3 text-xs text-amber-100">Consultation: you pick your time on Brock&apos;s calendar right after you pay.</p>}
@@ -614,9 +635,9 @@ function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; c
               </label>
               <fieldset className="text-sm">
                 <legend className="font-semibold">Where the ads send people</legend>
-                <div role="radiogroup" className="mt-2 inline-flex overflow-hidden rounded-lg border border-slate-700 text-sm font-semibold">
-                  <button type="button" aria-pressed={f.destination === 'gbp'} onClick={() => pickDestination('gbp')} className={'min-h-[40px] px-3 ' + (f.destination === 'gbp' ? 'bg-emerald-400 text-slate-950' : 'text-slate-300')}>Promoted GBP pin</button>
-                  <button type="button" aria-pressed={f.destination === 'landing'} onClick={() => pickDestination('landing')} className={'min-h-[40px] px-3 ' + (f.destination === 'landing' ? 'bg-emerald-400 text-slate-950' : 'text-slate-300')}>Local landing page</button>
+                <div role="group" aria-label="Ad destination" className={seg + ' mt-2'}>
+                  <button type="button" aria-pressed={f.destination === 'gbp'} onClick={() => pickDestination('gbp')} className={segBtn(f.destination === 'gbp')}>Promoted GBP pin</button>
+                  <button type="button" aria-pressed={f.destination === 'landing'} onClick={() => pickDestination('landing')} className={segBtn(f.destination === 'landing')}>Local landing page</button>
                 </div>
               </fieldset>
               <label className="block text-sm">
@@ -625,12 +646,12 @@ function OrderForm({ items, ctx, safe, bookingUrl, onClose }: { items: Item[]; c
               </label>
             </>
           )}
-          {problem && <p role="alert" className="text-sm text-rose-300">{problem}</p>}
-          <div className="space-y-3 border-t border-white/10 pt-5">
-            <button type="submit" disabled={busy} className="min-h-[52px] w-full rounded-xl bg-[#FF6A28] px-4 text-sm font-bold text-[#1a0d05] hover:bg-[#ff7d45] disabled:opacity-60">
-              {busy ? 'Working…' : onlyConsult ? `Book the Consultation · ${priceLabel}` : `Launch White-Label Order${safe ? '' : ` · ${priceLabel}`}`}
+          {problem && <p role="alert" className="wl-notice wl-notice-error">{problem}</p>}
+          <div className="wl-checkout-footer">
+            <button type="submit" disabled={busy} className={cta}>
+              {busy ? 'Opening secure checkout…' : `Continue to checkout${safe ? '' : ` · ${usd(total)}`}`} {!busy && <Arrow />}
             </button>
-            <p className="text-center text-[11px] text-slate-400">Secure card checkout on Stripe is next. Nothing is charged until you pay there.</p>
+            <p>Review and pay securely on Stripe in the next step.</p>
           </div>
         </form>
       </div>
@@ -647,40 +668,40 @@ function Orders({ orders, admin, safe, bookingUrl, onChanged }: { orders: Order[
   const tabs: { id: 'all' | 'live' | 'progress'; label: string }[] = [
     { id: 'all', label: `All (${orders.length})` },
     { id: 'live', label: `Live (${live})` },
-    { id: 'progress', label: `In Fulfillment (${orders.length - live})` },
+    { id: 'progress', label: `Other (${orders.length - live})` },
   ];
   return (
-    <section aria-labelledby="orders-title" className="overflow-hidden rounded-2xl border border-white/10 bg-[#111726]">
-      <div className="flex flex-col justify-between gap-4 border-b border-white/10 p-5 sm:flex-row sm:items-center sm:p-6">
+    <section aria-labelledby="orders-title" className="wl-order-workspace">
+      <div className="wl-orders-heading">
         <div>
           <div className="flex items-center gap-2.5">
-            <h2 id="orders-title" className="text-lg font-bold tracking-tight">Your Orders</h2>
-            <span className="rounded-full bg-[#FF6A28]/15 px-2 py-0.5 text-xs font-bold tabular-nums text-[#FF6A28]">{orders.length}</span>
+            <h2 id="orders-title">Your orders</h2>
+            <span className="wl-orders-count">{orders.length}</span>
           </div>
-          <p className="mt-0.5 text-xs text-slate-400">Each order is set up by hand. Its status and white-label proof report show here.</p>
+          <p>Track fulfillment and access your white-label reports.</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div role="group" aria-label="Filter orders" className="flex items-center gap-1 rounded-xl border border-white/5 bg-[#0B101B] p-1 text-xs">
+        <div className="wl-order-filters">
+          <div role="group" aria-label="Filter orders" className="wl-order-tabs">
             {tabs.map((t) => (
-              <button key={t.id} type="button" aria-pressed={filter === t.id} onClick={() => setFilter(t.id)} className={'min-h-[40px] rounded-lg px-2.5 font-semibold ' + (filter === t.id ? 'bg-white/10 text-white' : 'text-slate-400')}>{t.label}</button>
+              <button key={t.id} type="button" aria-pressed={filter === t.id} onClick={() => setFilter(t.id)}>{t.label}</button>
             ))}
           </div>
-          <input type="search" aria-label="Filter client or product" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter client or product..." className="min-h-[40px] w-48 rounded-xl border border-white/10 bg-[#090D16] px-3 text-xs text-slate-100 placeholder:text-slate-500 sm:w-56" />
+          <input type="search" aria-label="Filter client or product" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a client or service…" className={field + ' wl-order-search'} />
         </div>
       </div>
       {shown.length === 0 ? (
-        <p className="py-10 text-center text-sm text-slate-400">{orders.length ? 'No fulfillment orders match your current filter.' : 'No orders yet.'}</p>
+        <div className="wl-empty-orders"><strong>{orders.length ? 'No matching orders' : 'Your first order starts here.'}</strong><p>{orders.length ? 'Try another client name, service, or status.' : 'Choose a service and client. Your order progress will appear here.'}</p>{!orders.length && <a href="#services">Explore services <Arrow /></a>}</div>
       ) : (
-        <div className="overflow-x-auto px-5 pb-3 sm:px-6">
-          <table className="w-full min-w-[760px] text-left text-sm">
+        <div className="wl-order-table">
+          <table>
             <thead className="text-[11px] uppercase tracking-wider text-slate-400">
               <tr>
                 <th className="py-3 pr-3 font-semibold">Ordered</th>
                 <th className="py-3 pr-3 font-semibold">Client</th>
                 <th className="py-3 pr-3 font-semibold">Product</th>
                 <th className="py-3 pr-3 font-semibold">Status</th>
-                {!safe && <th className="py-3 pr-3 font-semibold">Wholesale</th>}
-                <th className="py-3 font-semibold">White-Label Proof</th>
+                {!safe && <th className="py-3 pr-3 font-semibold">Amount paid</th>}
+                <th className="py-3 font-semibold">White-label report</th>
               </tr>
             </thead>
             <tbody>
@@ -700,7 +721,7 @@ function IntakeLine({ text }: { text: string }) {
   return (
     <>
       {m[1]}
-      <a href={m[2]} target="_blank" rel="noreferrer noopener" className="text-emerald-300 underline">
+      <a href={m[2]} target="_blank" rel="noreferrer noopener" className="wl-order-link underline">
         {m[2]}
       </a>
     </>
@@ -734,7 +755,7 @@ function OrderRow({ o, admin, safe, bookingUrl, onChanged }: { o: Order; admin: 
         {admin && o.buyer && <span className="block text-xs text-slate-500">{o.buyer}</span>}
         {admin && o.intake && (
           <details className="mt-1 text-xs text-slate-400">
-            <summary className="cursor-pointer text-emerald-300">Order form</summary>
+            <summary className="wl-order-link cursor-pointer">Order brief</summary>
             <ul className="mt-1 space-y-0.5 [overflow-wrap:anywhere]">{o.intake.map((x) => <li key={x}><IntakeLine text={x} /></li>)}</ul>
           </details>
         )}
@@ -749,17 +770,17 @@ function OrderRow({ o, admin, safe, bookingUrl, onChanged }: { o: Order; admin: 
           <span className={'inline-block rounded-full border px-2 py-0.5 text-xs font-semibold ' + tag.tone}>{tag.label}</span>
         )}
       </td>
-      {!safe && <td className="py-3 pr-3 whitespace-nowrap">{usd(o.cents)}{o.monthly ? '/mo' : ''}</td>}
+      {!safe && <td className="py-3 pr-3 whitespace-nowrap">{usd(o.cents)}</td>}
       <td className="py-3">
         {admin ? (
           <div className="flex flex-wrap items-center gap-2">
             <input aria-label={`Proof report link for ${o.client}`} value={link} onChange={(e) => setLink(e.target.value)} placeholder="https:// link to the report" className="min-h-[36px] w-56 rounded-lg border border-slate-700 bg-slate-950 px-2 text-xs" />
-            {o.deliverableUrl && <a href={o.deliverableUrl} target="_blank" rel="noreferrer" className="text-xs font-semibold text-emerald-300 hover:underline">Open</a>}
-            <button type="button" onClick={save} disabled={!changed || busy} className="min-h-[36px] rounded-lg bg-emerald-400 px-3 text-xs font-bold text-slate-950 disabled:bg-slate-800 disabled:text-slate-500">{busy ? 'Saving…' : 'Save'}</button>
+            {o.deliverableUrl && <a href={o.deliverableUrl} target="_blank" rel="noreferrer" className="wl-order-link text-xs font-semibold hover:underline">Open</a>}
+            <button type="button" onClick={save} disabled={!changed || busy} className="wl-order-save min-h-[36px] rounded-lg px-3 text-xs font-bold disabled:bg-slate-800 disabled:text-slate-500">{busy ? 'Saving…' : 'Save'}</button>
             {problem && <span role="alert" className="block w-full text-xs text-rose-300">{problem}</span>}
           </div>
         ) : o.deliverableUrl ? (
-          <a href={o.deliverableUrl} target="_blank" rel="noreferrer" className="font-semibold text-emerald-300 hover:underline">Download</a>
+          <a href={o.deliverableUrl} target="_blank" rel="noreferrer" className="wl-order-link font-semibold hover:underline">View report <span aria-hidden="true">↗</span></a>
         ) : o.service === 'consultation' && bookingUrl && o.status !== 'completed' ? (
           <a href={bookingUrl} target="_blank" rel="noreferrer" className="font-semibold text-amber-300 hover:underline">Pick your time</a>
         ) : (

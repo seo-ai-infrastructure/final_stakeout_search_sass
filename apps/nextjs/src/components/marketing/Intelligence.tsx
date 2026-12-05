@@ -190,9 +190,10 @@ export function BriefingPage({ b }: { b: Briefing }) {
 
           <div className="mt-[34px] grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-4">
             <div className={`rounded-[14px] border ${line} bg-[#18181b] p-6`}>
-              <p className={`text-sm ${dim}`}>For law firms and multi-location brands</p>
-              <p className="mt-2 text-[19px] font-bold leading-[1.35]">Want our engineering team auditing and defending your market territory?</p>
-              <Link href="/services" className={ghost + ' mt-4'}>Request an Enterprise / White-Label Briefing</Link>
+              <p className={`text-sm ${dim}`}>For agencies and their clients</p>
+              <p className="mt-2 text-[19px] font-bold leading-[1.35]">Explore local advertising, AI search visibility, and citation fulfillment.</p>
+              <Link href="/services" className={ghost + ' mt-4'}>View white-label services</Link>
+              <p className={`mt-3 text-sm ${dim}`}>Sign in to your Stakeout account to view scopes and order.</p>
             </div>
             <div className={`rounded-[14px] border ${line} bg-[#18181b] p-6`}>
               <p className={`text-sm ${dim}`}>For operators</p>

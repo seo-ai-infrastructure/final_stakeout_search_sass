@@ -1,12 +1,9 @@
-import { forbidden } from 'next/navigation';
-import { getAuthenticatedUser } from '@/lib/auth';
-import { servicesOpen } from '@/lib/services';
 import WhiteLabelServices from '@/components/WhiteLabelServices';
 
-export const metadata = { title: 'White-Label Services | Stakeout Search' };
+export const metadata = { title: 'White-Label Services | Stakeout Search', robots: { index: false, follow: false } };
+export const dynamic = 'force-dynamic';
 
-/** White-Label Services: open to every signed-in account. */
-export default async function Page() {
-  if (!servicesOpen(await getAuthenticatedUser())) forbidden();
+/** Its parent services layout authenticates the catalog and all detail routes. */
+export default function Page() {
   return <WhiteLabelServices />;
 }

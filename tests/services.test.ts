@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SERVICES, intakeLines, intakeOf, isService, optionOf, pickPhotos, servicesOpen } from '../apps/nextjs/src/lib/serviceCatalog';
+import { SERVICES, intakeLines, intakeOf, isService, optionOf, pickPhotos, servicesGate, servicesOpen, newServiceOrderTerms, serviceOrderTerms, serviceOrderSummary } from '../apps/nextjs/src/lib/serviceCatalog';
 
-test('services: the two wholesale prices, admins only for now', () => {
+test('services: wholesale services are open to signed-in accounts, including free accounts', () => {
   assert.deepEqual([SERVICES.citation_sync.cents, SERVICES.citation_sync.monthly], [19700, false], '$197 once');
   assert.equal(SERVICES.citation_sync.name, 'Niche & Geo-Targeted Citations (100 Listings)');
   assert.deepEqual(
@@ -10,11 +10,16 @@ test('services: the two wholesale prices, admins only for now', () => {
     ['Pre-Build Citation Audit & Existing Listing Check', '100 Manual High-Authority, Niche & Local Directory Submissions', 'Indexing Pass Included', 'Unbranded White-Label Report + Full Account Logins'],
     'the four things the build delivers, in order',
   );
-  assert.deepEqual([SERVICES.traffic_boost.cents, SERVICES.traffic_boost.monthly], [29700, true], '$297 a month, media included');
+  assert.deepEqual([SERVICES.traffic_boost.cents, SERVICES.traffic_boost.monthly], [29700, true], '$297 once for 30 days, media included');
   assert.equal(isService('citation_sync'), true);
   assert.equal(isService('ads'), false);
   assert.equal(servicesOpen({ role: 'ADMIN' }), true);
   assert.equal(servicesOpen({ role: 'AGENCY' }), true, 'open to every account');
+  assert.equal(servicesOpen(null), false);
+  assert.equal(servicesOpen(undefined), false);
+  assert.equal(servicesOpen({ role: 'BLOCKED' }), false);
+  assert.throws(() => servicesGate(null), (e: any) => e.status === 401);
+  assert.throws(() => servicesGate({ role: 'BLOCKED' }), (e: any) => e.status === 403);
 });
 
 test('services: the citation order form needs the name, address and phone', () => {
@@ -77,11 +82,12 @@ test('services: the traffic order form needs ZIP codes, keywords and where the a
   assert.ok(intakeLines('traffic_boost', ok as Record<string, unknown>).includes('ZIP codes: 33801, 33803'));
 });
 
-test('white-label services: the campaign tiers, the AI Overviews package and the consultation', () => {
-  assert.deepEqual(SERVICES.traffic_boost.options?.map((o) => [o.key, o.cents, o.monthly]), [['starter', 29700, true], ['growth', 49700, true], ['dominate', 99700, true]]);
+test('white-label services: the $297 sprint, optional $100 optimization, and unchanged other product prices', () => {
+  assert.deepEqual(SERVICES.traffic_boost.options?.map((o) => [o.key, o.cents, o.monthly]), [['starter', 29700, true], ['optimized', 39700, true]]);
   assert.deepEqual(SERVICES.aio_package.options?.map((o) => [o.key, o.cents, o.monthly]), [['monthly', 79700, true], ['sprint', 99700, false]]);
   assert.deepEqual([SERVICES.consultation.cents, SERVICES.consultation.monthly], [49700, false]);
-  assert.equal(optionOf(SERVICES.traffic_boost, 'growth')?.cents, 49700);
+  assert.equal(optionOf(SERVICES.traffic_boost, 'optimized')?.cents, 39700);
+  for (const retired of ['growth', 'dominate']) assert.throws(() => optionOf(SERVICES.traffic_boost, retired), /package/);
   assert.throws(() => optionOf(SERVICES.traffic_boost, 'nope'), /package/);
   assert.equal(optionOf(SERVICES.citation_sync, undefined), null);
   assert.ok(isService('aio_package') && isService('consultation'));
@@ -89,4 +95,32 @@ test('white-label services: the campaign tiers, the AI Overviews package and the
   assert.deepEqual((intakeOf('aio_package', { business: 'X Co', keywords: 'a, b' }) as { keywords: string[] }).keywords, ['a', 'b']);
   // The time is picked on the calendar page after payment, so the form asks for none.
   assert.ok(intakeLines('consultation', intakeOf('consultation', { times: '' }) as Record<string, unknown>).includes('Time: booked by the buyer on the calendar page'));
+  assert.equal(optionOf(SERVICES.aio_package, 'monthly')?.name, 'One-Month Package');
+  assert.doesNotMatch(JSON.stringify(SERVICES), /\/mo\b|Monthly Retainer/);
+});
+
+test('service terms: new purchases save the agreed scope; historical traffic options keep their names', () => {
+  const service = SERVICES.traffic_boost;
+  const starter = newServiceOrderTerms(service, optionOf(service, 'starter'));
+  const optimized = newServiceOrderTerms(service, optionOf(service, 'optimized'));
+  assert.equal(starter.delivery, '30-day sprint');
+  assert.equal(starter.profileOptimization, false);
+  assert.equal(optimized.profileOptimization, true);
+  assert.equal(optimized.billing, 'one_time');
+  assert.match(serviceOrderSummary(optimized).join('\n'), /Included add-on: AI Search Listing Optimization — one-time Google Business Profile optimization for AI Overviews and AI search/);
+  assert.match(serviceOrderSummary(optimized).join('\n'), /paid once; no automatic renewal/);
+  assert.equal(serviceOrderTerms('traffic_boost', { option: 'starter', orderTerms: starter }).name, starter.name);
+  assert.ok(optimized.scope?.some((item) => item.includes('Thompson Sampling')));
+  assert.ok(optimized.scope?.some((item) => item.includes('Business Description')));
+  assert.ok(optimized.scope?.some((item) => item.includes('third-party profiles')));
+  assert.deepEqual(optimized.scope?.slice(0, starter.scope?.length), starter.scope, 'the optimized purchase includes the complete base sprint scope');
+  for (const option of ['starter', 'growth', 'dominate']) {
+    const legacy = serviceOrderTerms('traffic_boost', { option });
+    assert.equal(legacy.name, 'Google Ads CTR Traffic Campaign · ' + option[0].toUpperCase() + option.slice(1));
+    assert.equal(legacy.profileOptimization, false);
+    assert.equal(legacy.billing, 'unknown');
+    assert.doesNotMatch(serviceOrderSummary(legacy).join('\n'), /paid once|no automatic renewal/);
+  }
+  const saved = { ...optimized, name: 'Name agreed at checkout', delivery: 'Scope agreed at checkout' };
+  assert.deepEqual(serviceOrderTerms('traffic_boost', { option: 'optimized', orderTerms: saved }), saved, 'later catalog changes cannot silently replace agreed terms');
 });

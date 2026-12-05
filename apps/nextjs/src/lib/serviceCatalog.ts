@@ -6,10 +6,25 @@ import { InputError } from '@stakeout/core/grid';
  */
 
 export type ServiceType = 'citation_sync' | 'traffic_boost' | 'aio_package' | 'consultation';
-/** A way to buy a service: a campaign tier, or monthly against a one-time sprint. Its price and terms replace the service's own. */
+/** An offer's price and delivery scope. `monthly` means one month of delivery, never an automatic renewal. */
 export type Option = { key: string; name: string; cents: number; monthly: boolean; resaleLow: number; resaleHigh: number; badge?: string; summary?: string; deliverables: string[] };
 /** A service card shows either a short blurb or a list of what is included, each with a note. */
 export type Service = { type: ServiceType; name: string; cents: number; monthly: boolean; resale: string; blurb?: string; includes?: { title: string; note: string }[]; options?: Option[]; deliverables?: string[]; sla?: string };
+const CTR_SPRINT_SCOPE = [
+  '30-day Google Ads campaign with ad spend included: radius and ZIP targeting with intent-matched exact and phrase keywords',
+  'Structured campaigns and ad groups with negative keywords',
+  'Thompson Sampling testing and reallocation across creative, ad angles, and search targets using observed engagement and conversions',
+  'Exclusions, schedules, and tracking setup',
+  'Report covering impressions, clicks, CPC, cost per action, top-performing angles, and next steps',
+  'Before-and-after real-phone 5G scan and white-label proof report',
+];
+const AI_LISTING_SCOPE = [
+  'AI Search Listing Optimization: Google Business Profile Services and service descriptions',
+  'Google Business Profile Products and Offers with clear terms',
+  'A fact-based Google Business Profile Business Description',
+  'Cover and authentic work photo audit and improvements',
+  'Consistent business facts across Google Business Profile and key third-party profiles',
+];
 export const SERVICES: Record<ServiceType, Service> = {
   citation_sync: {
     type: 'citation_sync',
@@ -28,16 +43,15 @@ export const SERVICES: Record<ServiceType, Service> = {
   },
   traffic_boost: {
     type: 'traffic_boost',
-    name: 'Google Ads CTR Traffic Campaign',
+    name: 'CTR Visibility Booster — 30-Day Sprint',
     cents: 29700,
     monthly: true,
-    resale: '$697–$897/mo',
-    sla: 'Campaign live in 72 hrs · Monthly 5G scan',
-    blurb: 'Done-for-you Google Business Profile rankings. We run hyper-targeted Google Ads sending real local mobile searchers directly to the profile, aimed at the exact weak ZIP codes and S2 cells exposed by the client’s 5G scan. Ad spend is included, backed by a verified before-and-after real-phone scan every month.',
+    resale: '$697–$897 per sprint',
+    sla: '30-day campaign · Before-and-after 5G scan',
+    blurb: 'A flat-rate, 30-day Google Ads CTR sprint with ad spend included, structured local campaigns, and testing guided by observed engagement and conversions. Pay $297 once, or $397 total with one-time AI Search Listing Optimization for your client’s Google Business Profile. No automatic renewal.',
     options: [
-      { key: 'starter', name: 'Starter', cents: 29700, monthly: true, resaleLow: 697, resaleHigh: 897, summary: 'Targets 1–2 weak ZIP clusters exposed by your client scan.', deliverables: ['Hyper-targeted Google Ads to 1–2 weak ZIP clusters (Ad spend 100% included)', 'Real local mobile searcher clicks & direction taps directly to the GBP', 'Monthly verified before-and-after 5G Android phone grid & MP4 proof'] },
-      { key: 'growth', name: 'Growth', badge: 'Popular', cents: 49700, monthly: true, resaleLow: 997, resaleHigh: 1497, summary: 'Targets 3–5 weak ZIP clusters for aggressive Map Pack expansion.', deliverables: ['Hyper-targeted Google Ads across 3–5 weak ZIP & S2 cells (Ad spend included)', 'High-intent branded + category local searchers routed straight to GBP actions', 'Monthly before-and-after real-phone 5G scan + white-label share link'] },
-      { key: 'dominate', name: 'Dominate', cents: 99700, monthly: true, resaleLow: 1997, resaleHigh: 2997, summary: 'Full-metro saturation for competitive legal, medical & home service niches.', deliverables: ['Full-metro S2 cell saturation + high-velocity Google Ad spend included', 'Priority Turn-1 click velocity & driving-direction behavioral signals', 'Bi-weekly verified 5G Android phone scans + executive white-label report'] },
+      { key: 'starter', name: '30-Day Sprint', cents: 29700, monthly: true, resaleLow: 697, resaleHigh: 897, summary: 'One 30-day campaign, paid once. Ad spend included; no automatic renewal.', deliverables: [...CTR_SPRINT_SCOPE] },
+      { key: 'optimized', name: 'Sprint + AI Search Listing Optimization', cents: 39700, monthly: true, resaleLow: 697, resaleHigh: 897, summary: 'The $297 sprint plus $100 for one-time AI Search Listing Optimization for AI Overviews and AI search. $397 total; no automatic renewal.', deliverables: [...CTR_SPRINT_SCOPE, ...AI_LISTING_SCOPE] },
     ],
   },
   aio_package: {
@@ -45,11 +59,11 @@ export const SERVICES: Record<ServiceType, Service> = {
     name: 'AI Overviews Recommendation Package',
     cents: 79700,
     monthly: true,
-    resale: '$1,997–$3,500/mo',
+    resale: '$1,997–$3,500 per engagement',
     sla: 'Baseline 5G AIO capture in 48 hrs',
     blurb: 'We work on getting your client named and recommended when Google’s AI Overviews, AI Mode, Gemini, and ChatGPT answer a local buyer search: in the Turn-1 answer with a clickable phone number, and again when the AI asks its Turn-2 and Turn-3 follow-up comparisons.',
     options: [
-      { key: 'monthly', name: 'Monthly Retainer', badge: 'Compounding', cents: 79700, monthly: true, resaleLow: 1997, resaleHigh: 3500, deliverables: ['Turn 1–3 Non-Commodity Facet Architecture & JSON-LD Schema', 'External AI Citation Source Fulfillment on city/niche hubs', 'Before-and-after AI Overview scans on real 5G phones'] },
+      { key: 'monthly', name: 'One-Month Package', cents: 79700, monthly: true, resaleLow: 1997, resaleHigh: 3500, summary: 'One month of delivery, paid once. Reorder when you want another month; no automatic renewal.', deliverables: ['Turn 1–3 Non-Commodity Facet Architecture & JSON-LD Schema', 'External AI Citation Source Fulfillment on city/niche hubs', 'Before-and-after AI Overview scans on real 5G phones'] },
       { key: 'sprint', name: '30-Day Setup Sprint', cents: 99700, monthly: false, resaleLow: 1997, resaleHigh: 3500, deliverables: ['Turn 1–3 Non-Commodity Facet Architecture & JSON-LD Schema', 'External AI Citation Source Fulfillment on city/niche hubs', 'Before-and-after AI Overview scans on real 5G phones'] },
     ],
   },
@@ -79,10 +93,10 @@ export const isService = (v: unknown): v is ServiceType => v === 'citation_sync'
 export const STATUSES = ['awaiting_payment', 'intake_submitted', 'live', 'completed', 'paused'] as const;
 export type Status = (typeof STATUSES)[number];
 
-/** Who can open White-Label Services: admins only, until it opens to agencies. */
 /** Open to every signed-in account (launched 3 Dec 2026); a closed account is refused. */
-export const servicesOpen = (u: { role: string }) => u.role !== 'BLOCKED';
-export function servicesGate(u: { role: string }) {
+export const servicesOpen = (u: { role: string } | null | undefined) => Boolean(u && u.role !== 'BLOCKED');
+export function servicesGate(u: { role: string } | null | undefined) {
+  if (!u) throw new InputError('Sign in required.', 401);
   if (!servicesOpen(u)) throw new InputError('White-Label Services is not open on this account yet.', 403);
 }
 
@@ -95,6 +109,43 @@ export type CitationIntake = { business: string; address: string; phone: string;
 export type TrafficIntake = { business: string; zips: string[]; keywords: string[]; destination: 'gbp' | 'landing'; url: string };
 export type AioIntake = { business: string; keywords: string[]; website: string; notes: string };
 export type ConsultIntake = { business: string; times: string; notes: string };
+
+/** The agreed scope stored with a new order; later catalog edits must not rename a paid purchase. */
+export type ServiceOrderTerms = { name: string; delivery: string; billing: 'one_time' | 'unknown'; profileOptimization: boolean; monthly: boolean; scope?: string[] };
+export function newServiceOrderTerms(svc: Service, option: Option | null): ServiceOrderTerms {
+  return {
+    name: svc.name + (option ? ' · ' + option.name : ''),
+    delivery: svc.type === 'traffic_boost' ? '30-day sprint' : svc.type === 'consultation' ? 'one-hour consultation' : svc.type === 'citation_sync' ? 'one citation build' : option?.key === 'sprint' ? '30-day setup sprint' : 'one month of delivery',
+    billing: 'one_time',
+    profileOptimization: svc.type === 'traffic_boost' && option?.key === 'optimized',
+    monthly: option ? option.monthly : svc.monthly,
+    scope: [...(option?.deliverables ?? svc.deliverables ?? svc.includes?.map((x) => x.title + ': ' + x.note) ?? [])],
+  };
+}
+
+/** Historical prices remain the order row's cents; retired package names are display-only. */
+export function serviceOrderTerms(type: string, intake: Record<string, unknown> | null | undefined): ServiceOrderTerms {
+  const stored = intake?.orderTerms as Partial<ServiceOrderTerms> | undefined;
+  if (stored && stored.billing === 'one_time' && typeof stored.name === 'string' && typeof stored.delivery === 'string' && typeof stored.profileOptimization === 'boolean' && typeof stored.monthly === 'boolean' && (stored.scope === undefined || Array.isArray(stored.scope) && stored.scope.every((x) => typeof x === 'string'))) return stored as ServiceOrderTerms;
+  const svc = isService(type) ? SERVICES[type] : null;
+  if (type === 'traffic_boost' && ['starter', 'growth', 'dominate'].includes(String(intake?.option))) {
+    const legacyName: Record<string, string> = { starter: 'Starter', growth: 'Growth', dominate: 'Dominate' };
+    return { name: 'Google Ads CTR Traffic Campaign · ' + legacyName[String(intake?.option)], delivery: 'one month of campaign delivery', billing: 'unknown', profileOptimization: false, monthly: true };
+  }
+  if (!svc) return { name: type, delivery: 'the ordered service', billing: 'unknown', profileOptimization: false, monthly: false };
+  // Older orders lack an agreed billing snapshot; they may predate one-time-only checkout.
+  const { scope: _currentScope, ...legacy } = newServiceOrderTerms(svc, svc.options?.find((o) => o.key === intake?.option) ?? null);
+  return { ...legacy, billing: 'unknown' };
+}
+
+export function serviceOrderSummary(terms: ServiceOrderTerms): string[] {
+  return [
+    'Delivery: ' + terms.delivery + '.',
+    terms.billing === 'one_time' ? 'Payment: paid once; no automatic renewal.' : 'Payment: original purchase terms apply.',
+    ...(terms.profileOptimization ? ['Included add-on: AI Search Listing Optimization — one-time Google Business Profile optimization for AI Overviews and AI search.'] : []),
+    ...(terms.scope ?? []).map((item) => 'Included: ' + item),
+  ];
+}
 
 /** How many photos a citation build takes, and how long its base description can be. */
 export const PHOTO_MAX = 10;
