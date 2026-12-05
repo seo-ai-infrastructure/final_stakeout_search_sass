@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowDownToLine, Check, ChevronLeft, ChevronRight, Copy, MapPin, Play, Printer, Share2 } from 'lucide-react';
+import { ArrowDownToLine, Check, ChevronLeft, ChevronRight, Copy, MapPin, Play, Printer, Search, Share2 } from 'lucide-react';
 import { appleCapturedResults, appleRankObservation, appleReportCsv, appleReportSummary } from '@/lib/appleMapsReport';
 import type { GridScanData } from './GeoGridDashboard';
 import { AppleMapsRankMap, applePointArea, appleRankTone } from './AppleMapsRankMap';
@@ -42,7 +42,7 @@ export function AppleMapsReport({ scan, shared = false, selected, onSelect, onSh
   const shareInput = useRef<HTMLInputElement>(null);
   const brand = shared && scan.brand ? scan.brand : null;
   const brandAccent = brand?.accent && /^#[\da-f]{6}$/i.test(brand.accent) ? brand.accent : null;
-  const accent = brandAccent || '#0A84FF';
+  const accent = brandAccent || '#007AFF';
   // The darker blue keeps white button labels readable; branded reports retain their agency color.
   const style = { '--apple-accent': accent, '--apple-button-accent': brandAccent || '#006EDB' } as CSSProperties;
   const completedUnknown = Math.max(0, summary.completed - summary.observed);
@@ -75,10 +75,10 @@ export function AppleMapsReport({ scan, shared = false, selected, onSelect, onSh
     {!shared && scan.viewingFor && <div className={styles.qualityNote}>Quality control · Viewing the report for {scan.viewingFor}. <a href="/admin/scans">All scans</a></div>}
     <header className={styles.header}>
       <div className={styles.heading}>
-        <div className={styles.eyebrow}><span className={styles.appIcon} aria-hidden="true"><MapPin size={19} /></span><span>{brand?.name || 'Stakeout Search'}</span><b>/</b><span>Apple Maps</span></div>
+        <div className={styles.eyebrow}><span className={styles.appIcon} aria-hidden="true"><MapPin size={23} /></span><div><span className={styles.productName}>Apple Maps</span><span className={styles.publisher}>{brand?.name || 'Stakeout Search'}</span></div></div>
         <h1>{scan.targetBusiness}</h1>
         <p className={styles.subtitle}>Apple Maps visibility report</p>
-        <div className={styles.query}><strong>{scan.keyword}</strong><span>{scan.gridSize} × {scan.gridSize} grid</span><span>{Number.isFinite(scan.spacingKm) ? (scan.spacingKm / 1.609344).toFixed(1) + ' mi between points' : 'Spacing unavailable'}</span></div>
+        <div className={styles.query}><div className={styles.searchPill}><Search size={19} aria-hidden="true" /><span className={styles.srOnly}>Search keyword: </span><strong>{scan.keyword}</strong></div><div className={styles.queryMeta}><span>{scan.gridSize} × {scan.gridSize} grid</span><span>{Number.isFinite(scan.spacingKm) ? (scan.spacingKm / 1.609344).toFixed(1) + ' mi between points' : 'Spacing unavailable'}</span></div></div>
       </div>
       <div className={styles.headerAside}>
         {brand?.logo && <img src={brand.logo} alt={brand.name} className={styles.brandLogo} />}

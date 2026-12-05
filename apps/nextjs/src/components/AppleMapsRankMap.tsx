@@ -6,7 +6,7 @@ import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import '@/lib/mapWorker';
 import { appleRankObservation } from '@/lib/appleMapsReport';
-import { declutterBasemap, quietBasemap } from '@/lib/censusLayer';
+import { APPLE_MAP_STYLE_URL, appleMapsBasemapStyle } from '@/lib/appleMapsBasemap';
 import type { GridPinData, GridScanData } from './GeoGridDashboard';
 import styles from './AppleMapsReport.module.css';
 
@@ -31,34 +31,6 @@ function pointDescription(pin: GridPinData, keyword: string) {
 }
 
 type Props = { scan: GridScanData; selected: string | null; onSelect: (id: string) => void };
-
-/** A local graphite map treatment; the tile source and its attribution stay unchanged. */
-function styleAppleBasemap(map: maplibregl.Map) {
-  for (const layer of map.getStyle().layers ?? []) {
-    const source = 'source-layer' in layer ? layer['source-layer'] : undefined;
-    try {
-      if (layer.type === 'background') map.setPaintProperty(layer.id, 'background-color', '#202125');
-      else if (layer.type === 'fill' && source === 'water') {
-        map.setPaintProperty(layer.id, 'fill-color', '#142F40');
-        map.setPaintProperty(layer.id, 'fill-outline-color', '#345262');
-      } else if (layer.type === 'fill' && (source === 'park' || /park|wood|grass/i.test(layer.id))) {
-        map.setPaintProperty(layer.id, 'fill-color', '#294132');
-        map.setPaintProperty(layer.id, 'fill-opacity', 0.55);
-      } else if (layer.type === 'fill' && source === 'building') {
-        map.setPaintProperty(layer.id, 'fill-color', '#414145');
-        map.setPaintProperty(layer.id, 'fill-opacity', 0.45);
-      } else if (layer.type === 'line' && source === 'transportation') {
-        const mainRoad = /motorway|trunk/i.test(layer.id);
-        map.setPaintProperty(layer.id, 'line-color', mainRoad ? '#8B8774' : '#62646C');
-        map.setPaintProperty(layer.id, 'line-opacity', mainRoad ? 0.75 : 0.48);
-      } else if (layer.type === 'symbol') {
-        map.setPaintProperty(layer.id, 'text-color', source === 'transportation_name' ? '#B5B5BD' : '#E0E0E5');
-        map.setPaintProperty(layer.id, 'text-halo-color', '#202125');
-        map.setPaintProperty(layer.id, 'text-halo-width', 1.4);
-      }
-    } catch { /* An alternate configured style may omit these paint properties. */ }
-  }
-}
 
 export function AppleMapsRankMap({ scan, selected, onSelect }: Props) {
   const container = useRef<HTMLDivElement>(null);
@@ -85,7 +57,8 @@ export function AppleMapsRankMap({ scan, selected, onSelect }: Props) {
       const first = available.current[0];
       instance = new maplibregl.Map({
         container: container.current,
-        style: process.env.NEXT_PUBLIC_MAP_STYLE_URL || 'https://tiles.openfreemap.org/styles/dark',
+        style: process.env.NEXT_PUBLIC_APPLE_MAP_STYLE_URL?.trim() || APPLE_MAP_STYLE_URL,
+        transformStyle: (_previous, next) => appleMapsBasemapStyle(next),
         center: [first.lng, first.lat], zoom: 12,
         attributionControl: { compact: true }, cooperativeGestures: true,
       });
@@ -96,7 +69,6 @@ export function AppleMapsRankMap({ scan, selected, onSelect }: Props) {
     instance.on('load', () => {
       if (disposed) return;
       loaded = true;
-      try { declutterBasemap(instance); quietBasemap(instance); styleAppleBasemap(instance); } catch { /* The saved points work with an alternate basemap too. */ }
       setReady(true); setFailed(false);
     });
     const timeout = window.setTimeout(() => { if (!loaded && !disposed) setFailed(true); }, 12000);
@@ -154,7 +126,7 @@ export function AppleMapsRankMap({ scan, selected, onSelect }: Props) {
       <div className={styles.pointGridWrap + (!useGrid ? ' ' + styles.gridHidden : '')}>
         <p className={styles.gridDirection}>North <span>Rows run north to south · columns run west to east</span></p>
         <div className={styles.gridScroll}>
-          <div className={styles.pointGrid} style={{ gridTemplateColumns: `repeat(${gridSize}, minmax(0, 1fr))`, minWidth: gridSize * 34, maxWidth: Math.min(gridSize * 70, 480) }} aria-label="Apple Maps rankings in the scan grid">
+          <div className={styles.pointGrid} style={{ gridTemplateColumns: `repeat(${gridSize}, minmax(0, 1fr))`, minWidth: gridSize * 44 + (gridSize - 1) * 12, maxWidth: Math.min(gridSize * 70, 480) }} aria-label="Apple Maps rankings in the scan grid">
             {Array.from({ length: gridSize * gridSize }, (_, index) => {
               const row = Math.floor(index / gridSize), col = index % gridSize;
               const pin = pointsByCell.get(`${row}:${col}`);
