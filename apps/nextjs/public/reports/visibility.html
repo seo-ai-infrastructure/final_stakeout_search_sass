@@ -333,7 +333,7 @@ details.reading-note>summary{color:var(--ink);font-weight:650;padding:1px 0 8px}
     <nav aria-label="Report sections">
       <a href="#overview">Overview</a><a href="#coverage">Map &amp; evidence</a><a href="#actions">Next priorities</a><a href="#history">History</a><a href="#google">Google data</a>
     </nav>
-    <a class="print" id="brieflink" href="#" hidden style="text-decoration:none">Revenue Brief ↗</a>
+    <a class="print" id="brieflink" href="#" hidden style="text-decoration:none">Revenue Brief</a>
     <button class="print" type="button" id="savecopy" hidden>Save offline copy</button>
   </div>
 </header>
@@ -355,7 +355,7 @@ details.reading-note>summary{color:var(--ink);font-weight:650;padding:1px 0 8px}
   <div class="note" id="status" role="status" hidden></div>
   <nav class="report-nav" aria-label="Client reports" data-needs-data>
     <a href="#overview" aria-current="page">01 <span>Visibility Report</span></a>
-    <a id="revenue-nav" href="#" hidden>02 <span>Revenue Brief ↗</span></a>
+    <a id="revenue-nav" href="#" hidden>02 <span>Revenue Brief</span></a>
     <span class="nav-context">Real-device observations · Eastern time</span>
   </nav>
   <p class="scope-line" id="scope" data-needs-data></p>
@@ -678,7 +678,9 @@ const SERIES = reportSeries(SCANS);
 const CURRENT = SERIES.map((series) => series.latest);
 const CURRENT_IDS = new Set(CURRENT.map((scan) => scan.id));
 const KEYWORDS = [...new Map([...SCANS].sort(newestFirst).map((scan) => [keywordKey(scan.kw), scan.kw])).values()];
-const seriesContext = (s) => [s.market || DATA.market, `${s.size}×${s.size} grid`, Number.isFinite(s.km) ? `${s.km} km spacing` : '', s.targetType ? String(s.targetType).replace(/_/g, ' ') : '', s.network ? String(s.network).replace(/_/g, ' ') : ''].filter(Boolean).join(' · ');
+const surfaceName = (value) => ({ mobile_chrome: 'Mobile search', mobile_maps: 'Google Maps', desktop_chrome: 'Desktop search' })[value] || String(value || '').replace(/_/g, ' ');
+const networkName = (value) => ({ mobile: 'Mobile network', residential: 'Residential network', mix: 'Mobile + residential' })[value] || String(value || '').replace(/_/g, ' ');
+const seriesContext = (s) => [s.market || DATA.market, `${s.size}×${s.size} grid`, Number.isFinite(s.km) ? `${(s.km / 1.609344).toFixed(1).replace(/\.0$/, '')} mi spacing` : '', surfaceName(s.targetType), networkName(s.network)].filter(Boolean).join(' · ');
 
 function aiTotals(s) {
   const read = s.pins.filter((p) => p.state === 'parsed');
@@ -765,7 +767,7 @@ function keywordTable() {
   $('#keyword-count').textContent = `${KEYWORDS.length} keywords · ${SERIES.length} grids`;
   $('#keyword-table').innerHTML = `<thead><tr><th>Keyword / market</th><th>Local visibility · top 3</th><th>AIO triggered</th><th>Business in AIO</th><th>Latest scan / history</th><th><span class="quiet">Evidence</span></th></tr></thead><tbody>${groups.slice(0, keywordRows).map((group) => {
     const scan = group.latest, totals = currentTotals([scan]);
-    return `<tr><td><span class="keyword-name">${esc(scan.kw)}</span><span class="context">${esc(seriesContext(scan))}</span></td><td>${measure(totals.top3, totals.pack, 'no local results')}${totals.ranked ? `<span class="context">Avg. #${(totals.rankSum / totals.ranked).toFixed(1)} where found</span>` : ''}</td><td>${measure(totals.ai, totals.points, 'no completed points')}</td><td>${measure(totals.appeared, totals.read, totals.ai ? 'no readable answers' : 'no AI Overview')}</td><td><span class="measure" style="font-size:11.5px">${esc(timeET(scan.at))}</span><span class="context">${group.runs.length} run${group.runs.length === 1 ? '' : 's'} · ${scan.pins.length} latest points</span></td><td><button type="button" class="open-scan" data-open-scan="${esc(scan.id)}">View map ↗</button></td></tr>`;
+    return `<tr><td><span class="keyword-name">${esc(scan.kw)}</span><span class="context">${esc(seriesContext(scan))}</span></td><td>${measure(totals.top3, totals.pack, 'no local results')}${totals.ranked ? `<span class="context">Avg. #${(totals.rankSum / totals.ranked).toFixed(1)} where found</span>` : ''}</td><td>${measure(totals.ai, totals.points, 'no completed points')}</td><td>${measure(totals.appeared, totals.read, totals.ai ? 'no readable answers' : 'no AI Overview')}</td><td><span class="measure" style="font-size:11.5px">${esc(timeET(scan.at))}</span><span class="context">${group.runs.length} run${group.runs.length === 1 ? '' : 's'} · ${scan.pins.length} latest points</span></td><td><button type="button" class="open-scan" data-open-scan="${esc(scan.id)}">View map</button></td></tr>`;
   }).join('')}</tbody>`;
   $('#keyword-more').hidden = keywordRows >= groups.length;
   $('#keyword-more').textContent = `Show next ${Math.min(40, groups.length - keywordRows)} grids`;
@@ -921,7 +923,7 @@ function receipt() {
       <div class="row"><dt>${firstLabel}</dt><dd>${first}</dd></div>${aiList}
       <div class="row"><dt>Sources in the answer</dt><dd>${src}</dd></div>
     </dl>
-    <a class="btnlink" href="${esc(s.link)}" target="_blank" rel="noopener">Open the recording and full evidence${DATA.brand ? '' : ' in Stakeout'} ↗</a>`;
+    <a class="btnlink" href="${esc(s.link)}" target="_blank" rel="noopener">Open the recording and full evidence${DATA.brand ? '' : ' in Stakeout'}</a>`;
 }
 function competitors() {
   const s = state.scan, count = new Map(), ai = state.mode === 'ai';
@@ -1248,7 +1250,7 @@ function history() {
   const rows = order.slice(0, historyRows).map((s) => {
     const t = aiTotals(s), k = packTotals(s);
     const inAi = t.read ? `${t.appeared} / ${t.read}` : t.legacy ? `<span class="tag legacy">earlier reading</span> named at ${t.legacyNamed}` : '—';
-    return `<tr><td class="num" style="white-space:nowrap">${esc(timeET(s.at))}${CURRENT_IDS.has(s.id) ? '<br><span class="tag latest">latest for this grid</span>' : ''}</td><td><b>${esc(s.kw)}</b><span class="quiet" style="display:block;font-size:11px">${esc(seriesContext(s))}</span></td><td class="num">${s.pins.length}</td><td class="num">${k.points ? `${k.top3} / ${k.points} · ${pct(k.top3, k.points)}%` : '<span class="quiet" style="display:inline">no local results</span>'}</td><td class="num">${s.ai} / ${s.pins.length}</td><td class="num">${inAi}</td><td class="num">${t.read ? t.website : '—'}</td><td class="num">${t.unparsed ? `<span class="tag unparsed">${t.unparsed} unreadable</span>` : '—'}</td><td><button type="button" class="open-scan" data-open-scan="${esc(s.id)}">View map ↗</button></td></tr>`;
+    return `<tr><td class="num" style="white-space:nowrap">${esc(timeET(s.at))}${CURRENT_IDS.has(s.id) ? '<br><span class="tag latest">latest for this grid</span>' : ''}</td><td><b>${esc(s.kw)}</b><span class="quiet" style="display:block;font-size:11px">${esc(seriesContext(s))}</span></td><td class="num">${s.pins.length}</td><td class="num">${k.points ? `${k.top3} / ${k.points} · ${pct(k.top3, k.points)}%` : '<span class="quiet" style="display:inline">no local results</span>'}</td><td class="num">${s.ai} / ${s.pins.length}</td><td class="num">${inAi}</td><td class="num">${t.read ? t.website : '—'}</td><td class="num">${t.unparsed ? `<span class="tag unparsed">${t.unparsed} unreadable</span>` : '—'}</td><td><button type="button" class="open-scan" data-open-scan="${esc(s.id)}">View map</button></td></tr>`;
   });
   $('#histtbl').innerHTML = `<thead><tr><th>Captured · Eastern time</th><th>Keyword / market</th><th>Points</th><th>Local top 3</th><th>AIO triggered</th><th>Business in AIO</th><th>Website cited</th><th>Couldn’t read</th><th>Evidence</th></tr></thead><tbody>${rows.join('')}</tbody>`;
   $('#history-count').textContent = `Showing ${Math.min(historyRows, SCANS.length)} of ${SCANS.length} available scans. All are included in the receipts and CSV.`;
@@ -1457,7 +1459,7 @@ function aiText(p) {
 }
 const packCell = (p) => (!p.pack ? 'no map pack' : p.oneBox === 'won' ? 'Own 1-Box' : p.oneBox === 'other' ? "Another firm's 1-Box" : p.rank === null ? 'Not found' : '#' + p.rank);
 function receiptRows(scan) {
-  return `<div class="table-foot"><span>${esc(seriesContext(scan))}</span><button type="button" class="open-scan" data-open-scan="${esc(scan.id)}">View map &amp; recordings ↗</button></div><div class="scroll"><table class="tbl"><thead><tr><th>Point</th><th>Area</th><th>Map pack</th><th>AIO triggered</th><th>Business in the AI answer</th></tr></thead><tbody>${scan.pins.map((p) => `<tr><td class="num"><button class="open-scan" type="button" data-open-scan="${esc(scan.id)}" data-open-r="${p.r}" data-open-c="${p.c}">${label(p)}</button></td><td>${esc(area(p))}</td><td class="num">${p.pack ? esc(packCell(p)) : '<span class="quiet" style="display:inline">no map pack</span>'}</td><td>${p.aiShown ? 'Yes' : 'No · –'}</td><td>${p.conflict ? `<span class="tag unparsed" title="The screen shows card #${p.conflict}; the answer read does not">check</span> ` : ''}${p.state === 'unparsed' ? '<span class="tag unparsed">Unreadable · ?</span>' : p.state === 'legacy' ? `<span class="tag legacy">earlier reading</span> ${p.old ? 'named' : 'not named'}` : esc(aiText(p))}</td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="table-foot"><span>${esc(seriesContext(scan))}</span><button type="button" class="open-scan" data-open-scan="${esc(scan.id)}">View map &amp; recordings</button></div><div class="scroll"><table class="tbl"><thead><tr><th>Point</th><th>Area</th><th>Map pack</th><th>AIO triggered</th><th>Business in the AI answer</th></tr></thead><tbody>${scan.pins.map((p) => `<tr><td class="num"><button class="open-scan" type="button" data-open-scan="${esc(scan.id)}" data-open-r="${p.r}" data-open-c="${p.c}">${label(p)}</button></td><td>${esc(area(p))}</td><td class="num">${p.pack ? esc(packCell(p)) : '<span class="quiet" style="display:inline">no map pack</span>'}</td><td>${p.aiShown ? 'Yes' : 'No · –'}</td><td>${p.conflict ? `<span class="tag unparsed" title="The screen shows card #${p.conflict}; the answer read does not">check</span> ` : ''}${p.state === 'unparsed' ? '<span class="tag unparsed">Unreadable · ?</span>' : p.state === 'legacy' ? `<span class="tag legacy">earlier reading</span> ${p.old ? 'named' : 'not named'}` : esc(aiText(p))}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function fillReceipt(detail) {
   const slot = detail.querySelector('.receipt-slot');
@@ -1538,13 +1540,19 @@ saveBtn?.addEventListener('click', async () => {
 header();
 kpis();
 keywordTable();
-const focusParams = new URLSearchParams(location.hash.slice(1));
-const requestedScan = SCANS.find((s) => s.id === focusParams.get('scan'));
-const opened = requestedScan || SCANS.find((s) => s.id === DATA.scan) || SCANS[0];
-if (requestedScan) {
-  const focusedPoint = focusParams.has('r') && focusParams.has('c') ? opened.pins.find((p) => p.r === Number(focusParams.get('r')) && p.c === Number(focusParams.get('c'))) : null;
-  openScan(opened.id, ['rank', 'ai'].includes(focusParams.get('mode')) ? focusParams.get('mode') : null, focusedPoint);
-} else pick(opened.kw, opened);
+function applyEvidenceFocus() {
+  const focusParams = new URLSearchParams(location.hash.slice(1));
+  const requestedScan = SCANS.find((s) => s.id === focusParams.get('scan'));
+  if (!requestedScan) return false;
+  const focusedPoint = focusParams.has('r') && focusParams.has('c') ? requestedScan.pins.find((p) => p.r === Number(focusParams.get('r')) && p.c === Number(focusParams.get('c'))) : null;
+  openScan(requestedScan.id, ['rank', 'ai'].includes(focusParams.get('mode')) ? focusParams.get('mode') : null, focusedPoint);
+  return true;
+}
+if (!applyEvidenceFocus()) {
+  const opened = SCANS.find((s) => s.id === DATA.scan) || SCANS[0];
+  pick(opened.kw, opened);
+}
+window.addEventListener('hashchange', applyEvidenceFocus);
 actions();
 history();
 google();

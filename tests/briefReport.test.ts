@@ -43,6 +43,17 @@ test('brief headline leaves unavailable groups out rather than turning them into
 });
 
 const html = readFileSync(new URL('../apps/nextjs/public/reports/brief.html', import.meta.url), 'utf8');
+const calendarSource = html.split('/* brief-calendar:start */')[1].split('/* brief-calendar:end */')[0];
+const calendarDate = new Function(calendarSource + '\nreturn calendarDate;')() as (value: string) => Date;
+
+test('Google reporting dates keep their calendar day in Eastern time while capture timestamps retain their actual time', () => {
+  const display = (value: string) => calendarDate(value).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  assert.equal(display('2026-11-05'), '2026-11-05');
+  assert.equal(display('2026-12-02'), '2026-12-02');
+  assert.equal(display('2026-07-01'), '2026-07-01');
+  assert.equal(display('2026-11-05T00:00:00Z'), '2026-11-04', 'a recorded instant still follows the Eastern time zone');
+});
+
 const layoutSource = html.split('/* brief-map-layout:start */')[1].split('/* brief-map-layout:end */')[0];
 const layout = new Function(layoutSource + '\nreturn briefMapLayout;')() as (pins: { lat: number | null; lng: number | null; r: number; c: number }[], center: number[], spacing: number) => null | { aspect: number; bounds: number[][]; points: { p: { r: number; c: number }; x: number; y: number }[] };
 
