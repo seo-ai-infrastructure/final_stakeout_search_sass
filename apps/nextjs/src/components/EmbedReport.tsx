@@ -54,7 +54,7 @@ export default function EmbedReport({ scanId }: { scanId: string }) {
   return (
     <div className={box}>
       <h2 className="font-semibold">Live report embed</h2>
-      <p className="mt-1 text-sm text-slate-400">Paste this where the report should show. It updates when a newer scan of this report finishes. For a dark page, add <code className="font-mono text-slate-300">?theme=dark</code> to the address.</p>
+      <p className="mt-1 text-sm text-slate-400">Paste this where the report should show. It updates when a newer scan of this report finishes. The report uses a dark theme by default. For a light page, add <code className="font-mono text-slate-300">?theme=light</code> to the address.</p>
       <label htmlFor="embed-snippet" className="sr-only">Embed code</label>
       <textarea id="embed-snippet" readOnly rows={3} value={e.snippet} onFocus={(ev) => ev.target.select()} className="mt-3 w-full resize-none rounded-lg border border-slate-700 bg-slate-950 p-3 font-mono text-xs text-slate-200" />
       <div className="mt-2 flex flex-wrap gap-2">

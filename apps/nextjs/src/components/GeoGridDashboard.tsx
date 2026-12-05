@@ -1,6 +1,12 @@
 'use client';
 import { pinAi, readByFlags } from '@stakeout/core/aiFlags';
 import { useEffect, useRef, useState } from 'react';
+import { LayoutDashboard, MapPinned, Layers3, Sparkles, UsersRound, Globe2, Video, Share2, Download, MoreHorizontal, RotateCcw, ArrowUpRight, ChevronRight, Search, Crosshair, SlidersHorizontal, FileText, ShieldCheck, Code2 } from 'lucide-react';
+import ReportMetricsStrip from './ReportMetricsStrip';
+import { ReportPointInspector } from './ReportPointInspector';
+import { ReportAioTracker } from './ReportAioTracker';
+import { reportLocalStyle, reportAiStyle, reportAioTriggered, REPORT_RANK_LEGEND, REPORT_MAP_COLORS } from '@/lib/reportMapStyle';
+import './report-workspace.css';
 import { EvidencePanel } from './EvidencePanel';
 import { DeviceIntegrityBadge } from './integrity/DeviceIntegrityBadge';
 import Link from 'next/link';
@@ -27,7 +33,10 @@ import EmbedReport from './EmbedReport';
 import { surfaceLabel } from '@stakeout/core/surfaces';
 import { gridColumns, rankColor, rankTextColor, RANK_SCALE, columnColor, COLUMN_SCALE, RANK_KEYS, rankKey, ADS_SCALE, adsColor, NA_COLOR, ONE_BOX_COLOR, type RankKey } from '../lib/gridColumns';
 import { oneBoxOf } from '@stakeout/core/localRank';
-import { aiPlaceMarker, hasAiOverviewEvidence, AI_PLACE_COLORS, AI_TRIGGER_RING } from '../lib/aiMap';
+import { AI_TRIGGER_RING } from '../lib/aiMap';
+import '@fontsource/ibm-plex-sans/latin-400.css';
+import '@fontsource/ibm-plex-sans/latin-500.css';
+import '@fontsource/ibm-plex-sans/latin-600.css';
 import { includesMapPin, mapPinsForFocus, toggleMapFocus, type MapFocus } from '../lib/mapFocus';
 import {
   CENSUS_LAYERS,
@@ -241,7 +250,8 @@ export function GeoGridDashboard({
     [googleOnShare, setGoogleOnShare] = useState<boolean | null>(null),
     [projected, project] = useState<CompetitorMarketStat | null>(null),
     [mapWarning, setMapWarning] = useState('');
-  const [tab, setTab] = useState<'overview' | 'ai' | 'evidence'>(initialTab);
+  const [tab, setTab] = useState<'overview' | 'tracker' | 'competitors' | 'ai' | 'evidence'>(initialTab);
+  const [detailTab, setDetailTab] = useState<'competitors' | 'sources' | 'distribution' | 'neighborhoods' | 'summary'>('competitors');
   const [censusMetric, setCensusMetric] = useState<CensusMetric>(CENSUS_VINTAGE ? 'income' : 'off'),
     [censusLevel, setCensusLevel] = useState<CensusLevel>('auto'),
     [censusArea, setCensusArea] = useState<CensusArea | null>(null),
@@ -309,6 +319,7 @@ export function GeoGridDashboard({
         }
         if (alive) {
           setScan(d);
+          select((current) => current && d.pins?.some((p: GridPinData) => p.id === current) ? current : (d.pins?.find((p: GridPinData) => p.rowIdx === Math.floor(d.gridSize / 2) && p.colIdx === Math.floor(d.gridSize / 2))?.id ?? d.pins?.[0]?.id ?? null));
           setError('');
         }
         retry = ['QUEUED', 'RUNNING'].includes(d.status);
@@ -454,6 +465,10 @@ export function GeoGridDashboard({
       m.off('idle', compute);
     };
   }, [mapReady, colorScale, censusMetric, censusLevel]);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => map.current?.resize());
+    return () => cancelAnimationFrame(frame);
+  }, [tab]);
   // The 3D grid's columns follow the ranks shown (competitor view), the filters and the data.
   useEffect(() => {
     const m = map.current;
@@ -468,6 +483,10 @@ export function GeoGridDashboard({
       (p) => !mapFocus && !pinPasses(byId.get(p.id)!, rankOf(p), { bpFilters, rankBand, legendBand }),
       (p) => includesMapPin(mapFocus, p.id),
     );
+    for (const feature of fc.features) {
+      const point = byId.get(feature.properties.id);
+      if (point && feature.properties.color !== '#1e293b') feature.properties.color = point.proxyMeta?.noLocal ? REPORT_MAP_COLORS.neutral : reportLocalStyle(point.status, rankOf(point)).fill;
+    }
     (m.getSource('grid-columns') as maplibregl.GeoJSONSource).setData(fc as never);
     m.setLayoutProperty('grid-columns', 'visibility', view3d && style3d === 'columns' ? 'visible' : 'none');
   }, [scan, projected, bpFilters, rankBand, legendBand, mapFocus, mapReady, view3d, style3d]);
@@ -510,7 +529,7 @@ export function GeoGridDashboard({
   // the earlier reading kept. Another business shown instead: the list it is named in.
   const aiPlaceOf = (p: GridPinData, name: string) => {
     const ins = p.insights?.v === 1 ? p.insights : null;
-    const a = projected ? null : pinAi({ ...p, hasAiOverview: hasAiOverviewEvidence(p) });
+    const a = projected ? null : pinAi({ ...p, hasAiOverview: reportAioTriggered(p) });
     if (a && readByFlags(a)) return a.featured?.kind === 'card' ? { pos: a.featured.card_position } : null;
     const place = ins ? aiPosition(ins.ai.named, name) : null;
     return place ?? (!projected && p.proxyMeta?.aiPosition != null ? { pos: p.proxyMeta.aiPosition } : null);
@@ -518,15 +537,16 @@ export function GeoGridDashboard({
   const readCombined = (p: GridPinData) => {
     const name = projected?.businessName ?? scan?.targetBusiness ?? '';
     const place = aiPlaceOf(p, name);
-    const a = projected ? null : pinAi({ ...p, hasAiOverview: hasAiOverviewEvidence(p) });
-    const mapAi = aiPlaceMarker(p, { position: place?.pos, projectedVisible: projected ? Boolean(projected.aiCitedPinIds[p.id]) : undefined });
+    const a = projected ? null : pinAi({ ...p, hasAiOverview: reportAioTriggered(p) });
+    const triggered = reportAioTriggered(p);
+    const rankFrom = p.proxyMeta?.finderShown === false ? (p.proxyMeta.rankFrom ?? 'ai_overview_list') : null;
     return combinedReading({
       rank: (projected ? (projected.pinRanks as Record<string, number | null | undefined>)[p.id] : p.rankFound) ?? null,
-      rankFrom: p.proxyMeta?.finderShown === false ? (p.proxyMeta.rankFrom ?? 'ai_overview_list') : null,
-      hasAiOverview: mapAi.triggered,
-      aiUnknown: mapAi.kind === 'unread',
-      cited: projected ? Boolean(projected.aiCitedPinIds[p.id]) || Boolean(place) : a!.visible === true,
-      aiPos: place?.pos ?? (a && readByFlags(a) ? null : (p.proxyMeta?.aiPosition ?? null)),
+      rankFrom: !triggered && rankFrom === 'ai_overview_list' ? 'none' : rankFrom,
+      hasAiOverview: triggered,
+      aiUnknown: triggered && (a?.state === 'unparsed' || a?.state === 'none'),
+      cited: triggered && (projected ? Boolean(projected.aiCitedPinIds[p.id]) || Boolean(place) : a!.visible === true),
+      aiPos: triggered ? place?.pos ?? (a && readByFlags(a) ? null : (p.proxyMeta?.aiPosition ?? null)) : null,
     });
   };
   useEffect(() => {
@@ -534,21 +554,25 @@ export function GeoGridDashboard({
     const m = map.current;
     const markers = mapPinsForFocus(scan.pins, mapFocus).map((p) => {
       const rank = projected ? projected.pinRanks[p.id] : p.rankFound;
-      const aioTriggered = p.status === 'COMPLETED' && hasAiOverviewEvidence(p);
+      const aioTriggered = p.status === 'COMPLETED' && reportAioTriggered(p);
       const el = document.createElement('button');
       el.type = 'button';
-      el.className = 'rounded-full border-2 border-white text-xs font-bold';
+      el.className = 'report-map-pin';
+      el.setAttribute('aria-pressed', String(selected === p.id));
+      const localVisual = reportLocalStyle(p.status, rank);
+      el.style.border = `1.5px solid ${localVisual.border}`;
+      el.style.borderRadius = mapMode === 'ai' ? '7px' : '50%';
       el.style.width = el.style.height = '34px';
       // On a 3D column the label takes the column's own (brighter) shade.
-      let fill = view3d && style3d === 'columns' ? columnColor(p.status, rank) : rankColor(p.status, rank);
+      let fill: string = localVisual.fill;
       // No map pack on that page: the local rank is not applicable (grey), not "20+".
       const na = p.status === 'COMPLETED' && !projected && Boolean(p.proxyMeta?.noLocal);
-      if (na) fill = NA_COLOR;
+      if (na) fill = REPORT_MAP_COLORS.neutral;
       // One business's panel instead of a map pack: "1-Box", green when it is the business's own,
       // a neutral slate when another business held it (there was no list to rank in: not "20+").
       const oneBox = p.status === 'COMPLETED' && !projected && !na ? oneBoxOf(p.proxyMeta, p.rankFound) : null;
       if (oneBox === 'other') fill = ONE_BOX_COLOR;
-      let text = p.status === 'FAILED' ? '×' : p.status === 'PENDING' ? '…' : na ? 'N/A' : oneBox ? '1-Box' : rank ? String(rank) : '20+';
+      let text = na ? '–' : oneBox ? '1-Box' : localVisual.text;
       // In AI place: a point with no AI Overview is a small muted dot; one that names the business stands out.
       let quiet = false, standout = false;
       let aiDetail: string | null = null;
@@ -556,8 +580,9 @@ export function GeoGridDashboard({
       const ins = p.insights?.v === 1 ? p.insights : null;
       if (p.status === 'COMPLETED' && mapMode === 'ai') {
         const place = aiPlaceOf(p, projected?.businessName ?? scan.targetBusiness);
-        const visual = aiPlaceMarker(p, { position: place?.pos, projectedVisible: projected ? Boolean(projected.aiCitedPinIds[p.id]) : undefined });
+        const visual = reportAiStyle(p, { position: place?.pos, projectedVisible: projected ? Boolean(projected.aiCitedPinIds[p.id]) : undefined });
         fill = visual.fill;
+        el.style.borderColor = visual.border;
         text = visual.text;
         quiet = visual.quiet;
         standout = visual.standout;
@@ -568,8 +593,8 @@ export function GeoGridDashboard({
         // Purple with its AI place when the business is in the AI Overview; "N/A" where the page
         // had no local pack; otherwise the Pack rank colours ("20+" red when it is not in the pack).
         const pin = combinedPin(combined, na);
-        fill = pin.fill;
-        text = pin.text;
+        fill = pin.from === 'local' && !oneBox ? localVisual.fill : pin.fill;
+        text = pin.from === 'local' && !oneBox ? localVisual.text : pin.text;
       } else if (p.status === 'COMPLETED' && mapMode === 'ads') {
         const ads = ins?.adsAboveYou ?? null;
         fill = adsColor(ads);
@@ -591,8 +616,8 @@ export function GeoGridDashboard({
       el.style.boxShadow = aioTriggered && aiRing ? `0 0 0 4px ${AI_TRIGGER_RING}` : '';
       // A point where Google showed one business only: a gold outline, whoever holds it.
       const solo = p.proxyMeta?.rankFrom === 'single_business' && mapMode === 'rank';
-      el.style.outline = solo ? '2px solid #fde047' : '';
-      el.style.outlineOffset = solo ? '3px' : '';
+      el.style.outline = selected === p.id ? '2px solid #ff8a4c' : solo ? '2px solid #fde047' : '';
+      el.style.outlineOffset = selected === p.id ? '6px' : solo ? '3px' : '';
       el.style.opacity = (mapFocus || pinPasses(p, rank, { bpFilters, rankBand, legendBand })) && !(mapMode === 'combined' && recommendedOnly && combined?.kind !== 'ai') ? '1' : '0.25';
       // What the page showed, in words (rank view): why a point is N/A or 1-Box rather than a rank.
       const shown =
@@ -608,7 +633,7 @@ export function GeoGridDashboard({
                 ? 'No map pack shown: another business held the single-business panel'
                 : rank
                   ? 'Rank #' + rank + ' in the local results'
-                  : 'Map pack shown on page one: not found in the top 20';
+                  : 'Not found in the captured local results';
       el.title = 'Pin ' + (p.rowIdx + 1) + ',' + (p.colIdx + 1) + ' · ' + (aiDetail ?? (combined ? combined.detail : shown)) + (aioTriggered && mapMode !== 'ai' ? ' · AI Overview triggered at this location' : '');
       el.setAttribute('aria-label', el.title);
       el.onclick = () => select(p.id);
@@ -620,13 +645,14 @@ export function GeoGridDashboard({
     const home = document.createElement('div');
     home.title = scan.targetBusiness;
     home.setAttribute('aria-label', scan.targetBusiness + ': the centre of the grid');
-    home.style.cssText = 'width:14px;height:14px;border-radius:4px;background:#f8fafc;border:2px solid #020617;box-shadow:0 0 0 1.5px #f8fafc;pointer-events:none';
+    home.style.cssText = 'width:19px;height:19px;display:grid;place-items:center;color:#fff;border-radius:50%;background:#d84e1d;border:1px solid #ff976a;box-shadow:0 0 0 4px #ff5a1f25;pointer-events:none';
+    home.textContent = '⌂';
     // Offset up and to the right: the business usually sits on the grid's centre point, whose pin must stay readable.
     markers.push(new maplibregl.Marker({ element: home, offset: [19, -19] }).setLngLat([scan.centerLng, scan.centerLat]).addTo(m));
     return () => {
       markers.forEach((v) => v.remove());
     };
-  }, [scan, projected, bpFilters, rankBand, view3d, style3d, mapMode, legendBand, aiRing, mapFocus, recommendedOnly, pinStyle]);
+  }, [scan, projected, bpFilters, rankBand, view3d, style3d, mapMode, legendBand, aiRing, mapFocus, recommendedOnly, pinStyle, selected]);
   // The winning radius, drawn around the business: how far out it holds the top 3.
   const radiusMiles = scan ? (winningRadius(scan.pins, { lat: scan.centerLat, lng: scan.centerLng })?.radius ?? null) : null;
   // Points where Google answered with one business and no map pack, and who holds them.
@@ -721,7 +747,7 @@ export function GeoGridDashboard({
       setStopBusy(false);
     }
   }
-  if (!scan) return <p className="p-8">{error || 'Loading report…'}</p>;
+  if (!scan) return <div className="report-workspace report-loading" role="status"><Crosshair size={24} /><p>{error || 'Loading search intelligence…'}</p><span>Preparing the map and point receipts</span></div>;
   const pin = scan.pins.find((p) => p.id === selected);
   const rankOf = (p: { id: string; rankFound: number | null }) =>
     projected ? ((projected.pinRanks as Record<string, number | null | undefined>)[p.id] ?? null) : p.rankFound;
@@ -737,87 +763,56 @@ export function GeoGridDashboard({
       ? describeArea('tract', pin.census.tract)
       : null;
   const pinZip = pin?.census?.zcta ? describeArea('zcta', pin.census.zcta) : null;
+  const completed = scan.pins.filter((p) => p.status === 'COMPLETED');
+  const midpoint = scan.pins.find((p) => p.rowIdx === Math.floor(scan.gridSize / 2) && p.colIdx === Math.floor(scan.gridSize / 2));
+  const market = [midpoint?.city, midpoint?.stateCode].filter(Boolean).join(', ');
+  const reportDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York', timeZoneName: 'short' }).format(new Date(scan.createdAt));
+  const reportHref = '/reports/visibility.html?' + (shared ? 'share=' + encodeURIComponent(identifier) : 'scan=' + encodeURIComponent(scan.id));
+  const openView = (next: typeof tab) => {
+    if (next !== 'overview' && next !== 'tracker') document.querySelectorAll<HTMLVideoElement>('.report-map-workspace video').forEach((video) => video.pause());
+    setTab(next);
+    if (next === 'overview' || next === 'tracker') {
+      setMapMode(next === 'tracker' ? 'ai' : 'rank');
+      restoreAllPoints();
+      project(null);
+    }
+  };
+  const views = [
+    { key: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { key: 'tracker', label: 'AIO tracker', icon: Sparkles },
+    { key: 'competitors', label: 'Competitors', icon: UsersRound },
+    { key: 'ai', label: 'AI sources', icon: Globe2 },
+    { key: 'evidence', label: 'Evidence', icon: Video },
+  ] as const;
   return (
-    <div className="mx-auto max-w-screen-2xl space-y-5 p-5">
+    <div className="report-workspace">
       {scan.viewingFor && (
         <div className="rounded-lg border border-amber-500/40 bg-amber-950/30 px-4 py-2 text-sm text-amber-200">
           Quality-control view: this scan belongs to {scan.viewingFor}. You can read it, stop it and re-run its failed points at no charge to them; sharing and schedules stay with the owner.{' '}
           <a href="/admin/scans" className="underline">All scans</a>
         </div>
       )}
-      {!shared && scan.bridge && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-500/40 bg-emerald-500/5 px-4 py-3">
-          <p className="min-w-0 flex-1 text-sm text-slate-200">
-            <span className="font-semibold text-slate-50">{scan.bridge.business} {scan.bridge.why === 'rank' ? 'missed the top 3' : 'was left out of the AI Overview'} on {scan.bridge.weak} of {scan.bridge.total} points.</span>{' '}
-            <span className="text-slate-400">{scan.bridge.addon ? `Add the listing add-on for its Google listing (${scan.bridge.monthly} a month) for Business Profile insights, the gaps against the competitors above it, scheduled posts and AI agents.` : `Put its Google listing on a Command seat (${scan.bridge.monthly} a month) for Business Profile insights, the gaps against the competitors above it, and scheduled posts.`}</span>
-          </p>
-          <a href="/profiles?tab=listing" className="whitespace-nowrap rounded-lg bg-emerald-500 px-3.5 py-2 text-sm font-bold text-slate-950 hover:bg-emerald-400">Manage this listing · {scan.bridge.monthly}/mo</a>
+      <header className="report-header">
+        <div className="report-title-block">
+          <div className="report-eyebrow"><Crosshair size={13} /> {shared && scan.brand ? scan.brand.name : 'STAKEOUT'} <span>/</span> SEARCH INTELLIGENCE <span className={'report-state report-state-' + scan.status.toLowerCase()}>{scan.status === 'COMPLETED' ? 'Completed' : scan.status === 'PARTIAL' ? 'Partial' : scan.status.toLowerCase()}</span></div>
+          <h1>{scan.targetBusiness}</h1>
+          <div className="report-query"><Search size={14} /><strong>{scan.keyword}</strong>{market && <><span className="report-divider" />{market}</>}<span className="report-divider" />{scan.gridSize} × {scan.gridSize} grid</div>
         </div>
-      )}
-      {shared && scan.brand && (
-        <div className="flex items-center gap-4 border-b border-slate-800 pb-4">
-          {scan.brand.logo && (
-            // The logo sits on white: most logos are drawn for a light background.
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={scan.brand.logo} alt={scan.brand.name} className="h-16 w-auto max-w-[220px] rounded-lg bg-white object-contain p-1.5" />
-          )}
-          <div>
-            <p className="text-base font-bold text-white">{scan.brand.name}</p>
-            <p className="text-xs text-slate-400">Local visibility report</p>
-          </div>
+        <div className="report-actions">
+          {shared && scan.brand?.logo && <img src={scan.brand.logo} alt={scan.brand.name} className="report-brand-logo" />}
+          <a href={reportHref} target="_blank" rel="noopener" className="report-button"><Download size={14} /> Export report</a>
+          {!shared && <button type="button" onClick={() => setEmbedOpen((v) => !v)} className="report-button"><Code2 size={14} /> Embed</button>}
+          {!shared && <button type="button" onClick={() => changeShare('share')} className="report-button report-button-primary"><Share2 size={14} /> Share report</button>}
+          {!shared && <details className="report-action-menu"><summary className="report-button" aria-label="More report actions"><MoreHorizontal size={18} /></summary><div className="report-action-menu-body">
+            <Link href={'/new-scan?from=' + encodeURIComponent(scan.id)}><RotateCcw size={14} /> Run this scan again</Link>
+            <button type="button" onClick={() => setEmbedOpen((v) => !v)}><FileText size={14} /> {embedOpen ? 'Close embed options' : 'Embed live report'}</button>
+            <label><input type="checkbox" checked={googleOnShare ?? scan.shareGoogle ?? true} onChange={(e) => share ? changeShareGoogle(e.target.checked) : setGoogleOnShare(e.target.checked)} /> Include Google data in shared report</label>
+            <button type="button" onClick={() => changeShare('revoke')}>Revoke shared link</button>
+          </div></details>}
         </div>
-      )}
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold">{scan.targetBusiness}</h1>
-          <p className="text-slate-300">
-            {scan.keyword} · {scan.gridSize} × {scan.gridSize} ·{' '}
-            {surfaceLabel(scan.targetType)}
-            {scan.network === 'mobile' ? ' · Mobile Network' : scan.network === 'mix' ? ' · Mobile & Residential Networks' : ''}
-          </p>
-          {/* An unbranded shared report carries ours. */}
-          {shared && !scan.brand && <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-emerald-300/90">Verified on real phones by Stakeout Search</p>}
-        </div>
-        {shared ? (
-          <div className="flex flex-wrap items-center gap-3">
-            {/* What kind of phone ran these searches; under a customer's own name it says so without ours. */}
-            <DeviceIntegrityBadge whiteLabel={Boolean(scan.brand)} />
-            <a href={'/reports/visibility.html?share=' + encodeURIComponent(identifier)} target="_blank" rel="noopener" className="rounded-lg border border-orange-400/60 px-3 py-2 text-sm font-semibold text-orange-200 hover:bg-orange-400/10">
-              Visibility report
-            </a>
-            {/* New accounts are closed unless NEXT_PUBLIC_SIGNUPS_OPEN=true: no sign-up button on shared reports. */}
-            {process.env.NEXT_PUBLIC_SIGNUPS_OPEN === 'true' && !scan.brand ? (
-              <Link
-                className="rounded border border-emerald-500 p-2 text-emerald-300"
-                href="/login?mode=register"
-              >
-                Create agency account
-              </Link>
-            ) : null}
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center gap-3">
-            <Link
-              href={'/new-scan?from=' + encodeURIComponent(scan.id)}
-              className="rounded-lg bg-emerald-400 px-3 py-2 text-sm font-bold text-slate-950 hover:bg-emerald-300"
-            >
-              Run again
-            </Link>
-            <button onClick={() => changeShare('share')}>Share report</button>
-            {/* Whether the client's link carries Google's numbers (the listing's activity, Search Console, Analytics). */}
-            <label className="flex items-center gap-1.5 text-xs text-slate-400" title="The shared visibility report shows the listing's activity, Search Console and Analytics, where connected">
-              <input type="checkbox" className="h-3.5 w-3.5" checked={googleOnShare ?? scan.shareGoogle ?? true} onChange={(e) => (share ? changeShareGoogle(e.target.checked) : setGoogleOnShare(e.target.checked))} />
-              Include Google data
-            </label>
-            <button onClick={() => changeShare('revoke')}>Revoke link</button>
-            <button type="button" aria-expanded={embedOpen} onClick={() => setEmbedOpen((v) => !v)}>Embed live report</button>
-            {/* The Local & AI visibility report: this scan with the business's other scans, printable. */}
-            <a href={'/reports/visibility.html?scan=' + encodeURIComponent(scan.id)} target="_blank" rel="noopener" className="rounded-lg border border-orange-400/60 px-3 py-2 text-sm font-semibold text-orange-200 hover:bg-orange-400/10">
-              Visibility report
-            </a>
-          </div>
-        )}
       </header>
+      <div className="report-snapshot"><span><span className="report-snapshot-dot" /> {reportDate}</span><span>{surfaceLabel(scan.targetType)}{scan.network === 'mobile' ? ' · Mobile network' : scan.network === 'mix' ? ' · Mobile & residential' : scan.network === 'residential' ? ' · Residential network' : ''}</span><span>{(scan.spacingKm / 1.609344).toFixed(1)} mi between points</span></div>
+      <div className="report-account-panels">
       {share && (
         <div>
           <label>
@@ -848,7 +843,7 @@ export function GeoGridDashboard({
       )}
       {!shared && embedOpen && <EmbedReport scanId={scan.id} />}
       {error && <p role="alert">{error}</p>}
-      <div className="flex flex-wrap items-center gap-3 text-sm">
+      <div className="report-run-status">
         <p>
           {scan.status} · {scan.completedPins}/{scan.totalPins} completed · {scan.failedPins} failed
         </p>
@@ -879,85 +874,37 @@ export function GeoGridDashboard({
         )}
         {rerunNote && <p className="text-xs text-slate-300">{rerunNote}</p>}
       </div>
-      <nav aria-label="Report sections" className="flex gap-1 border-b border-slate-800">
-        {([['overview', 'Overview'], ['ai', 'AI citations'], ['evidence', 'Evidence']] as const).map(([k, label]) => (
-          <button
-            key={k}
-            type="button"
-            onClick={() => setTab(k)}
-            aria-current={tab === k ? 'page' : undefined}
-            className={`-mb-px flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-bold ${tab === k ? 'border-emerald-400 text-white' : 'border-transparent text-slate-400 hover:text-slate-200'}`}
-          >
-            {label}
-            {k === 'ai' && <span className="rounded-full bg-emerald-400/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">NEW</span>}
-          </button>
-        ))}
-      </nav>
-      {tab === 'ai' && <AiCitationsTab scan={scan} shared={shared} identifier={identifier} onOpenPin={(id) => { select(id); setTab('evidence'); }} />}
-      {tab === 'evidence' && (
-        <EvidencePanel scan={scan} selected={selected} onSelect={select} shareToken={shared ? identifier : undefined} />
-      )}
-      <div className={tab === 'overview' ? 'space-y-5' : 'hidden'}>
-      {mapMode === 'combined' && combinedStats && combinedStats.total > 0 && (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Visible on the page</p>
-            <p className="mt-1 text-2xl font-bold text-emerald-300">
-              {combinedStats.visible} <span className="text-sm font-medium text-slate-300">of {combinedStats.total} points</span>
-            </p>
-            <p className="mt-1 text-xs text-slate-300">Local results alone: {combinedStats.localVisible} of {combinedStats.total}</p>
+      </div>
+      <ReportMetricsStrip scan={scan} mode={tab === 'tracker' ? 'aio' : 'overview'} />
+      <div className="report-layout">
+        <aside className="report-rail">
+          <p className="report-rail-heading">Scan explorer</p>
+          <nav aria-label="Report sections" className="report-navigation">
+            {views.map(({ key, label, icon: Icon }) => <button key={key} type="button" onClick={() => openView(key)} aria-current={tab === key ? 'page' : undefined}><Icon size={17} /><span>{label}</span>{tab === key && <ChevronRight className="report-nav-arrow" size={13} />}</button>)}
+          </nav>
+          <div className="report-layer-controls">
+            <p className="report-rail-heading"><Layers3 size={13} /> Map layers</p>
+            <label><input type="checkbox" checked={aiRing} onChange={(e) => setAiRing(e.target.checked)} /><span className="report-ring-swatch" /> AIO trigger rings</label>
+            {CENSUS_VINTAGE && <label><input type="checkbox" checked={censusMetric !== 'off'} onChange={(e) => setCensusMetric(e.target.checked ? 'income' : 'off')} /><span className="report-area-swatch" /> Household income</label>}
+            <button type="button" onClick={() => { setTab('overview'); setDetailTab('neighborhoods'); requestAnimationFrame(() => document.getElementById('report-detail-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}><SlidersHorizontal size={13} /> Neighborhood controls</button>
+            {(mapFocus || rankBand || legendBand || projected) && <button type="button" onClick={() => { restoreAllPoints(); project(null); }}><RotateCcw size={13} /> Reset map filters</button>}
           </div>
-          <button
-            type="button"
-            aria-pressed={recommendedOnly}
-            disabled={combinedStats.recommended === 0}
-            onClick={() => setRecommendedOnly(!recommendedOnly)}
-            title="Show only these points on the map"
-            className={'rounded-xl border p-4 text-left ' + (recommendedOnly ? 'border-violet-300 bg-violet-900/50' : 'border-violet-500/40 bg-violet-950/30 hover:border-violet-400')}
-          >
-            <p className="text-[11px] font-bold uppercase tracking-wider text-violet-300">Recommended by AI Overview</p>
-            <p className="mt-1 text-2xl font-bold text-violet-300">
-              {combinedStats.recommended} <span className="text-sm font-medium text-slate-300">of {combinedStats.notInLocal} points not in the local results</span>
-            </p>
-            <p className="mt-1 text-xs text-slate-300">{recommendedOnly ? 'Showing only these on the map. Click to show all.' : 'Named in the AI Overview above the local results. Click to spotlight.'}</p>
-          </button>
-          <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">In both places</p>
-            <p className="mt-1 text-2xl font-bold">
-              {combinedStats.both} <span className="text-sm font-medium text-slate-300">points</span>
-            </p>
-            <p className="mt-1 text-xs text-slate-300">#1 in both at {combinedStats.firstInBoth} of them</p>
-          </div>
-          <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">True misses</p>
-            <p className="mt-1 text-2xl font-bold text-rose-300">
-              {combinedStats.miss} <span className="text-sm font-medium text-slate-300">of {combinedStats.total} points</span>
-            </p>
-            <p className="mt-1 text-xs text-slate-300">Not mentioned in the AI Overview or the local pack{combinedStats.na > 0 ? ` · ${combinedStats.na} more showed neither (N/A)` : ''}</p>
-          </div>
-        </div>
-      )}
-      <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
-        <div>
-          <p className="mb-2 text-sm text-slate-300">
-            Showing {projected?.businessName ?? scan.targetBusiness} ·{' '}
-            {mapMode === 'combined'
-              ? 'its best placement at each point, in the AI Overview or the local results'
-              : mapMode === 'ai'
-              ? 'its place in each point’s AI Overview'
-              : mapMode === 'ads'
-                ? 'sponsored results above it at each point'
-                : 'pink ring = an AI Overview triggered at that location'}
-          </p>
+          <div className="report-rail-foot"><ShieldCheck size={17} /><p>Observed on real devices</p><span>{completed.length} completed points<br />{scan.pins.filter((p) => p.videoUrl).length} recordings available</span></div>
+        </aside>
+        <main className="report-content">
+          <div className={tab === 'overview' || tab === 'tracker' ? 'report-map-workspace' : 'hidden'}>
+            <section className="report-map-column" aria-label="Scan map">
+              <div className="report-section-heading"><div><span className="report-section-number">{tab === 'tracker' ? '02' : '01'}</span><h2>{tab === 'tracker' ? 'AI Overview coverage' : 'Local visibility map'}</h2></div><span>{scan.gridSize} × {scan.gridSize} · {scan.pins.length} points</span></div>
+              <div className="report-map-context"><span>{projected ? <>Comparing <strong>{projected.businessName}</strong></> : <>Query <strong>{scan.keyword}</strong></>}</span><span>Click a point to inspect its receipt</span></div>
           {mapFocus && (
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-500/40 bg-sky-950/30 px-3 py-2 text-xs text-sky-100">
               <span role="status">Showing {mapPinsForFocus(scan.pins, mapFocus).length} of {scan.pins.length} points · {nearFocused ? 'high-income neighborhoods, ranks 4–6' : 'selected AI evidence'}</span>
               <button type="button" onClick={restoreAllPoints} className="min-h-[36px] rounded border border-sky-400/60 px-3 font-semibold hover:bg-sky-400/10">Show all points</button>
             </div>
           )}
-          <div className="relative">
-            <div ref={container} className="h-[520px] rounded-lg bg-slate-900" />
-            <div className="absolute left-3 top-3 z-10 flex flex-col items-start gap-2">
+          <div className="report-map-frame">
+            <div ref={container} className="report-map-canvas" />
+            <div className="report-map-toolbar">
               <div className="inline-flex overflow-hidden rounded-lg border border-slate-700 bg-slate-950/85 text-xs font-bold shadow-lg backdrop-blur">
                 {(['2D', '3D'] as const).map((v) => (
                   <button
@@ -974,9 +921,9 @@ export function GeoGridDashboard({
               <div className="inline-flex overflow-hidden rounded-lg border border-slate-700 bg-slate-950/85 text-xs font-semibold shadow-lg backdrop-blur" role="group" aria-label="What the pins show">
                 {(
                   [
-                    ['combined', 'Combined'],
                     ['rank', 'Pack rank'],
-                    ['ai', 'AI place'],
+                    ['combined', 'Combined'],
+                    ['ai', 'AI answer'],
                     ['ads', 'Ads above'],
                   ] as const
                 ).map(([key, label]) => (
@@ -1036,16 +983,16 @@ export function GeoGridDashboard({
               )}
             </div>
             {!view3d && (
-              <div className="absolute bottom-3 left-3 z-10 flex max-w-[80%] flex-wrap items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950/90 p-1.5 text-[11px] text-slate-200 shadow-lg backdrop-blur">
+              <div className="report-map-legend">
                 {mapMode === 'rank' &&
-                  RANK_SCALE.map(([label, color], i) => (
+                  REPORT_RANK_LEGEND.map(({key, label, color}) => (
                     <button
                       key={label}
                       type="button"
-                      aria-pressed={legendBand === RANK_KEYS[i]}
-                      onClick={() => setLegendBand(legendBand === RANK_KEYS[i] ? null : RANK_KEYS[i])}
+                      aria-pressed={rankBand === key}
+                      onClick={() => setRankBand(rankBand === key ? null : key)}
                       title="Show only these points"
-                      className={'inline-flex items-center gap-1 rounded-md px-1.5 py-1 ' + (legendBand === RANK_KEYS[i] ? 'bg-slate-200 text-slate-950' : 'hover:bg-slate-800')}
+                      className={'inline-flex items-center gap-1 rounded-md px-1.5 py-1 ' + (rankBand === key ? 'bg-slate-200 text-slate-950' : 'hover:bg-slate-800')}
                     >
                       <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: color }} />
                       {label}
@@ -1070,8 +1017,14 @@ export function GeoGridDashboard({
                     </span>
                   ))}
                 {mapMode === 'ai' && (
-                  <span className="px-1.5 py-1">
-                    <span className="font-bold text-violet-300">#1</span> recorded AI position · <span className="font-bold text-violet-300">yes</span> business found · <span className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: AI_PLACE_COLORS.notFound }} /><b>10+</b> business not found in captured AI answer</span> · <span className="font-bold">?</span> unread · <span className="font-bold">–</span> no AI Overview
+                  <span className="report-ai-legend">
+                    <span><i style={{ background: REPORT_MAP_COLORS.first }} />Featured upfront</span>
+                    <span><i style={{ background: REPORT_MAP_COLORS.lower }} />Lower / after Show more</span>
+                    <span><i style={{ background: REPORT_MAP_COLORS.named }} />TXT · named</span>
+                    <span><i style={{ background: REPORT_MAP_COLORS.listing }} />GBP · listing cited</span>
+                    <span><i style={{ background: REPORT_MAP_COLORS.website }} />WEB · website cited</span>
+                    <span><i style={{ background: REPORT_MAP_COLORS.absent }} /><b>10+</b> not found in AIO</span>
+                    <span><b>?</b> unread</span><span><b>–</b> no AIO</span>
                   </span>
                 )}
                   <button
@@ -1086,8 +1039,8 @@ export function GeoGridDashboard({
                   </button>
                 {(mapMode === 'rank' || mapMode === 'ads') && !projected && scan.pins.some((x) => x.status === 'COMPLETED' && x.proxyMeta?.noLocal) && (
                   <span className="inline-flex items-center gap-1.5 px-1.5 py-1 text-slate-300" title="Not a bad result: Google showed no map pack at these points, so there is no local rank to win or lose. What counts here is the AI Overview: see AI place.">
-                    <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: NA_COLOR }} />
-                    N/A · no map pack here: the AI Overview is what counts
+                    <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: REPORT_MAP_COLORS.neutral }} />
+                    – · No map pack
                   </span>
                 )}
                 {mapMode === 'rank' && soloPins.length > 0 && (
@@ -1118,7 +1071,7 @@ export function GeoGridDashboard({
                   <>
                     <p className="font-bold">Height = the point&apos;s share of this grid&apos;s buying power · column colour = local rank</p>
                     <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
-                      {COLUMN_SCALE.map(([label, color]) => (
+                      {REPORT_RANK_LEGEND.map(({label, color}) => (
                         <span key={label} className="inline-flex items-center gap-1">
                           <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: color }} />
                           {label}
@@ -1137,7 +1090,32 @@ export function GeoGridDashboard({
               </div>
             )}
           </div>
-          {mapWarning && <p>{mapWarning}</p>}
+          {mapWarning && <p className="report-map-warning" role="status">{mapWarning} Use the point receipt and evidence views to review this scan.</p>}
+            </section>
+            <ReportPointInspector scan={scan} pin={pin ?? null} onSelect={(id) => { if (!includesMapPin(mapFocus, id)) restoreAllPoints(); select(id); }} onOpenEvidence={() => { openView('evidence'); requestAnimationFrame(() => document.querySelector('.report-content')?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }} shared={shared} shareToken={shared ? identifier : undefined} />
+          </div>
+          {tab === 'tracker' && <ReportAioTracker scan={scan} onSelectPoint={(id) => { select(id); document.querySelector('.report-map-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} onFocusPoints={(ids) => { focusPoints({ kind: 'ai', key: 'appeared', ids: new Set(ids) }); setMapMode('ai'); setRankBand(null); setLegendBand(null); project(null); document.querySelector('.report-map-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} />}
+          {tab === 'overview' && <section className="report-detail-section" id="report-detail-panel">
+            <nav aria-label="Map analysis" className="report-detail-tabs">
+              {([['competitors', 'Competitors'], ['sources', 'AI coverage'], ['distribution', 'Rank distribution'], ['neighborhoods', 'Neighborhoods'], ['summary', 'Summary']] as const).map(([key, label]) => <button type="button" key={key} onClick={() => setDetailTab(key)} aria-current={detailTab === key ? 'page' : undefined}>{label}</button>)}
+            </nav>
+            <div className="report-detail-body">
+              {detailTab === 'competitors' && <div id="competitor-leaderboard">
+      <CompetitorLeaderboard
+        pins={scan.pins}
+        targetBusiness={scan.targetBusiness}
+        activeProjectedBusiness={projected?.normalizedKey}
+        onSelectCompetitorForMap={(competitor) => {
+          restoreAllPoints();
+          project(competitor);
+        }}
+        buyingPower={Object.fromEntries(
+          groundOwners(scan.pins, scan.targetBusiness, 999).rows.map((r) => [r.name.trim().toLowerCase().replace(/\s+/g, ' '), r.buyingPower]),
+        )}
+      />              </div>}
+              {detailTab === 'sources' && <AiCoverageCard scan={scan} />}
+              {detailTab === 'distribution' && <RankDistributionCard scan={scan} band={rankBand} onBand={setRankBand} />}
+              {detailTab === 'neighborhoods' && <div className="report-neighborhood-panel">
           {CENSUS_VINTAGE && (
             <div className="mt-3 space-y-2 rounded-lg border border-slate-800 bg-slate-900 p-3 text-sm">
               <div className="flex flex-wrap items-center gap-2">
@@ -1319,29 +1297,8 @@ export function GeoGridDashboard({
               )}
             </div>
           )}
-          {/* Under the map: the right-hand column is the taller one, and this fills the space beside it. */}
-          {soloPins.length > 0 && (
-            <div className="mt-4 rounded-xl border border-yellow-300/40 bg-yellow-300/[0.06] p-4">
-              <h3 className="text-sm font-bold text-yellow-200">Single-business results</h3>
-              <p className="mt-1 text-sm text-slate-200">
-                At {soloPins.length} of {scan.pins.filter((x) => x.status === 'COMPLETED').length} points Google showed one business and no map pack: the whole local answer went to one company.
-              </p>
-              <ul className="mt-2 space-y-1 text-sm">
-                {soloWinners.map((w) => (
-                  <li key={w.name} className="flex items-baseline justify-between gap-3">
-                    <span className={w.isYou ? 'font-bold text-emerald-300' : 'text-slate-200'}>{w.name}{w.isYou ? ' (you)' : ''}</span>
-                    <span className="text-slate-400">{w.count} point{w.count === 1 ? '' : 's'}</span>
-                  </li>
-                ))}
-              </ul>
-              {!soloWinners.some((w) => w.isYou) && <p className="mt-2 text-xs text-slate-400">You hold none of them yet. These are the points where a rival gets the whole screen.</p>}
-            </div>
-          )}
-          <div className="mt-4">
-            <RankDistributionCard scan={scan} band={rankBand} onBand={setRankBand} />
-          </div>
-        </div>
-        <div className="space-y-4">
+              </div>}
+              {detailTab === 'summary' && <div className="report-summary-grid">
         <ReportVerdict
           scan={scan}
           aiFocus={aiFocus}
@@ -1370,22 +1327,11 @@ export function GeoGridDashboard({
             const rival = reportSummary(scan).rivalName;
             project(!off && kind === 'rival' && rival ? statFor(rival, scan.pins) : null);
           }}
-        />
-        </div>
-      </div>
-      {/* One point's evidence, full width: the recording in a phone frame, the results and AI text open beside it. */}
-      <PinEvidenceCard
-        scan={scan}
-        pin={pin ?? null}
-        onSelect={select}
-        shared={shared}
-        onRerun={(id) => rerun([id])}
-        rerunBusy={rerunBusy}
-        onOpenEvidence={() => setTab('evidence')}
-        shareToken={shared ? identifier : undefined}
-      />
-      {/* Full width: its seven columns need the room. */}
-      <div id="competitor-leaderboard" className="scroll-mt-4">
+        />                <MarketInsights scan={scan} />
+              </div>}
+            </div>
+          </section>}
+          {tab === 'competitors' && <section className="report-standalone-panel"><div className="report-view-heading"><span className="report-section-number">03</span><div><h2>Competitive landscape</h2><p>The businesses observed across this grid. Select one to compare its local visibility.</p></div></div>
       <CompetitorLeaderboard
         pins={scan.pins}
         targetBusiness={scan.targetBusiness}
@@ -1393,15 +1339,18 @@ export function GeoGridDashboard({
         onSelectCompetitorForMap={(competitor) => {
           restoreAllPoints();
           project(competitor);
+          setTab('overview');
+          setMapMode('rank');
         }}
         buyingPower={Object.fromEntries(
           groundOwners(scan.pins, scan.targetBusiness, 999).rows.map((r) => [r.name.trim().toLowerCase().replace(/\s+/g, ' '), r.buyingPower]),
         )}
-      />
+      />          </section>}
+          {tab === 'ai' && <section className="report-standalone-panel"><div className="report-view-heading"><span className="report-section-number">04</span><div><h2>AI source intelligence</h2><p>Cited websites, source coverage, and the evidence behind each opportunity.</p></div></div><AiCitationsTab scan={scan} shared={shared} identifier={identifier} onOpenPin={(id) => { select(id); setTab('evidence'); }} /></section>}
+          {tab === 'evidence' && <section className="report-standalone-panel"><div className="report-view-heading"><span className="report-section-number">05</span><div><h2>Evidence & recordings</h2><p>The original capture and recorded results for every scan point.</p></div></div><EvidencePanel scan={scan} selected={selected} onSelect={select} shareToken={shared ? identifier : undefined} /></section>}
+        </main>
       </div>
-      <AiCoverageCard scan={scan} />
-      <MarketInsights scan={scan} />
-      </div>
+      <footer className="report-footer"><span>{shared && scan.brand ? scan.brand.name : 'Stakeout Search'} <span>/</span> Search intelligence</span><span>Observed results · {reportDate}</span></footer>
     </div>
   );
 }

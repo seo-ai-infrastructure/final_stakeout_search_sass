@@ -1,0 +1,34 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { reportAiStyle, reportLocalStyle, REPORT_MAP_COLORS } from '../apps/nextjs/src/lib/reportMapStyle';
+
+const parsed = { v: 288, status: 'parsed', featured: null, named: false, listingCitedAsSource: false, listingInSources: null, websiteCited: false, citedSites: ['example.com'] };
+const pin = (hasAiOverview: boolean, presence = parsed) => ({ hasAiOverview, targetCitedInAi: false, insights: { ai: { shown: hasAiOverview, presence } } });
+
+test('report map uses the reference palette without changing observed local ranks', () => {
+  for (const rank of [1, 2, 3, 4, 5, 9, 10, 11, 20]) {
+    const v = reportLocalStyle('COMPLETED', rank);
+    assert.equal(v.text, String(rank));
+    assert.equal(v.fill, rank === 1 ? REPORT_MAP_COLORS.first : rank <= 3 ? REPORT_MAP_COLORS.top3 : rank <= 10 ? REPORT_MAP_COLORS.lower : REPORT_MAP_COLORS.absent);
+  }
+  assert.equal(reportLocalStyle('COMPLETED', null).text, 'NF');
+  assert.equal(reportLocalStyle('FAILED', null).text, '×');
+});
+
+test('the raw-false/parsed v288 regression remains no AIO, with no trigger ring or 10+', () => {
+  const v = reportAiStyle(pin(false), { position: 3, projectedVisible: true });
+  assert.equal(v.triggered, false);
+  assert.equal(v.text, '–');
+  assert.equal(v.fill, REPORT_MAP_COLORS.neutral);
+  assert.equal(reportAiStyle(pin(true)).text, '10+');
+  assert.equal(reportAiStyle(pin(true)).triggered, true);
+});
+
+test('AI reference symbols keep placement and overlapping evidence distinct', () => {
+  const featured = (position: number, after_expansion: boolean) => ({ ...pin(true), insights: { ai: { presence: { ...parsed, featured: { kind: 'card', card_position: position, after_expansion }, named: true, websiteCited: 'verified' } } } });
+  assert.equal(reportAiStyle(featured(1, false)).fill, REPORT_MAP_COLORS.first);
+  assert.equal(reportAiStyle(featured(1, true)).fill, REPORT_MAP_COLORS.lower);
+  assert.equal(reportAiStyle(featured(8, false)).text, '8');
+  assert.equal(reportAiStyle({ ...pin(true), insights: { ai: { presence: { ...parsed, named: true, websiteCited: 'verified' } } } }).text, 'TXT');
+  assert.equal(reportAiStyle({ ...pin(true), insights: { ai: { presence: { ...parsed, status: 'unparsed' } } } }).text, '?');
+});

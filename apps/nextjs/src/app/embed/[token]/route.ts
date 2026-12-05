@@ -10,13 +10,13 @@ export const dynamic = 'force-dynamic';
  * A live report embed (Agency and up): the newest finished scan of one business, keyword and grid,
  * made to sit in an iframe on any site. Under the account's white label while its plan includes it;
  * otherwise with our "Verified on real phones" badge, so a move down to Scout never breaks one.
- * Its points sit on the visibility report's map, each where it was searched from. ?theme=dark for dark pages.
+ * Its points sit on the visibility report's map, each where it was searched from. Dark by default; ?theme=light for light pages.
  */
 const SITE = () => (process.env.APP_URL || 'https://stakeoutsearch.com').replace(/\/$/, '');
 const GONE = '<p class="note">This report is not available.</p>';
 
 export async function GET(req: Request, { params }: { params: Promise<{ token: string }> }) {
-  const dark = new URL(req.url).searchParams.get('theme') === 'dark';
+  const dark = new URL(req.url).searchParams.get('theme') !== 'light';
   const token = (await params).token;
   const e = /^[A-Za-z0-9_-]{10,64}$/.test(token) ? await db.reportEmbed.findUnique({ where: { token } }) : null;
   if (!e) return embedPage(404, GONE, dark);
