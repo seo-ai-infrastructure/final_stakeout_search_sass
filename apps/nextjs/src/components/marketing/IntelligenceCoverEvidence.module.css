@@ -88,7 +88,7 @@
   font-size: 9px;
   white-space: nowrap;
 }
-.captureLabel > span:last-child { color: #a3441e; font-size: 13px; line-height: 1; }
+.captureIcon { flex-shrink: 0; color: #a3441e; }
 .capture:hover .captureLabel { color: #a3441e; text-decoration: underline; text-underline-offset: 3px; }
 
 .caption { margin-top: 12px; padding-top: 10px; border-top: 1px solid #d4d7ca; }

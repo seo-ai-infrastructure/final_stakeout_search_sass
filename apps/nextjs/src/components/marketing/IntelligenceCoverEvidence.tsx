@@ -93,7 +93,7 @@ export function IntelligenceCoverEvidence({
                 cy={point.y}
                 r={4.2}
               >
-                <title>{point.pin}: {outcomeLabels[point.outcome]}</title>
+                <title>{`${point.pin}: ${outcomeLabels[point.outcome]}`}</title>
               </circle>
             ))}
             <g className={s.selected} aria-hidden="true">
@@ -125,7 +125,7 @@ export function IntelligenceCoverEvidence({
           />
           <span className={s.captureLabel}>
             <span>R5C4 · Original frame</span>
-            <span aria-hidden="true">↗</span>
+            <svg className={s.captureIcon} width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 13 13 3M3 3h10v10" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
           </span>
         </Link>
       </div>
