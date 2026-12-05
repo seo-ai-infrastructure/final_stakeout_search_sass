@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { briefAverage, briefComparisonGroups, briefFinancialScans } from '../apps/nextjs/src/lib/brief';
+import { briefAverage, briefComparisonGroups, briefFinancialScans, briefPointArea, briefDisplayScore, briefMapSplit, briefPointSummary } from '../apps/nextjs/src/lib/brief';
+import { scorePoints, type Scored } from '../apps/nextjs/src/lib/briefScore';
 import { reportComparisonKey } from '../apps/nextjs/src/lib/visibilityHistory';
 
 const scan = (id: string, overrides: Record<string, unknown> = {}) => {
@@ -42,7 +43,80 @@ test('brief headline leaves unavailable groups out rather than turning them into
   assert.equal(briefAverage([null, undefined]), null);
 });
 
+test('brief area names use only the existing conservative ZIP fallback', () => {
+  assert.equal(briefPointArea({ area: 'Abmps', zip: '11721' }), 'ZIP 11721');
+  assert.equal(briefPointArea({ area: ' ABMPS ', zip: null }), 'this point');
+  assert.equal(briefPointArea({ area: null, zip: '11721' }), 'ZIP 11721');
+  assert.equal(briefPointArea({ area: 'Centerport', zip: '11721' }), 'Centerport');
+  assert.equal(briefPointArea({ area: 'A place we have not corrected', zip: '11721' }), 'A place we have not corrected', 'does not guess or broadly rewrite cities');
+});
+
+test('a citation-only AI result does not get described as absent from the whole answer', () => {
+  const point = scorePoints([{
+    r: 0, c: 0, lat: 28, lng: -82, area: 'Tampa', rank: null, pack: false, oneBox: null,
+    aiShown: true, old: false, state: 'parsed', featured: null, named: false,
+    listing: { links: 1 }, website: 'confirmed', first: [], aiFirst: [],
+  }])[0];
+  const score = point.score;
+  const summary = briefPointSummary(point, 'Example Plumbing');
+  assert.match(summary, /Not named or featured in the AI answer/);
+  assert.match(summary, /listing cited, website cited/);
+  assert.doesNotMatch(summary, /Not in the AI answer/);
+  assert.equal(point.score, score, 'wording does not alter scoring or independent citation flags');
+  assert.deepEqual(point.listing, { links: 1 });
+  assert.equal(point.website, 'confirmed');
+});
+
+test('excluded map observations have no displayed score and do not depress geographic split averages', () => {
+  assert.equal(briefDisplayScore({ score: 0, excluded: true }), null);
+  assert.equal(briefDisplayScore({ score: 0, excluded: false }), 0);
+  const point = (r: number, c: number, score: number, excluded = false) => ({ r, c, score, excluded } as Scored);
+  const missing = Array.from({ length: 4 }, (_, c) => point(1, c, 0, true));
+  const split = briefMapSplit([
+    ...Array.from({ length: 3 }, (_, c) => point(0, c, 80)),
+    ...missing,
+    ...Array.from({ length: 3 }, (_, c) => point(3, c, 20)),
+  ], 4)!;
+  assert.equal(split.axis, 'rows');
+  assert.deepEqual([split.a.score, split.a.points, split.b.score, split.b.points], [80, 3, 20, 3]);
+  assert.equal(briefMapSplit(Array.from({ length: 16 }, (_, i) => point(Math.floor(i / 4), i % 4, 0, true)), 4), null);
+});
+
 const html = readFileSync(new URL('../apps/nextjs/public/reports/brief.html', import.meta.url), 'utf8');
+const googleSummarySource = html.split('/* brief-google-summary:start */')[1].split('/* brief-google-summary:end */')[0];
+const googleSummary = new Function(googleSummarySource + '\nreturn briefGoogleSummary;')() as (actions: Record<string, unknown>, google: Record<string, unknown>) => { headline: string; sources: string[] };
+
+test('brief Google summary distinguishes unavailable sources from measured zero activity', () => {
+  const zero = { now: 0, was: 2 }, seven = { now: 7, was: 5 };
+  const partial = googleSummary({ calls: null, visits: null, clicks: seven }, { clicks: seven });
+  assert.equal(partial.headline, 'Google recorded 7 search clicks.');
+  assert.deepEqual(partial.sources, ['Search Console']);
+  const knownZero = googleSummary({ calls: zero, visits: null, clicks: seven }, { calls: zero, clicks: seven });
+  assert.match(knownZero.headline, /0 call-button clicks/);
+  assert.ok(!knownZero.headline.includes('site visits'));
+  assert.deepEqual(knownZero.sources, ['Google Business Profile', 'Search Console']);
+  assert.equal(googleSummary({}, {}).headline, 'Google activity totals are not available in this report.');
+});
+
+const demandSummarySource = html.split('/* brief-demand-summary:start */')[1].split('/* brief-demand-summary:end */')[0];
+const demandSummary = new Function(demandSummarySource + '\nreturn briefDemandSummary;')() as (rows: { searches: number | null }[]) => { total: number | null; count: number; keywords: number; complete: boolean };
+
+test('brief market demand keeps unavailable and partial counts separate from genuine zeroes', () => {
+  assert.deepEqual(demandSummary([{ searches: null }, { searches: null }]), { total: null, count: 0, keywords: 2, complete: false });
+  assert.deepEqual(demandSummary([{ searches: 0 }]), { total: 0, count: 1, keywords: 1, complete: true });
+  assert.deepEqual(demandSummary([{ searches: 120 }, { searches: null }, { searches: 0 }]), { total: 120, count: 2, keywords: 3, complete: false });
+  assert.deepEqual(demandSummary([]), { total: null, count: 0, keywords: 0, complete: false });
+});
+
+test('brief comparison exhibit safely skips matched scans with neither a local nor AI result surface', () => {
+  const source = 'function exhibitB()' + html.split('function exhibitB()')[1].split('function exhibitC()')[0];
+  const draw = new Function('D', '$', source + '\nexhibitB();');
+  const section = { hidden: false };
+  const select = (id: string) => { assert.equal(id, '#exb'); return section; };
+  assert.doesNotThrow(() => draw({ exB: { ai: null, map: null, counts: { ai: null, map: null }, points: 4, width: 2 } }, select));
+  assert.equal(section.hidden, true);
+});
+
 const calendarSource = html.split('/* brief-calendar:start */')[1].split('/* brief-calendar:end */')[0];
 const calendarDate = new Function(calendarSource + '\nreturn calendarDate;')() as (value: string) => Date;
 

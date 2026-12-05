@@ -5,6 +5,7 @@ import { hostOf } from '@stakeout/core/brandHost';
 import { brandForShare } from '@/lib/brandShare';
 import { db } from '@stakeout/db';
 import { sharePreview } from '@/lib/sharePreview';
+import { reportEvidenceQuery, type ReportEvidenceQuery } from '@/lib/reportEvidenceQuery';
 
 /**
  * What a pasted share link shows in Facebook, Slack or iMessage: the scan's own business, market and
@@ -25,6 +26,7 @@ export async function generateMetadata({ params }: { params: Promise<{ scanId: s
   }
 }
 
-export default async function Page({ params }: { params: Promise<{ scanId: string }> }) {
-  return <GeoGridDashboard identifier={(await params).scanId} shared />;
+export default async function Page({ params, searchParams }: { params: Promise<{ scanId: string }>; searchParams: Promise<ReportEvidenceQuery> }) {
+  const [route, query] = await Promise.all([params, searchParams]);
+  return <GeoGridDashboard identifier={route.scanId} shared {...reportEvidenceQuery(query)} />;
 }

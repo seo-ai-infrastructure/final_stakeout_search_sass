@@ -503,6 +503,8 @@ a.pinw{cursor:pointer}.pinw:focus-visible{outline:3px solid #fff;outline-offset:
 <script type="module">
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+// Older snapshots may predate the server-side display normalization.
+const pointArea = (p) => p.area?.trim() && p.area.trim().toLowerCase() !== 'abmps' ? p.area.trim() : p.zip?.trim() ? 'ZIP ' + p.zip.trim() : 'this point';
 const qs = new URLSearchParams(location.search);
 const scanId = qs.get('scan'), shareId = qs.get('share');
 // A compiled brief: by its id for the owner (?brief=), or by its share link (?b=).
@@ -576,18 +578,25 @@ function keywordLedger() {
   $('#keywordrows').innerHTML = rows.map((s) => {
     const history = s.history || [{ at: s.at, score: s.score, points: s.points, top3: s.top3 }];
     const difference = s.change ? `<b class="${s.change.change >= 0 ? 'up' : 'dn'}">${s.change.change >= 0 ? '+' : ''}${one(s.change.change)} pts</b><span class="context">${s.change.points} matched points${s.change.map ? ' · map only' : ''}</span>` : `<span class="context">${s.runs > 1 ? 'No valid matched comparison' : 'First comparable run'}</span>`;
-    return `<tr><td class="cohort"><b>${esc(s.kw)}</b><span class="context">${esc(s.market || D.market || 'Market not recorded')}</span>${s.center ? `<span class="context">Center ${Number(s.center[1]).toFixed(3)}, ${Number(s.center[0]).toFixed(3)}</span>` : ''}<span class="label">${s.branded ? 'Brand search · shown separately' : !D.financialScope ? 'Original saved summary' : s.financialReference ? 'Reference scan for market estimate' : 'Included in visibility; demand not added again'}</span></td><td>${esc(surfaceLabel(s.targetType))}<span class="context">${esc(s.network || 'Network not recorded')}</span><span class="context">${s.size} × ${s.size} · ${s.km ? Number(s.km).toFixed(1) + ' km spacing' : 'recorded spacing'}</span></td><td class="r"><b class="score">${one(s.score)}</b><span class="context">${s.points} scored points</span></td><td><b>${(s.packPoints ?? s.points) > 0 ? `${s.localTop3 ?? s.top3} / ${s.packPoints ?? s.points}` : '—'}</b><span class="context">${(s.packPoints ?? s.points) === 0 ? 'No local results' : s.packPoints === undefined ? 'All scored points (legacy denominator)' : 'Points with map results'}</span><span class="context">${esc(dayMd(s.at))}</span></td><td>${difference}</td><td class="history"><details><summary>${s.runs} scan${s.runs === 1 ? '' : 's'}${s.history ? '' : ' (summary only)'}</summary>${history.map((r) => `<p>${esc(dayMd(r.at))} · ${esc(timeEt(r.at))}<br>${one(r.score)} / 100 · ${(r.packPoints ?? r.points) > 0 ? `${r.localTop3 ?? r.top3} of ${r.packPoints ?? r.points} in top three` : 'No local results'}</p>`).join('')}${s.history ? '' : '<p>Only the latest summary was saved.</p>'}</details></td></tr>`;
+    return `<tr><td class="cohort"><b>${esc(s.kw)}</b><span class="context">${esc(s.market || D.market || 'Market not recorded')}</span>${s.center ? `<span class="context">Center ${Number(s.center[1]).toFixed(3)}, ${Number(s.center[0]).toFixed(3)}</span>` : ''}<span class="label">${s.branded ? 'Brand search · shown separately' : !D.financialScope ? 'Original saved summary' : s.financialReference ? 'Reference scan for market estimate' : 'Included in visibility; demand not added again'}</span></td><td>${esc(surfaceLabel(s.targetType))}<span class="context">${esc(s.network || 'Network not recorded')}</span><span class="context">${s.size} × ${s.size} · ${s.km ? (Number(s.km) / 1.609344).toFixed(1).replace(/\.0$/, '') + ' mi spacing' : 'recorded spacing'}</span></td><td class="r"><b class="score">${one(s.score)}</b><span class="context">${s.points} scored points</span></td><td><b>${(s.packPoints ?? s.points) > 0 ? `${s.localTop3 ?? s.top3} / ${s.packPoints ?? s.points}` : '—'}</b><span class="context">${(s.packPoints ?? s.points) === 0 ? 'No local results' : s.packPoints === undefined ? 'All scored points (legacy denominator)' : 'Points with map results'}</span><span class="context">${esc(dayMd(s.at))}</span></td><td>${difference}</td><td class="history"><details><summary>${s.runs} scan${s.runs === 1 ? '' : 's'}${s.history ? '' : ' (summary only)'}</summary>${history.map((r) => `<p>${esc(dayMd(r.at))} · ${esc(timeEt(r.at))}<br>${one(r.score)} / 100 · ${(r.packPoints ?? r.points) > 0 ? `${r.localTop3 ?? r.top3} of ${r.packPoints ?? r.points} in top three` : 'No local results'}</p>`).join('')}${s.history ? '' : '<p>Only the latest summary was saved.</p>'}</details></td></tr>`;
   }).join('');
   const f = D.financialScope;
-  $('#financial-note').innerHTML = `<b>Financial model scope: ${esc(f?.market || D.market || 'the report’s market')}.</b> ${esc(f?.note || 'The financial model uses the market and search counts stored with this brief.')} ${f ? `${f.keywords} non-brand keywords are priced once; ${f.otherCohorts} other scan group${f.otherCohorts === 1 ? ' remains' : 's remain'} visible above without adding their demand again.` : ''} Search volume is an estimate, not a count of unique people or a promise of leads.`;
+  $('#financial-note').innerHTML = `<b>Financial model scope: ${esc(f?.market || D.market || 'the report’s market')}.</b> ${esc(f?.note || 'The financial model uses the market and search counts stored with this brief.')} ${f ? `${f.keywords} non-brand keywords are selected once for the market estimate; ${f.otherCohorts} other scan group${f.otherCohorts === 1 ? ' remains' : 's remain'} visible above without adding their demand again.` : ''} Search volume is an estimate, not a count of unique people or a promise of leads.`;
 }
 function priorities() {
   const rows = D.opportunities || [];
   $('#prioritysec').hidden = !rows.length;
-  $('#priorities').innerHTML = rows.map((s) => `<article class="priority"><span class="evidence-tag">Observed · local map results</span><h3>“${esc(s.kw)}”</h3><p class="place">${esc(s.market || D.market || '')} · ${esc(dayMd(s.at))}<br>${esc(surfaceLabel(s.targetType))} · ${esc(s.network || '')}</p><p class="gap">You were outside the top three at <b>${s.points} of ${s.total} points with map results</b> where these competitors were shown:</p><ul>${s.rivals.map((r) => `<li><span>${esc(r.name)}</span><b>${r.points} points</b></li>`).join('')}</ul>${s.areas.length ? `<p class="place">Priority areas: ${s.areas.map((r) => `${esc(r.area)} (${r.points})`).join(' · ')}</p>` : ''}<details><summary>See recorded examples</summary>${s.examples.map((p) => `<p><b>${esc(p.point)}${p.area ? ' · ' + esc(p.area) : ''}</b><br>Your map position: ${p.rank === null ? 'not found' : '#' + p.rank}. Shown in the first three: ${p.rivals.map(esc).join(', ')}.${D.link.report ? `<br><a href="${esc(D.link.report + '#scan=' + encodeURIComponent(s.scan) + '&r=' + p.r + '&c=' + p.c)}">Open ${p.rec ? 'recorded evidence' : 'point evidence'} →</a>` : p.rec ? ' Screen recording on file.' : ''}</p>`).join('')}</details></article>`).join('');
+  $('#priorities').innerHTML = rows.map((s) => `<article class="priority"><span class="evidence-tag">Observed · local map results</span><h3>“${esc(s.kw)}”</h3><p class="place">${esc(s.market || D.market || '')} · ${esc(dayMd(s.at))}<br>${esc(surfaceLabel(s.targetType))} · ${esc(s.network || '')}</p><p class="gap">You were outside the top three at <b>${s.points} of ${s.total} points with map results</b> where these competitors were shown:</p><ul>${s.rivals.map((r) => `<li><span>${esc(r.name)}</span><b>${r.points} points</b></li>`).join('')}</ul>${s.areas.length ? `<p class="place">Priority areas: ${s.areas.map((r) => `${esc(pointArea(r))} (${r.points})`).join(' · ')}</p>` : ''}<details><summary>See recorded examples</summary>${s.examples.map((p) => `<p><b>${esc(p.point)}${p.area ? ' · ' + esc(pointArea(p)) : ''}</b><br>Your map position: ${p.rank === null ? 'not found' : '#' + p.rank}. Shown in the first three: ${p.rivals.map(esc).join(', ')}.${D.link.report ? `<br><a href="${esc(D.link.report + '#scan=' + encodeURIComponent(s.scan) + '&r=' + p.r + '&c=' + p.c)}">Open ${p.rec ? 'recorded evidence' : 'point evidence'} →</a>` : p.rec ? ' Screen recording on file.' : ''}</p>`).join('')}</details></article>`).join('');
 }
 
 /* ---- Ledger ---- */
+/* brief-demand-summary:start */
+/** A missing Google count is not zero demand. Preserve explicit zeroes and disclose partial sums. */
+function briefDemandSummary(rows) {
+  const known = rows.filter((row) => typeof row.searches === 'number' && Number.isFinite(row.searches));
+  return { count: known.length, keywords: rows.length, total: known.length ? known.reduce((sum, row) => sum + row.searches, 0) : null, complete: rows.length > 0 && known.length === rows.length };
+}
+/* brief-demand-summary:end */
 function ledger() {
   const h = D.headline, L = D.ledger, a = D.assumptions, md = D.marketData;
   const c1 = `<div class="cell"><span class="evidence-tag">Measured placement</span><div class="k">Placement index</div><div class="fig tn">${one(h.score)}<small>of 100</small></div>
@@ -607,13 +616,14 @@ function ledger() {
     c4 = `<div class="cell est" id="c4"></div>`;
   } else {
     const f = D.map.first;
+    const demand = briefDemandSummary(L.demand?.rows || []);
     g2 = 'Measured on phones'; g3 = md?.basis === 'top' ? 'Priced at U.S. top-of-page ad rates' : 'From Google Ads'; g4 = 'Modeled from sample inputs';
     c2 = `<div class="cell"><span class="evidence-tag">Observed · example scan</span><div class="k">First in local map results</div><div class="fig tn">${f.total}<small>of ${D.map.points} scanned points</small></div><div class="chg" style="color:var(--graphite)">${esc(cap(D.map.kw))}, ${esc(dayShort(D.map.at))}</div>
-      <div class="ln">${f.panel ? `<b class="tn">${f.panel}</b> as the single listing in the map results<br>` : ''}<b class="tn">${f.pack}</b> at the top of the map results${D.map.aiPoints ? `<br><b class="tn">${f.ai}</b> named first in Google’s AI answer` : ''}</div>
+      <div class="ln">${f.panel ? `<b class="tn">${f.panel}</b> as the single listing in the map results<br>` : ''}<b class="tn">${f.pack}</b> at the top of the map results${D.map.aiPoints ? `<br><b class="tn">${f.ai}</b> AI lead signals: first card or inline recommendation; earlier readings count first named` : ''}</div>
       ${f.rivals ? `<div class="ft">A rival held the single listing at ${f.rivals} points</div>` : ''}</div>`;
-    c3 = L.demand ? `<div class="cell bench"><span class="evidence-tag">Google Ads estimate</span><div class="k">Estimated search demand</div><div class="fig tn">${int(L.demand.searches)}<small>a month</small></div><div class="chg" style="color:var(--graphite)">From ${esc(md.city || 'the city')}, last 12 months</div>
+    c3 = L.demand ? `<div class="cell bench"><span class="evidence-tag">Google Ads estimate</span><div class="k">Estimated search demand</div><div class="fig tn">${demand.total === null ? '–' : int(demand.total)}${demand.total === null ? '' : '<small>a month</small>'}</div><div class="chg" style="color:var(--graphite)">${demand.total === null ? 'Monthly counts not reported' : !demand.complete ? `Known counts for ${demand.count} of ${demand.keywords} keywords` : `From ${esc(md.city || 'the city')}, last 12 months`}</div>
       <div class="ln">${L.demand.rows.slice(0, 4).map((r) => `${esc(cap(r.kw))} <b class="tn">${r.searches === null ? '–' : int(r.searches)}</b>`).join('<br>')}${L.demand.rows.length > 4 ? `<br>Plus ${L.demand.rows.length - 4} keywords in the market table below` : ''}</div>
-      <div class="ft">Google Ads counts.${Number.isFinite(L.demand.low) && Number.isFinite(L.demand.high) ? (md.basis === 'top' ? ` U.S. top-of-page bids for these run ${money2(L.demand.low)}${L.demand.high > L.demand.low ? ' to ' + money2(L.demand.high) : ''} a click.` : ` Advertisers pay ${money2(L.demand.low)}${L.demand.high > L.demand.low ? ' to ' + money2(L.demand.high) : ''} a click for these across ${esc(md.county)}.`) : ''}${md.note ? ' ' + esc(md.note) : ''}</div></div>`
+      <div class="ft">Google Ads counts.${!demand.complete ? ' Missing counts are unavailable, not zero; this is not a complete demand total.' : ''}${Number.isFinite(L.demand.low) && Number.isFinite(L.demand.high) ? (md.basis === 'top' ? ` U.S. top-of-page bids for these run ${money2(L.demand.low)}${L.demand.high > L.demand.low ? ' to ' + money2(L.demand.high) : ''} a click.` : ` Advertisers pay ${money2(L.demand.low)}${L.demand.high > L.demand.low ? ' to ' + money2(L.demand.high) : ''} a click for these across ${esc(md.county)}.`) : ''}${md.note ? ' ' + esc(md.note) : ''}</div></div>`
       : `<div class="cell bench"><span class="evidence-tag">Google Ads estimate</span><div class="k">Estimated search demand</div><div class="fig tn muted">–</div><div class="ft">Google’s search counts aren’t available for this market yet.</div></div>`;
     c4 = `<div class="cell est" id="c4"></div>`;
   }
@@ -637,9 +647,10 @@ function modeled() {
     if (L.spend && a.cpc) { $('#spend').textContent = money(L.actions.now * a.cpc); $('#spendcpc').textContent = money2(a.cpc); }
   } else if (L.value) {
     const v = L.value, cpc = a.cpc ?? v.cpc, monthly = v.seen * a.tap * cpc;
+    const demand = briefDemandSummary(L.demand?.rows || []);
     el.innerHTML = `<span class="evidence-tag">Modeled · not actual revenue</span><div class="k">Estimated ad-price equivalent</div><div class="fig tn">${money(monthly)}<small>a month</small></div><div class="chg" style="color:var(--graphite)">About ${int(v.seen * a.tap)} estimated taps a month</div>
       <div class="ln">${int(v.seen)} modeled searches at the measured top-three share × ${a.tap > 0 ? '1 in ' + Math.round(1 / a.tap) : '0'} tap × ${money2(cpc)} a click</div>
-      <div class="ft">A cost comparison for estimated taps; not actual revenue or ad savings. ${a.sample ? 'Sample tap rate' : 'The business’s own tap rate'}${a.cpc ? '; its own cost per click.' : `; ${money2(v.cpc)} comes from ${esc(D.marketData.county)} ad prices.`}${edit}</div>`;
+      <div class="ft">A cost comparison for estimated taps; not actual revenue or ad savings.${!demand.complete ? ` Based only on available counts for ${demand.count} of ${demand.keywords} keywords.` : ''} ${a.sample ? 'Sample tap rate' : 'The business’s own tap rate'}${a.cpc ? '; its own cost per click.' : `; ${money2(v.cpc)} comes from ${esc(D.marketData.county)} ad prices.`}${edit}</div>`;
   } else el.innerHTML = `<span class="evidence-tag">Modeled · not actual revenue</span><div class="k">Estimated ad-price equivalent</div><div class="fig tn muted">–</div><div class="ft">Needs Google’s search counts for this market.${edit}</div>`;
   $('#editbtn')?.addEventListener('click', openPop);
 }
@@ -713,7 +724,7 @@ function briefMapLayout(pins, center, spacingKm) {
 /* brief-map-layout:end */
 function pinElement(p) {
   const el = document.createElement(D.link.report ? 'a' : 'div'); el.className = 'pinw';
-  el.innerHTML = `<span class="pin">0${p.ai1 ? '<span class="ai">AI 1st</span>' : ''}${p.lsa && D.map.lsaPoints <= D.map.points / 2 ? '<span class="ad">AD</span>' : ''}</span>`;
+  el.innerHTML = `<span class="pin">0${p.ai1 ? '<span class="ai">AI lead</span>' : ''}${p.lsa && D.map.lsaPoints <= D.map.points / 2 ? '<span class="ad">AD</span>' : ''}</span>`;
   return el;
 }
 function fallbackMap() {
@@ -757,9 +768,10 @@ const cls = (v) => (v === null ? 's0 na' : v >= 60 ? 's3' : v >= 25 ? 's2' : v >
 function exhibitA() {
   const M = D.map, s = M.split;
   const [hi, lo] = s ? (s.a.score >= s.b.score ? [s.a, s.b] : [s.b, s.a]) : [null, null];
-  $('#ah2').textContent = s ? `${D.short} scores ${one(hi.score)} of 100 in the ${half(hi.label)}, and ${one(lo.score)} in the ${half(lo.label)}` : `${D.short} scores ${one(D.searches.find((x) => x.scan === M.scan)?.score)} of 100 across ${M.points} points`;
+  const overall = M.score !== undefined ? M.score : D.searches.find((x) => x.scan === M.scan)?.score;
+  $('#ah2').textContent = s ? `${D.short} scores ${one(hi.score)} of 100 in the ${half(hi.label)}, and ${one(lo.score)} in the ${half(lo.label)}` : overall === null ? 'No scoreable local or AI results in this example scan' : `${D.short} scores ${one(overall)} of 100 across ${M.points} scanned points`;
   const ai1 = M.pins.filter((p) => p.ai1).length, rivals = M.pins.filter((p) => p.rival).length;
-  $('#asub').textContent = `“${cap(M.kw)}”${M.market ? ' · ' + M.market : ''}, ${M.points} points on ${dayMd(M.at)}. Each square shows a placement score out of 100, not a ranking position. ${rivals ? `Dashed squares are the ${rivals} points where a rival’s listing was the only one shown. ` : ''}${ai1 ? `A yellow tag marks where Google’s AI answer named ${D.short} first. ` : ''}When available, street-map shading shows census household income.`;
+  $('#asub').textContent = `“${cap(M.kw)}”${M.market ? ' · ' + M.market : ''}, ${M.points} points on ${dayMd(M.at)}. Each square shows a placement score out of 100, not a ranking position; a dash has no score for that view. ${rivals ? `Dashed squares are the ${rivals} points where a rival’s listing was the only one shown. ` : ''}${ai1 ? 'A yellow AI lead tag means the first AI card or an inline recommendation; earlier readings count the first business named. ' : ''}When available, street-map shading shows census household income.`;
   const hasM = M.pins.some((p) => p.m !== null), hasA = M.pins.some((p) => p.a !== null);
   $('#tabs').innerHTML = [['score', 'Overall', true], ['m', 'Map pack', hasM], ['a', 'AI answer', hasA]].map(([k, t, on]) => `<button type="button" data-mode="${k}" aria-pressed="${k === mode}" ${on ? '' : 'disabled'}>${t}</button>`).join('');
   $('#tabs').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { mode = b.dataset.mode; $('#tabs').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); drawPins(); }));
@@ -770,9 +782,9 @@ function exhibitA() {
   const R = M.receipt;
   if (R) {
     const youIdx = R.you.findIndex(Boolean);
-    $('#receipt').innerHTML = `<div class="where"><b>${esc(R.area || 'This point')}</b><span>Point R${R.r + 1}·C${R.c + 1}</span></div>
+    $('#receipt').innerHTML = `<div class="where"><b>${esc(pointArea(R))}</b><span>Point R${R.r + 1}·C${R.c + 1}</span></div>
       <p class="when">Searched ${esc(dayLong(R.at))} at ${esc(timeEt(R.at))}, on a real phone at this point</p>
-      <div class="score"><b>${Math.round(R.score)}</b><span>${esc(R.saw)}${R.ads !== 'None' ? `, below ${esc(R.ads.replace(/^(\d+) /, '$1 '))}` : ', and no ads'}</span></div>
+      <div class="score"><b>${R.score === null ? '–' : Math.round(R.score)}</b><span>${esc(R.saw)}${R.ads !== 'None' ? `, below ${esc(R.ads.replace(/^(\d+) /, '$1 '))}` : ', and no ads'}</span></div>
       ${R.aiFirst.length ? `<h4>Google’s AI answer, first three named</h4><ol>${R.aiFirst.map((n, i) => `<li class="${R.you[i] ? 'you' : ''}"><i>${i + 1}</i><span>${esc(n)}${R.you[i] ? '<span class="y">You</span>' : ''}</span></li>`).join('')}</ol>` : R.first.length ? `<h4>The map results, first three</h4><ol>${R.first.map((n, i) => `<li class="${R.youMap?.[i] ? 'you' : ''}"><i>${i + 1}</i><span>${esc(n)}${R.youMap?.[i] ? '<span class="y">You</span>' : ''}</span></li>`).join('')}</ol>` : ''}
       <div class="facts">${R.listingLinks ? `<span>Google listing cited<em>${R.listingLinks} links</em></span>` : ''}${R.inc ? `<span>Median household income<em>${money(R.inc)}</em></span>` : ''}${R.hh !== null ? `<span>Households in the tract<em>${int(R.hh)}</em></span>` : ''}</div>
       ${R.rec ? '<p class="rec">Screen recording on file</p>' : ''}${D.link.report ? `<p class="when"><a href="${esc(D.link.report + '#scan=' + encodeURIComponent(M.scan) + '&r=' + R.r + '&c=' + R.c)}">Open this point’s evidence →</a></p>` : ''}`;
@@ -781,7 +793,7 @@ function exhibitA() {
   const showAd = M.lsaPoints > 0 && M.lsaPoints <= M.points / 2;
   $('#keys').innerHTML = `<div><h5>Score at the point, 0 to 100</h5><div class="row">
     <span><i class="sw" style="background:#1f9a6e;border-color:#9be3c4"></i>60–100</span><span><i class="sw" style="background:#2a7558;border-color:#6cc3a0"></i>25–59</span><span><i class="sw" style="background:#24493d;border-color:#4f8a73"></i>1–24</span><span><i class="sw" style="background:#1a242c;border-color:#4c5a66"></i>0</span>
-    ${rivals ? '<span><i class="sw" style="background:#2a2218;border:2px dashed #e3a857"></i>A rival’s single listing</span>' : ''}${ai1 ? `<span><span class="aik">AI 1st</span>Named first in Google’s AI answer</span>` : ''}${showAd ? '<span><span class="adk">AD</span>Local Services Ads ran here</span>' : ''}</div></div>
+    <span><i class="sw" style="background:#1a242c;border-color:#4c5a66"></i>– No score for this view</span>${rivals ? '<span><i class="sw" style="background:#2a2218;border:2px dashed #e3a857"></i>A rival’s single listing</span>' : ''}${ai1 ? `<span><span class="aik">AI lead</span>First AI card or inline recommendation; legacy: first named</span>` : ''}${showAd ? '<span><span class="adk">AD</span>Local Services Ads ran here</span>' : ''}</div></div>
     <div><h5>Median household income</h5><div class="ramp">${INCOME.map((c) => `<i style="background:${c};opacity:.75"></i>`).join('')}</div><div class="ramp-l"><span>Under $40k</span><span>$150k+</span></div></div><div></div>`;
   const legacy = M.pins.some((p) => p.reading === 'named');
   $('#asrc').innerHTML = `<b>Source:</b> ${esc(D.brand?.name || 'Stakeout Search')}, ${M.points} searches on real phones, ${esc(dayLong(M.at))}, ${esc(timeEt(M.at))}, points ${M.km ? (M.km / 1.609344).toFixed(1).replace(/\.0$/, '') + ' mile' + (Math.round(M.km / 1.609344) === 1 ? '' : 's') + ' apart' : 'on a grid'}. ${M.lsaPoints ? `Local Services Ads ran at ${M.lsaPoints} of the ${M.points} points; the after-ads figures count them. ` : ''}${legacy ? 'That run’s AI answers were read the earlier way, by whether the business was named, not card by card. ' : ''}Scores and the income weighting are explained under How this was measured.`;
@@ -800,7 +812,7 @@ function drawPins() {
     const pin = el.firstChild;
     pin.className = 'pin ' + cls(v) + (p.rival ? ' rv' : '') + (D.map.receipt && p.r === D.map.receipt.r && p.c === D.map.receipt.c ? ' sel' : '');
     pin.firstChild.nodeValue = v === null ? '–' : String(Math.round(v));
-    el.title = `R${p.r + 1}·C${p.c + 1}${p.area ? ' · ' + p.area : ''} · ${mode === 'm' ? 'Map pack' : mode === 'a' ? 'AI answer' : 'Overall'}: ${v === null ? 'not shown' : Math.round(v) + ' of 100'}`;
+    el.title = `R${p.r + 1}·C${p.c + 1} · ${pointArea(p)} · ${mode === 'm' ? 'Map pack' : mode === 'a' ? 'AI answer' : 'Overall'}: ${v === null ? 'no score for this view' : Math.round(v) + ' of 100'}`;
     if (el.tagName === 'A') { el.href = D.link.report + '#scan=' + encodeURIComponent(D.map.scan) + '&r=' + p.r + '&c=' + p.c + '&mode=' + (mode === 'a' ? 'ai' : 'rank'); el.setAttribute('aria-label', el.title + '. Open recorded point evidence.'); }
   }
 }
@@ -903,12 +915,13 @@ function overlay() {
 function exhibitB() {
   const B = D.exB;
   if (!B) { $('#exb').hidden = true; return; }
-  const rows = [B.ai && ['Named first in Google’s AI answer', B.ai, B.counts.ai], B.map && ['First in the map results, or their single listing', B.map, B.counts.map]].filter(Boolean);
+  const rows = [B.ai && ['AI lead: first card or inline recommendation', B.ai, B.counts.ai], B.map && ['First in the map results, or their single listing', B.map, B.counts.map]].filter(Boolean);
+  if (!rows.length) { $('#exb').hidden = true; return; }
   const [lead, grids, counts] = rows[0];
   const last = counts[counts.length - 1], prev = counts.slice(0, -1);
   const lo = Math.min(...prev), hi = Math.max(...prev), runs = prev.length === 1 ? 'the run before' : `the ${word(prev.length)} runs before`;
   const tail = lo === hi ? (last === lo ? `the same as in ${runs}` : `${last > lo ? 'up' : 'down'} from ${lo} in ${runs}`) : last > hi ? `up from ${lo} to ${hi} in ${runs}` : last < lo ? `down from ${lo} to ${hi} in ${runs}` : `against ${lo} to ${hi} in ${runs}`;
-  $('#bh2').textContent = `On the same ${B.points} points, ${rows[0] === rows.find((r) => r[0].startsWith('Named')) ? `Google’s AI answer named ${D.short} first` : `${D.short} came first in the map results`} at ${last === 0 ? 'none of them' : last === B.points ? 'all of them' : last + ' of them'} on ${dayMd(grids[grids.length - 1].at)}, ${tail}`;
+  $('#bh2').textContent = `On the same ${B.points} points, ${rows[0][0].startsWith('AI lead') ? `${D.short} had an AI lead signal` : `${D.short} came first in the map results`} at ${last === 0 ? 'none of them' : last === B.points ? 'all of them' : last + ' of them'} on ${dayMd(grids[grids.length - 1].at)}, ${tail}`;
   void lead;
   const W = B.width;
   $('#mgrid').style.gridTemplateColumns = `minmax(0,1fr) repeat(${grids.length},${Math.max(76, W * 16 + 44)}px)`;
@@ -916,7 +929,7 @@ function exhibitB() {
   const dup = new Set(grids.map((g) => dayShort(g.at))).size < grids.length;
   $('#mgrid').innerHTML = '<span class="corner"></span>' + grids.map((g) => `<span class="hd">${esc(dayShort(g.at))}${dup ? `<br><span class="muted" style="font-weight:400">${esc(timeEt(g.at).replace(' ET', ''))}</span>` : ''}</span>`).join('') + rows.map(([label, gs]) => `<span class="lab">${esc(label)}</span>` + gs.map((g) => `<span class="mg"><span class="g" style="grid-template-columns:repeat(${W},13px)">${[...g.cells].map((v) => `<i class="${v === '1' ? 'on' : v === 'u' ? 'u' : v === 'x' ? 'x' : ''}"></i>`).join('')}</span><b>${[...g.cells].filter((v) => v === '1').length}</b></span>`).join('')).join('');
   const mixed = D.map && grids.length;
-  $('#bsrc').innerHTML = `<b>Source:</b> the same ${B.points} points on ${grids.map((g) => `${dayMd(g.at)} (${timeEt(g.at)})`).join(', ')}.${mixed ? ' Answers read card by card count card 1; earlier readings count the first business named.' : ''}`;
+  $('#bsrc').innerHTML = `<b>Source:</b> the same ${B.points} points on ${grids.map((g) => `${dayMd(g.at)} (${timeEt(g.at)})`).join(', ')}.${mixed ? ' AI lead counts the first card or an inline recommendation. Earlier readings count the first business named instead; they do not establish a card position.' : ''}`;
 }
 function exhibitC() {
   const A = D.ads, short = D.short;
@@ -937,39 +950,57 @@ function exhibitC() {
 }
 
 /* ---- Exhibit D ---- */
+/* brief-google-summary:start */
+/** Missing integrations stay unavailable; a measured zero remains a measured zero. */
+function briefGoogleSummary(actions, google) {
+  const number = (value) => Math.round(value).toLocaleString('en-US');
+  const parts = [
+    actions.calls && `${number(actions.calls.now)} call-button clicks`,
+    actions.visits && `${number(actions.visits.now)} site visits from the listing`,
+    actions.clicks && `${number(actions.clicks.now)} search clicks`,
+  ].filter(Boolean);
+  const sources = [
+    (google.calls || google.views || google.websiteClicks || google.directions || google.listingTop?.length) && 'Google Business Profile',
+    (google.visits || google.pageVisits) && 'Google Analytics',
+    (google.clicks || google.gsc) && 'Search Console',
+  ].filter(Boolean);
+  return { headline: parts.length ? `Google recorded ${parts.join(', ')}.` : 'Google activity totals are not available in this report.', sources };
+}
+/* brief-google-summary:end */
 function exhibitD() {
   const G = D.google, md = D.marketData;
   if (D.connected && G) {
     const a = D.ledger.actions;
-    $('#dh2').textContent = `Google recorded ${a.calls ? int(a.calls.now) : 0} call-button clicks, ${a.visits ? int(a.visits.now) : 0} site visits from the listing, and ${a.clicks ? int(a.clicks.now) : 0} search clicks.`;
+    const summary = briefGoogleSummary(a, G);
+    $('#dh2').textContent = summary.headline;
     const p = D.periods?.recent;
-    $('#dsub').textContent = `${p ? `${dayMd(p.from)} to ${dayLong(p.to)}, from` : 'From'} ${poss(D.short)} connected Google Business Profile, Search Console and Analytics.`;
+    $('#dsub').textContent = `${p ? `${dayMd(p.from)} to ${dayLong(p.to)}, from` : 'From'} ${poss(D.short)} available ${summary.sources.join(', ') || 'Google'} data. Missing sources are not counted as zero.`;
     const line = (label, x, strong, muted, note) => x ? `<div class="line${strong ? ' strong' : ''}${muted ? ' muted' : ''}"><span>${label}<em>${note ?? (x.was !== undefined ? (x.now === x.was ? 'same as before' : `${x.now > x.was ? '+' : '−'}${x.was && Math.abs(x.now - x.was) / x.was >= 0.1 && x.was >= 20 ? Math.round((100 * Math.abs(x.now - x.was)) / x.was) + '%' : int(Math.abs(x.now - x.was))} from ${int(x.was)}`) : '')}</em></span><b>${int(x.now)}</b></div>` : '';
     $('#dbody').innerHTML = `<div class="flow">
-      <div class="node"><h3>Google Business Profile</h3><p class="src">The listing</p>${line('Views on Search and Maps', G.views)}${line('Call-button clicks', G.calls, true)}${line('Website clicks', G.websiteClicks)}${line('Direction requests', G.directions, false, true, G.directions ? `${G.directions.now >= G.directions.was ? '+' : '−'}${int(Math.abs(G.directions.now - G.directions.was))} from ${int(G.directions.was)}; not counted` : '')}</div>
+      <div class="node"><h3>Google Business Profile</h3><p class="src">The listing</p>${line('Views on Search and Maps', G.views)}${line('Call-button clicks', G.calls, true)}${line('Website clicks', G.websiteClicks)}${line('Direction requests', G.directions, false, true, G.directions ? `${G.directions.now >= G.directions.was ? '+' : '−'}${int(Math.abs(G.directions.now - G.directions.was))} from ${int(G.directions.was)}; not counted` : '')}${G.views || G.calls || G.websiteClicks || G.directions ? '' : '<p class="source">Activity totals not available.</p>'}</div>
       <div class="arrow"><svg viewBox="0 0 40 16"><path d="M2 8h32M28 3l6 5-6 5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></div>
-      <div class="node"><h3>The website</h3><p class="src">Google Analytics</p>${line('Visits from the listing’s link', G.visits, true)}${line('All visits to the page', G.pageVisits)}</div>
+      <div class="node"><h3>The website</h3><p class="src">Google Analytics</p>${line('Visits from the listing’s link', G.visits, true)}${line('All visits to the page', G.pageVisits)}${G.visits || G.pageVisits ? '' : '<p class="source">Activity totals not available.</p>'}</div>
       <div class="arrow"><svg viewBox="0 0 40 16"><path d="M38 8H6M12 3L6 8l6 5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></div>
-      <div class="node"><h3>Google Search</h3><p class="src">Search Console</p>${G.gsc ? line('Times shown', G.gsc.impressions) : ''}${line('Clicks', G.clicks, true)}${G.gsc?.position.now ? `<div class="line"><span>Average position<em>${G.gsc.position.was ? `${Math.abs(G.gsc.position.was - G.gsc.position.now).toFixed(1)} places ${G.gsc.position.now < G.gsc.position.was ? 'higher' : 'lower'}` : ''}</em></span><b>${one(G.gsc.position.now)}</b></div>` : ''}</div>
+      <div class="node"><h3>Google Search</h3><p class="src">Search Console</p>${G.gsc ? line('Times shown', G.gsc.impressions) : ''}${line('Clicks', G.clicks, true)}${G.gsc?.position.now ? `<div class="line"><span>Average position<em>${G.gsc.position.was ? `${Math.abs(G.gsc.position.was - G.gsc.position.now).toFixed(1)} places ${G.gsc.position.now < G.gsc.position.was ? 'higher' : 'lower'}` : ''}</em></span><b>${one(G.gsc.position.now)}</b></div>` : ''}${G.gsc || G.clicks ? '' : '<p class="source">Activity totals not available.</p>'}</div>
     </div>
     <div class="total"><b>${int(a.now)}</b><p>Google-recorded actions: ${[a.calls && int(a.calls.now) + ' call-button clicks', a.visits && int(a.visits.now) + ' visits from the listing', a.clicks && int(a.clicks.now) + ' Google Search clicks'].filter(Boolean).join(', ')}. Website clicks on the listing are not added again. These sources can still overlap; the total is not unique people, confirmed calls or booked work.</p></div>
     <div class="split2"><div><h4>Discovery and brand</h4>
       ${G.listingTop.length ? `<div class="kv"><span>Listing: top searches that don’t name ${esc(D.short)}<em>${G.listingTop.filter((r) => r.es).length} of them in Spanish</em></span><b>${G.listingTop.filter((r) => !r.branded).length} of ${G.listingTop.length}</b></div>` : ''}
       ${G.gsc ? `<div class="kv"><span>Website: times shown for searches naming ${esc(D.short)}<em>${int(G.brandClicks)} clicks</em></span><b>${int(G.brandShown)} of ${int(G.totalShown)}</b></div>` : ''}
       ${G.spanish.listed ? `<div class="kv"><span>Website: searches in Spanish<em>shown ${int(G.spanish.shown)} times in all</em></span><b>${G.spanish.spanish} of ${G.spanish.listed}</b></div>` : ''}</div>
-      <div><h4>Just off page one</h4>${G.offPageOne.length ? G.offPageOne.map((q) => `<div class="kv"><span>${esc(q.query)}<em>${int(q.impressions)} times shown</em></span><b class="${q.position <= 12 ? 'g' : ''}">${one(q.position)}</b></div>`).join('') : '<p class="muted" style="font-size:13.5px;padding-top:10px">No search sits at positions 9 to 20.</p>'}</div></div>`;
+      <div><h4>Just off page one</h4>${G.offPageOne.length ? G.offPageOne.map((q) => `<div class="kv"><span>${esc(q.query)}<em>${int(q.impressions)} times shown</em></span><b class="${q.position <= 12 ? 'g' : ''}">${one(q.position)}</b></div>`).join('') : `<p class="muted" style="font-size:13.5px;padding-top:10px">${G.gsc ? 'No queries at positions 9 to 20 in the available data.' : 'Search Console query data is not available.'}</p>`}</div></div>`;
     return;
   }
   if (D.googleHidden && !md) { $('#exd').hidden = true; return; }
   const rows = md?.rows ?? [];
   const plain = rows.filter((r) => !r.brand);
-  const total = plain.reduce((a, r) => a + (r.searches ?? 0), 0);
+  const demand = briefDemandSummary(plain);
   const lows = plain.map((r) => r.low).filter((x) => x !== null), highs = plain.map((r) => r.high).filter((x) => x !== null), cpcs = plain.map((r) => r.cpc).filter((x) => x !== null);
   const paid = md?.basis === 'top'
     ? (lows.length && highs.length ? ` U.S. top-of-page bids run ${money2(Math.min(...lows))}${Math.max(...highs) > Math.min(...lows) ? ' to ' + money2(Math.max(...highs)) : ''} a click.` : '')
     : (cpcs.length ? ` Advertisers pay ${money2(Math.min(...cpcs))}${Math.max(...cpcs) > Math.min(...cpcs) ? ' to ' + money2(Math.max(...cpcs)) : ''} a click for ${plain.length === 1 ? 'it' : 'them'}.` : '');
-  $('#dh2').textContent = md ? `Google estimates ${int(total)} monthly searches for ${plain.length === 1 ? 'this keyword' : `these ${plain.length} keywords`} in ${md.city || 'this market'}.${paid}` : `Google activity and market benchmarks`;
-  $('#dsub').textContent = md ? `${md.basis === 'top' ? `Google Ads figures: searches from ${md.city || 'the city'} (12-month averages), prices at U.S. high top-of-page bids` : `Google Ads figures, 12-month averages: searches from ${md.city || 'the city'}, cost per click across ${md.county}`}.${md.note ? ' ' + md.note : ''}${D.googleHidden ? ' Connected Google activity is excluded from this shared view.' : ' Connected call clicks and site visits are not available.'}` : D.googleHidden ? 'Connected Google activity is excluded from this shared view.' : `${poss(D.short)} Google accounts aren’t connected, so call clicks and site visits aren’t available.`;
+  $('#dh2').textContent = md ? !plain.length ? 'No non-brand keyword demand estimate in this report' : demand.total === null ? 'Monthly search counts are unavailable for these keywords' : `Google reports ${int(demand.total)} monthly searches for ${demand.complete ? (plain.length === 1 ? 'this keyword' : `these ${plain.length} keywords`) : `${demand.count} of ${demand.keywords} keywords`} in ${md.city || 'this market'}.${paid}` : `Google activity and market benchmarks`;
+  $('#dsub').textContent = md ? `${md.basis === 'top' ? `Google Ads figures: searches from ${md.city || 'the city'} (12-month averages), prices at U.S. high top-of-page bids` : `Google Ads figures, 12-month averages: searches from ${md.city || 'the city'}, cost per click across ${md.county}`}.${!demand.complete ? ' Missing search counts are unavailable, not zero; known counts do not represent a complete total.' : ''}${md.note ? ' ' + md.note : ''}${D.googleHidden ? ' Connected Google activity is excluded from this shared view.' : ' Connected call clicks and site visits are not available.'}` : D.googleHidden ? 'Connected Google activity is excluded from this shared view.' : `${poss(D.short)} Google accounts aren’t connected, so call clicks and site visits aren’t available.`;
   $('#dbody').innerHTML = (md ? `<div class="tscroll"><table class="tbl mkt"><thead><tr><th>Search</th><th class="r" style="width:170px">Searches a month, ${esc(md.city || 'the city')}</th><th class="r" style="width:170px">${md.basis === 'top' ? 'High top-of-page bid, U.S.' : 'Cost per click, ' + esc(md.county)}</th><th class="r" style="width:190px">Top-of-page bids</th><th class="r" style="width:190px">${esc(D.short)} in the top three</th></tr></thead><tbody>` +
     rows.map((r) => `<tr class="${r.brand ? 'brand' : ''}"><td>${esc(r.kw)}${r.brand ? '<span>Searches naming the business</span>' : r.area === 'U.S.' ? (r.via ? `<span>Priced at the U.S. top-of-page bid for “${esc(r.via)}”</span>` : '') : r.via ? `<span>Priced as “${esc(r.via)}”: Google withholds this exact search</span>` : ''}</td><td class="r" data-l="Searches a month, ${esc(md.city || 'the city')}">${r.searches === null ? 'Not reported' : int(r.searches)}</td><td class="r" data-l="${md.basis === 'top' ? 'High top-of-page bid, U.S.' : 'Cost per click, ' + esc(md.county)}">${r.cpc === null ? 'Not reported' : money2(r.cpc)}</td><td class="r" data-l="Top-of-page bids">${r.low !== null && r.high !== null ? `${money2(r.low)} to ${money2(r.high)}` : 'Not reported'}</td><td class="r" data-l="${esc(D.short)} in the top three">${r.brand ? 'Not scanned' : `${r.top3} of ${r.points} points<span>${esc(dayMd(r.at))}</span>`}</td></tr>`).join('') + '</tbody></table></div>' : '') +
     (D.googleHidden ? '' : `<div class="conn"><h4>Not connected yet</h4><div class="cgrid"><div><b>Google Business Profile</b><p>Call-button clicks, website clicks and direction requests from the listing, and the searches that showed it.</p></div><div><b>Search Console</b><p>The searches that showed ${esc(D.website || 'the website')}, and the clicks they sent.</p></div><div><b>Google Analytics</b><p>Visits from the listing’s link, and what those visitors did on the site.</p></div></div><p>Connected activity can replace the sample tap estimate. Actual booked work and collected revenue still need the business’s own records.</p></div>`);
@@ -984,7 +1015,7 @@ function moves() {
 }
 function receipts() {
   $('#rsub').textContent = `“${cap(D.map.kw)}”, ${dayLong(D.map.at)}, ${timeEt(D.map.at)}.`;
-  $('#rcpts').innerHTML = D.receipts.map((r) => `<tr><td class="pt">${esc(r.point)}</td><td class="c-area">${esc(r.area || '')}</td><td class="c-saw">${esc(r.saw)}</td><td class="c-ads" data-l="Ads on the page">${esc(r.ads)}</td><td class="r" style="font-weight:600">${one(r.score)}</td><td class="${r.rec ? 'rec' : 'muted'}">${r.rec ? 'Recording' : 'No recording'}</td></tr>`).join('');
+  $('#rcpts').innerHTML = D.receipts.map((r) => `<tr><td class="pt">${esc(r.point)}</td><td class="c-area">${esc(pointArea(r))}</td><td class="c-saw">${esc(r.saw)}</td><td class="c-ads" data-l="Ads on the page">${esc(r.ads)}</td><td class="r" style="font-weight:600">${one(r.score)}</td><td class="${r.rec ? 'rec' : 'muted'}">${r.rec ? 'Recording' : 'No recording'}</td></tr>`).join('');
   $('#rall').textContent = `Show all ${int(D.receiptsTotal)} receipts from ${D.scansTotal} scans`;
   if (D.link.report) $('#rall').href = D.link.report; else $('#rall').hidden = true;
 }

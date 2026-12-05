@@ -304,10 +304,12 @@ details.reading-note>summary{color:var(--ink);font-weight:650;padding:1px 0 8px}
 @media print{
   :root{--ink:#16222d;--dim:#55677a;--faint:#8494a4;--line:#dce3ea;--bg:#fff;--card:#fff;--yellow:#8c6615;--purple2:#6d55a8}
   .topbar nav,.print,.controls,.pills,.btnlink,#csv,.report-nav,.open-scan,.table-more{display:none!important}
+  .receipt-slot td:first-child .open-scan{display:inline!important;padding:0;border:0;background:none;color:var(--ink);font:inherit}
   .topbar{position:static;background:#fff;color:var(--ink);border-bottom:1px solid var(--line)}
   .hero{background:#fff;color:var(--ink);border-top:0}
   .hero .sub,.hero .snap{color:var(--dim)}
   .hero .snap b{color:var(--ink)}
+  .mapbox-head h3{color:var(--maptext)}
   body{background:#fff;color-scheme:light}
   .hero-intro,.action p,.action .ev,.kpi .label,.kpi small{color:var(--dim)}
   .kpi{background:#fff;min-height:0}
@@ -897,6 +899,24 @@ function packText(p) {
   if (p.oneBox === 'other') return p.first[0] ? `<b>${esc(short(p.first[0]))}</b> held Google's single-business panel (no map pack)` : "Another firm's single-business panel (no map pack)";
   return p.rank === null ? '<b>Not found</b> in the map pack' : `<b>#${p.rank}</b>`;
 }
+/* point-evidence-link:start */
+function pointEvidenceLink(link, pointId) {
+  if (typeof link !== 'string' || !link || typeof pointId !== 'string' || !pointId.trim()) return link;
+  // Keep the existing authorized path/origin and fragment. Only select this pin and the evidence tab.
+  const hashAt = link.indexOf('#'), hash = hashAt < 0 ? '' : link.slice(hashAt);
+  const base = hashAt < 0 ? link : link.slice(0, hashAt);
+  const queryAt = base.indexOf('?');
+  const path = queryAt < 0 ? base : base.slice(0, queryAt);
+  const query = new URLSearchParams(queryAt < 0 ? '' : base.slice(queryAt + 1));
+  query.set('pin', pointId);
+  query.set('tab', 'evidence');
+  return path + '?' + query.toString() + hash;
+}
+function pointEvidenceLabel(point) {
+  if (typeof point.id !== 'string' || !point.id.trim()) return 'Open scan evidence';
+  return point.rec ? 'Open recording and point evidence' : 'Open this point’s evidence';
+}
+/* point-evidence-link:end */
 function receipt() {
   const p = state.pin, s = state.scan;
   let ai;
@@ -923,7 +943,7 @@ function receipt() {
       <div class="row"><dt>${firstLabel}</dt><dd>${first}</dd></div>${aiList}
       <div class="row"><dt>Sources in the answer</dt><dd>${src}</dd></div>
     </dl>
-    <a class="btnlink" href="${esc(s.link)}" target="_blank" rel="noopener">Open the recording and full evidence${DATA.brand ? '' : ' in Stakeout'}</a>`;
+    <a class="btnlink" href="${esc(pointEvidenceLink(s.link, p.id))}" target="_blank" rel="noopener">${pointEvidenceLabel(p)}${DATA.brand ? '' : ' in Stakeout'}</a>`;
 }
 function competitors() {
   const s = state.scan, count = new Map(), ai = state.mode === 'ai';
@@ -1513,6 +1533,16 @@ window.addEventListener('afterprint', () => {
 // A copy of this page that carries its own data: opens anywhere, without a sign-in or the network.
 const saveBtn = $('#savecopy');
 if (saveBtn) saveBtn.hidden = false;
+/* offline-report-data:start */
+function offlineReportData(data, origin) {
+  // A saved file has a file:// base. Evidence remains on the website and must keep its online URL.
+  return { ...data, scans: data.scans.map((scan) => {
+    if (!scan.link) return scan;
+    try { return { ...scan, link: new URL(scan.link, origin).href }; }
+    catch { return scan; }
+  }) };
+}
+/* offline-report-data:end */
 /** The brand's logo as data inside the copy, so a saved copy shows it without the network (its name if the logo can't be read). */
 async function logoInside(brand) {
   if (!brand?.logo || /^data:/.test(brand.logo)) return brand;
@@ -1523,7 +1553,8 @@ async function logoInside(brand) {
   return { ...brand, logo: typeof logo === 'string' ? logo : null };
 }
 saveBtn?.addEventListener('click', async () => {
-  const data = DATA.brand ? { ...DATA, brand: await logoInside(DATA.brand) } : DATA;
+  const offline = offlineReportData(DATA, location.origin);
+  const data = DATA.brand ? { ...offline, brand: await logoInside(DATA.brand) } : offline;
   const page = document.documentElement.cloneNode(true);
   page.querySelectorAll('[data-wxt-integrated], #savecopy, #gshare, link[href^="/vendor/"], script[src^="/vendor/"]').forEach((x) => x.remove());
   const img = page.querySelector('#brand img');

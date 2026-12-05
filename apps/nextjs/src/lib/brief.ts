@@ -60,6 +60,15 @@ export function briefFinancialScans<T extends BriefScanScope>(scans: T[], anchor
   });
 }
 
+/** Same conservative display fallback as the Visibility Report; never guess a replacement city. */
+export function briefPointArea(point: Pick<Point, 'area' | 'zip'>): string {
+  const area = point.area?.trim();
+  return area && area.toLowerCase() !== 'abmps' ? area : point.zip?.trim() ? 'ZIP ' + point.zip.trim() : 'this point';
+}
+
+/** Excluded observations have no placement score; they are not a measured failure. */
+export const briefDisplayScore = (point: Pick<Scored, 'score' | 'excluded'>): number | null => point.excluded ? null : r1(point.score);
+
 const STATES: Record<string, string> = { AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', DC: 'District of Columbia', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland', MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey', NM: 'New Mexico', NY: 'New York', NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania', RI: 'Rhode Island', SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming' };
 
 /** Sample inputs for the modeled figures, until the client sets its own. */
@@ -120,13 +129,13 @@ const mine = (name: string, business: string) => sameBusiness(name, business) ||
 
 type Split = { axis: 'rows' | 'columns'; a: { label: string; points: number; score: number }; b: { label: string; points: number; score: number }; cut: number };
 /** The two halves of the grid that differ most (rows north and south, or columns west and east). */
-function splitOf(pins: Scored[], size: number): Split | null {
+export function briefMapSplit(pins: Scored[], size: number): Split | null {
   const m = Math.floor(size / 2), out: Split[] = [];
   const name = (axis: 'rows' | 'columns', lo: number, hi: number, first: boolean) => `${axis === 'rows' ? (first ? 'Northern rows' : 'Southern rows') : first ? 'Western columns' : 'Eastern columns'} ${lo + 1}–${hi + 1}`;
   for (const axis of ['rows', 'columns'] as const)
     for (const cut of size % 2 ? [m, m + 1] : [m]) {
       const at = (p: Scored) => (axis === 'rows' ? p.r : p.c);
-      const A = pins.filter((p) => at(p) < cut), B = pins.filter((p) => at(p) >= cut);
+      const A = pins.filter((p) => !p.excluded && at(p) < cut), B = pins.filter((p) => !p.excluded && at(p) >= cut);
       if (A.length < 3 || B.length < 3) continue;
       const sa = mean(A.map((p) => p.score)) as number, sb = mean(B.map((p) => p.score)) as number;
       out.push({ axis, cut, a: { label: name(axis, 0, cut - 1, true), points: A.length, score: sa }, b: { label: name(axis, cut, size - 1, false), points: B.length, score: sb } });
@@ -136,6 +145,7 @@ function splitOf(pins: Scored[], size: number): Split | null {
 
 /** What the phone's screen showed at a point, in a line. */
 function sawAt(p: Scored, business: string) {
+  if (p.excluded) return 'No local map results or AI answer appeared';
   const bits: string[] = [];
   if (p.pack) {
     if (p.oneBox === 'won') bits.push('The single listing in the map results');
@@ -145,7 +155,7 @@ function sawAt(p: Scored, business: string) {
   }
   if (p.aiShown) {
     const ai = p.state === 'parsed'
-      ? p.featured?.inline ? 'AI answer recommends it in its text' : p.featured?.card ? `AI answer card ${p.featured.card}${p.featured.of ? ` of ${p.featured.of}` : ''}${p.named ? ', named' : ''}` : p.named ? 'AI answer names it' : 'Not in the AI answer'
+      ? p.featured?.inline ? 'AI answer recommends it in its text' : p.featured?.card ? `AI answer card ${p.featured.card}${p.featured.of ? ` of ${p.featured.of}` : ''}${p.named ? ', named' : ''}` : p.named ? 'AI answer names it' : 'Not named or featured in the AI answer'
       : p.state === 'legacy' ? (p.old ? 'AI answer names it (read the earlier way)' : 'Not in the AI answer (read the earlier way)') : 'AI answer not readable';
     const cites = p.state === 'parsed' ? [p.listing ? 'listing cited' : '', p.website === 'confirmed' ? 'website cited' : ''].filter(Boolean).join(', ') : '';
     bits.push(cites ? `${ai}; ${cites}` : ai);
@@ -540,8 +550,8 @@ export async function buildBrief(v: VisibilityData, opts: { lookUp: boolean; str
   const ms = [...(pool.length ? pool : scans)].sort((a, b) => b.pins.length - a.pins.length || b.at.localeCompare(a.at))[0];
   const mapPins = ms.pins;
   const lsaPts = mapPins.filter(hasLsa).length;
-  const split = splitOf(mapPins, ms.size);
-  const pick = [...mapPins].sort((a, b) => b.score - a.score || Number(b.state === 'parsed') - Number(a.state === 'parsed') || (Math.abs(a.r - ms.size / 2) + Math.abs(a.c - ms.size / 2)) - (Math.abs(b.r - ms.size / 2) + Math.abs(b.c - ms.size / 2)))[0];
+  const split = briefMapSplit(mapPins, ms.size);
+  const pick = [...mapPins].sort((a, b) => Number(a.excluded) - Number(b.excluded) || b.score - a.score || Number(b.state === 'parsed') - Number(a.state === 'parsed') || (Math.abs(a.r - ms.size / 2) + Math.abs(a.c - ms.size / 2)) - (Math.abs(b.r - ms.size / 2) + Math.abs(b.c - ms.size / 2)))[0];
   const aiShownPts = mapPins.filter((p) => p.aiShown).length;
   const rivalPanels = mapPins.filter((p) => p.oneBox === 'other');
   const topRival = (() => {
@@ -553,11 +563,11 @@ export async function buildBrief(v: VisibilityData, opts: { lookUp: boolean; str
   const map = {
     scan: ms.id, kw: ms.kw, at: ms.at, size: ms.size, km: ms.km, center: ms.center, points: mapPins.length,
     market: ms.market, targetType: ms.targetType, network: ms.network,
-    lsaPoints: lsaPts, aiPoints: aiShownPts,
-    pins: mapPins.map((p) => ({ r: p.r, c: p.c, lat: p.lat, lng: p.lng, score: r1(p.score), afterAds: r1(p.afterAds), m: p.pack ? r1(p.mapPart) : null, a: p.aiShown ? r1(p.aiPart ?? 0) : null, reading: p.reading, lsa: hasLsa(p), ai1: aiFirstOf(p, business) === true, rival: p.oneBox === 'other', won: p.oneBox === 'won', first: isFirst(p), rank: p.rank, area: p.area })),
+    lsaPoints: lsaPts, aiPoints: aiShownPts, score: r1(summarize(mapPins).score),
+    pins: mapPins.map((p) => ({ r: p.r, c: p.c, lat: p.lat, lng: p.lng, score: briefDisplayScore(p), afterAds: p.excluded ? null : r1(p.afterAds), m: p.pack ? r1(p.mapPart) : null, a: p.aiShown ? r1(p.aiPart ?? 0) : null, reading: p.reading, lsa: hasLsa(p), ai1: aiFirstOf(p, business) === true, rival: p.oneBox === 'other', won: p.oneBox === 'won', first: isFirst(p), rank: p.rank, area: briefPointArea(p) })),
     split: split ? { axis: split.axis, cut: split.cut, a: { ...split.a, score: r1(split.a.score) }, b: { ...split.b, score: r1(split.b.score) } } : null,
     receipt: pick ? {
-      r: pick.r, c: pick.c, area: pick.area, at: (pick as { at?: string | null }).at ?? ms.at, score: r1(pick.score), afterAds: r1(pick.afterAds),
+      r: pick.r, c: pick.c, area: briefPointArea(pick), at: (pick as { at?: string | null }).at ?? ms.at, score: briefDisplayScore(pick), afterAds: pick.excluded ? null : r1(pick.afterAds),
       saw: sawAt(pick, business), ads: adsAt(pick), aiFirst: pick.aiFirst ?? [], first: pick.first ?? [], you: (pick.aiFirst ?? []).map((x) => mine(x, business)), youMap: (pick.first ?? []).map((x) => mine(x, business)),
       listingLinks: pick.state === 'parsed' && pick.listing && typeof pick.listing === 'object' ? (pick.listing.links ?? null) : null,
       inc: pick.inc ?? null, hh: pick.hh ?? null, rec: Boolean((pick as { rec?: boolean }).rec),
@@ -671,7 +681,7 @@ export async function buildBrief(v: VisibilityData, opts: { lookUp: boolean; str
       const named = pts.filter((p) => p.state === 'parsed' ? Boolean(p.featured?.inline || (p.featured?.card && p.featured.card <= 3)) : (p.aiFirst ?? []).slice(0, 3).some((x) => mine(x, business))).length;
       if (pts.length >= 4 && named / pts.length < 0.25) {
         const vol = mapInFinancialScope ? market?.searches[words(ms.kw)] ?? null : null;
-        moves.push({ type: 'ai', kw: ms.kw + ':ai', title: `Improve the AI answer in the ${split[h].label.replace(/ \d.*$/, '').toLowerCase()}`, why: `For “${ms.kw}” in ${ms.market || 'this scan’s market'}, Google’s AI answer named ${short} among its first three at ${named} of ${pts.length} points there.`, inPlay: `${pts.length} points`, inPlayNote: `averaging ${r1(mean(pts.map((p) => p.score)))} of 100, Exhibit A`, price: mapInFinancialScope ? cpcText(ms.kw) : null, weight: (vol ?? 50) * (pts.length / mapPins.length) * 0.8 });
+        moves.push({ type: 'ai', kw: ms.kw + ':ai', title: `Improve the AI answer in the ${split[h].label.replace(/ \d.*$/, '').toLowerCase()}`, why: `For “${ms.kw}” in ${ms.market || 'this scan’s market'}, ${short} appeared in the first three AI cards or an inline recommendation at ${named} of ${pts.length} points there. Earlier readings count the first three names instead of cards.`, inPlay: `${pts.length} points`, inPlayNote: `averaging ${r1(mean(pts.map((p) => p.score)))} of 100, Exhibit A`, price: mapInFinancialScope ? cpcText(ms.kw) : null, weight: (vol ?? 50) * (pts.length / mapPins.length) * 0.8 });
       }
     }
   }
@@ -689,7 +699,7 @@ export async function buildBrief(v: VisibilityData, opts: { lookUp: boolean; str
     const wp = weakest.runs[0].pins.filter((p) => !p.excluded);
     const mapFirst = wp.filter(isFirst).length, aiFirst = wp.filter((p) => aiFirstOf(p, business) === true).length;
     const anyFirst = wp.filter((p) => isFirst(p) || aiFirstOf(p, business) === true).length;
-    const said = [wp.some((p) => p.pack) && `first in the map results at ${mapFirst}`, wp.some((p) => p.aiShown) && `named first in Google’s AI answer at ${aiFirst}`].filter(Boolean).join(' and ');
+    const said = [wp.some((p) => p.pack) && `first in the map results at ${mapFirst}`, wp.some((p) => p.aiShown) && `an AI lead signal at ${aiFirst}`].filter(Boolean).join(' and ');
     moves.push({ type: 'weakest', kw: weakest.kw, title: `Improve visibility for “${weakest.kw}”`, why: `It’s the weakest priced search in ${weakest.market || 'this market'}, at ${r1(weakest.score)} of 100${said ? `: ${said} of ${wp.length} points` : ''}.`, inPlay: vol ? vol.toLocaleString('en-US') : `${wp.length - anyFirst} of ${wp.length}`, inPlayNote: vol ? `searches a month${market?.cityName ? ' from ' + market.cityName : ''}${connected ? '' : ', Exhibit D'}` : `points where the business was not first; Google gives no monthly count for this search`, price: cpcText(weakest.kw), weight: vol ?? 10 });
   }
   const ranked: Move[] = [];
@@ -699,7 +709,7 @@ export async function buildBrief(v: VisibilityData, opts: { lookUp: boolean; str
   // Receipts: the map scan's points, strongest first and the weakest after.
   const sorted = [...mapPins].sort((x, y) => y.score - x.score);
   const rc = [...sorted.slice(0, 4), ...sorted.slice(4).reverse().slice(0, 3).reverse()];
-  const receipts = rc.map((p) => ({ point: `R${p.r + 1}·C${p.c + 1}`, area: p.area, saw: sawAt(p, business), ads: adsAt(p), score: r1(p.score), rec: Boolean((p as { rec?: boolean }).rec) }));
+  const receipts = rc.map((p) => ({ point: `R${p.r + 1}·C${p.c + 1}`, area: briefPointArea(p), saw: sawAt(p, business), ads: adsAt(p), score: briefDisplayScore(p), rec: Boolean((p as { rec?: boolean }).rec) }));
 
   // Show a rival only where the captured result names it and our business is outside the top three.
   // These are observed visibility gaps, never a claim about a competitor's calls or revenue.
@@ -710,14 +720,15 @@ export async function buildBrief(v: VisibilityData, opts: { lookUp: boolean; str
     const rivals = new Map<string, number>(), areas = new Map<string, number>();
     for (const row of gaps) {
       for (const name of row.rivals) rivals.set(name, (rivals.get(name) ?? 0) + 1);
-      if (row.p.area) areas.set(row.p.area, (areas.get(row.p.area) ?? 0) + 1);
+      const area = briefPointArea(row.p);
+      if (area !== 'this point') areas.set(area, (areas.get(area) ?? 0) + 1);
     }
     return {
       kw: s.kw, market: s.market, scan: s.scan, at: s.at, targetType: s.targetType, network: s.network,
       points: gaps.length, total: s.packPoints,
       rivals: [...rivals].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3).map(([name, points]) => ({ name, points })),
       areas: [...areas].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3).map(([area, points]) => ({ area, points })),
-      examples: gaps.slice(0, 3).map(({ p, rivals }) => ({ r: p.r, c: p.c, point: `R${p.r + 1}·C${p.c + 1}`, area: p.area, rank: p.rank, rivals, rec: Boolean((p as { rec?: boolean }).rec) })),
+      examples: gaps.slice(0, 3).map(({ p, rivals }) => ({ r: p.r, c: p.c, point: `R${p.r + 1}·C${p.c + 1}`, area: briefPointArea(p), rank: p.rank, rivals, rec: Boolean((p as { rec?: boolean }).rec) })),
     };
   }).filter((s) => s.points > 0).sort((a, b) => b.points - a.points || b.at.localeCompare(a.at)).slice(0, 3);
 
@@ -741,4 +752,4 @@ export async function buildBrief(v: VisibilityData, opts: { lookUp: boolean; str
 const dist = (a: Point, b: Point) => (typeof a.lat === 'number' && typeof b.lat === 'number' && typeof a.lng === 'number' && typeof b.lng === 'number' ? Math.hypot(a.lat - b.lat, (a.lng - b.lng) * Math.cos((a.lat * Math.PI) / 180)) * 111320 : Infinity);
 const near = (a: Point, b: Point) => dist(a, b) <= 150;
 export type Brief = Awaited<ReturnType<typeof buildBrief>>;
-export { paidUnitsAbove };
+export { paidUnitsAbove, sawAt as briefPointSummary };

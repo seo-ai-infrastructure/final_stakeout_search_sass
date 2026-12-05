@@ -61,6 +61,7 @@ function pointOf(p: Pin) {
   const sources = (a.state === 'parsed' ? (ins?.ai?.presence?.citedSites ?? []) : ((p.aiCitations as string[] | null) ?? ins?.ai?.sources ?? [])).map(domainOf).filter(Boolean);
   const f = a.featured;
   return {
+    id: p.id,
     r: p.rowIdx,
     c: p.colIdx,
     lat: p.lat,

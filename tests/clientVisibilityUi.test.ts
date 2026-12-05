@@ -8,6 +8,8 @@ const html = readFileSync(join(__dirname, '../apps/nextjs/public/reports/visibil
 const block = (name: string) => html.split(`/* ${name}:start */`)[1].split(`/* ${name}:end */`)[0];
 const summary = new Function(block('report-summary') + '\nreturn { reportSeries, currentTotals, citationTotals, readPin, comparisonKey, keywordKey };')();
 const loadReportPages = new Function(block('report-pages') + '\nreturn loadReportPages;')();
+const offlineReportData = new Function(block('offline-report-data') + '\nreturn offlineReportData;')();
+const { pointEvidenceLink, pointEvidenceLabel } = new Function(block('point-evidence-link') + '\nreturn { pointEvidenceLink, pointEvidenceLabel };')();
 const pin = (overrides: Record<string, unknown> = {}) => ({ r: 0, c: 0, pack: true, rank: 2, aiShown: false, state: 'none', first: [], sources: [], ...overrides });
 const scan = (id: string, overrides: Record<string, unknown> = {}) => ({ id, at: '2026-12-01T12:00:00.000Z', kw: 'plumber near me', comparisonKey: 'plumber-lakeland-local-home', center: [-81.95, 28.04], size: 5, km: 2, targetType: 'mobile_search', network: 'home', pins: [pin()], ...overrides });
 
@@ -172,4 +174,50 @@ test('missing scans or repeated pages cannot pass as complete history', async ()
   const repeating = page(0, [scan('one')], 2, 2);
   repeating.pagination.nextPage = 0;
   await assert.rejects(loadReportPages('/visibility', async () => ok(repeating), () => {}), /Repeated report page/);
+});
+
+test('offline HTML retains online evidence links without changing live report data or authorization paths', () => {
+  const data = { scans: [
+    scan('shared', { link: '/share/existing-approved-token' }),
+    scan('private', { link: '/scans/owned-scan' }),
+    scan('absolute', { link: 'https://www.stakeoutsearch.com/share/existing-token#evidence' }),
+  ], scope: { sharedOnly: false } };
+  const saved = offlineReportData(data, 'https://www.stakeoutsearch.com');
+  assert.equal(saved.scans[0].link, 'https://www.stakeoutsearch.com/share/existing-approved-token');
+  assert.equal(saved.scans[1].link, 'https://www.stakeoutsearch.com/scans/owned-scan');
+  assert.equal(saved.scans[2].link, 'https://www.stakeoutsearch.com/share/existing-token#evidence');
+  assert.equal(new URL(saved.scans[0].link, 'file:///Downloads/report.html').protocol, 'https:');
+  assert.equal(data.scans[0].link, '/share/existing-approved-token');
+  assert.deepEqual(saved.scope, data.scope);
+});
+
+test('selected point evidence preserves authorized public/private paths and unrelated query or fragment state', () => {
+  const publicLink = pointEvidenceLink('/share/existing-approved-token?client=customer&tab=overview#point-panel', 'pin-37');
+  const parsed = new URL(publicLink, 'https://www.stakeoutsearch.com');
+  assert.equal(parsed.pathname, '/share/existing-approved-token');
+  assert.equal(parsed.searchParams.get('client'), 'customer');
+  assert.equal(parsed.searchParams.get('pin'), 'pin-37');
+  assert.equal(parsed.searchParams.get('tab'), 'evidence');
+  assert.equal(parsed.hash, '#point-panel');
+  assert.equal(pointEvidenceLink('/scans/owned-scan', 'pin-2'), '/scans/owned-scan?pin=pin-2&tab=evidence');
+  const encoded = new URL(pointEvidenceLink('/scans/owned-scan?pin=old&pin=older&tab=overview', 'pin&tab=overview'), 'https://www.stakeoutsearch.com');
+  assert.deepEqual(encoded.searchParams.getAll('pin'), ['pin&tab=overview']);
+  assert.equal(encoded.searchParams.get('tab'), 'evidence');
+});
+
+test('point-specific links work in offline copies and older snapshots keep their existing scan fallback', () => {
+  const original = '/share/approved-token?client=one#receipts';
+  assert.equal(pointEvidenceLink(original, undefined), original);
+  assert.equal(pointEvidenceLink(original, ''), original);
+  const saved = offlineReportData({ scans: [scan('shared', { link: original })] }, 'https://www.stakeoutsearch.com');
+  const link = new URL(pointEvidenceLink(saved.scans[0].link, 'selected-point'), 'file:///Downloads/report.html');
+  assert.equal(link.origin, 'https://www.stakeoutsearch.com');
+  assert.equal(link.pathname, '/share/approved-token');
+  assert.equal(link.searchParams.get('pin'), 'selected-point');
+  assert.equal(link.searchParams.get('tab'), 'evidence');
+  assert.equal(link.searchParams.get('client'), 'one');
+  assert.equal(link.hash, '#receipts');
+  assert.equal(pointEvidenceLabel({ rec: true }), 'Open scan evidence');
+  assert.equal(pointEvidenceLabel({ id: 'selected-point', rec: false }), 'Open this point’s evidence');
+  assert.equal(pointEvidenceLabel({ id: 'selected-point', rec: true }), 'Open recording and point evidence');
 });
