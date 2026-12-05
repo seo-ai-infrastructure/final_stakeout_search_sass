@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; frame-src 'self'; font-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Services — temporary visual review</title>
+  <link rel="stylesheet" href="./fonts.css">
+  <link rel="stylesheet" href="./review.css">
+  <script src="./review.js" defer></script>
+</head>
+<body>
+  <header class="review-toolbar">
+    <div><p class="review-eyebrow">Temporary preview fixture</p><h1>Services visual review</h1><p>Actual component markup and styles. One fictional client; no real orders. Static controls; native disclosures remain usable.</p></div>
+    <div class="review-controls">
+      <label>Viewport width<select id="viewport"><option value="320">320 px</option><option value="390">390 px</option><option value="768">768 px</option><option value="1280" selected>1280 px</option></select></label>
+      <label>Page<select id="page"><option value="both">All snapshots</option><option value="catalog">Catalog only</option><option value="ai-detail" selected>AI sprint detail</option><option value="ai-order">AI order brief</option><option value="detail">CTR detail only</option></select></label>
+      <label>Frame height<select id="height"><option value="900" selected>900 px, scroll inside</option><option value="full">Full page</option></select></label>
+    </div>
+  </header>
+  <main>
+    <p class="review-note">These fixtures contain no account session, authentication bypass, checkout code, or API calls. The dashboard account header is outside the rendered components and is intentionally absent.</p>
+    <section class="review-section" data-page="catalog" aria-labelledby="catalog-heading">
+      <div class="review-section-heading"><h2 id="catalog-heading">Agency services catalog</h2><output id="catalog-measure" aria-live="polite">Loading frame…</output><a href="./catalog.html" target="_blank" rel="noreferrer">Open static page ↗</a></div>
+      <div class="review-stage"><iframe id="catalog-frame" title="Actual agency services component at selected viewport" src="./catalog.html" sandbox="allow-same-origin" loading="eager"></iframe></div>
+    </section>
+    <section class="review-section" data-page="detail" aria-labelledby="detail-heading">
+      <div class="review-section-heading"><h2 id="detail-heading">CTR Visibility Booster detail</h2><output id="detail-measure" aria-live="polite">Loading frame…</output><a href="./ctr-detail.html" target="_blank" rel="noreferrer">Open static page ↗</a></div>
+      <div class="review-stage"><iframe id="detail-frame" title="Actual CTR detail component at selected viewport" src="./ctr-detail.html" sandbox="allow-same-origin" loading="eager"></iframe></div>
+    </section>
+    <section class="review-section" data-page="ai-detail" aria-labelledby="ai-detail-heading">
+      <div class="review-section-heading"><h2 id="ai-detail-heading">Multi-Platform AI Recommendation Sprint detail</h2><output id="ai-detail-measure" aria-live="polite">Loading frame…</output><a href="./ai-detail.html" target="_blank" rel="noreferrer">Open static page ↗</a></div>
+      <div class="review-stage"><iframe id="ai-detail-frame" title="Actual AI sprint detail component at selected viewport" src="./ai-detail.html" sandbox="allow-same-origin" loading="eager"></iframe></div>
+    </section>
+    <section class="review-section" data-page="ai-order" aria-labelledby="ai-order-heading">
+      <div class="review-section-heading"><h2 id="ai-order-heading">AI sprint order brief — fictional client</h2><output id="ai-order-measure" aria-live="polite">Loading frame…</output><a href="./ai-order.html" target="_blank" rel="noreferrer">Open static page ↗</a></div>
+      <div class="review-stage"><iframe id="ai-order-frame" title="Actual AI order brief with fictional client at selected viewport" src="./ai-order.html" sandbox="allow-same-origin" loading="eager"></iframe></div>
+    </section>
+    <p id="review-status" class="review-status" role="status">Navigation and purchase actions are disabled in the embedded snapshots.</p>
+  </main>
+</body>
+</html>

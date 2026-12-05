@@ -1,0 +1,2 @@
+/* Mirrors the real drawer’s body-scroll lock while effects are disabled. */
+html, body { overflow: hidden; }
