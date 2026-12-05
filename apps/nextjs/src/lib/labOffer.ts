@@ -34,15 +34,76 @@ export type LabOption = {
   cap?: number;
 };
 
-/** What every member gets, whichever plan they prepay. */
-export const LAB_CORE = [
-  'The three-month mastermind: a live session every two weeks (six), with teardowns of members’ campaigns',
-  'Private mobile telemetry testing on the lab’s own device pool',
-  'A vote on every new test the lab runs',
-  'The private side of Stakeout Intelligence: every lab test, its results and the raw telemetry',
-  'Try It First: Apple Maps, Gemini and voice search scans, opening to members from Monday',
-  'Every session recorded',
-];
+/** Included free with every qualifying three-month prepayment. */
+export const LAB_BENEFITS = [
+  {
+    id: 'mastermind',
+    kicker: 'THREE MONTHS · SIX LIVE SESSIONS',
+    title: 'Three-month mastermind',
+    description: 'Meet every two weeks to break down experiments, review member campaigns, and work through what the results mean for your clients.',
+  },
+  {
+    id: 'vault',
+    kicker: 'CASE STUDIES · RESULTS · EVIDENCE',
+    title: 'Private Intelligence Vault',
+    description: 'Go inside the research: case studies, lab results, and the mobile search evidence behind the findings.',
+  },
+  {
+    id: 'device-pool',
+    kicker: 'PRIVATE TESTING · REAL DEVICES',
+    title: 'Private mobile testing',
+    description: 'Use the Lab’s device pool for private mobile search experiments and inspect what the phones actually show.',
+  },
+  {
+    id: 'experiments',
+    kicker: 'YOUR IDEAS · YOUR VOTE',
+    title: 'A vote on the experiments',
+    description: 'Put your ideas on the testing board and vote on what we investigate next. We run the selected experiments and share what happened.',
+  },
+  {
+    id: 'recordings',
+    kicker: 'EVERY MASTERMIND SESSION',
+    title: 'All session recordings',
+    description: 'Every live mastermind session is recorded, so you can catch up on a session you missed or revisit the details.',
+  },
+  {
+    id: 'early-access',
+    kicker: 'TRY IT FIRST',
+    title: 'First access to what’s next',
+    description: 'Try predictive machine learning, Apple Maps, Gemini, and voice search features as they become available to Lab members.',
+  },
+] as const;
+
+/** Research previews, offered as they become available during the Lab. */
+export const LAB_TRY_FIRST = [
+  {
+    id: 'predictive-ml',
+    kicker: 'PREDICTIVE MACHINE LEARNING',
+    title: 'Explore what could happen next.',
+    description: 'Get early access to forecasting experiments around search visibility and movement as we develop and test the models.',
+  },
+  {
+    id: 'apple-maps',
+    kicker: 'APPLE MAPS',
+    title: 'Look beyond Google.',
+    description: 'Try new ways to inspect local visibility in Apple Maps as the scan features become available.',
+  },
+  {
+    id: 'gemini',
+    kicker: 'GEMINI',
+    title: 'See the AI answer.',
+    description: 'Explore how businesses appear in Gemini responses with early access to new testing features.',
+  },
+  {
+    id: 'voice',
+    kicker: 'VOICE SEARCH',
+    title: 'Test what people ask aloud.',
+    description: 'Help test voice search features and examine the responses returned on mobile devices.',
+  },
+] as const;
+
+/** Plain-language summary for any other offer surfaces. */
+export const LAB_CORE = LAB_BENEFITS.map((benefit) => `${benefit.title}: ${benefit.description}`);
 
 /** Every Stakeout plan, prepaid for three months, at three times its monthly price on the pricing page. */
 const PLANS: [LabTier, AccountPlan][] = [['scout', 'P_SCOUT'], ['agency', 'P_AGENCY'], ['scale', 'P_SCALE'], ['max', 'P_MAX']];
