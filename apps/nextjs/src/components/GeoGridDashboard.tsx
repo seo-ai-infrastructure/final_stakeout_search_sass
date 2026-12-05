@@ -1,5 +1,5 @@
 'use client';
-import { pinAi, readByFlags, type AiFlagKey } from '@stakeout/core/aiFlags';
+import { pinAi, readByFlags } from '@stakeout/core/aiFlags';
 import { useEffect, useRef, useState } from 'react';
 import { EvidencePanel } from './EvidencePanel';
 import { DeviceIntegrityBadge } from './integrity/DeviceIntegrityBadge';
@@ -27,6 +27,8 @@ import EmbedReport from './EmbedReport';
 import { surfaceLabel } from '@stakeout/core/surfaces';
 import { gridColumns, rankColor, rankTextColor, RANK_SCALE, columnColor, COLUMN_SCALE, RANK_KEYS, rankKey, ADS_SCALE, adsColor, NA_COLOR, ONE_BOX_COLOR, type RankKey } from '../lib/gridColumns';
 import { oneBoxOf } from '@stakeout/core/localRank';
+import { aiPlaceMarker, hasAiOverviewEvidence, AI_PLACE_COLORS, AI_TRIGGER_RING } from '../lib/aiMap';
+import { includesMapPin, mapPinsForFocus, toggleMapFocus, type MapFocus } from '../lib/mapFocus';
 import {
   CENSUS_LAYERS,
   CENSUS_SOURCE_LABEL,
@@ -86,10 +88,8 @@ function addCensusLayers(m: maplibregl.Map) {
 function pinPasses(
   p: { status: string; census?: GridPinData['census'] },
   rank: number | null | undefined,
-  f: { bpFilters: BuyingPowerFilters; rankBand: RankBucket['key'] | null; legendBand: RankKey | null; focusIds?: Set<string> | null; id?: string },
+  f: { bpFilters: BuyingPowerFilters; rankBand: RankBucket['key'] | null; legendBand: RankKey | null },
 ) {
-  // A focus set (the opportunity card's points) lights exactly those points, whatever the bands say.
-  if (f.focusIds) return Boolean(f.id && f.focusIds.has(f.id));
   return passesFilters(p.census, f.bpFilters) && (!f.rankBand || bandOf(rank) === f.rankBand) && (!f.legendBand || rankKey(p.status, rank) === f.legendBand);
 }
 
@@ -257,11 +257,10 @@ export function GeoGridDashboard({
     // Combined view: one headline per pin, or each pin split in two (AI Overview over local results).
     [pinStyle, setPinStyle] = useState<'best' | 'split'>('best'),
     // A band picked in the map's legend: pins outside it are dimmed. And whether the purple ring
-    // (the business is named in that point's AI Overview) is drawn.
+    // (an AI Overview appeared at that location, whether or not it included the business) is drawn.
     [legendBand, setLegendBand] = useState<RankKey | null>(null),
-    // The opportunity card's points, when it is showing them: only these stay lit.
-    [focusIds, setFocusIds] = useState<Set<string> | null>(null),
-    [aiFocus, setAiFocus] = useState<AiFlagKey | null>(null),
+    // A named selection owns its set: other points are omitted from markers and 3D features.
+    [mapFocus, setMapFocus] = useState<MapFocus | null>(null),
     [aiRing, setAiRing] = useState(true),
     [finding, setFinding] = useState<FindingKind | null>(null),
     [style3d, setStyle3d] = useState<'columns' | 'areas'>('columns'),
@@ -275,6 +274,24 @@ export function GeoGridDashboard({
     [rerunNote, setRerunNote] = useState('');
   const container = useRef<HTMLDivElement>(null),
     map = useRef<maplibregl.Map | null>(null);
+  const aiFocus = mapFocus?.kind === 'ai' ? mapFocus.key : null;
+  const nearFocused = mapFocus?.kind === 'near-wins';
+  function focusPoints(next: MapFocus | null) {
+    setMapFocus(next);
+    if (next && selected && !includesMapPin(next, selected)) select(null);
+  }
+  function restoreAllPoints() {
+    setMapFocus(null);
+    setFinding(null);
+    setRankBand(null);
+    setLegendBand(null);
+    setRecommendedOnly(false);
+  }
+  useEffect(() => {
+    setMapFocus(null);
+    setFinding(null);
+    project(null);
+  }, [identifier]);
   useEffect(() => {
     let alive = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -441,16 +458,19 @@ export function GeoGridDashboard({
   useEffect(() => {
     const m = map.current;
     if (!m || !mapReady || !scan || !m.getSource('grid-columns')) return;
+    const byId = new Map(scan.pins.map((p) => [p.id, p]));
+    const rankOf = (p: { id: string; rankFound: number | null }) => projected ? (projected.pinRanks[p.id] ?? null) : p.rankFound;
     const fc = gridColumns(
       scan.pins,
       pointShares(scan.pins),
-      (p) => (projected ? ((projected.pinRanks as Record<string, number | null | undefined>)[p.id] ?? null) : p.rankFound),
+      rankOf,
       scan.spacingKm,
-      (p) => !passesFilters(scan.pins.find((x) => x.id === p.id)?.census, bpFilters),
+      (p) => !mapFocus && !pinPasses(byId.get(p.id)!, rankOf(p), { bpFilters, rankBand, legendBand }),
+      (p) => includesMapPin(mapFocus, p.id),
     );
     (m.getSource('grid-columns') as maplibregl.GeoJSONSource).setData(fc as never);
     m.setLayoutProperty('grid-columns', 'visibility', view3d && style3d === 'columns' ? 'visible' : 'none');
-  }, [scan, projected, bpFilters, mapReady, view3d, style3d]);
+  }, [scan, projected, bpFilters, rankBand, legendBand, mapFocus, mapReady, view3d, style3d]);
   // Entering 3D tilts and turns the camera; leaving it flattens the view. Only on the switch itself,
   // so changing the metric never undoes the angle a viewer chose.
   useEffect(() => {
@@ -490,18 +510,21 @@ export function GeoGridDashboard({
   // the earlier reading kept. Another business shown instead: the list it is named in.
   const aiPlaceOf = (p: GridPinData, name: string) => {
     const ins = p.insights?.v === 1 ? p.insights : null;
-    const a = projected ? null : pinAi(p);
+    const a = projected ? null : pinAi({ ...p, hasAiOverview: hasAiOverviewEvidence(p) });
     if (a && readByFlags(a)) return a.featured?.kind === 'card' ? { pos: a.featured.card_position } : null;
-    return ins ? aiPosition(ins.ai.named, name) : null;
+    const place = ins ? aiPosition(ins.ai.named, name) : null;
+    return place ?? (!projected && p.proxyMeta?.aiPosition != null ? { pos: p.proxyMeta.aiPosition } : null);
   };
   const readCombined = (p: GridPinData) => {
     const name = projected?.businessName ?? scan?.targetBusiness ?? '';
     const place = aiPlaceOf(p, name);
-    const a = projected ? null : pinAi(p);
+    const a = projected ? null : pinAi({ ...p, hasAiOverview: hasAiOverviewEvidence(p) });
+    const mapAi = aiPlaceMarker(p, { position: place?.pos, projectedVisible: projected ? Boolean(projected.aiCitedPinIds[p.id]) : undefined });
     return combinedReading({
       rank: (projected ? (projected.pinRanks as Record<string, number | null | undefined>)[p.id] : p.rankFound) ?? null,
       rankFrom: p.proxyMeta?.finderShown === false ? (p.proxyMeta.rankFrom ?? 'ai_overview_list') : null,
-      hasAiOverview: p.hasAiOverview,
+      hasAiOverview: mapAi.triggered,
+      aiUnknown: mapAi.kind === 'unread',
       cited: projected ? Boolean(projected.aiCitedPinIds[p.id]) || Boolean(place) : a!.visible === true,
       aiPos: place?.pos ?? (a && readByFlags(a) ? null : (p.proxyMeta?.aiPosition ?? null)),
     });
@@ -509,10 +532,9 @@ export function GeoGridDashboard({
   useEffect(() => {
     if (!map.current || !scan) return;
     const m = map.current;
-    const markers = scan.pins.map((p) => {
-      const rank = projected ? projected.pinRanks[p.id] : p.rankFound,
-        ai = projected ? null : pinAi(p),
-        cited = projected ? projected.aiCitedPinIds[p.id] : ai!.visible === true;
+    const markers = mapPinsForFocus(scan.pins, mapFocus).map((p) => {
+      const rank = projected ? projected.pinRanks[p.id] : p.rankFound;
+      const aioTriggered = p.status === 'COMPLETED' && hasAiOverviewEvidence(p);
       const el = document.createElement('button');
       el.type = 'button';
       el.className = 'rounded-full border-2 border-white text-xs font-bold';
@@ -529,18 +551,17 @@ export function GeoGridDashboard({
       let text = p.status === 'FAILED' ? '×' : p.status === 'PENDING' ? '…' : na ? 'N/A' : oneBox ? '1-Box' : rank ? String(rank) : '20+';
       // In AI place: a point with no AI Overview is a small muted dot; one that names the business stands out.
       let quiet = false, standout = false;
+      let aiDetail: string | null = null;
       let combined: ReturnType<typeof combinedReading> | null = null;
       const ins = p.insights?.v === 1 ? p.insights : null;
       if (p.status === 'COMPLETED' && mapMode === 'ai') {
-        // The business's place in this point's AI Overview: its place in the AI's list, "yes" when it
-        // is named without an order, "no" when an answer appeared without it, a dash when none did.
-        const place = !projected ? aiPlaceOf(p, scan.targetBusiness) : null;
-        // A pinker violet than the ring's, to stand clear of the blue neighborhood shading.
-        fill = p.hasAiOverview ? (cited ? '#a855f7' : '#4c1d95') : '#0f172a';
-        // "?": an AI Overview was shown but could not be read (unknown, not "no").
-        text = !p.hasAiOverview ? '–' : ai?.state === 'unparsed' ? '?' : place ? '#' + place.pos : cited ? 'yes' : 'no';
-        if (!p.hasAiOverview) quiet = true;
-        else if (cited) standout = true;
+        const place = aiPlaceOf(p, projected?.businessName ?? scan.targetBusiness);
+        const visual = aiPlaceMarker(p, { position: place?.pos, projectedVisible: projected ? Boolean(projected.aiCitedPinIds[p.id]) : undefined });
+        fill = visual.fill;
+        text = visual.text;
+        quiet = visual.quiet;
+        standout = visual.standout;
+        aiDetail = visual.detail;
       } else if (p.status === 'COMPLETED' && mapMode === 'combined') {
         // The same pin as the other views: its colour says where the business shows, the label its best placement.
         combined = readCombined(p);
@@ -565,18 +586,20 @@ export function GeoGridDashboard({
         el.style.border = '1px solid #475569';
         el.style.fontSize = '11px';
       } else if (standout) el.style.width = el.style.height = '38px';
-      if (!combined) el.style.boxShadow = standout ? '0 0 0 4px rgba(168,85,247,0.28)' : cited && aiRing && (mapMode === 'rank' || mapMode === 'ads') ? '0 0 0 4px #c084fc' : '';
+      // The ring records the page surface, not the tracked business's result. Red negatives and
+      // unread answers get it too; the rank fill and number underneath stay untouched.
+      el.style.boxShadow = aioTriggered && aiRing ? `0 0 0 4px ${AI_TRIGGER_RING}` : '';
       // A point where Google showed one business only: a gold outline, whoever holds it.
       const solo = p.proxyMeta?.rankFrom === 'single_business' && mapMode === 'rank';
       el.style.outline = solo ? '2px solid #fde047' : '';
       el.style.outlineOffset = solo ? '3px' : '';
-      el.style.opacity = pinPasses(p, rank, { bpFilters, rankBand, legendBand, focusIds, id: p.id }) && !(mapMode === 'combined' && recommendedOnly && combined?.kind !== 'ai') ? '1' : '0.25';
+      el.style.opacity = (mapFocus || pinPasses(p, rank, { bpFilters, rankBand, legendBand })) && !(mapMode === 'combined' && recommendedOnly && combined?.kind !== 'ai') ? '1' : '0.25';
       // What the page showed, in words (rank view): why a point is N/A or 1-Box rather than a rank.
       const shown =
         p.status !== 'COMPLETED' || projected
           ? p.status
           : na
-            ? p.hasAiOverview
+            ? aioTriggered
               ? 'No map pack or single-business panel on page one: Google showed an AI Overview only'
               : 'No map pack, single-business panel or AI Overview on page one'
             : oneBox === 'won'
@@ -586,7 +609,8 @@ export function GeoGridDashboard({
                 : rank
                   ? 'Rank #' + rank + ' in the local results'
                   : 'Map pack shown on page one: not found in the top 20';
-      el.title = 'Pin ' + (p.rowIdx + 1) + ',' + (p.colIdx + 1) + ' · ' + (combined ? combined.detail : shown);
+      el.title = 'Pin ' + (p.rowIdx + 1) + ',' + (p.colIdx + 1) + ' · ' + (aiDetail ?? (combined ? combined.detail : shown)) + (aioTriggered && mapMode !== 'ai' ? ' · AI Overview triggered at this location' : '');
+      el.setAttribute('aria-label', el.title);
       el.onclick = () => select(p.id);
       return new maplibregl.Marker({ element: el })
         .setLngLat([p.lng, p.lat])
@@ -602,7 +626,7 @@ export function GeoGridDashboard({
     return () => {
       markers.forEach((v) => v.remove());
     };
-  }, [scan, projected, bpFilters, rankBand, view3d, style3d, mapMode, legendBand, aiRing, focusIds, recommendedOnly, pinStyle]);
+  }, [scan, projected, bpFilters, rankBand, view3d, style3d, mapMode, legendBand, aiRing, mapFocus, recommendedOnly, pinStyle]);
   // The winning radius, drawn around the business: how far out it holds the top 3.
   const radiusMiles = scan ? (winningRadius(scan.pins, { lat: scan.centerLat, lng: scan.centerLng })?.radius ?? null) : null;
   // Points where Google answered with one business and no map pack, and who holds them.
@@ -923,8 +947,14 @@ export function GeoGridDashboard({
               ? 'its place in each point’s AI Overview'
               : mapMode === 'ads'
                 ? 'sponsored results above it at each point'
-                : 'purple ring = named in that point’s AI Overview'}
+                : 'pink ring = an AI Overview triggered at that location'}
           </p>
+          {mapFocus && (
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-500/40 bg-sky-950/30 px-3 py-2 text-xs text-sky-100">
+              <span role="status">Showing {mapPinsForFocus(scan.pins, mapFocus).length} of {scan.pins.length} points · {nearFocused ? 'high-income neighborhoods, ranks 4–6' : 'selected AI evidence'}</span>
+              <button type="button" onClick={restoreAllPoints} className="min-h-[36px] rounded border border-sky-400/60 px-3 font-semibold hover:bg-sky-400/10">Show all points</button>
+            </div>
+          )}
           <div className="relative">
             <div ref={container} className="h-[520px] rounded-lg bg-slate-900" />
             <div className="absolute left-3 top-3 z-10 flex flex-col items-start gap-2">
@@ -956,7 +986,7 @@ export function GeoGridDashboard({
                     aria-pressed={mapMode === key}
                     onClick={() => {
                       setMapMode(key);
-                      if (key !== 'rank') setLegendBand(null);
+                      restoreAllPoints();
                       if (key !== 'combined') setRecommendedOnly(false);
                     }}
                     className={'px-3 py-1.5 transition ' + (mapMode === key ? 'bg-slate-200 text-slate-950' : 'text-slate-200 hover:bg-slate-800')}
@@ -1041,21 +1071,19 @@ export function GeoGridDashboard({
                   ))}
                 {mapMode === 'ai' && (
                   <span className="px-1.5 py-1">
-                    <span className="font-bold text-violet-300">#1</span> your place in the AI&apos;s list · <span className="font-bold text-violet-300">yes</span> named · <span className="font-bold text-violet-300">no</span> not named · <span className="font-bold">–</span> no AI Overview
+                    <span className="font-bold text-violet-300">#1</span> recorded AI position · <span className="font-bold text-violet-300">yes</span> business found · <span className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: AI_PLACE_COLORS.notFound }} /><b>10+</b> business not found in captured AI answer</span> · <span className="font-bold">?</span> unread · <span className="font-bold">–</span> no AI Overview
                   </span>
                 )}
-                {(mapMode === 'rank' || mapMode === 'ads') && (
                   <button
                     type="button"
                     aria-pressed={aiRing}
                     onClick={() => setAiRing(!aiRing)}
-                    title="The business is named in that point's AI Overview"
+                    title="An AI Overview triggered at this location, whether or not it included the business"
                     className={'inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 ' + (aiRing ? '' : 'opacity-50') + ' hover:bg-slate-800'}
                   >
-                    <span className="inline-block h-2.5 w-2.5 rounded-full bg-slate-700" style={{ boxShadow: '0 0 0 2px #c084fc' }} />
-                    AI Overview named you
+                    <span className="inline-block h-2.5 w-2.5 rounded-full bg-slate-700" style={{ boxShadow: `0 0 0 2px ${AI_TRIGGER_RING}` }} />
+                    AI Overview triggered
                   </button>
-                )}
                 {(mapMode === 'rank' || mapMode === 'ads') && !projected && scan.pins.some((x) => x.status === 'COMPLETED' && x.proxyMeta?.noLocal) && (
                   <span className="inline-flex items-center gap-1.5 px-1.5 py-1 text-slate-300" title="Not a bad result: Google showed no map pack at these points, so there is no local rank to win or lose. What counts here is the AI Overview: see AI place.">
                     <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: NA_COLOR }} />
@@ -1075,7 +1103,7 @@ export function GeoGridDashboard({
                   </span>
                 )}
                 {(() => {
-                  const lit = scan.pins.filter((p) => pinPasses(p, projected ? projected.pinRanks[p.id] : p.rankFound, { bpFilters, rankBand, legendBand, focusIds, id: p.id })).length;
+                  const lit = mapFocus ? mapPinsForFocus(scan.pins, mapFocus).length : scan.pins.filter((p) => pinPasses(p, projected ? projected.pinRanks[p.id] : p.rankFound, { bpFilters, rankBand, legendBand })).length;
                   return lit < scan.pins.length ? (
                     <span className="rounded-md bg-amber-400/15 px-1.5 py-1 font-semibold text-amber-200">
                       Showing {lit} of {scan.pins.length} points
@@ -1088,7 +1116,7 @@ export function GeoGridDashboard({
               <div className="pointer-events-none absolute bottom-3 left-3 z-10 max-w-[75%] rounded-lg border border-slate-700 bg-slate-950/85 p-2.5 text-[11px] text-slate-200 shadow-lg backdrop-blur">
                 {style3d === 'columns' ? (
                   <>
-                    <p className="font-bold">Height = the point&apos;s share of this grid&apos;s buying power</p>
+                    <p className="font-bold">Height = the point&apos;s share of this grid&apos;s buying power · column colour = local rank</p>
                     <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
                       {COLUMN_SCALE.map(([label, color]) => (
                         <span key={label} className="inline-flex items-center gap-1">
@@ -1098,6 +1126,7 @@ export function GeoGridDashboard({
                       ))}
                     </div>
                     <p className="mt-1 text-slate-400">Tall red: valuable ground you&apos;re losing. Tall green: valuable ground you&apos;re winning.</p>
+                    <p className="mt-1 text-slate-400">Pink ring = AI Overview triggered{mapMode === 'ai' ? ' · marker labels show AI placement' : mapMode === 'combined' ? ' · marker labels show Combined placement' : ''}.</p>
                   </>
                 ) : (
                   <p className="font-bold">
@@ -1205,17 +1234,20 @@ export function GeoGridDashboard({
                       </p>
                       <button
                         type="button"
-                        aria-pressed={focusIds !== null}
+                        aria-pressed={nearFocused}
                         onClick={() => {
-                          setFinding(null);
+                          const next = toggleMapFocus(mapFocus, { kind: 'near-wins', ids: near.ids });
+                          focusPoints(next);
+                          setFinding(next ? 'bp' : null);
                           setRankBand(null);
                           setLegendBand(null);
+                          setRecommendedOnly(false);
                           setMapMode('rank');
-                          setFocusIds(focusIds ? null : new Set(near.ids));
+                          project(null);
                         }}
-                        className={'mt-2 rounded-lg border px-3 py-1.5 text-xs font-semibold ' + (focusIds ? 'border-sky-300 bg-sky-400 text-slate-950' : 'border-sky-400/60 text-sky-200 hover:bg-sky-400/10')}
+                        className={'mt-2 rounded-lg border px-3 py-1.5 text-xs font-semibold ' + (nearFocused ? 'border-sky-300 bg-sky-400 text-slate-950' : 'border-sky-400/60 text-sky-200 hover:bg-sky-400/10')}
                       >
-                        {focusIds ? 'Show every point again' : `Show these ${near.count} points on the map`}
+                        {nearFocused ? 'Show every point again' : `Show these ${near.count} points on the map`}
                       </button>
                     </div>
                   ) : (
@@ -1314,23 +1346,26 @@ export function GeoGridDashboard({
           scan={scan}
           aiFocus={aiFocus}
           onAiFocus={(key, ids) => {
-            // An AI Overview count lights exactly its points on the AI map; choosing it again shows every point.
-            const off = aiFocus === key;
-            setAiFocus(off ? null : key);
-            setFocusIds(off ? null : new Set(ids));
-            if (!off) setMapMode('ai');
+            const next = toggleMapFocus(mapFocus, { kind: 'ai', key, ids });
+            focusPoints(next);
+            setFinding(null);
+            setRankBand(null);
+            setLegendBand(null);
+            setRecommendedOnly(false);
+            project(null);
+            if (next) setMapMode('ai');
           }}
           activeFinding={finding}
           onFinding={(kind) => {
             // Choosing a finding puts its view on the map; choosing it again returns to the plain rank map.
             const off = finding === kind;
-            setAiFocus(null);
             setFinding(off ? null : kind);
             setRankBand(null);
             setLegendBand(off ? null : kind === 'rank' ? 'top' : null);
             setMapMode(off ? 'rank' : kind === 'ads' ? 'ads' : kind === 'ai' ? 'ai' : 'rank');
-            // Buying power: light exactly the points the opportunity card counts.
-            setFocusIds(!off && kind === 'bp' && near.count ? new Set(near.ids) : null);
+            setRecommendedOnly(false);
+            // Buying power: only the points counted by this opportunity remain on the map.
+            focusPoints(!off && kind === 'bp' && near.count ? { kind: 'near-wins', ids: new Set(near.ids) } : null);
             // Competitor: put that business's ranks on the map, as selecting it in the leaderboard does.
             const rival = reportSummary(scan).rivalName;
             project(!off && kind === 'rival' && rival ? statFor(rival, scan.pins) : null);
@@ -1355,7 +1390,10 @@ export function GeoGridDashboard({
         pins={scan.pins}
         targetBusiness={scan.targetBusiness}
         activeProjectedBusiness={projected?.normalizedKey}
-        onSelectCompetitorForMap={project}
+        onSelectCompetitorForMap={(competitor) => {
+          restoreAllPoints();
+          project(competitor);
+        }}
         buyingPower={Object.fromEntries(
           groundOwners(scan.pins, scan.targetBusiness, 999).rows.map((r) => [r.name.trim().toLowerCase().replace(/\s+/g, ' '), r.buyingPower]),
         )}

@@ -7,17 +7,11 @@ import { LockKeyhole, Menu, X } from 'lucide-react';
 import { UserSessionBadge } from './UserSessionBadge';
 import { AlertsBell, ClientSwitcher, JumpTo, useHeaderData } from './HeaderTools';
 import styles from './DashboardHeader.module.css';
+import type { NavigationProps } from '@/lib/navigation';
 
-type Props = {
-  isAdmin: boolean;
-  /** Whether the Prospects page is open to this account. */
-  prospecting?: boolean;
-  profilesOpen: boolean;
-  connected: boolean;
-  user: { email: string; name?: string | null; creditBalance: number };
-};
+export type DashboardHeaderProps = NavigationProps & { publicNavigation?: boolean };
 
-export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected, user }: Props) {
+export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected, user, publicNavigation = false }: DashboardHeaderProps) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -35,7 +29,7 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
     ] : []),
     { href: '/intelligence', label: 'Intelligence' },
     { href: '/learn', label: 'Playbooks', tone: 'red' },
-    { href: '/webinars', label: 'Webinars', hard: true, on: false },
+    { href: '/webinars', label: 'Webinars', hard: true },
     { href: '/services', label: 'Fulfillment', tone: 'yellow' },
   ];
 
@@ -78,7 +72,7 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
       <ClientSwitcher clients={header.clients} />
       <nav className={styles.desktopNav} aria-label="Workspace">{renderLinks()}</nav>
       <div className={styles.tools}><JumpTo clients={header.clients} /><AlertsBell alerts={header.alerts} /></div>
-      <div className={styles.account}><UserSessionBadge initialUser={user} admin={isAdmin} /></div>
+      <div className={styles.account}><UserSessionBadge initialUser={user} admin={isAdmin} readOnlyNavigation={publicNavigation} /></div>
       <button ref={toggleRef} type="button" className={styles.menuToggle} aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'} aria-expanded={menuOpen} aria-controls="workspace-navigation" onClick={() => setMenuOpen((value) => !value)}>
         {menuOpen ? <X size={19} aria-hidden="true" /> : <Menu size={19} aria-hidden="true" />}
       </button>

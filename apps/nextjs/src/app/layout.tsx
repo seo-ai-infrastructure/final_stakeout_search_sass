@@ -5,6 +5,7 @@ import '@/lib/fonts';
 import './globals.css';
 import GoogleTag from '@/components/GoogleTag';
 import { gtmInline } from '@/lib/googleTagManager';
+import { NavigationProvider } from '@/components/NavigationProvider';
 export const metadata: Metadata = {
   title: 'Stakeout • Real-Device Mobile Search & AI GeoGrid Intelligence',
   description:
@@ -22,7 +23,7 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: gtmInline() }} />
       </head>
       <body className="min-h-screen bg-slate-950 text-slate-100 antialiased">
-        {children}
+        <NavigationProvider>{children}</NavigationProvider>
         <GoogleTag />
       </body>
     </html>

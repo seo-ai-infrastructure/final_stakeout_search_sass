@@ -21,6 +21,7 @@ const VERDICT = {
 const SITE_TAG: Partial<Record<SiteKind, { label: string; cls: string }>> = {
   you: { label: 'Your site', cls: 'bg-sky-500/15 text-sky-300' },
   competitor: { label: 'Competitor', cls: 'bg-rose-500/15 text-rose-300' },
+  retail: { label: 'Retail', cls: 'bg-teal-500/15 text-teal-300' },
   directory: { label: 'Directory', cls: 'bg-orange-500/15 text-orange-300' },
   forum: { label: 'Forum', cls: 'bg-violet-500/15 text-violet-300' },
 };

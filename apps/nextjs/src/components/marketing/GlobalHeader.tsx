@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { GLOBAL_HEADER_CSS, GLOBAL_HEADER_LINKS } from './globalHeaderCss';
 import WebinarNavLabel from './WebinarNavLabel';
+import { SessionAwareHeader } from '../SessionAwareHeader';
 
 const SIGNUPS_OPEN = process.env.NEXT_PUBLIC_SIGNUPS_OPEN === 'true';
 const Chevron = () => (
@@ -16,7 +17,7 @@ const Chevron = () => (
 export default function GlobalHeader({ current, cta, home }: { current?: string; cta?: ReactNode; /** On the homepage the logo goes to the top of the page. */ home?: boolean }) {
   const main = cta ?? (SIGNUPS_OPEN ? <a className="gh-cta" href="/login?mode=register">Get started</a> : null);
   return (
-    <header className="gh">
+    <SessionAwareHeader><header className="gh">
       <style dangerouslySetInnerHTML={{ __html: GLOBAL_HEADER_CSS }} />
       <div className="gh-in">
         <a className="gh-logo" href={home ? '#top' : '/'} aria-label="Stakeout Search home">
@@ -47,6 +48,6 @@ export default function GlobalHeader({ current, cta, home }: { current?: string;
           </details>
         </div>
       </div>
-    </header>
+    </header></SessionAwareHeader>
   );
 }

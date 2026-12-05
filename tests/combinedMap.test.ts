@@ -1,6 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+test('combined map preserves unread AI as unknown in both pin styles and excludes it from confirmed misses', async () => {
+  const { combinedReading, combinedPin, combinedHalves, combinedTotals, AI_UNKNOWN } = await import('../apps/nextjs/src/lib/combinedMap');
+  const unread = combinedReading({ rank: null, rankFrom: null, hasAiOverview: true, aiUnknown: true, cited: false, aiPos: null });
+  assert.deepEqual([unread.kind, unread.ai, unread.label, unread.top3], ['unknown', 'unknown', '?', false]);
+  assert.deepEqual([combinedPin(unread, false).text, combinedPin(unread, false).fill], ['?', AI_UNKNOWN]);
+  assert.deepEqual([combinedHalves(unread).top.text, combinedHalves(unread).top.fill], ['?', AI_UNKNOWN]);
+  const total = combinedTotals([unread]);
+  assert.deepEqual([total.miss, total.unknown, total.visible], [0, 1, 0]);
+  assert.match(unread.detail, /business presence unknown/);
+});
+
 test('combined map: a point is a miss only when the business is in neither place', async () => {
   const { combinedReading, combinedTotals, combinedPin, AI_PURPLE, AI_PURPLE_OUT } = await import('../apps/nextjs/src/lib/combinedMap');
   const base = { rank: null, rankFrom: null, hasAiOverview: true, cited: false, aiPos: null };

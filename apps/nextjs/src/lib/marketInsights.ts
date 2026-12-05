@@ -1,6 +1,7 @@
 import type { PinInsights } from '@stakeout/core/pinInsights';
 import { pinAi, readByFlags } from '@stakeout/core/aiFlags';
 import { isGoogleSource } from '@stakeout/core/googleSource';
+import { siteOf } from '@stakeout/core/citeSites';
 import { pointShares, type BuyingPowerPin } from './buyingPower';
 
 /** Grid-wide insights for the report, from what each point stored (ranks, Census weights, insights). */
@@ -173,9 +174,11 @@ export function aiBusinesses(pins: InsightPin[], target: string) {
 }
 
 /** What kind of website an AI Overview cited, so a list of sources reads as a story. */
-export type SiteKind = 'you' | 'competitor' | 'directory' | 'forum' | 'site';
+export type SiteKind = 'you' | 'competitor' | 'retail' | 'directory' | 'forum' | 'site';
 const DIRECTORIES = /(^|\.)(yelp|angi|angieslist|houzz|thumbtack|homeadvisor|bbb|yellowpages|nextdoor|porch|expertise|bark|homeguide|trustpilot|mapquest|manta|superpages|birdeye|threebestrated|buildzoom|facebook|instagram|linkedin)\.(com|org|net|co\.uk|ca)$/;
 const FORUMS = /(^|\.)(reddit|quora|stackexchange|city-data)\.(com|org|net)$/;
+/** Retail citations stay in the evidence, apart from local service competitors. */
+const RETAIL_SITES = ['homedepot.com', 'lowes.com'];
 /** Letters and digits of a business name, without the words every business name has. */
 const nameKey = (name: string) => norm(name).replace(/\b(the|and|of|llc|inc|co|company|services?)\b/g, '').replace(/[^a-z0-9]/g, '');
 
@@ -185,15 +188,17 @@ const nameKey = (name: string) => norm(name).replace(/\b(the|and|of|llc|inc|co|c
  * since the report does not store each business's web address.
  */
 export function siteKind(domain: string, target: string, businesses: string[] = []): SiteKind {
-  const d = domain.toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
+  const d = siteOf(domain) ?? '';
   if (FORUMS.test(d)) return 'forum';
   if (DIRECTORIES.test(d)) return 'directory';
-  const host = d.split('.')[0].replace(/[^a-z0-9]/g, '');
+  const retailer = RETAIL_SITES.find((site) => d === site || d.endsWith('.' + site));
+  const host = (retailer ?? d).split('.')[0].replace(/[^a-z0-9]/g, '');
   const owns = (name: string) => {
     const k = nameKey(name);
     return k.length >= 6 && (host.includes(k) || (host.length >= 8 && k.includes(host)));
   };
-  if (owns(target)) return 'you';
+  if (owns(target) || (retailer && nameKey(target) === host)) return 'you';
+  if (retailer) return 'retail';
   return businesses.some(owns) ? 'competitor' : 'site';
 }
 

@@ -125,6 +125,33 @@ test('cited sites are sorted into kinds, and a business\'s own site is recognise
   assert.equal(siteKind('yelp.com.evil.example', 'x'), 'site');
 });
 
+test('Home Depot and Lowe’s citations are retail, even when named among local businesses', async () => {
+  const { siteKind } = await import('../apps/nextjs/src/lib/marketInsights');
+  const named = ['The Home Depot', 'Lowe’s Home Improvement', 'Roto-Rooter'];
+  for (const site of ['homedepot.com', 'https://www.homedepot.com/', 'PRO.HOMEDEPOT.COM/services', 'lowes.com', 'https://www.lowes.com/', 'm.lowes.com']) {
+    assert.equal(siteKind(site, 'Stuart’s Plumbing', named), 'retail', site);
+  }
+  assert.equal(siteKind('www.homedepot.com', 'The Home Depot', named), 'you');
+  assert.equal(siteKind('lowes.com', 'Lowe’s', named), 'you');
+  for (const site of ['homedepot.com.evil.example', 'notlowes.com', 'nothomedepot.com']) {
+    assert.equal(siteKind(site, 'Stuart’s Plumbing', []), 'site', 'look-alikes are not recognized retailers');
+  }
+  assert.equal(siteKind('rotorooter.com', 'Stuart’s Plumbing', named), 'competitor');
+});
+
+test('retail classification retains the cited websites and their observed counts', async () => {
+  const { siteKind } = await import('../apps/nextjs/src/lib/marketInsights');
+  const observations = [
+    { ...pins[0], insights: ins({ shown: true, sources: ['homedepot.com', 'lowes.com'] }) },
+    { ...pins[1], insights: ins({ shown: true, sources: ['homedepot.com'] }) },
+  ];
+  const sources = aiSources(observations, 'Stuart’s Plumbing').sources;
+  assert.deepEqual(sources.map((source) => [source.domain, source.points, siteKind(source.domain, 'Stuart’s Plumbing')]), [
+    ['homedepot.com', 2, 'retail'],
+    ['lowes.com', 1, 'retail'],
+  ]);
+});
+
 test('AI place against local place: gains, losses and businesses the local results do not rank', async () => {
   const { packOrder, aiVersusPack } = await import('../apps/nextjs/src/lib/marketInsights');
   const pin = (id: string, top: string[], status = 'COMPLETED') => ({ id, status, rankFound: null, topCompetitors: top }) as never;

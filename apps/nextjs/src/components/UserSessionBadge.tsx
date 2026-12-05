@@ -8,15 +8,16 @@ import Link from 'next/link';
 import { CreditTopUpModal } from '@/components/CreditTopUpModal';
 import { paidMessage } from '@/lib/pricing';
 import { trackPurchase } from '@/lib/googleTag';
+import { notifyNavigationSessionChanged } from '@/lib/navigationSession';
 import styles from './UserSessionBadge.module.css';
 type SessionUser = { email: string; name?: string | null; creditBalance: number; /** This month on the plan (see /api/user/me); null without a plan. */ usage?: { plan: string; monthly: number; left: number; resetsAt: string | null } | null; /** A plan nearly used up this month (see /api/user/me). */ boost?: { due: boolean; left: number; monthly: number; month: number } | null; /** Signed in as a team member: who, and whose account (paused: no seat for them now). */ team?: { email: string; owner: string | null; paused: boolean } | null };
 /** The Boost offer is shown once per billing month in this browser (storage can be missing or refuse: then once per visit). */
 const offerKey = (month: number) => 'stakeout:boost-offer:' + month;
 function offerSeen(month: number) { try { return window.localStorage.getItem(offerKey(month)) === '1'; } catch { return false; } }
 function markOfferSeen(month: number) { try { window.localStorage.setItem(offerKey(month), '1'); } catch { /* once per visit then */ } }
-export function UserSessionBadge({ initialUser, admin = false }: { initialUser?: SessionUser; admin?: boolean } = {}) {
+export function UserSessionBadge({ initialUser, admin = false, readOnlyNavigation = false }: { initialUser?: SessionUser; admin?: boolean; readOnlyNavigation?: boolean } = {}) {
   const router = useRouter();
-  const [user, setUser] = useState<SessionUser | null>(initialUser ?? null);
+  const [account, setUser] = useState<SessionUser | null>(initialUser ?? null);
   const [buying, setBuying] = useState(false);
   const [want, setWant] = useState('');
   const [paid, setPaid] = useState('');
@@ -24,6 +25,7 @@ export function UserSessionBadge({ initialUser, admin = false }: { initialUser?:
   const [offer, setOffer] = useState<{ left: number; monthly: number; month: number } | null>(null);
   // From a button on the site (?buy=<item>, such as the $5 first audit): open the price list on that item, tidy the address.
   useEffect(() => {
+    if (readOnlyNavigation) return;
     const q = new URLSearchParams(window.location.search);
     const item = q.get('buy');
     if (!item) return;
@@ -31,9 +33,10 @@ export function UserSessionBadge({ initialUser, admin = false }: { initialUser?:
     window.history.replaceState(null, '', window.location.pathname + (q.size ? '?' + q : '') + window.location.hash);
     setWant(item);
     setBuying(true);
-  }, []);
+  }, [readOnlyNavigation]);
   // Back from Stripe (?paid=<checkout id>): record the payment, show the new balance, tidy the address.
   useEffect(() => {
+    if (readOnlyNavigation) return;
     const q = new URLSearchParams(window.location.search);
     const id = q.get('paid');
     if (!id) return;
@@ -50,8 +53,10 @@ export function UserSessionBadge({ initialUser, admin = false }: { initialUser?:
         window.dispatchEvent(new Event('balance-change'));
       })
       .catch(() => setPaid('Your payment is still being confirmed. Your phone sessions will appear shortly.'));
-  }, []);
+  }, [readOnlyNavigation]);
   useEffect(() => {
+    // A public article's navigation must never settle a subscription or grant monthly sessions.
+    if (readOnlyNavigation) return;
     const update = () =>
       fetch('/api/user/me', { cache: 'no-store' })
         .then((r) => (r.ok ? r.json() : null))
@@ -63,7 +68,7 @@ export function UserSessionBadge({ initialUser, admin = false }: { initialUser?:
     void update();
     window.addEventListener('balance-change', update);
     return () => window.removeEventListener('balance-change', update);
-  }, []);
+  }, [readOnlyNavigation]);
   // The session panel, closed the same way.
   const [usageOpen, setUsageOpen] = useState(false);
   const usageRef = useRef<HTMLDivElement>(null);
@@ -87,10 +92,17 @@ export function UserSessionBadge({ initialUser, admin = false }: { initialUser?:
     return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); };
   }, [menuOpen]);
   async function handleLogout() {
-    await fetch('/api/auth/logout', { method: 'POST' });
-    router.push('/login');
-    router.refresh();
+    try {
+      const response = await fetch('/api/auth/logout', { method: 'POST' });
+      if (!response.ok) throw new Error('Sign out failed');
+      notifyNavigationSessionChanged('signed-out');
+      if (readOnlyNavigation) window.location.assign('/login');
+      else { router.push('/login'); router.refresh(); }
+    } catch {
+      setPaid('Unable to sign out. Please try again.');
+    }
   }
+  const user = readOnlyNavigation ? initialUser ?? null : account;
   if (!user) return null;
   return (
     <div className={styles.session}>
@@ -126,7 +138,11 @@ export function UserSessionBadge({ initialUser, admin = false }: { initialUser?:
             )}
             <p className={styles.usageNote}>One grid point uses one phone session, so a 5×5 scan uses 25.</p>
             <div className={styles.usageActions}>
-              <button type="button" onClick={() => { setUsageOpen(false); setBuying(true); }}>Add sessions</button>
+              <button type="button" onClick={() => {
+                setUsageOpen(false);
+                if (readOnlyNavigation) window.location.assign('/scans?buy=all');
+                else setBuying(true);
+              }}>Add sessions</button>
               <a href="/profiles?tab=plan">{user.usage ? 'Upgrade' : 'See plans'}</a>
             </div>
           </div>
@@ -142,14 +158,14 @@ export function UserSessionBadge({ initialUser, admin = false }: { initialUser?:
           </div>
         </section>
       )}
-      <CreditTopUpModal
+      {!readOnlyNavigation && <CreditTopUpModal
         isOpen={buying}
         want={want}
         onClose={() => setBuying(false)}
         userId=""
         currentBalance={user.creditBalance}
         onBalanceUpdated={(n) => setUser((u) => (u ? { ...u, creditBalance: n } : u))}
-      />
+      />}
       <Link href="/new-scan" className={styles.newScan}><Plus size={15} strokeWidth={2.6} aria-hidden="true" /><span>New scan</span></Link>
       <div className={styles.menuWrap} ref={menuRef}>
         <button type="button" className={styles.menuButton} aria-haspopup="menu" aria-expanded={menuOpen} aria-label="Account menu" onClick={() => setMenuOpen((v) => !v)}>

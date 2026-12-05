@@ -8,12 +8,12 @@
  */
 import { NA_COLOR, ONE_BOX_COLOR, RANK_COLORS, RANK_SCALE, rankColor, rankTextColor } from './gridColumns';
 
-export type CombinedKind = 'both' | 'ai' | 'local' | 'miss';
+export type CombinedKind = 'both' | 'ai' | 'local' | 'miss' | 'unknown';
 export type CombinedReading = {
   kind: CombinedKind;
   /** Place in the AI Overview's list; 'named' = mentioned without a place; 'no' = an AI Overview
    *  appeared without the business; null = no AI Overview at this point. */
-  ai: number | 'named' | 'no' | null;
+  ai: number | 'named' | 'no' | 'unknown' | null;
   /** Rank in the local results (map pack, Local Finder or single-business result); null = not in them. */
   local: number | null;
   /** The page had local results at all (a map pack, the full list or a single-business result). When
@@ -36,6 +36,8 @@ export function combinedReading(p: {
   /** Where the stored rank was read from, when the full local list was not opened. */
   rankFrom: string | null;
   hasAiOverview: boolean;
+  /** An overview appeared, but the captured answer could not establish target presence. */
+  aiUnknown?: boolean;
   cited: boolean;
   /** The business's place in this point's AI Overview list, when the answer was a list. */
   aiPos: number | null;
@@ -43,14 +45,14 @@ export function combinedReading(p: {
   const fromAiList = p.rankFrom === 'ai_overview_list';
   const local = fromAiList || p.rankFrom === 'none' ? null : p.rank;
   const aiPlace = p.aiPos ?? (fromAiList ? p.rank : null);
-  const ai: CombinedReading['ai'] = aiPlace != null ? aiPlace : p.cited ? 'named' : p.hasAiOverview ? 'no' : null;
+  const ai: CombinedReading['ai'] = p.aiUnknown ? 'unknown' : aiPlace != null ? aiPlace : p.cited ? 'named' : p.hasAiOverview ? 'no' : null;
   const inAi = typeof ai === 'number' || ai === 'named', inLocal = local != null;
-  const kind: CombinedKind = inAi && inLocal ? 'both' : inAi ? 'ai' : inLocal ? 'local' : 'miss';
+  const kind: CombinedKind = inAi && inLocal ? 'both' : inAi ? 'ai' : inLocal ? 'local' : ai === 'unknown' ? 'unknown' : 'miss';
   const localShown = !(fromAiList || p.rankFrom === 'none');
   const oneBox = p.rankFrom === 'single_business' ? (p.rank === 1 ? 'won' : 'other') : null;
   // The better of the two placements (null: named in the AI Overview without a place, and not in the local results).
   const best = typeof ai === 'number' ? (inLocal ? Math.min(ai, local!) : ai) : local;
-  const aiWords = typeof ai === 'number' ? 'AI Overview #' + ai : ai === 'named' ? 'named in the AI Overview' : ai === 'no' ? 'not in the AI Overview' : 'no AI Overview';
+  const aiWords = typeof ai === 'number' ? 'AI Overview #' + ai : ai === 'named' ? 'named in the AI Overview' : ai === 'no' ? 'not in the AI Overview' : ai === 'unknown' ? 'AI Overview unread; business presence unknown' : 'no AI Overview';
   const localWords =
     oneBox === 'won' ? 'its own single-business panel (no map pack)' : oneBox === 'other' ? 'another business held the single-business panel (no map pack)' : inLocal ? 'local results #' + local : localShown ? 'not in the local results' : 'no local results on the page';
   return {
@@ -59,8 +61,8 @@ export function combinedReading(p: {
     local,
     localShown,
     oneBox,
-    top3: kind !== 'miss' && (best == null || best <= 3),
-    label: kind === 'miss' ? '20+' : best == null ? '✓' : '#' + best,
+    top3: kind !== 'miss' && kind !== 'unknown' && (best == null || best <= 3),
+    label: kind === 'unknown' ? '?' : kind === 'miss' ? '20+' : best == null ? '✓' : '#' + best,
     detail: aiWords[0].toUpperCase() + aiWords.slice(1) + ' · ' + localWords,
   };
 }
@@ -77,7 +79,9 @@ export function combinedReading(p: {
 type CombinedStyle = { label: string; swatch: string };
 export const AI_PURPLE = '#a855f7';
 export const AI_PURPLE_OUT = '#4c1d95';
+export const AI_UNKNOWN = '#475569';
 export function combinedPin(r: CombinedReading, noLocalPack: boolean): { fill: string; text: string; from: 'ai' | 'na' | 'local' } {
+  if (r.ai === 'unknown') return { fill: AI_UNKNOWN, text: '?', from: 'ai' };
   if (typeof r.ai === 'number') return { fill: AI_PURPLE, text: '#' + r.ai, from: 'ai' };
   if (r.ai === 'named') return { fill: AI_PURPLE, text: '✓', from: 'ai' };
   if (r.ai === 'no') return { fill: AI_PURPLE_OUT, text: 'no', from: 'ai' };
@@ -90,6 +94,7 @@ export const COMBINED_LEGEND: CombinedStyle[] = [
   ...RANK_SCALE.map(([label, swatch]) => ({ label, swatch })),
   { label: 'AI Overview: you are in it', swatch: AI_PURPLE },
   { label: 'AI Overview: you are not', swatch: AI_PURPLE_OUT },
+  { label: 'AI Overview unread: unknown', swatch: AI_UNKNOWN },
   { label: 'No local pack', swatch: NA_COLOR },
   { label: 'Another business’s single panel (1-Box)', swatch: ONE_BOX_COLOR },
 ];
@@ -108,6 +113,8 @@ export function combinedHalves(r: CombinedReading) {
       ? { text: typeof r.ai === 'number' ? '#' + r.ai : '✓', fill: '#7c3aed', ink: '#ffffff' }
       : typeof r.ai === 'number'
         ? { text: '#' + r.ai, fill: '#4f46e5', ink: '#eef2ff' }
+        : r.ai === 'unknown'
+          ? { text: '?', fill: AI_UNKNOWN, ink: '#ffffff' }
         : r.ai === 'no'
           ? { text: 'No', fill: AI_PURPLE_OUT, ink: '#ddd6fe' }
           : { text: '–', fill: '#1e293b', ink: '#94a3b8' };
@@ -130,18 +137,20 @@ export function combinedTotals(readings: CombinedReading[]) {
   // page that showed at least one of them. A page that showed neither had nothing to be in: it is
   // counted apart (`na`), as the N/A pins on the map.
   const na = readings.filter((r) => r.kind === 'miss' && r.ai === null && !r.localShown).length, miss = n('miss') - na;
+  const unknown = n('unknown');
   return {
     total: readings.length,
     visible: both + ai + local,
     localVisible: both + local,
     /** Points a local-only map marks as not found. */
-    notInLocal: ai + miss + na,
+    notInLocal: ai + miss + na + unknown,
     /** Named in the AI Overview while missing from the local results. */
     recommended: ai,
     both,
     local,
     miss,
     na,
+    unknown,
     firstInBoth: readings.filter((r) => r.ai === 1 && r.local === 1).length,
   };
 }

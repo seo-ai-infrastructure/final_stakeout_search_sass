@@ -108,6 +108,7 @@ export function gridColumns(
   rankOf: (p: Pin) => number | null | undefined,
   spacingKm: number,
   faded: (p: Pin) => boolean = () => false,
+  included: (p: Pin) => boolean = () => true,
 ) {
   const n = Math.max(2, Math.round(Math.sqrt(pins.length)));
   const spanKm = Math.max(spacingKm, spacingKm * (n - 1));
@@ -116,7 +117,9 @@ export function gridColumns(
   const maxShare = Math.max(0, ...shares.values());
   return {
     type: 'FeatureCollection' as const,
-    features: pins.map((p) => {
+    // Keep the full grid's height scale, but omit hidden columns from the source entirely.
+    // An omitted feature cannot still be selected through the map's click handler.
+    features: pins.filter(included).map((p) => {
       const share = shares.get(p.id);
       const h = share !== undefined && maxShare > 0 ? tallest * (0.08 + (0.92 * share) / maxShare) : tallest * 0.04;
       const dLat = half / 111.32;
