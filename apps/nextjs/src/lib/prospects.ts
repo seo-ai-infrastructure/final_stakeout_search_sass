@@ -1,4 +1,7 @@
 import { randomBytes } from 'node:crypto';
+import { readProspectActivity, readProspectOverview } from './prospectAnalyticsServer';
+import type { Activity, ProspectOverviewInput } from './prospectAnalytics';
+export type { Activity } from './prospectAnalytics';
 import { db } from '@stakeout/db';
 import { InputError } from '@stakeout/core/grid';
 import { sameBusiness } from '@stakeout/core/businessSite';
@@ -93,14 +96,9 @@ export const balanceOf = async (u: User) => (u.role === 'ADMIN' ? null : (await 
 const briefUrl = (token: string) => appUrl('/prospect/' + token);
 /* ───────────── Whether the brief was opened, read and its recordings played ───────────── */
 
-export type Activity = { opens: number; firstOpened: string | null; lastOpened: string | null; reads: number; plays: number; lastPlayed: string | null; /** Each recording that was played: which one, how often, and the furthest anyone watched. */ recordings: { which: string; plays: number; lastPlayed: string; watchedSeconds: number | null; lengthSeconds: number | null }[] };
 /** What a prospect's brief link has seen. Counts visits, not people: a link forwarded on looks the same. */
-export async function activityOf(prospectId: string): Promise<Activity> {
-  const rows = await db.$queryRaw<{ kind: string; n: bigint; first: Date | null; last: Date | null }[]>`SELECT kind, count(*) AS n, min(at) AS first, max(at) AS last FROM prospect_events WHERE prospect_id = ${prospectId} GROUP BY kind`.catch(() => []);
-  const of = (k: string) => rows.find((r) => r.kind === k);
-  const recs = await db.$queryRaw<{ detail: string | null; n: bigint; last: Date; seconds: number | null; duration: number | null }[]>`SELECT detail, count(*) AS n, max(at) AS last, max(seconds) AS seconds, max(duration) AS duration FROM prospect_events WHERE prospect_id = ${prospectId} AND kind = 'play' GROUP BY detail ORDER BY detail`.catch(() => []);
-  const recordings = recs.map((r) => ({ which: r.detail === 'best' ? 'strongest spot' : r.detail === 'worst' ? 'weakest spot' : 'a recording', plays: Number(r.n), lastPlayed: r.last.toISOString(), watchedSeconds: r.seconds, lengthSeconds: r.duration }));
-  return { recordings, opens: Number(of('open')?.n ?? 0), firstOpened: of('open')?.first?.toISOString() ?? null, lastOpened: of('open')?.last?.toISOString() ?? null, reads: Number(of('read')?.n ?? 0), plays: Number(of('play')?.n ?? 0), lastPlayed: of('play')?.last?.toISOString() ?? null };
+export async function activityOf(prospectId: string, ownerId?: string): Promise<Activity> {
+  return readProspectActivity(prospectId, ownerId ?? (await getAuthenticatedUser()).id);
 }
 /**
  * Notes one visit to a prospect's brief: opened, scrolled through ("read"), or a recording played.
@@ -131,7 +129,7 @@ export async function noteWatch(v: { id: string; userId: string }, pinId: string
     await db.$executeRaw`UPDATE prospect_events SET seconds = greatest(coalesce(seconds, 0), ${s}), duration = coalesce(${d}, duration) WHERE id = (SELECT id FROM prospect_events WHERE prospect_id = ${v.id} AND kind = 'play' AND pin_id = ${pinId} AND at > now() - interval '3 hours' ORDER BY at DESC LIMIT 1)`;
   } catch (e) { console.warn('[prospects] watch time not noted:', e instanceof Error ? e.message : e); }
 }
-const shown = async (p: Stored) => ({ ...shownBase(p), activity: await activityOf(p.id) });
+const shown = async (p: Stored) => ({ ...shownBase(p), activity: await activityOf(p.id, p.user_id) });
 
 /** The stored recording behind one of a prospect's chosen points (its key in storage), or null: only the points picked for that brief can be played with its link. */
 export async function recordingKey(token: string, pinId: string): Promise<{ view: NonNullable<Awaited<ReturnType<typeof prospectView>>>; key: string } | null> {
@@ -147,17 +145,8 @@ export async function recordingKey(token: string, pinId: string): Promise<{ view
  * The account's prospecting at a glance: every prospect it has unlocked, across all its scans, with
  * what each brief's link has seen, the totals, and the latest visits. The account's own only.
  */
-export async function prospectOverview(u: User) {
-  const rows = await db.$queryRaw<{ id: string; name: string; status: string; scan_id: string; created_at: Date; updated_at: Date; website: string | null; email: string | null; phone: string | null; lsa: number | null; ads: number | null; pos: number | null; last_at: Date | null; secs: number | null; dur: number | null; opens: bigint; reads: bigint; plays: bigint; last_open: Date | null; last_play: Date | null }[]>`
-    SELECT p.id, p.name, p.status, p.scan_id, p.created_at, p.updated_at, p.website, p.data->'site'->'emails'->>0 AS email, p.data->'site'->>'phone' AS phone, (p.data->'row'->>'lsaPoints')::int AS lsa, (p.data->'row'->>'adPoints')::int AS ads, (p.data->'row'->>'averagePosition')::float AS pos, max(e.at) AS last_at, max(e.seconds) AS secs, max(e.duration) AS dur,
-      count(e.id) FILTER (WHERE e.kind = 'open') AS opens, count(e.id) FILTER (WHERE e.kind = 'read') AS reads, count(e.id) FILTER (WHERE e.kind = 'play') AS plays,
-      max(e.at) FILTER (WHERE e.kind = 'open') AS last_open, max(e.at) FILTER (WHERE e.kind = 'play') AS last_play
-    FROM prospects p LEFT JOIN prospect_events e ON e.prospect_id = p.id WHERE p.user_id = ${u.id} GROUP BY p.id ORDER BY greatest(max(e.at), p.updated_at) DESC LIMIT 500`;
-  const scans = rows.length ? await db.gridScan.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.scan_id))] }, userId: u.id }, select: { id: true, keyword: true, city: true, stateCode: true } }) : [];
-  const scanOfId = new Map(scans.map((s: { id: string; keyword: string; city: string | null; stateCode: string | null }) => [s.id, s] as const));
-  const recent = rows.length ? await db.$queryRaw<{ id: string; scan_id: string; name: string; phone: string | null; kind: string; device: string | null; at: Date; detail: string | null; seconds: number | null; duration: number | null }[]>`SELECT p.id, p.scan_id, p.name, p.data->'site'->>'phone' AS phone, e.kind, e.device, e.at, e.detail, e.seconds, e.duration FROM prospect_events e JOIN prospects p ON p.id = e.prospect_id WHERE p.user_id = ${u.id} ORDER BY e.at DESC LIMIT 20` : [];
-  const prospects = rows.map((r) => { const s = scanOfId.get(r.scan_id); return { id: r.id, name: r.name, status: r.status, scanId: r.scan_id, keyword: s?.keyword ?? '', place: [s?.city, s?.stateCode].filter(Boolean).join(', '), unlockedAt: r.created_at.toISOString(), updatedAt: r.updated_at.toISOString(), hasEmail: Boolean(r.email), email: r.email, phone: r.phone, localServicesAdPoints: r.lsa ?? 0, googleAdPoints: r.ads ?? 0, averagePosition: r.pos, lastActivity: r.last_at?.toISOString() ?? null, watchedSeconds: r.secs, recordingSeconds: r.dur, opens: Number(r.opens), reads: Number(r.reads), plays: Number(r.plays), lastOpened: r.last_open?.toISOString() ?? null, lastPlayed: r.last_play?.toISOString() ?? null }; });
-  return { totals: overviewTotals(prospects), prospects, held: await heldOf(u.id), recent: recent.map((e) => { const s = scanOfId.get(e.scan_id); return { id: e.id, scanId: e.scan_id, keyword: s?.keyword ?? '', place: [s?.city, s?.stateCode].filter(Boolean).join(', '), phone: e.phone, name: e.name, kind: e.kind, device: e.device, which: e.kind === 'play' ? (e.detail === 'best' ? 'strongest spot' : e.detail === 'worst' ? 'weakest spot' : null) : null, watchedSeconds: e.seconds, recordingSeconds: e.duration, at: e.at.toISOString() }; }) };
+export async function prospectOverview(u: User, options?: ProspectOverviewInput) {
+  return readProspectOverview(u.id, options);
 }
 
 /** The site's bare domain ("trueplumbers.com"), for an email finder to search by. */

@@ -10,7 +10,7 @@ import { STATUSES, agentProspectBudget, getProspect, prospectLists, prospectOver
  */
 const str = (description: string) => ({ type: 'string', description });
 import { canProspect } from '@/lib/prospectAccess';
-import { PIPELINE_FILTERS, inPipeline, type PipelineFilter } from '@/lib/prospectCore';
+import { PIPELINE_FILTERS, type PipelineFilter } from '@/lib/prospectCore';
 export const PROSPECT_TOOLS: Tool[] = [
   { name: 'list_scan_prospects', description: 'Businesses worth a pitch in one of this account’s own finished scans, from what the scan saw: free. Two lists: "contenders" average position 4 to 10; "spenders" were seen advertising but barely rank. Each has its average position, the points it was seen at, rating and reviews where recorded, and at how many points it ran Local Services Ads and Google Ads. A scan marked as a client’s returns nothing: its competitors are hidden from prospecting.', inputSchema: { type: 'object', properties: {
     scanId: str('The scan’s `id` from list_scans.'), list: { type: 'string', enum: ['contenders', 'spenders'], description: 'Default contenders.' },
@@ -62,8 +62,9 @@ export async function runProspectTool(u: User, name: string, a: Record<string, u
     return { charged: got.charged, prospect: p, agentProspectBriefs: await agentProspectBudget(u.id), sending: 'Stakeout sends nothing. Draft from this, send to an address in `contact.emails` through the person’s own mail connector after they approve, then call update_prospect_status. With no email there, look one up by `rootDomain` with an email-finder connector if the person has one, or give them the contact page, Facebook page and phone.' };
   }
   if (name === 'get_prospecting_pipeline') {
-    const o = await prospectOverview(u), f = (PIPELINE_FILTERS as readonly string[]).includes(s(a.filter)) ? (s(a.filter) as PipelineFilter) : 'all';
-    return { filter: f, totals: o.totals, prospects: o.prospects.filter((p) => inPipeline(p, f)).slice(0, 100).map(({ scanId, updatedAt, hasEmail, ...p }) => ({ ...p, scan: scanId })), latest: o.recent.slice(0, 10).map((e) => ({ name: e.name, did: e.kind === 'play' ? 'played a recording' : e.kind === 'read' ? 'read the brief to the end' : 'opened the brief', at: e.at })), note: 'Opens and plays count visits to the brief’s link, not people.' };
+    const f = (PIPELINE_FILTERS as readonly string[]).includes(s(a.filter)) ? (s(a.filter) as PipelineFilter) : 'all';
+    const o = await prospectOverview(u, { filter: f, pageSize: 100 });
+    return { filter: f, totals: o.totals, pagination: o.pagination, prospects: o.prospects.map(({ scanId, updatedAt, hasEmail, ...p }) => ({ ...p, scan: scanId })), latest: o.recent.slice(0, 10).map((e) => ({ name: e.name, did: e.kind === 'play' ? 'played or opened a recording' : e.kind === 'read' ? 'loaded the end of the brief (approximate)' : 'opened the brief', at: e.at })), note: 'Up to 100 matching prospect records are shown; totals cover the full account. Opens and plays count recorded activity on the brief’s link, not people. End-of-brief activity is approximate.' };
   }
   if (name === 'update_prospect_status') {
     if (!s(a.id)) throw new InputError('Give the prospect’s id.');
