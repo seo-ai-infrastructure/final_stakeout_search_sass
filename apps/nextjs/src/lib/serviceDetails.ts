@@ -179,9 +179,9 @@ export const SERVICE_DETAILS: ServiceDetail[] = [
     title: 'Apple Maps Listing Setup',
     lead: 'Put your client on the map. Bring back a live listing.',
     overview: 'A focused listing service for one business location. We check its existing Apple Maps presence, prepare the business details, and follow the listing through publication. Your agency receives the live Apple Maps link and a white-label delivery report.',
-    image: '/services/wl-apple-maps.svg',
-    imageAlt: 'Illustration of a business location on a map beside an Apple Maps listing delivery card.',
-    imageCaption: 'Service illustration. The map and business card are an example, not a live client listing.',
+    image: '/services/wl-apple-maps-v2.webp',
+    imageAlt: 'Apple Maps Listing Setup: a smartphone map illustration and $97 one-time price per business location.',
+    imageCaption: 'Illustrative service artwork. The phone, map, and business card are examples, not a live client listing.',
     highlights: ['1 business location', 'Live Apple Maps link', 'White-label handoff'],
     singlePackage: {
       title: 'Apple Maps Listing Setup',

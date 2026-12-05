@@ -344,8 +344,8 @@ export default function WhiteLabelServices() {
             />
             <ServiceCard
               id="apple_maps"
-              img="/services/wl-apple-maps.svg"
-              alt="Illustration of a business location and its Apple Maps listing delivery"
+              img="/services/wl-apple-maps-v2.webp"
+              alt="Apple Maps Listing Setup: a smartphone map illustration and $97 one-time price per business location"
               category="Maps discovery"
               name={appleSvc.name}
               line="Add your client’s business location to Apple Maps, with a clear delivery record."
