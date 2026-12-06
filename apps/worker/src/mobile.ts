@@ -1088,10 +1088,21 @@ export type SurfaceRead = {
  * it needs before the template runs, how its results are read, and what its rank is called. The
  * phone, the proxy, the recording and the evidence are the same for every surface (capturePoint).
  */
+export type SurfaceActionContext = {
+  p: Pin;
+  d: LeasedDevice;
+  tag: string;
+  vars: Record<string, string>;
+  deadlineAt: number;
+  /** Checks the current device lease, point status and safe execution deadline. */
+  checkpoint(): Promise<void>;
+};
 export type SurfaceRunner = {
   surface: RpaSurface;
   /** Before the template runs: its own checks (it throws to stop the point), template variables and proof. */
   prepare?: (c: { p: Pin; d: LeasedDevice; rpaMode: boolean; templateVars: string[]; capAt?: number }) => Promise<{ vars?: Record<string, string>; proof?: Record<string, unknown> }>;
+  /** Explicit code-managed action, recorded by the same observer without a remote RPA task. */
+  execute?: { provenance: { kind: string; version: string; sha256: string; browserPackage: string }; run(c: SurfaceActionContext): Promise<Record<string, unknown>> };
   /** Its results, from the run's snapshots in order. */
   read?: (dumps: string[], scan: GridScan, tag: string) => SurfaceRead;
   rankSource?: string;
@@ -1171,7 +1182,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
   await d.assertOwned();
   // A phone just switched on (power saving): once its proxy is set, run the warm-up template one
   // time before its first search. A failed warm-up is logged; the point still runs.
-  if (searchMode() === 'rpa' && process.env.DUOPLUS_RPA_TEMPLATE_WARMUP?.trim() && !(await redis().get(warmKey(d.imageId)).catch(() => '1'))) {
+  if (!runner.execute && searchMode() === 'rpa' && process.env.DUOPLUS_RPA_TEMPLATE_WARMUP?.trim() && !(await redis().get(warmKey(d.imageId)).catch(() => '1'))) {
     const t0 = Date.now();
     await runWarmup(d.imageId).then(
       () => console.log('[power] warm-up finished on', d.imageId, 'in', Math.round((Date.now() - t0) / 1000) + 's'),
@@ -1208,14 +1219,14 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
   const putUrl = pullEvidence ? '' : await uploadURL(tarKey);
 
   const pidFile = `${RT_DIR}/${tag}.pid`;
-  const rpaMode = searchMode() === 'rpa' && pullEvidence;
+  const rpaMode = (searchMode() === 'rpa' || Boolean(runner.execute)) && pullEvidence;
   const rpaSecs = Math.max(120, Number(process.env.RPA_TIMEOUT_SECONDS ?? 420));
   const surface = runner.surface;
-  const tpl = rpaMode ? await rpaTemplate(surface).catch(() => null) : null;
+  const tpl = rpaMode && !runner.execute ? await rpaTemplate(surface).catch(() => null) : null;
   // The AI Overview watch's result, kept for the capture built at the end of the point.
   let watched: AioWatchResult | null = null;
   const tplVersion = tpl?.vars.find((v) => v.key === 'template_version')?.value;
-  ev.template = tplVersion == null || tplVersion === '' ? null : String(tplVersion);
+  ev.template = runner.execute ? `${runner.execute.provenance.kind}@${runner.execute.provenance.version}` : tplVersion == null || tplVersion === '' ? null : String(tplVersion);
   // Template v3.42+: phones whose Chrome never shows the results' footer skip the warm-up's hunt for it.
   const knowsSkip = Boolean(tpl?.vars.some((v) => v.key === 'location_skip_class'));
   const hunt = knowsSkip ? skipFooterHunt(await locationRuns(d.imageId)) : { skip: false, probe: false };
@@ -1223,6 +1234,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
   // A surface with steps of its own takes them here, before anything runs on the phone.
   const prep = runner.prepare ? await runner.prepare({ p, d, rpaMode, templateVars: tpl?.vars.map((v) => v.key) ?? [], capAt: run.capAt }) : {};
   if (prep.proof) Object.assign(proof, prep.proof);
+  if (runner.execute) Object.assign(proof, { captureRunner: runner.execute.provenance });
   if (rpaMode) {
     // The recorder only records while the template runs, then reads the results list.
     await ensureObserverInstalled(d);
@@ -1233,10 +1245,10 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
       `find ${RT_DIR} -mindepth 1 -maxdepth 1 ! -name "observe.*" -mmin +30 -exec rm -rf {} + 2>/dev/null; find /sdcard/stakeout -maxdepth 1 -type f -mmin +30 -delete 2>/dev/null; true`,
     ).catch(() => {});
     // Templates that mark the moment they type (record_start, v3.9+) are recorded from there.
-    const waitRec = tpl?.vars.some((v) => v.key === 'record_start') ? 120 : 0;
+    const waitRec = runner.execute || tpl?.vars.some((v) => v.key === 'record_start') ? 120 : 0;
     await shell(
       d,
-      `nohup sh ${RT_DIR}/observe.sh ${shellQuote(tagBase)} ${shellQuote(point)} ${rpaSecs + 60} ${shellQuote(tag)} ${waitRec} >${RT_DIR}/last_run.log 2>&1 & echo $! > ${pidFile}`,
+      `nohup sh ${RT_DIR}/observe.sh ${shellQuote(tagBase)} ${shellQuote(point)} ${rpaSecs + 60} ${shellQuote(tag)} ${waitRec} ${shellQuote(runner.execute ? 'adb_chrome' : 'rpa')} >${RT_DIR}/last_run.log 2>&1 & echo $! > ${pidFile}`,
     );
   } else {
     // One command starts the capture in the background and records its PID.
@@ -1348,6 +1360,23 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
         )
       : null;
     try {
+      if (runner.execute) {
+        // Leave the observer time to stop and keep the original evidence before POINT_CAP can
+        // release this phone. Every action checks the database immediately, including the first.
+        const actionDeadline = Math.min(Date.now() + 150000, (run.capAt ?? Infinity) - 60000);
+        const checkpoint = async () => {
+          await d.assertOwned();
+          if (Date.now() >= actionDeadline) { capped = true; throw new Error('POINT_TIME_CAP Apple capture time limit'); }
+          if ((await db.gridPin.findUnique({ where: { id: p.id }, select: { status: true } }))?.status !== 'PENDING')
+            throw new Error('CANCELLED: stopped by the user');
+        };
+        await checkpoint();
+        run.marks.started = Date.now();
+        console.log('[apple-capture]', tag, 'starting', runner.execute.provenance.kind, runner.execute.provenance.version, 'on', d.imageId);
+        const details = await runner.execute.run({ p, d, tag, vars: prep.vars ?? {}, deadlineAt: actionDeadline, checkpoint });
+        Object.assign(proof, { captureRunner: { ...runner.execute.provenance, ...details } });
+        console.log('[apple-capture]', tag, 'captured', JSON.stringify(details));
+      } else {
       let stopLooked = Date.now();
       const r = await runRpaSearch({
         imageId: d.imageId,
@@ -1370,11 +1399,12 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
           return (await db.gridPin.findUnique({ where: { id: p.id }, select: { status: true } }))?.status !== 'PENDING';
         },
       });
+      // Only a real DuoPlus task has an rpaTemplate/taskId record.
+      Object.assign(proof, { rpaTemplate: { id: r.templateId, name: r.templateName, version: r.templateVersion, taskId: r.taskId } });
+      }
       run.marks.templateDone = Date.now();
       const problem = await templateProblem();
       if (problem) throw new Error('RPA_SURFACE_ERROR ' + problem.slice(0, 160));
-      // Every result can be traced to the exact template (and DuoPlus task) that produced it.
-      Object.assign(proof, { rpaTemplate: { id: r.templateId, name: r.templateName, version: r.templateVersion, taskId: r.taskId } });
       // How long the point took from the phone's lease to the end of the search (capacity figures).
       if (p.startedAt) Object.assign(proof, { ranSeconds: Math.round((Date.now() - p.startedAt.getTime()) / 1000) });
     } catch (e) {
@@ -1385,8 +1415,12 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
       templateOver = true;
       // Template finished: the recorder now reads the results list and stops. Template failed:
       // the recorder keeps only the screen as it is now (abort), so the run can be looked at.
-      const failed = rpaError !== null && !/^CANCELLED/.test(errMsg(rpaError));
-      await shell(d, (failed ? `touch ${shellQuote(folder + '/abort')}; ` : '') + `touch ${shellQuote(folder + '/stop')}`).catch(() => {});
+      const failed = rpaError !== null && (Boolean(runner.execute) || !/^CANCELLED/.test(errMsg(rpaError)));
+      // A cancelled/lost action must never touch another lease's phone. Signalling this run's
+      // own recorder is cancellation cleanup; it does not make further browser interactions.
+      if (runner.execute) {
+        await d.assertOwned().then(() => shell(d, (failed ? `touch ${shellQuote(folder + '/abort')}; ` : '') + `touch ${shellQuote(folder + '/stop')}`)).catch(() => {});
+      } else await shell(d, (failed ? `touch ${shellQuote(folder + '/abort')}; ` : '') + `touch ${shellQuote(folder + '/stop')}`).catch(() => {});
     }
     if (sourcesWatch) {
       const late: AioWatchResult = { status: 'error', probes: 0, reads: 0, loads: 0, seen: [], note: 'the watch did not stop in time' };
@@ -1395,7 +1429,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
       await keepAioSources(found, prefix, scan.targetDomain, proof, tag).catch((e) => console.warn('[aio-sources]', tag, 'not kept:', errMsg(e).slice(0, 140)));
     }
     if (rpaError) {
-      if (!/^CANCELLED/.test(errMsg(rpaError)))
+      if (!/^(CANCELLED|DEVICE_LEASE)/.test(errMsg(rpaError)))
         await salvageEvidence().catch((e) => console.warn('[evidence]', tag, 'not kept after a failed template:', errMsg(e).slice(0, 140)));
       throw rpaError;
     }
@@ -1479,7 +1513,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
     const num = (k: string) => { const m = new RegExp('^' + k + '=(\\d+)', 'm').exec(b.meta); return m ? Number(m[1]) : null; };
     const warm = num('rec_wait'), search = num('rpa_end_t');
     if (warm !== null || search !== null)
-      console.log('[script] point', `${p.rowIdx + 1},${p.colIdx + 1}`, 'on', d.imageId, '· v' + (tpl?.vars.find((v) => v.key === 'template_version')?.value ?? '?'), '· before the keyword', (warm ?? '?') + 's', '· the search', (search ?? '?') + 's', '· location', ev.locationPath ?? 'none');
+      console.log('[script] point', `${p.rowIdx + 1},${p.colIdx + 1}`, 'on', d.imageId, '· ' + (runner.execute ? ev.template : 'v' + (tpl?.vars.find((v) => v.key === 'template_version')?.value ?? '?')), '· before the keyword', (warm ?? '?') + 's', '· the search', (search ?? '?') + 's', '· location', ev.locationPath ?? 'none');
   }
   if (ev.locationPath) Object.assign(proof, { locationPath: ev.locationPath });
   if (knowsSkip) {

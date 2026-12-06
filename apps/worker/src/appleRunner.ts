@@ -11,7 +11,8 @@ import { ensureAppleBrowser } from './appleBrowser';
 import { parseAppleMaps } from './appleParser';
 import { screenDigest } from './xmlParser';
 import { capturePoint, type Pin, type RunContext, type SurfaceRunner } from './mobile';
-import { assertAppleCaptureReady } from './appleReadiness';
+import { appleCaptureMode, assertAppleCaptureReady } from './appleReadiness';
+import { APPLE_CHROME_RUNNER, captureAppleInChrome } from './appleChromeCapture';
 
 export const isAppleScan = (targetType: string) => targetType === 'mobile_apple';
 
@@ -19,14 +20,15 @@ const APPLE: SurfaceRunner = {
   surface: 'apple',
   rankSource: 'apple_maps_list',
   async prepare({ p, d, rpaMode, templateVars, capAt }) {
-    assertAppleCaptureReady(rpaMode, templateVars);
+    const mode = appleCaptureMode();
+    assertAppleCaptureReady(rpaMode, templateVars, mode);
     // Apple Maps searches the part of the map on screen, not the phone's GPS: the template opens one
     // address holding this point's coordinates and the keyword (its start_url). A template without
     // that variable would search wherever the proxy's address happens to be, which is not a
     // measurement at this point: it is not run.
     const url = appleStartUrl(p.lat, p.lng, p.scan.keyword);
     // Under this point's existing phone lease, provision the pinned official browser if absent.
-    await ensureAppleBrowser(d, capAt);
+    if (mode === 'rpa') await ensureAppleBrowser(d, capAt);
     return { vars: { start_url: url }, proof: { appleCenter: `${p.lat.toFixed(6)},${p.lng.toFixed(6)}` } };
   },
   // While this kind of scan is new, every run also logs what its snapshots said (the first, and the
@@ -43,11 +45,12 @@ const APPLE: SurfaceRunner = {
 };
 
 /** One Apple Maps search on a phone. */
-export const measureApple = (p: Pin, d: LeasedDevice, run: RunContext) => capturePoint(p, d, run, APPLE);
+export const measureApple = (p: Pin, d: LeasedDevice, run: RunContext) => capturePoint(p, d, run,
+  appleCaptureMode() === 'adb_chrome' ? { ...APPLE, execute: { provenance: APPLE_CHROME_RUNNER, run: captureAppleInChrome } } : APPLE);
 
 /**
  * Apple Maps is a new kind of scan: while its template and reader are being fitted, a page it
  * could not use is not held against the phone (a phone is paused for failing Google searches).
  */
 export const appleStillFitting = (targetType: string, failureCode: string) =>
-  isAppleScan(targetType) && /^(RPA_|UNRECOGNIZED_RESULT_LAYOUT|NO_RESULT_DUMPS|PHONE_APP_(MISSING|SETUP_FAILED))/.test(failureCode);
+  isAppleScan(targetType) && /^(APPLE_CHROME_|APPLE_CAPTURE_|RPA_|UNRECOGNIZED_RESULT_LAYOUT|NO_RESULT_DUMPS|PHONE_APP_(MISSING|SETUP_FAILED))/.test(failureCode);
