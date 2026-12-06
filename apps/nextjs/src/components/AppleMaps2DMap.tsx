@@ -139,5 +139,7 @@ export function AppleMaps2DMap({ scanId, points, selected, active, hidden, onSel
     markers.current.forEach(({ id, button }) => button.setAttribute('aria-pressed', String(id === selected)));
   }, [selected, generation, markerKey]);
 
-  return <div ref={container} className={`${styles.mapCanvas} ${styles.rasterMap}${hidden ? ' ' + styles.mapHidden : ''}`} aria-label="Apple Maps rankings at the recorded search coordinates, on an OpenStreetMap basemap" aria-hidden={hidden} />;
+  // Leaflet adds its own container classes. Keep React's className stable so a loading/ready
+  // transition does not replace them (the tile sizing rules depend on .leaflet-container).
+  return <div ref={container} className={`${styles.mapCanvas} ${styles.rasterMap}`} style={{ visibility: hidden ? 'hidden' : 'visible' }} aria-label="Apple Maps rankings at the recorded search coordinates, on an OpenStreetMap basemap" aria-hidden={hidden} />;
 }
