@@ -132,6 +132,20 @@ export function createApprovedFocusSetup(overrides: Partial<Dependencies> = {}) 
         await pause(300);
       } while (deps.now() < recorderUntil);
       if (!recording) throw new Error('APPLE_FOCUS_RECORDER_NOT_STARTED');
+      // Match the existing Apple template's session preparation without clearing
+      // app storage/history. A possibly completed stop is never retried.
+      receipt.restartState = 'requested';
+      try {
+        const stopped = await command('am force-stop org.mozilla.focus');
+        receipt.restartOutput = stopped.replace(/\s+/g, ' ').trim().slice(0, 600);
+        if (/\bError:|Exception|not allowed|permission denied/i.test(stopped)) throw new Error('APPLE_FOCUS_RESTART_FAILED ' + String(receipt.restartOutput));
+        receipt.restartState = 'completed';
+        await save();
+      } catch (e) {
+        receipt.restartState = 'failed';
+        receipt.restartOutput ??= String(e instanceof Error ? e.message : e).replace(/\s+/g, ' ').slice(0, 600);
+        throw e;
+      }
       let opened: string;
       try {
         // Focus exposes the VIEW intent used by the existing Apple template. Its
