@@ -26,12 +26,13 @@ export function assertAppleTestReady(health: AppleTestHealth | null, now = Date.
     throw new InputError(health?.appleMaps?.reason || 'The Apple Maps capture template is not ready on the worker yet.', 503);
 }
 
-/** One idempotency key cannot silently change the number of searches or the chosen phone. */
+/** One idempotency key cannot silently change the searches, chosen phone, or network. */
 export function assertAdminTestReplay(
-  scan: { totalPins: number; phoneModel: string },
+  scan: { totalPins: number; phoneModel: string; network?: string },
   pins: number,
   phoneModel: string,
+  network?: string,
 ) {
-  if (scan.totalPins !== pins || scan.phoneModel !== phoneModel)
+  if (scan.totalPins !== pins || scan.phoneModel !== phoneModel || (network !== undefined && scan.network !== network))
     throw new InputError('Request key already used for a different test. Start a new test to change its settings.', 409);
 }

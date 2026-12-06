@@ -1,4 +1,5 @@
 import { rpaTemplate } from './rpa';
+import type { ResidentialComparisonReceipt } from '@stakeout/core/adminResidentialTest';
 import { buildPinInsights, isGoogleSource, type PinInsights } from '@stakeout/core/pinInsights';
 import { searchLocationLine, isLocalFinder, readLocalFinder, readResultsPage, rankWithoutFinder, otherSearch, aiNamesFirst, cardsBeforeExpansion, uiLabels } from '@stakeout/core/serpEvidence';
 import { randomBytes, createHash } from 'node:crypto';
@@ -985,6 +986,8 @@ export type RunContext = {
   phoneDone: () => Promise<void>;
   /** When the point must let go of the phone (the hard limit per point), epoch ms. */
   capAt?: number;
+  /** Admission receipt for the explicit one-attempt admin network comparison. */
+  networkComparison?: ResidentialComparisonReceipt;
 };
 
 /** How each phone's Chrome lets the template refresh Google's location (see skipFooterHunt). */
@@ -1173,6 +1176,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
   async function capture() {
   await ensureRunnerInstalled(d);
   const proof = await provision(d, p);
+  if (run.networkComparison) Object.assign(proof, { networkComparison: run.networkComparison });
   run.marks.proxy = Date.now();
   // The address this search goes out of: the idle check later makes sure the phone has left it.
   const exitIp = (proof as { ip?: string })?.ip;

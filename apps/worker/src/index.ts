@@ -21,6 +21,7 @@ import { cloneScheduledRun, settlePin, startFreeRescans, stopScan, RERUN_MARKER 
 import { queuePriority } from '@stakeout/core/speed';
 import { listsEnabled, listsForPin, proxyPlace, releaseIdleProxyLists, residentPackage } from '@stakeout/core/proxyLists';
 import { homeHasRoom } from '@stakeout/core/networkChoice';
+import { adminTestAttempts, isAdminResidentialTest, readResidentialReservation, residentialComparisonReceipt, residentialReservationKey, type ResidentialComparisonReceipt } from '@stakeout/core/adminResidentialTest';
 import { nextWebhookDue, sendDueWebhooks } from '@stakeout/core/webhooks';
 import { describeRpaTemplates, rpaTemplate, clearTemplateCache } from './rpa';
 import { getSettings } from '@stakeout/core/settings';
@@ -92,6 +93,8 @@ async function execute(job: Job, token?: string) {
     include: { scan: true },
   });
   if (!pin || pin.status !== 'PENDING') return;
+  const residentialComparison = isAdminResidentialTest(pin.scan);
+  let comparisonReceipt: ResidentialComparisonReceipt | null = null;
   let lanePoint = false;
   // This try went out on metered mobile data (the spill-over from a busy line).
   let onMetered = false;
@@ -100,9 +103,20 @@ async function execute(job: Job, token?: string) {
       await settlePin(pin.id, { data: await measureDesktop(pin) });
       return;
     }
-    // Home internet is no longer a scan network: a phone scan stored with it (made before the change,
-    // or a re-run of one) runs on mobile data over the 5G lines like every other.
-    if (pin.scan.network !== 'mobile') pin.scan = { ...pin.scan, network: 'mobile', ispMode: 'any', isps: [] };
+    // One explicit, free, admin-owned Apple point can compare ordinary failed transport.
+    // Re-read the role here; the cached internal-account helper is insufficient for authorization.
+    if (residentialComparison) {
+      const owner = await db.user.findUnique({ where: { id: pin.scan.userId }, select: { role: true } });
+      if (owner?.role !== 'ADMIN') throw new Error('ADMIN_RESIDENTIAL_FORBIDDEN The comparison owner is no longer an admin.');
+      if (pin.startedAt) throw new Error('ADMIN_RESIDENTIAL_ATTEMPT_USED This comparison has already used its one attempt.');
+      const health = await redis().get('stakeout:health').then((value) => value ? JSON.parse(value) : null);
+      const current = residentialComparisonReceipt(health);
+      comparisonReceipt = readResidentialReservation(await redis().get(residentialReservationKey(pin.scan.requestKey!)), current);
+      if (!pin.scan.proxyRegion || !listsEnabled()) throw new Error('ADMIN_RESIDENTIAL_NOT_PREPARED The residential proxy market is not ready.');
+    } else if (pin.scan.network !== 'mobile') {
+      // Every other phone scan keeps its existing mobile routing, including old home scans.
+      pin.scan = { ...pin.scan, network: 'mobile', ispMode: 'any', isps: [] };
+    }
     // While this state's proxies are all down, one point at a time checks whether they are back;
     // the rest wait here, without taking a phone or calling DuoPlus.
     const region = pinOutageKey(pin);
@@ -257,7 +271,7 @@ async function execute(job: Job, token?: string) {
       throw new DelayedError();
     }
     // First time a phone picks this pin up: the end of its queue wait.
-    await db.gridPin.updateMany({
+    if (!residentialComparison) await db.gridPin.updateMany({
       where: { id: pin.id, startedAt: null },
       data: { startedAt: new Date() },
     });
@@ -294,9 +308,18 @@ async function execute(job: Job, token?: string) {
       if (!closing) void Promise.resolve(phoneTails.get(d.imageId)).then(() => idleNow(d.imageId)).catch(() => {});
     };
     try {
+      if (comparisonReceipt) {
+        // Persistent, atomic one-attempt claim also covers stalled jobs and manual re-runs.
+        const claimed = await db.gridPin.updateMany({
+          where: { id: pin.id, status: 'PENDING', startedAt: null },
+          data: { startedAt: new Date(), proxyMeta: { networkComparison: comparisonReceipt } },
+        });
+        if (claimed.count !== 1) throw new Error('ADMIN_RESIDENTIAL_ATTEMPT_USED This comparison has already used its one attempt.');
+        console.log('[admin-test]', pin.id, 'residential comparison: one attempt, 60 MB allowance, 300 MB reserve');
+      }
       const capAt = attemptStart + POINT_CAP_MS;
       // Apple Maps has its own runner; every Google surface goes through measureMobile.
-      const run = (isAppleScan(pin.scan.targetType) ? measureApple : measureMobile)(pin, d, { marks, phoneDone, capAt });
+      const run = (isAppleScan(pin.scan.targetType) ? measureApple : measureMobile)(pin, d, { marks, phoneDone, capAt, networkComparison: comparisonReceipt ?? undefined });
       measuring = run;
       // The hard limit: whatever the phone is doing, the point lets go of it at the cap.
       let capTimer: NodeJS.Timeout | undefined;
@@ -307,11 +330,13 @@ async function execute(job: Job, token?: string) {
       run.catch(() => {});
       const result = await Promise.race([run, cap]).finally(() => clearTimeout(capTimer));
       if (!released) await d.assertOwned();
+      if (comparisonReceipt) Object.assign(result.proxyMeta, { networkComparison: comparisonReceipt });
       await settlePin(pin.id, { data: result });
       await recordDeviceOutcome(d.imageId, null).catch(() => {});
     } catch (e) {
       pinError = e;
-      if (!appleStillFitting(pin.scan.targetType, failureCode(e))) await recordDeviceOutcome(d.imageId, failureCode(e), failureKind(e)).catch(() => {});
+      if (!/^ADMIN_RESIDENTIAL_/.test(failureCode(e)) && !appleStillFitting(pin.scan.targetType, failureCode(e)))
+        await recordDeviceOutcome(d.imageId, failureCode(e), failureKind(e)).catch(() => {});
       // Every search that ran and was rejected is listed for the admin page, with its video.
       if (searched(e) && !/^CANCELLED/.test(e instanceof Error ? e.message : '')) {
         await noteRefused(pin, d, e, job.attemptsMade + 1, attemptStart).catch((err) => console.warn('[refused] not listed:', (err as Error).message));
@@ -368,6 +393,12 @@ async function execute(job: Job, token?: string) {
     if (lanePoint) await leaveLane(pin.id).catch(() => {});
     if (e instanceof DelayedError) throw e;
     const msg = e instanceof Error ? e.message : 'PIN_FAILED';
+    // Unlike ordinary scans, a comparison cannot retry a failed proxy or search, or consume
+    // another allowance through the usual proxy-delay loop. Start a new explicit test instead.
+    if (residentialComparison) {
+      await settlePin(pin.id, { error: msg });
+      throw new UnrecoverableError(msg);
+    }
     // A proxy problem never fails a point: it goes back in the queue (no attempt used, nothing
     // refunded, nothing shown to the customer) and tries again, on whichever phone is free, until
     // a proxy works. The ladder (own town, nearest towns, then anywhere in the state) is tried
@@ -497,7 +528,7 @@ async function dispatch() {
       s.pins.map((p) => ({
         name: 'measure',
         data: { pinId: p.id },
-        opts: { ...jobOptions, jobId: p.id, ...(priority ? { priority } : {}) },
+        opts: { ...jobOptions, attempts: adminTestAttempts(s), jobId: p.id, ...(priority ? { priority } : {}) },
       })),
     );
     await db.gridScan.updateMany({
@@ -518,7 +549,7 @@ async function reconcile() {
     },
     orderBy: { updatedAt: 'asc' },
     take: 50,
-    select: { id: true, updatedAt: true },
+    select: { id: true, updatedAt: true, scan: true },
   });
   for (const p of pending) {
     const job = await pins.getJob(p.id);
@@ -526,14 +557,14 @@ async function reconcile() {
       await pins.add(
         'measure',
         { pinId: p.id },
-        { ...jobOptions, jobId: p.id },
+        { ...jobOptions, attempts: adminTestAttempts(p.scan), jobId: p.id },
       );
     else if ((await job.getState()) === 'failed') {
       // A point put back to PENDING after its last attempt failed is a deliberate re-run:
       // clear the old job and queue it again, instead of settling the old failure.
       if (job.finishedOn && p.updatedAt.getTime() > job.finishedOn) {
         await job.remove();
-        await pins.add('measure', { pinId: p.id }, { ...jobOptions, jobId: p.id });
+        await pins.add('measure', { pinId: p.id }, { ...jobOptions, attempts: adminTestAttempts(p.scan), jobId: p.id });
         console.log('[reconcile] re-running point', p.id);
       } else
         await settlePin(p.id, {
@@ -550,7 +581,7 @@ async function reconcile() {
 /** Whether a point got as far as searching (success, or a failure after the search began). */
 function searched(e: unknown) {
   if (!e) return true;
-  return !/^(ADB_|PROXY_|DuoPlus|DUOPLUS_|PHONE_|RPA_TEMPLATE|RPA_NO_KEYWORD|NO_COMPATIBLE|DEVICE_LEASE)/.test(failureCode(e));
+  return !/^(ADMIN_RESIDENTIAL_|ADB_|PROXY_|DuoPlus|DUOPLUS_|PHONE_|RPA_TEMPLATE|RPA_NO_KEYWORD|NO_COMPATIBLE|DEVICE_LEASE)/.test(failureCode(e));
 }
 
 /** Phones handed back before their evidence was pulled: the next point on one waits for this. */
@@ -832,6 +863,7 @@ async function reportHealth() {
     appleMaps: {
       ...appleMaps,
       captureMode: appleCaptureMode() ?? 'unsupported',
+      adminResidentialComparison: appleCaptureMode() === 'adb_chrome',
       browserPackage: appleCaptureMode() === 'adb_chrome' ? 'com.android.chrome' : 'org.mozilla.focus',
       captureRunner: appleCaptureMode() === 'adb_chrome' ? APPLE_CHROME_RUNNER : null,
     },
@@ -921,7 +953,7 @@ function syncSoon() {
 async function startReruns() {
   const asked = await db.gridPin.findMany({
     where: { status: 'PENDING', lastError: RERUN_MARKER },
-    select: { id: true },
+    select: { id: true, scan: true },
     take: 50,
   });
   for (const p of asked) {
@@ -930,7 +962,7 @@ async function startReruns() {
       if ((await old.getState()) === 'active') continue;
       await old.remove().catch(() => {});
     }
-    await pins.add('measure', { pinId: p.id }, { ...jobOptions, jobId: p.id, lifo: true });
+    await pins.add('measure', { pinId: p.id }, { ...jobOptions, attempts: adminTestAttempts(p.scan), jobId: p.id, lifo: true });
     await db.gridPin.updateMany({ where: { id: p.id, status: 'PENDING', lastError: RERUN_MARKER }, data: { lastError: null } });
     lastBusy = Date.now();
     console.log('[rerun] queued point', p.id);

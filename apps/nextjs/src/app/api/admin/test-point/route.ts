@@ -4,6 +4,7 @@ import { db } from '@stakeout/db';
 import { createScan } from '@stakeout/core/scans';
 import { parseSpec, market, campaignId, InputError } from '@stakeout/core/grid';
 import { adminTestPins, assertAppleTestReady, assertAdminTestReplay } from '@stakeout/core/adminTest';
+import { adminTestNetwork, residentialComparisonReceipt, reserveResidentialComparison } from '@stakeout/core/adminResidentialTest';
 import { requestKeyValid } from '@stakeout/core/requestKey';
 import { listsEnabled, prepareGridProxies } from '@stakeout/core/proxyLists';
 import { getAuthenticatedUser } from '@/lib/auth';
@@ -40,8 +41,7 @@ export async function POST(req: Request) {
       isps: [],
       trackAiOverviews: true,
       scheduleType: 'once',
-      // Like every phone scan: mobile data on the 5G lines. While the lines are switched off the
-      // worker sends every mobile point out on metered mobile data, an admin's test too.
+      // Mobile stays the default. The bounded admin-only comparison is validated below.
       network: 'mobile',
     });
     const phone = typeof b.imageId === 'string' && /^[A-Za-z0-9]{3,20}$/.test(b.imageId) ? b.imageId : '';
@@ -50,25 +50,30 @@ export async function POST(req: Request) {
       s.phoneModel = 'device:' + phone;
     }
     const pins = adminTestPins(s, b.testPoints);
+    s.network = adminTestNetwork(s.targetType, pins.length, b.network);
     const prior = await db.gridScan.findUnique({ where: { requestKey: key } });
     if (prior) {
       if (prior.userId !== u.id || prior.campaignId !== campaignId(u.id, s))
         throw new InputError('Request key already used for a different scan.', 409);
-      assertAdminTestReplay(prior, pins.length, s.phoneModel);
+      assertAdminTestReplay(prior, pins.length, s.phoneModel, s.network);
       return Response.json({ scanId: prior.id, totalPins: prior.totalPins }, { status: 202 });
     }
     const health = await redis().get('stakeout:health').then((h) => (h ? JSON.parse(h) : null)).catch(() => null);
     if (s.targetType === 'mobile_apple') assertAppleTestReady(health);
+    const comparison = s.network === 'residential' ? residentialComparisonReceipt(health) : null;
     // A line, or (lines off) metered mobile data with enough left: what the worker needs to run each point.
-    if (!health?.mobileLanes && !health?.meteredForAll)
+    if (!comparison && !health?.mobileLanes && !health?.meteredForAll)
       throw new InputError('No mobile connection is ready on the worker right now: the 5G lines are off and the mobile data package is too low. Top it up, or try again in a few minutes.', 503);
+    if (comparison && !listsEnabled())
+      throw new InputError('Residential comparison needs the existing residential proxy preparation service.', 503);
     if (listsEnabled()) {
       const { market: m } = await prepareGridProxies(market(s.centerLat, s.centerLng), pins.map(({ city, stateCode }) => ({ city, stateCode })), s.isps);
       s.proxyRegion = m.region;
       s.proxyCity = m.city;
     }
+    if (comparison) await reserveResidentialComparison(redis(), key, comparison);
     const scan = await createScan(u.id, s, key, undefined, pins, { free: true });
-    assertAdminTestReplay(scan, pins.length, s.phoneModel);
+    assertAdminTestReplay(scan, pins.length, s.phoneModel, s.network);
     await wakeWorker(pins.length === 9 ? 'Apple Maps test grid' : 'test point');
     return Response.json({ scanId: scan.id, totalPins: scan.totalPins }, { status: 202 });
   } catch (e) {
