@@ -137,6 +137,24 @@ export async function adbInstallApk(d: ShellTarget & { assertOwned(): Promise<vo
   }
 }
 
+/** One leased ADB command, with no automatic retry of a possibly completed UI mutation. */
+export async function adbShellOnce(d: ShellTarget & { assertOwned(): Promise<void> }, command: string, deadlineAt: number, beforeExecute?: () => Promise<void>) {
+  if (transportFor(d) !== 'adb') throw new Error('ADB_ONLY');
+  await d.assertOwned();
+  if (!Number.isFinite(deadlineAt) || deadlineAt <= Date.now()) throw new Error('POINT_TIME_CAP command budget expired');
+  await ensureConnected(d.adbAddr!);
+  await d.assertOwned();
+  await beforeExecute?.();
+  const timeout = Math.min(20000, deadlineAt - Date.now());
+  if (timeout < 1000) throw new Error('POINT_TIME_CAP command budget expired');
+  try {
+    const { stdout } = await run('adb', ['-s', d.adbAddr!, 'shell', command], { timeout, maxBuffer: 4 * 1024 * 1024 });
+    return stdout;
+  } finally {
+    await d.assertOwned();
+  }
+}
+
 /** Runs one shell command on the phone and returns its output. */
 export async function shell(d: ShellTarget, command: string, timeoutMs = 30000) {
   if (transportFor(d) === 'adb') return adb(d.adbAddr!, ['shell', command], timeoutMs);

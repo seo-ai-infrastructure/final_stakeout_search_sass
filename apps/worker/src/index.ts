@@ -29,7 +29,8 @@ import { targetConcurrency } from '@stakeout/core/concurrency';
 import { measureDesktop } from './desktop';
 import { measureMobile } from './mobile';
 import { appleStillFitting, isAppleScan, measureApple } from './appleRunner';
-import { appleMapsReadiness } from './appleReadiness';
+import { appleCaptureMode, appleMapsReadiness } from './appleReadiness';
+import { APPLE_CHROME_RUNNER } from './appleChromeCapture';
 import { transportFor } from './deviceShell';
 import { logDataHistory } from './dataHistory';
 import { evidencePeek } from './evidencePeek';
@@ -775,7 +776,7 @@ async function reportHealth() {
     const v = t?.vars.find((x) => x.key === 'template_version')?.value;
     return t ? { id: t.id, name: t.name, version: v == null || v === '' ? null : String(v), variables: t.vars.map((x) => x.key), keywordKey: t.keywordKey } : null;
   };
-  const appleTemplate = await template('apple');
+  const appleTemplate = appleCaptureMode() === 'rpa' ? await template('apple') : null;
   // Include phones that power saving will wake for a scan. Use the same transport decision as
   // capturePoint, rather than requiring environment values whose defaults already support ADB.
   const applePhones = await db.devicePool.findMany({
@@ -828,7 +829,12 @@ async function reportHealth() {
     // Under MOBILE_TRAFFIC_WARN_GB (2 GB unless set), or less than a day at today's pace.
     mobileTrafficLow: mobileLow,
     templates: { chrome: await template('chrome'), maps: await template('maps'), google: await template('google'), apple: appleTemplate },
-    appleMaps,
+    appleMaps: {
+      ...appleMaps,
+      captureMode: appleCaptureMode() ?? 'unsupported',
+      browserPackage: appleCaptureMode() === 'adb_chrome' ? 'com.android.chrome' : 'org.mozilla.focus',
+      captureRunner: appleCaptureMode() === 'adb_chrome' ? APPLE_CHROME_RUNNER : null,
+    },
     // DuoPlus allows about one request a second for the whole account: how busy that line is.
     duoplus: duoplusSlotStats(),
     // Where the time goes in a search, and what was rejected (admin page).

@@ -9,8 +9,8 @@
  * (the template failed or timed out), only the screen as it is now is kept, without scrolling.
  */
 export const OBSERVE_SH = `#!/system/bin/sh
-# observe v11
-SCAN=$1; PIN=$2; MAXS=$3; RUN=$4; WAITREC=\${5:-0}
+# observe v12
+SCAN=$1; PIN=$2; MAXS=$3; RUN=$4; WAITREC=\${5:-0}; CAPTUREMODE=\${6:-rpa}
 [ -n "$MAXS" ] || MAXS=420
 TS=$(date +%s)
 T=/sdcard/stakeout
@@ -19,7 +19,7 @@ D="$RT/$SCAN"_"$PIN"
 mkdir -p "$D"; rm -f "$D"/*
 S=$(wm size | tail -n1 | sed 's/.*: //'); W=$(echo "$S" | cut -dx -f1); H=$(echo "$S" | cut -dx -f2)
 X=$((W/2)); SW=$((W/4*2)); SH=$((H/4*2))
-{ echo "mode=rpa"; echo "scan=$SCAN"; echo "pin=$PIN"; } > "$D/meta.txt"
+{ echo "mode=$CAPTUREMODE"; echo "scan=$SCAN"; echo "pin=$PIN"; } > "$D/meta.txt"
 # Templates that mark the moment (v3.9+: "$T/$RUN.rec", right before typing the keyword)
 # are recorded from that moment; if the marker never comes, recording starts anyway.
 TRIG=launch
@@ -101,7 +101,7 @@ elif [ -n "$RUN" ] && [ -s "$T/$RUN"_finder.xml ]; then
   # since Nov 2026 it only adds that footer once the page is scrolled to its end. When neither of
   # the template's web snapshots holds the line, go to the end of the page on screen and snapshot
   # it: that becomes the last snapshot. Web pages only (a Maps run saves no results page).
-  if [ -s "$T/$RUN"_serp.xml ] && ! grep -qE "From your|Based on your" "$T/$RUN"_finder.xml "$T/$RUN"_serp.xml 2>/dev/null; then
+  if [ "$CAPTUREMODE" = rpa ] && [ -s "$T/$RUN"_serp.xml ] && ! grep -qE "From your|Based on your" "$T/$RUN"_finder.xml "$T/$RUN"_serp.xml 2>/dev/null; then
     input keyevent 123
     k=0
     while [ $k -lt 4 ]; do
@@ -117,12 +117,17 @@ elif [ -n "$RUN" ] && [ -s "$T/$RUN"_finder.xml ]; then
     done
     rm -f "$D/foot.xml"
   fi
-  echo "evidence=template" >> "$D/meta.txt"
+  if [ "$CAPTUREMODE" = rpa ]; then echo "evidence=template"; else echo "evidence=controlled_capture"; fi >> "$D/meta.txt"
 elif [ -n "$RUN" ] && { [ -e "$T/$RUN".blocked ] || [ -e "$T/$RUN".surface_error ]; }; then
   # The template stopped itself (wrong page or blocked): keep its log, no scrolling.
   echo "evidence=template_blocked" >> "$D/meta.txt"
   for x in error.xml rpa_status.json rpa_events.tsv; do [ -s "$T/$RUN"_$x ] && cp "$T/$RUN"_$x "$D/$x"; done
   for x in events.tsv captures.tsv; do [ -s "$T/$RUN.$x" ] && cp "$T/$RUN.$x" "$D/$x"; done
+elif [ "$CAPTUREMODE" = adb_chrome ]; then
+  # The code-managed Apple action owns every interaction. An absent/failed action must never
+  # fall through to the generic Google footer pass, including after a lost worker lease.
+  echo "evidence=controlled_capture_empty" >> "$D/meta.txt"
+  uiautomator dump "$D/dump_$n.xml" >/dev/null 2>&1 && n=$((n+1))
 else
 echo "evidence=observer_pass" >> "$D/meta.txt"
 # The template's own snapshot of the results page (AI Overview, map pack, Google's location line)
