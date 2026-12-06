@@ -7,7 +7,7 @@ import type { SurfaceActionContext } from './mobile';
 
 export const APPLE_CHROME_RUNNER = Object.freeze({
   kind: 'adb_chrome',
-  version: '1.0.0',
+  version: '1.0.1',
   sha256: createHash('sha256').update(readFileSync(new URL('./appleChromeCapture.ts', import.meta.url))).digest('hex'),
   browserPackage: 'com.android.chrome',
 });
@@ -18,6 +18,35 @@ const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '',
 const children = (n: UiNode): UiNode[] => [n, ...(n.node ?? []).flatMap(children)];
 const label = (n: UiNode) => String(n.text || n['content-desc'] || '').trim();
 const quote = (value: string) => "'" + value.replace(/'/g, "'\\''") + "'";
+
+// Fixed, read-only probes after Chrome itself reports a network error. No page body,
+// cookies, proxy credentials, redirects, user-agent override or TLS exceptions are used.
+const VERSION_DIAGNOSTIC = "v=$(dumpsys package com.android.chrome | sed -n 's/^[[:space:]]*versionName=//p' | head -1); printf 'chrome_version=%s\\n' \"$v\"; printf 'android_release='; getprop ro.build.version.release; printf 'phone_utc='; date -u '+%Y-%m-%dT%H:%M:%SZ'";
+export const APPLE_HTTPS_DIAGNOSTIC = "curl -q --silent --show-error --head --connect-timeout 4 --max-time 8 --proto '=https' --output /dev/null --write-out '\\nhttp_status=%{http_code}\\nremote_ip=%{remote_ip}\\ntls_verify=%{ssl_verify_result}\\nconnect_s=%{time_connect}\\nhandshake_s=%{time_appconnect}\\ntotal_s=%{time_total}\\n' 'https://maps.apple.com/' 2>&1; result=$?; printf 'curl_exit=%s\\n' \"$result\"";
+const networkError = (labels: string[]) => labels.find((text) => /^ERR_(?:CONNECTION_[A-Z_]+|NAME_NOT_RESOLVED|TIMED_OUT|SSL_[A-Z_]+|CERT_[A-Z_]+|INTERNET_DISCONNECTED|NETWORK_CHANGED|TUNNEL_CONNECTION_FAILED|PROXY_CONNECTION_FAILED)$/.test(text)) ?? null;
+
+function diagnosticFields(text: string) {
+  return Object.fromEntries(text.slice(0, 4096).split(/\r?\n/).flatMap((line) => {
+    const match = /^([a-z_]+)=(.*)$/.exec(line);
+    return match ? [[match[1], match[2].trim()]] : [];
+  }));
+}
+
+/** The phone's curl result is transport evidence, not proof that Chrome loaded Apple Maps. */
+export function appleHttpsDiagnostic(raw: string) {
+  const fields = diagnosticFields(raw);
+  const numeric = (key: string) => /^\d+(?:\.\d+)?$/.test(fields[key] ?? '') ? Number(fields[key]) : null;
+  const curlExit = numeric('curl_exit'), httpStatus = numeric('http_status'), tlsVerifyResult = numeric('tls_verify');
+  return {
+    kind: 'phone_shell_https_head', url: 'https://maps.apple.com/', method: 'HEAD',
+    followsRedirects: false, certificateValidation: true,
+    curlExit, httpStatus, tlsVerifyResult,
+    tlsVerified: curlExit === 0 && httpStatus !== null && httpStatus > 0 && tlsVerifyResult === 0,
+    remoteIp: /^[0-9a-f:.]{2,60}$/i.test(fields.remote_ip ?? '') ? fields.remote_ip : null,
+    connectSeconds: numeric('connect_s'), handshakeSeconds: numeric('handshake_s'), totalSeconds: numeric('total_s'),
+    error: raw.slice(0, 4096).split(/\r?\n/).find((line) => /^curl: \(\d+\)/.test(line))?.slice(0, 300) ?? (curlExit === 127 ? 'curl unavailable on phone' : null),
+  };
+}
 
 function bounds(value: unknown): Bounds | null {
   const m = /^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$/.exec(String(value ?? ''));
@@ -86,10 +115,12 @@ export function createAppleChromeCapture(overrides: Partial<Dependencies> = {}) 
     if (!/^[a-f0-9]{12}_\d+_\d+$/.test(c.tag)) throw new Error('APPLE_CHROME_RUN_ID_INVALID');
     const base = '/sdcard/stakeout/' + c.tag;
     let snapshot = 0, swipes = 0, verifiedOrigin = false;
-    const cmd = async (command: string) => {
+    let diagnostics: Record<string, unknown> | undefined;
+    const cmd = async (command: string, maxMs?: number) => {
       await c.checkpoint();
       if (deps.now() >= c.deadlineAt - 1000) throw new Error('POINT_TIME_CAP Apple capture budget expired');
-      const result = await deps.command(c.d, command, c.deadlineAt, c.checkpoint);
+      const commandDeadline = maxMs ? Math.min(c.deadlineAt, deps.now() + maxMs) : c.deadlineAt;
+      const result = await deps.command(c.d, command, commandDeadline, c.checkpoint);
       await c.checkpoint();
       return result;
     };
@@ -111,7 +142,27 @@ export function createAppleChromeCapture(overrides: Partial<Dependencies> = {}) 
       }
       return { xml, screen };
     };
-    const metadata = (state: string, stopReason?: string) => cmd(`printf %s ${quote(JSON.stringify({ ...APPLE_CHROME_RUNNER, state, startUrl: url.href, snapshots: snapshot, swipes, stopReason: stopReason ?? null }))} > ${quote(base + '.capture.json')}`);
+    const metadata = (state: string, stopReason?: string) => cmd(`printf %s ${quote(JSON.stringify({ ...APPLE_CHROME_RUNNER, state, startUrl: url.href, snapshots: snapshot, swipes, stopReason: stopReason ?? null, ...(diagnostics ? { diagnostics } : {}) }))} > ${quote(base + '.capture.json')}`);
+    const diagnoseNetwork = async (code: string) => {
+      diagnostics = { chromeError: code };
+      if (deps.now() >= c.deadlineAt - 18000) {
+        diagnostics.skipped = 'insufficient_action_budget';
+        return;
+      }
+      try {
+        const version = diagnosticFields(await cmd(VERSION_DIAGNOSTIC, 5000));
+        diagnostics.chromeVersion = /^\d+(?:\.\d+){1,4}$/.test(version.chrome_version ?? '') ? version.chrome_version : null;
+        diagnostics.androidRelease = /^\d+(?:\.\d+){0,2}$/.test(version.android_release ?? '') ? version.android_release : null;
+        diagnostics.phoneUtc = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(version.phone_utc ?? '') ? version.phone_utc : null;
+        diagnostics.https = appleHttpsDiagnostic(await cmd(APPLE_HTTPS_DIAGNOSTIC, 10000));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        // Cancellation and ownership loss always win; a diagnostic must never continue after either.
+        if (/^(?:CANCELLED|DEVICE_LEASE)/.test(message)) throw error;
+        diagnostics.unavailable = message.split(/[ :]/)[0].slice(0, 80);
+      }
+      console.info('[apple-chrome] network diagnostic', c.tag, JSON.stringify(diagnostics));
+    };
 
     await c.checkpoint();
     const installed = (await cmd('pm list packages com.android.chrome')).split(/\r?\n/).map((s) => s.trim());
@@ -129,7 +180,14 @@ export function createAppleChromeCapture(overrides: Partial<Dependencies> = {}) 
       await pause(1500);
       current = await dump();
     }
-    if (!current.screen.ready) throw new Error('APPLE_CHROME_UNKNOWN_SCREEN ' + current.screen.labels.join(' | ').slice(0, 150));
+    if (!current.screen.ready) {
+      const code = networkError(current.screen.labels);
+      if (code) {
+        await diagnoseNetwork(code);
+        await metadata('failed', code);
+      }
+      throw new Error('APPLE_CHROME_UNKNOWN_SCREEN ' + current.screen.labels.join(' | ').slice(0, 150));
+    }
     let stopReason = current.screen.empty ? 'no_results' : 'snapshot_limit';
     let unchanged = 0;
     const seen = new Set(current.screen.names);
