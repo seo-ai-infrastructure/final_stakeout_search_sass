@@ -70,6 +70,8 @@ test('only the exact native welcome has one actionable Continue control', () => 
     page(welcomeBody + button() + button()),
     page(welcomeBody + button().replace('enabled="true"', 'enabled="false"')),
     page(welcomeBody + button().replace('[48,1566][1032,1686]', '[0,0][0,0]')),
+    page(welcomeBody + node('', { 'visible-to-user': 'false' }, button())),
+    page(node('', { 'visible-to-user': 'false' }, welcomeBody) + button()),
     page(welcomeBody + button() + node('Allow', { package: 'com.android.permissioncontroller' })),
   ]) assert.equal(focusSetupScreen(xml).continueBounds, null);
   assert.throws(() => focusSetupScreen('<!DOCTYPE x><hierarchy/>'), /INVALID_XML/);

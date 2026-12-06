@@ -25,7 +25,7 @@ type Bounds = { left: number; top: number; right: number; bottom: number };
 const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '', isArray: (tag) => tag === 'node' });
 const normalize = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim();
 const label = (n: UiNode) => normalize(n.text || n['content-desc']);
-const descendants = (n: UiNode): UiNode[] => [n, ...(n.node ?? []).flatMap(descendants)];
+const descendants = (n: UiNode): UiNode[] => n['visible-to-user'] === 'false' ? [] : [n, ...(n.node ?? []).flatMap(descendants)];
 const quote = (s: string) => "'" + s.replace(/'/g, "'\\''") + "'";
 const digest = (xml: string) => createHash('sha256').update(xml).digest('hex');
 function bounds(value: unknown): Bounds | null {
