@@ -49,7 +49,23 @@ function screen(xml: string) {
     if (url.origin !== 'https://maps.apple.com' || url.username || url.password)
       return wrongOrigin('the visible Focus address bar is not maps.apple.com');
   }
-  return { nativeAppleOrigin: urls.length > 0 };
+  const nativePromptLabels = [...native, ...modal].filter((n) => n['resource-id'] !== URL_VIEW).map(label).filter(Boolean);
+  return { nativeAppleOrigin: urls.length > 0, nativeUrls: urls, nativePromptLabels };
+}
+
+/** The requested URL is open in Focus; this says nothing about consent or loaded results. */
+export function focusShowsExactAppleUrl(xml: string, expectedUrl: string): boolean {
+  try {
+    const expected = new URL(expectedUrl);
+    if (expected.origin !== 'https://maps.apple.com' || expected.pathname !== '/search') return false;
+    const observed = screen(xml);
+    // Match the setup editor's unresolved-choice guard. URL query words themselves
+    // are not prompts, so the native URL field is excluded from these labels.
+    if (observed.nativePromptLabels.some((s) => /terms of use|by continuing|set as default|make .{0,40}default|allow|permission/i.test(s))) return false;
+    return observed.nativeUrls.length === 1 && observed.nativeUrls[0] === expectedUrl;
+  } catch {
+    return false;
+  }
 }
 
 /**

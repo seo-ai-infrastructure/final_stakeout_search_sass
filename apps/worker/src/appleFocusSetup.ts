@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { redis } from '@stakeout/core/redis';
 import { appleStartUrl } from '@stakeout/core/appleMaps';
+import { focusShowsExactAppleUrl } from './appleOrigin';
 import { adbShellOnce } from './deviceShell';
 import type { SurfaceActionContext } from './mobile';
 
@@ -165,8 +166,10 @@ export function createApprovedFocusSetup(overrides: Partial<Dependencies> = {}) 
         await pause(600);
         current = await dump('returned');
       }
-      if (current.screen.kind === 'ready') {
-        Object.assign(receipt, { state: 'already_ready', verifiedAt: new Date(deps.now()).toISOString(), screenSha256: digest(current.xml) });
+      const alreadyAtRequestedUrl = focusShowsExactAppleUrl(current.xml, startUrl);
+      if (current.screen.kind === 'ready' || alreadyAtRequestedUrl) {
+        Object.assign(receipt, { state: alreadyAtRequestedUrl ? 'already_at_requested_url' : 'already_ready', verifiedAt: new Date(deps.now()).toISOString(), screenSha256: digest(current.xml) });
+        if (alreadyAtRequestedUrl) receipt.observedUrl = startUrl;
         await save();
         return receipt;
       }
@@ -186,9 +189,12 @@ export function createApprovedFocusSetup(overrides: Partial<Dependencies> = {}) 
       receipt.tapCommandReturned = true;
       await pause(800);
       const after = await dump('after');
-      Object.assign(receipt, { afterSha256: digest(after.xml), state: after.screen.kind === 'ready' ? 'accepted' : 'needs_review', observedAfter: after.screen.kind });
+      const afterAtRequestedUrl = focusShowsExactAppleUrl(after.xml, startUrl);
+      const afterReady = after.screen.kind === 'ready' || afterAtRequestedUrl;
+      Object.assign(receipt, { afterSha256: digest(after.xml), state: afterReady ? 'accepted' : 'needs_review', observedAfter: afterAtRequestedUrl ? 'requested_url' : after.screen.kind });
+      if (afterAtRequestedUrl) receipt.observedUrl = startUrl;
       await save();
-      if (after.screen.kind !== 'ready') throw new Error('APPLE_FOCUS_POST_ACCEPT_REVIEW ' + after.screen.labels.join(' | ').slice(0, 160));
+      if (!afterReady) throw new Error('APPLE_FOCUS_POST_ACCEPT_REVIEW ' + after.screen.labels.join(' | ').slice(0, 160));
       return receipt;
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);

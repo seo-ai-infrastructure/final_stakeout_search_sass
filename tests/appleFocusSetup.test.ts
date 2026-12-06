@@ -15,6 +15,9 @@ const button = () => node('Continue', { class: 'android.widget.Button', clickabl
 const welcomeBody = node('Welcome to Firefox Focus') + node('By continuing, you agree to the Firefox Terms of Use.');
 const welcome = page(welcomeBody + button());
 const ready = page(node('Search or enter address', { class: 'android.widget.EditText', bounds: '[48,100][1032,230]' }));
+const preparedUrl = appleStartUrl(40.882097, -73.393673, 'personal injury attorneys near me');
+const requestedPage = page(node(preparedUrl, { class: 'android.widget.TextView', 'resource-id': 'org.mozilla.focus:id/mozac_browser_toolbar_url_view' }) +
+  node('', { 'resource-id': 'org.mozilla.focus:id/engineView', class: 'android.widget.FrameLayout' }));
 const terms = page(node('www.mozilla.org', { 'resource-id': 'org.mozilla.focus:id/mozac_browser_toolbar_url_view' }) +
   node('', { 'content-desc': 'Return to previous app', class: 'android.widget.ImageButton', clickable: 'true' }) +
   node('Firefox Focus and Klar Terms of Use', { class: 'android.webkit.WebView' }));
@@ -190,6 +193,26 @@ test('an already ready browser requires no consent claim or UI choice', async ()
   assert.equal((await h.run()).state, 'already_ready');
   assert.equal(h.claims.length, 0);
   assert.ok(!h.commands.some((c) => /^input /.test(c)));
+});
+
+test('an already-open exact requested URL proceeds without claiming consent or loaded results', async () => {
+  const h = harness([requestedPage]);
+  const receipt = await h.run();
+  assert.equal(receipt.state, 'already_at_requested_url');
+  assert.equal(receipt.observedUrl, preparedUrl);
+  assert.equal(h.claims.length, 0);
+  assert.ok(!('consentAction' in receipt) && !('tapRequestedAt' in receipt));
+  assert.ok(!h.commands.some((c) => /^input /.test(c)));
+});
+
+test('the exact requested URL is a valid next screen only after an actual approved welcome tap', async () => {
+  const h = harness([welcome, requestedPage]);
+  const receipt = await h.run();
+  assert.equal(receipt.state, 'accepted');
+  assert.equal(receipt.observedAfter, 'requested_url');
+  assert.equal(receipt.tapCommandReturned, true);
+  assert.equal(h.claims.length, 1);
+  assert.deepEqual(h.commands.filter((c) => /^input /.test(c)), ['input tap 540 1626']);
 });
 
 test('the prepared Apple URL must match this point before any phone command', async () => {
