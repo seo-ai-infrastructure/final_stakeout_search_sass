@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FOCUS_SETUP_APPROVAL, createApprovedFocusSetup, focusSetupScreen } from '../apps/worker/src/appleFocusSetup';
+import { appleStartUrl } from '../packages/core/appleMaps';
 import type { SurfaceActionContext } from '../apps/worker/src/mobile';
 
 // Synthetic guard fixtures. The exact welcome wording and Terms toolbar identity
@@ -53,9 +54,9 @@ function harness(frames: string[] = [welcome, ready], options: {
     },
   });
   const context = {
-    p: { id: FOCUS_SETUP_APPROVAL.pinId, scanId: FOCUS_SETUP_APPROVAL.scanId, scan: { targetType: 'mobile_apple' } },
+    p: { id: FOCUS_SETUP_APPROVAL.pinId, scanId: FOCUS_SETUP_APPROVAL.scanId, lat: 40.882097, lng: -73.393673, scan: { targetType: 'mobile_apple', keyword: 'personal injury attorneys near me' } },
     d: { imageId: FOCUS_SETUP_APPROVAL.phone, adbAddr: '127.0.0.1:5555', assertOwned: async () => {} },
-    tag: 'abcdef123456_1_1', vars: {}, deadlineAt: now + 75000,
+    tag: 'abcdef123456_1_1', vars: { start_url: appleStartUrl(40.882097, -73.393673, 'personal injury attorneys near me') }, deadlineAt: now + 75000,
     checkpoint: async () => options.checkpoint?.(commands),
   } as SurfaceActionContext;
   return { run: () => setup(context), context, commands, claims };
@@ -95,6 +96,8 @@ test('the approved point records, claims once and taps only the observed Continu
   assert.equal(h.claims[0].key, 'stakeout:focus-terms:' + FOCUS_SETUP_APPROVAL.token);
   assert.deepEqual(h.commands.filter((c) => /^input /.test(c)), ['input tap 540 1626']);
   assert.ok(h.commands.findIndex((c) => c.startsWith('cat ') && c.includes('meta.txt')) < h.commands.findIndex((c) => c.startsWith('am start')));
+  assert.equal(h.commands.filter((c) => c.startsWith('am start')).length, 1);
+  assert.match(h.commands.find((c) => c.startsWith('am start'))!, /android\.intent\.action\.VIEW -d 'https:\/\/maps\.apple\.com\/search\?center=40\.882097%2C-73\.393673/);
   assert.ok(h.commands.some((c) => c.includes('focus-before.xml')));
   assert.ok(h.commands.some((c) => c.includes('focus-after.xml')));
   assert.ok(h.commands.some((c) => c.includes('"consentAction":"accept_firefox_first_run_terms"')));
@@ -182,4 +185,34 @@ test('an already ready browser requires no consent claim or UI choice', async ()
   assert.equal((await h.run()).state, 'already_ready');
   assert.equal(h.claims.length, 0);
   assert.ok(!h.commands.some((c) => /^input /.test(c)));
+});
+
+test('the prepared Apple URL must match this point before any phone command', async () => {
+  const h = harness();
+  h.context.vars.start_url = appleStartUrl(41, -73.393673, h.context.p.scan.keyword);
+  await assert.rejects(h.run(), /APPLE_FOCUS_URL_INVALID/);
+  assert.deepEqual(h.commands, []);
+  assert.equal(h.claims.length, 0);
+});
+
+test('the prepared VIEW URL remains shell quoted, including apostrophes in the keyword', async () => {
+  const h = harness();
+  h.context.p.scan.keyword = "injury lawyer's & attorney";
+  h.context.vars.start_url = appleStartUrl(h.context.p.lat, h.context.p.lng, h.context.p.scan.keyword);
+  await h.run();
+  const opened = h.commands.find((c) => c.startsWith('am start'))!;
+  assert.match(opened, /android\.intent\.action\.VIEW/);
+  assert.ok(opened.includes("'\\''"));
+  assert.ok(!opened.includes('android.intent.action.MAIN') && !opened.includes('LAUNCHER'));
+});
+
+test('a failed VIEW launch saves bounded output and never retries or claims the consent tap', async () => {
+  const h = harness(undefined, { command: (c) => c.startsWith('am start') ? 'Error: Activity not started, unable to resolve Intent. ' + 'x'.repeat(1000) : undefined });
+  await assert.rejects(h.run(), /APPLE_FOCUS_OPEN_FAILED/);
+  assert.equal(h.commands.filter((c) => c.startsWith('am start')).length, 1);
+  assert.equal(h.claims.length, 0);
+  assert.ok(!h.commands.some((c) => /^input /.test(c)));
+  const finalReceipt = h.commands.filter((c) => c.startsWith('printf %s ')).at(-1)!;
+  assert.match(finalReceipt, /"launchOutput":"Error: Activity not started, unable to resolve Intent/);
+  assert.ok(!finalReceipt.includes('x'.repeat(601)));
 });

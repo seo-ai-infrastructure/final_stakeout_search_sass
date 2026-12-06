@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { redis } from '@stakeout/core/redis';
+import { appleStartUrl } from '@stakeout/core/appleMaps';
 import { adbShellOnce } from './deviceShell';
 import type { SurfaceActionContext } from './mobile';
 
@@ -93,6 +94,8 @@ export function createApprovedFocusSetup(overrides: Partial<Dependencies> = {}) 
       throw new Error('APPLE_FOCUS_SCOPE this setup has no approval for this point and phone');
     if (deps.now() >= a.expiresAt) throw new Error('APPLE_FOCUS_APPROVAL_EXPIRED');
     if (!/^[a-f0-9]{12}_\d+_\d+$/.test(c.tag)) throw new Error('APPLE_FOCUS_RUN_ID_INVALID');
+    const startUrl = appleStartUrl(c.p.lat, c.p.lng, c.p.scan.keyword);
+    if (c.vars.start_url !== startUrl) throw new Error('APPLE_FOCUS_URL_INVALID the prepared URL does not match this point');
     const folder = '/data/local/tmp/rt/' + c.tag;
     const receipt: Record<string, unknown> = { approval: a.token, phone: a.phone, pinId: a.pinId, browserPackage: PACKAGE, version: a.version, state: 'inspecting' };
     const check = async () => {
@@ -129,7 +132,17 @@ export function createApprovedFocusSetup(overrides: Partial<Dependencies> = {}) 
         await pause(300);
       } while (deps.now() < recorderUntil);
       if (!recording) throw new Error('APPLE_FOCUS_RECORDER_NOT_STARTED');
-      const opened = await command('am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p org.mozilla.focus');
+      let opened: string;
+      try {
+        // Focus exposes the VIEW intent used by the existing Apple template. Its
+        // launcher intent is not available on this phone; do not retry an open.
+        opened = await command(`am start -W -a android.intent.action.VIEW -d ${quote(startUrl)} -p org.mozilla.focus`);
+      } catch (e) {
+        receipt.launchOutput = String(e instanceof Error ? e.message : e).replace(/\s+/g, ' ').slice(0, 600);
+        throw e;
+      }
+      receipt.launchOutput = opened.replace(/\s+/g, ' ').trim().slice(0, 600);
+      await save();
       if (/\bError:|unable to resolve|does not exist/i.test(opened)) throw new Error('APPLE_FOCUS_OPEN_FAILED');
       await pause(800);
       let current = await dump('initial');
