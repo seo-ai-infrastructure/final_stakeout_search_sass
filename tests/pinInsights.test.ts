@@ -174,8 +174,9 @@ test('the recorder notes how the location was refreshed, and keeps a failed run 
 test('the recorder fetches Google\'s location footer when the template\'s snapshots lack it (web runs only)', async () => {
   const { OBSERVE_SH } = await import('../packages/core/observer');
   const { searchLocationLine } = await import('../packages/core/serpEvidence');
-  // Only when a results page was saved (a Maps run saves none) and neither snapshot holds the line.
-  assert.ok(/if \[ -s "\$T\/\$RUN"_serp\.xml \] && ! grep -qE "From your\|Based on your" "\$T\/\$RUN"_finder\.xml "\$T\/\$RUN"_serp\.xml/.test(OBSERVE_SH));
+  // Only in remote RPA mode, when a results page was saved and neither snapshot holds the line.
+  // The code-managed Apple capture must never enter this Google-specific UI pass.
+  assert.ok(/if \[ "\$CAPTUREMODE" = rpa \] && \[ -s "\$T\/\$RUN"_serp\.xml \] && ! grep -qE "From your\|Based on your" "\$T\/\$RUN"_finder\.xml "\$T\/\$RUN"_serp\.xml/.test(OBSERVE_SH));
   assert.ok(OBSERVE_SH.includes('input keyevent 123'), 'jumps to the end of the page');
   assert.ok(OBSERVE_SH.includes('footer_pass=1'));
   assert.ok(OBSERVE_SH.indexOf('footer_pass=1') < OBSERVE_SH.indexOf('evidence=template'), 'part of the template-evidence branch');
