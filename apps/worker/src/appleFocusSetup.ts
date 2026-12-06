@@ -148,10 +148,11 @@ export function createApprovedFocusSetup(overrides: Partial<Dependencies> = {}) 
         throw e;
       }
       let opened: string;
+      receipt.launchMode = 'native_launcher';
       try {
-        // Focus exposes the VIEW intent used by the existing Apple template. Its
-        // launcher intent is not available on this phone; do not retry an open.
-        opened = await command(`am start -W -a android.intent.action.VIEW -d ${quote(startUrl)} -p org.mozilla.focus`);
+        // Use the observed native MainActivity: an external VIEW intent can open
+        // a URL before Focus presents the welcome screen used by the remote RPA.
+        opened = await command('am start -W -n org.mozilla.focus/.activity.MainActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER');
       } catch (e) {
         receipt.launchOutput = String(e instanceof Error ? e.message : e).replace(/\s+/g, ' ').slice(0, 600);
         throw e;
