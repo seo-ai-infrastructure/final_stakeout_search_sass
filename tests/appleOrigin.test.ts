@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validatedAppleFocusDumps } from '../apps/worker/src/appleOrigin';
+import { focusShowsExactAppleUrl, validatedAppleFocusDumps } from '../apps/worker/src/appleOrigin';
 import { parseAppleMaps } from '../apps/worker/src/appleParser';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
@@ -20,6 +20,41 @@ const terms = '<hierarchy>' + n('', { class: 'android.widget.FrameLayout' }, url
 const scrolledTerms = '<hierarchy>' + n('', { class: 'android.widget.FrameLayout' },
   n('Firefox: About Your Rights — Mozilla', { class: 'android.webkit.WebView' },
     n('Mozilla Gives You Certain Rights and Permissions') + n('Mozilla Gives You Certain Rights and Permissions') + n('Firefox is Open Source Software'))) + '</hierarchy>';
+const requestedUrl = 'https://maps.apple.com/search?center=40.882097%2C-73.393673&span=0.050000%2C0.082000&query=personal+injury+attorneys+near+me';
+// Reduced from the actual bc38aa91df3e Focus snapshot: one native URL, one tab,
+// empty engine view. It is readiness evidence, not a captured result list.
+const loading = '<hierarchy>' + n('', { class: 'android.widget.FrameLayout' }, url(requestedUrl) +
+  n('', { class: 'android.widget.RelativeLayout', 'content-desc': 'Private Tabs Open: 1. Tap to switch tabs.' }) +
+  n('', { 'resource-id': 'org.mozilla.focus:id/engineView', class: 'android.widget.FrameLayout' })) + '</hierarchy>';
+
+test('an exact native requested URL establishes readiness without claiming loaded results', () => {
+  assert.equal(focusShowsExactAppleUrl(loading, requestedUrl), true);
+  assert.throws(() => parseAppleMaps([loading], 'Broderick'), /UNRECOGNIZED_RESULT_LAYOUT/);
+  for (const xml of [
+    '', '<!DOCTYPE x><hierarchy/>',
+    loading.replace('40.882097', '41.882097'),
+    loading.replace('personal+injury+attorneys+near+me', 'plumber'),
+    loading.replace('https://maps.apple.com', 'https://play.google.com'),
+    loading.replace('https://maps.apple.com', 'maps.apple.com'),
+    '<hierarchy>' + n('', {}, url(requestedUrl) + url(requestedUrl)) + '</hierarchy>',
+    '<hierarchy>' + n('', { 'visible-to-user': 'false' }, url(requestedUrl)) + '</hierarchy>',
+    '<hierarchy>' + n('', { class: 'android.webkit.WebView' }, url(requestedUrl)) + '</hierarchy>',
+    '<hierarchy>' + n('', {}, url(requestedUrl) + n('By continuing, you agree to these Terms of Use.')) + '</hierarchy>',
+    page('A Law', requestedUrl, n('Secure Connection Failed')),
+  ]) assert.equal(focusShowsExactAppleUrl(xml, requestedUrl), false);
+  assert.equal(focusShowsExactAppleUrl(loading, 'not a URL'), false);
+});
+
+test('exact-URL readiness still blocks native or modal choices without treating query words as prompts', () => {
+  for (const prompt of ['Allow', 'Set as default', 'Make Firefox Focus your default browser', 'Permission required']) {
+    const native = '<hierarchy>' + n('', {}, url(requestedUrl) + n(prompt)) + '</hierarchy>';
+    const dialog = '<hierarchy>' + n('', {}, url(requestedUrl) + n('', { class: 'android.app.Dialog' }, n(prompt))) + '</hierarchy>';
+    const webDialog = page('A Law', requestedUrl, n(prompt, { role: 'dialog' }));
+    for (const xml of [native, dialog, webDialog]) assert.equal(focusShowsExactAppleUrl(xml, requestedUrl), false);
+  }
+  const queryWords = requestedUrl.replace('personal+injury+attorneys+near+me', 'allow+permission+set+as+default');
+  assert.equal(focusShowsExactAppleUrl(loading.replaceAll(esc(requestedUrl), esc(queryWords)), queryWords), true);
+});
 
 test('the existing Terms false-positive is rejected before it can become a ranked result', () => {
   assert.equal(parseAppleMaps([terms], 'Broderick').orderedBusinesses.length, 1, 'negative control reproduces the existing parser weakness');
