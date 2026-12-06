@@ -1,25 +1,30 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 
-type UiNode = { node?: UiNode[]; [key: string]: unknown };
+export type FocusUiNode = { node?: FocusUiNode[]; [key: string]: unknown };
+type UiNode = FocusUiNode;
 const FOCUS = 'org.mozilla.focus';
 // Observed native Firefox Focus toolbar, not an Apple page heading or DOM label.
 const URL_VIEW = FOCUS + ':id/mozac_browser_toolbar_url_view';
 const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '', isArray: (tag) => tag === 'node' });
 const label = (n: UiNode) => String(n.text || n['content-desc'] || '').replace(/\s+/g, ' ').trim();
-const wrongOrigin = (reason: string): never => { throw new Error('APPLE_CAPTURE_WRONG_ORIGIN ' + reason); };
+const wrongOrigin = (reason: string, transportError?: 'https_only' | 'connection_error'): never => {
+  const error = new Error('APPLE_CAPTURE_WRONG_ORIGIN ' + reason);
+  if (transportError) Object.assign(error, { transportError });
+  throw error;
+};
 
 function screen(xml: string) {
   if (xml.length > 4000000 || /<!DOCTYPE/i.test(xml) || XMLValidator.validate(xml) !== true) return wrongOrigin('invalid UI XML');
   const roots = parser.parse(xml)?.hierarchy?.node as UiNode[] | undefined;
   if (!Array.isArray(roots) || !roots.length) return wrongOrigin('empty UI XML');
-  const nodes: UiNode[] = [], native: UiNode[] = [], modal: UiNode[] = [];
+  const nodes: UiNode[] = [], native: UiNode[] = [], modal: UiNode[] = [], webNodes: UiNode[] = [];
   const walk = (n: UiNode, inWeb: boolean, inModal: boolean) => {
     // A hidden native toolbar cannot establish provenance through its children.
     if (n['visible-to-user'] === 'false') return;
     const web = inWeb || /WebView|GeckoView/.test(String(n.class ?? '')) || n['resource-id'] === FOCUS + ':id/engineView';
     const dialog = inModal || /(?:^|\.)Dialog$/.test(String(n.class ?? '')) || /^(?:dialog|alertdialog)$/.test(String(n.role ?? ''));
     nodes.push(n);
-    if (!web) native.push(n);
+    if (web) webNodes.push(n); else native.push(n);
     if (dialog) modal.push(n);
     (n.node ?? []).forEach((child) => walk(child, web, dialog));
   };
@@ -35,8 +40,13 @@ function screen(xml: string) {
     legalControls.some((s) => /^Terms (?:of Use|of Service|and Conditions)$/i.test(s) ||
       /^(?:By continuing,? you agree|Please review .{0,100}(?:terms|agreement).{0,80} to continue|Agree and continue|Accept and continue|I agree to)/i.test(s)))
     return wrongOrigin('a welcome or legal agreement screen is visible');
-  if (labels.some((s) => /^(?:Cannot Complete Request|Secure Connection Failed|Unable to connect|Server Not Found|Problem loading page|The connection was reset|The connection has timed out|This site can.t be reached|Access denied)$/i.test(s) ||
-    /^ERR_[A-Z_]+$/.test(s) || /captcha|verify (?:that )?you(?: are|'re) human|unusual traffic|not a robot/i.test(s)))
+  // Observed Focus HTTPS-only interstitial: a maps.apple.com toolbar is still present.
+  // These screens must never become results or cause a click on the HTTP bypass.
+  if (labels.some((s) => /^(?:This site doesn[’']t support HTTPS|Continue to HTTP Site|fx-fenix_error_5)$/i.test(s)))
+    return wrongOrigin('a browser HTTPS-only warning is visible', 'https_only');
+  if (labels.some((s) => /^(?:Cannot Complete Request|Secure Connection Failed|Unable to connect|Server Not Found|Problem loading page|The connection was reset|The connection has timed out|This site can.t be reached)$/i.test(s) || /^ERR_[A-Z_]+$/.test(s)))
+    return wrongOrigin('a browser connection error is visible', 'connection_error');
+  if (labels.some((s) => /^Access denied$/i.test(s) || /captcha|verify (?:that )?you(?: are|'re) human|unusual traffic|not a robot/i.test(s)))
     return wrongOrigin('a browser error or verification screen is visible');
   const urls = native.filter((n) => n.package === FOCUS && n['resource-id'] === URL_VIEW).map(label);
   for (const value of urls) {
@@ -50,7 +60,25 @@ function screen(xml: string) {
       return wrongOrigin('the visible Focus address bar is not maps.apple.com');
   }
   const nativePromptLabels = [...native, ...modal].filter((n) => n['resource-id'] !== URL_VIEW).map(label).filter(Boolean);
-  return { nativeAppleOrigin: urls.length > 0, nativeUrls: urls, nativePromptLabels };
+  return { nativeAppleOrigin: urls.length > 0, nativeUrls: urls, nativePromptLabels, nodes, webNodes, labels };
+}
+
+/** Inspect one visible Focus screen without interacting with the browser. */
+export function validatedAppleFocusScreen(xml: string, previouslyVerifiedOrigin = false): {
+  originVerified: boolean; nativeUrls: string[]; nodes: FocusUiNode[]; webNodes: FocusUiNode[]; labels: string[];
+} {
+  const observed = screen(xml);
+  // URL query words are not prompts. The native URL field was excluded when
+  // collecting these native/dialog labels; ordinary page text is not a prompt.
+  if (observed.nativePromptLabels.some((s) => /terms of use|by continuing|set as default|make .{0,40}default|allow|permission/i.test(s)))
+    return wrongOrigin('an unresolved native or modal choice is visible');
+  return {
+    originVerified: previouslyVerifiedOrigin || observed.nativeAppleOrigin,
+    nativeUrls: observed.nativeUrls,
+    nodes: observed.nodes,
+    webNodes: observed.webNodes,
+    labels: observed.labels,
+  };
 }
 
 /** The requested URL is open in Focus; this says nothing about consent or loaded results. */
@@ -58,10 +86,7 @@ export function focusShowsExactAppleUrl(xml: string, expectedUrl: string): boole
   try {
     const expected = new URL(expectedUrl);
     if (expected.origin !== 'https://maps.apple.com' || expected.pathname !== '/search') return false;
-    const observed = screen(xml);
-    // Match the setup editor's unresolved-choice guard. URL query words themselves
-    // are not prompts, so the native URL field is excluded from these labels.
-    if (observed.nativePromptLabels.some((s) => /terms of use|by continuing|set as default|make .{0,40}default|allow|permission/i.test(s))) return false;
+    const observed = validatedAppleFocusScreen(xml);
     return observed.nativeUrls.length === 1 && observed.nativeUrls[0] === expectedUrl;
   } catch {
     return false;
@@ -78,8 +103,8 @@ export function validatedAppleFocusDumps(dumps: string[]): { dumps: string[]; or
   const accepted: string[] = [], originalIndices: number[] = [];
   let verified = false;
   dumps.forEach((xml, index) => {
-    const observed = screen(xml);
-    verified ||= observed.nativeAppleOrigin;
+    const observed = validatedAppleFocusScreen(xml, verified);
+    verified = observed.originVerified;
     if (verified) { accepted.push(xml); originalIndices.push(index); }
   });
   if (!verified) return wrongOrigin('no snapshot has a native Focus maps.apple.com address bar');

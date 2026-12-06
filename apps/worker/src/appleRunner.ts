@@ -14,6 +14,7 @@ import { screenDigest } from './xmlParser';
 import { capturePoint, type Pin, type RunContext, type SurfaceRunner } from './mobile';
 import { appleCaptureMode, assertAppleCaptureReady } from './appleReadiness';
 import { APPLE_CHROME_RUNNER, captureAppleInChrome } from './appleChromeCapture';
+import { APPLE_FOCUS_RUNNER, captureAppleInFocus } from './appleFocusCapture';
 import { completeApprovedFocusSetup, focusSetupRequested } from './appleFocusSetup';
 import { validatedAppleFocusDumps } from './appleOrigin';
 
@@ -31,15 +32,16 @@ const APPLE: SurfaceRunner = {
     // measurement at this point: it is not run.
     const url = appleStartUrl(p.lat, p.lng, p.scan.keyword);
     // Under this point's existing phone lease, provision the pinned official browser if absent.
-    if (mode === 'rpa') await ensureAppleBrowser(d, capAt);
+    if (mode === 'rpa' || mode === 'adb_focus') await ensureAppleBrowser(d, capAt);
     return { vars: { start_url: url }, proof: { appleCenter: `${p.lat.toFixed(6)},${p.lng.toFixed(6)}` } };
   },
   // While this kind of scan is new, every run also logs what its snapshots said (the first, and the
   // one with the most on it), read or not, so the reader can be fitted to what the phones really show.
   read(dumps, scan, tag) {
-    // A remote template finishing is not proof of an Apple page. Native Firefox origin
+    // A completed capture is not proof of an Apple page. Native Firefox origin
     // evidence must precede every snapshot allowed to contribute businesses.
-    const source = appleCaptureMode() === 'rpa' ? validatedAppleFocusDumps(dumps)
+    const mode = appleCaptureMode();
+    const source = mode === 'rpa' || mode === 'adb_focus' ? validatedAppleFocusDumps(dumps)
       : { dumps, originalIndices: dumps.map((_, i) => i) };
     const fullest = dumps.reduce((a, x) => (x.length > a.length ? x : a), '');
     console.log('[apple]', tag, 'first:', screenDigest(dumps[0] ?? '', 500));
@@ -58,6 +60,7 @@ const APPLE: SurfaceRunner = {
 /** One Apple Maps search on a phone. */
 export const measureApple = (p: Pin, d: LeasedDevice, run: RunContext) => capturePoint(p, d, run,
   appleCaptureMode() === 'adb_chrome' ? { ...APPLE, execute: { provenance: APPLE_CHROME_RUNNER, run: captureAppleInChrome } }
+    : appleCaptureMode() === 'adb_focus' ? { ...APPLE, execute: { provenance: APPLE_FOCUS_RUNNER, run: captureAppleInFocus } }
     : focusSetupRequested(p) ? { ...APPLE, beforeRemote: async (c) => {
       await c.checkpoint();
       const owner = await db.user.findUnique({ where: { id: p.scan.userId }, select: { role: true } });

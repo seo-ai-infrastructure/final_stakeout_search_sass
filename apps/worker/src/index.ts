@@ -32,6 +32,7 @@ import { measureMobile } from './mobile';
 import { appleStillFitting, isAppleScan, measureApple } from './appleRunner';
 import { appleCaptureMode, appleMapsReadiness } from './appleReadiness';
 import { APPLE_CHROME_RUNNER } from './appleChromeCapture';
+import { APPLE_FOCUS_RUNNER } from './appleFocusCapture';
 import { transportFor } from './deviceShell';
 import { logDataHistory } from './dataHistory';
 import { evidencePeek } from './evidencePeek';
@@ -807,7 +808,8 @@ async function reportHealth() {
     const v = t?.vars.find((x) => x.key === 'template_version')?.value;
     return t ? { id: t.id, name: t.name, version: v == null || v === '' ? null : String(v), variables: t.vars.map((x) => x.key), keywordKey: t.keywordKey } : null;
   };
-  const appleTemplate = appleCaptureMode() === 'rpa' ? await template('apple') : null;
+  const appleMode = appleCaptureMode();
+  const appleTemplate = appleMode === 'rpa' ? await template('apple') : null;
   // Include phones that power saving will wake for a scan. Use the same transport decision as
   // capturePoint, rather than requiring environment values whose defaults already support ADB.
   const applePhones = await db.devicePool.findMany({
@@ -862,10 +864,10 @@ async function reportHealth() {
     templates: { chrome: await template('chrome'), maps: await template('maps'), google: await template('google'), apple: appleTemplate },
     appleMaps: {
       ...appleMaps,
-      captureMode: appleCaptureMode() ?? 'unsupported',
-      adminResidentialComparison: appleCaptureMode() === 'adb_chrome',
-      browserPackage: appleCaptureMode() === 'adb_chrome' ? 'com.android.chrome' : 'org.mozilla.focus',
-      captureRunner: appleCaptureMode() === 'adb_chrome' ? APPLE_CHROME_RUNNER : null,
+      captureMode: appleMode ?? 'unsupported',
+      adminResidentialComparison: appleMode === 'adb_chrome',
+      browserPackage: appleMode === 'adb_chrome' ? 'com.android.chrome' : appleMode ? 'org.mozilla.focus' : null,
+      captureRunner: appleMode === 'adb_chrome' ? APPLE_CHROME_RUNNER : appleMode === 'adb_focus' ? APPLE_FOCUS_RUNNER : null,
     },
     // DuoPlus allows about one request a second for the whole account: how busy that line is.
     duoplus: duoplusSlotStats(),

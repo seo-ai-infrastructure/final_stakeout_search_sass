@@ -1105,7 +1105,7 @@ export type SurfaceRunner = {
   /** Before the template runs: its own checks (it throws to stop the point), template variables and proof. */
   prepare?: (c: { p: Pin; d: LeasedDevice; rpaMode: boolean; templateVars: string[]; capAt?: number }) => Promise<{ vars?: Record<string, string>; proof?: Record<string, unknown> }>;
   /** Explicit code-managed action, recorded by the same observer without a remote RPA task. */
-  execute?: { provenance: { kind: string; version: string; sha256: string; browserPackage: string }; run(c: SurfaceActionContext): Promise<Record<string, unknown>> };
+  execute?: { provenance: { kind: 'adb_chrome' | 'adb_focus'; version: string; sha256: string; browserPackage: string }; run(c: SurfaceActionContext): Promise<Record<string, unknown>> };
   /** A scoped setup step, recorded under the same lease before a remote template starts. */
   beforeRemote?: (c: SurfaceActionContext) => Promise<Record<string, unknown>>;
   /** Its results, from the run's snapshots in order. */
@@ -1254,7 +1254,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
     const waitRec = runner.execute || tpl?.vars.some((v) => v.key === 'record_start') ? 120 : 0;
     await shell(
       d,
-      `nohup sh ${RT_DIR}/observe.sh ${shellQuote(tagBase)} ${shellQuote(point)} ${rpaSecs + 60} ${shellQuote(tag)} ${waitRec} ${shellQuote(runner.execute ? 'adb_chrome' : surface === 'apple' ? 'apple_rpa' : 'rpa')} >${RT_DIR}/last_run.log 2>&1 & echo $! > ${pidFile}`,
+      `nohup sh ${RT_DIR}/observe.sh ${shellQuote(tagBase)} ${shellQuote(point)} ${rpaSecs + 60} ${shellQuote(tag)} ${waitRec} ${shellQuote(runner.execute ? runner.execute.provenance.kind : surface === 'apple' ? 'apple_rpa' : 'rpa')} >${RT_DIR}/last_run.log 2>&1 & echo $! > ${pidFile}`,
     );
   } else {
     // One command starts the capture in the background and records its PID.
@@ -1380,6 +1380,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
         run.marks.started = Date.now();
         console.log('[apple-capture]', tag, 'starting', runner.execute.provenance.kind, runner.execute.provenance.version, 'on', d.imageId);
         const details = await runner.execute.run({ p, d, tag, vars: prep.vars ?? {}, deadlineAt: actionDeadline, checkpoint });
+        await checkpoint();
         Object.assign(proof, { captureRunner: { ...runner.execute.provenance, ...details } });
         console.log('[apple-capture]', tag, 'captured', JSON.stringify(details));
       } else {

@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { OBSERVE_SH } from '../packages/core/observer';
 
-for (const mode of ['adb_chrome', 'apple_rpa']) test(`an empty or timed-out ${mode} Apple observer never performs the generic UI swipe pass`, async (t) => {
+for (const mode of ['adb_chrome', 'adb_focus', 'apple_rpa']) test(`an empty or timed-out ${mode} Apple observer never performs the generic UI swipe pass`, async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'apple-observer-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const bin = join(root, 'bin'), rt = join(root, 'rt'), marker = join(root, 'markers');

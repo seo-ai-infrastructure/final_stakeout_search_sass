@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { focusShowsExactAppleUrl, validatedAppleFocusDumps } from '../apps/worker/src/appleOrigin';
+import { focusShowsExactAppleUrl, validatedAppleFocusDumps, validatedAppleFocusScreen } from '../apps/worker/src/appleOrigin';
 import { parseAppleMaps } from '../apps/worker/src/appleParser';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
@@ -113,4 +113,45 @@ test('empty and malformed captures fail closed; ordinary footer Terms does not b
     assert.throws(() => validatedAppleFocusDumps(dumps), /APPLE_CAPTURE_WRONG_ORIGIN/);
   assert.equal(validatedAppleFocusDumps([page('A Law', 'maps.apple.com', n('Terms') + n('Privacy'))]).dumps.length, 1);
   assert.equal(validatedAppleFocusDumps([page('A Law', 'maps.apple.com', n('Terms of Use') + n('Terms of Service'))]).dumps.length, 1);
+});
+
+test('the Focus HTTPS-only warning is rejected even with a native HTTPS Apple address', () => {
+  for (const text of ['This site doesn’t support HTTPS', "This site doesn't support HTTPS", 'Continue to HTTP Site', 'fx-fenix_error_5']) {
+    const xml = page('A Law', 'https://maps.apple.com/', n(text));
+    assert.throws(() => validatedAppleFocusScreen(xml, true), (error: any) => {
+      assert.match(error.message, /APPLE_CAPTURE_WRONG_ORIGIN/);
+      assert.equal(error.transportError, 'https_only');
+      return true;
+    });
+    assert.throws(() => validatedAppleFocusDumps([page('A Law'), xml]), /APPLE_CAPTURE_WRONG_ORIGIN/);
+    assert.equal(focusShowsExactAppleUrl(xml, requestedUrl), false);
+  }
+  assert.throws(() => validatedAppleFocusScreen(page('A Law', 'maps.apple.com', n('Secure Connection Failed'))), { transportError: 'connection_error' });
+  assert.throws(() => validatedAppleFocusScreen(page('A Law', 'maps.apple.com', n('Verify you are human'))), (error: any) => error.transportError === undefined);
+});
+
+test('per-screen validation returns only visible web nodes and carries origin only from an earlier witness', () => {
+  const xml = page('A Law', 'maps.apple.com', n('', { 'visible-to-user': 'false' }, n('Hidden Law')));
+  const seen = validatedAppleFocusScreen(xml);
+  assert.equal(seen.originVerified, true);
+  assert.deepEqual(seen.nativeUrls, ['maps.apple.com']);
+  assert.ok(seen.webNodes.some((node) => node.text === 'A Law'));
+  assert.ok(!seen.webNodes.some((node) => node['resource-id'] === 'org.mozilla.focus:id/mozac_browser_toolbar_url_view'));
+  assert.ok(!seen.nodes.some((node) => node.text === 'Hidden Law'));
+  assert.ok(!seen.labels.includes('Hidden Law'));
+  assert.equal(validatedAppleFocusScreen(page('B Law', null)).originVerified, false);
+  assert.equal(validatedAppleFocusScreen(page('B Law', null), true).originVerified, true);
+  assert.throws(() => validatedAppleFocusScreen(page('C Law', 'example.com'), true), /WRONG_ORIGIN/);
+});
+
+test('per-screen capture and result validation reject unresolved native and modal prompts', () => {
+  for (const text of ['Allow', 'Set as default', 'Make Firefox Focus your default browser', 'Permission required']) {
+    const native = '<hierarchy>' + n('', {}, url('maps.apple.com') + n(text)) + '</hierarchy>';
+    const dialog = page('A Law', 'maps.apple.com', n(text, { role: 'dialog' }));
+    for (const xml of [native, dialog]) {
+      assert.throws(() => validatedAppleFocusScreen(xml, true), /WRONG_ORIGIN/);
+      assert.throws(() => validatedAppleFocusDumps([xml]), /WRONG_ORIGIN/);
+    }
+  }
+  assert.equal(validatedAppleFocusScreen(page('A Law', 'maps.apple.com', n('Allow'))).originVerified, true);
 });
