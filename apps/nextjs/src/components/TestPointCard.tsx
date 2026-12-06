@@ -23,6 +23,7 @@ export function TestPointCard() {
   const [phone, setPhone] = useState('');
   const [surface, setSurface] = useState('mobile_chrome');
   const [testPoints, setTestPoints] = useState<1 | 9>(1);
+  const [network, setNetwork] = useState<'mobile' | 'residential'>('mobile');
   const [state, setState] = useState<{ busy: boolean; scanId?: string; error?: string }>({ busy: false });
   const launchIntent = useRef<{ key: string; body: string } | null>(null);
   const launching = useRef(false);
@@ -83,7 +84,7 @@ export function TestPointCard() {
     launching.current = true;
     setState({ busy: true });
     try {
-      const body = JSON.stringify({ keyword: keyword.trim(), targetBusiness: biz.name, targetKgmid: biz.kgmid ?? undefined, targetDomain: biz.domain ?? undefined, centerLat: spot?.lat ?? biz.centerLat, centerLng: spot?.lng ?? biz.centerLng, targetType: surface, imageId: phone || undefined, testPoints: pointCount });
+      const body = JSON.stringify({ keyword: keyword.trim(), targetBusiness: biz.name, targetKgmid: biz.kgmid ?? undefined, targetDomain: biz.domain ?? undefined, centerLat: spot?.lat ?? biz.centerLat, centerLng: spot?.lng ?? biz.centerLng, targetType: surface, imageId: phone || undefined, testPoints: pointCount, network: isApple && pointCount === 1 ? network : 'mobile' });
       // An uncertain response must reuse the same launch, including after a network error.
       // Editing the form or explicitly starting another test creates a new intent.
       if (!launchIntent.current || launchIntent.current.body !== body) {
@@ -122,7 +123,7 @@ export function TestPointCard() {
             <datalist id="test-point-keywords">{biz?.keywords.map((k) => <option key={k} value={k} />)}</datalist>
           </label>
           <label className="text-sm text-slate-300">Surface
-            <select disabled={state.busy} value={surface} onChange={(e) => { resetIntent(); setSurface(e.target.value); setTestPoints(1); }} className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-sm text-white">
+            <select disabled={state.busy} value={surface} onChange={(e) => { resetIntent(); setSurface(e.target.value); setTestPoints(1); setNetwork('mobile'); }} className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-sm text-white">
               <option value="mobile_chrome">Google Chrome</option>
               <option value="mobile_maps">Google Maps app</option>
               <option value="mobile_google">Google app</option>
@@ -136,10 +137,17 @@ export function TestPointCard() {
             </select>
           </label>
           {isApple && <label className="text-sm text-slate-300">Test size
-            <select disabled={state.busy} value={testPoints} onChange={(e) => { resetIntent(); setTestPoints(e.target.value === '9' ? 9 : 1); }} className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-sm text-white">
+            <select disabled={state.busy} value={testPoints} onChange={(e) => { resetIntent(); setTestPoints(e.target.value === '9' ? 9 : 1); setNetwork('mobile'); }} className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-sm text-white">
               <option value={1}>One point</option>
               <option value={9}>3 × 3 grid · 9 points · 1 mile apart</option>
             </select>
+          </label>}
+          {isApple && pointCount === 1 && <label className="text-sm text-slate-300">Connection
+            <select disabled={state.busy} value={network} onChange={(e) => { resetIntent(); setNetwork(e.target.value === 'residential' ? 'residential' : 'mobile'); }} className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-sm text-white">
+              <option value="mobile">Mobile · default</option>
+              <option value="residential">Residential comparison · one attempt</option>
+            </select>
+            {network === 'residential' && <span className="mt-1 block text-xs text-slate-400">One point and one attempt. Holds a 60 MB allowance while preserving the 300 MB residential reserve.</span>}
           </label>}
           <button type="button" onClick={run} disabled={state.busy || finding || Boolean(state.scanId) || !keyword.trim()} className="min-h-[42px] rounded-lg bg-emerald-400 px-4 text-sm font-bold text-slate-950 hover:bg-emerald-300 disabled:opacity-50">
             {state.busy ? 'Starting…' : state.scanId ? 'Test started' : pointCount === 9 ? 'Run 3 × 3 Apple test' : 'Run test point'}
