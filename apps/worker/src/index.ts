@@ -1,4 +1,5 @@
-import { adbUnreachable, failureCode } from '@stakeout/core/fleetHealth';
+import { adbUnreachable, failureCode, phoneInScope } from '@stakeout/core/fleetHealth';
+import { fleetWhere } from '@stakeout/core/hardware';
 import { evidenceOf, failureKind, parseEntries, refusedRun, refusedSummary, stageSeconds, timingLine, timingSummary, REFUSED_KEEP, REFUSED_KEY, TIMINGS_KEEP, TIMINGS_KEY, type Marks, type RefusedRun, type RunTiming } from '@stakeout/core/runLog';
 import { backfillInsights, backfillPackRanks } from './insightsBackfill';
 import { replayAioCaptures } from './aioReplay';
@@ -28,6 +29,8 @@ import { targetConcurrency } from '@stakeout/core/concurrency';
 import { measureDesktop } from './desktop';
 import { measureMobile } from './mobile';
 import { appleStillFitting, isAppleScan, measureApple } from './appleRunner';
+import { appleMapsReadiness } from './appleReadiness';
+import { transportFor } from './deviceShell';
 import { logDataHistory } from './dataHistory';
 import { evidencePeek } from './evidencePeek';
 import { rerankScans } from './insightsBackfill';
@@ -767,11 +770,22 @@ async function reportHealth() {
     }
   }
   await noteTrafficHour().catch((e) => console.warn('[traffic] hour not recorded:', (e as Error).message));
-  const template = async (surface: 'chrome' | 'maps' | 'google') => {
+  const template = async (surface: 'chrome' | 'maps' | 'google' | 'apple') => {
     const t = await rpaTemplate(surface).catch(() => null);
     const v = t?.vars.find((x) => x.key === 'template_version')?.value;
-    return t ? { id: t.id, name: t.name, version: v == null || v === '' ? null : String(v) } : null;
+    return t ? { id: t.id, name: t.name, version: v == null || v === '' ? null : String(v), variables: t.vars.map((x) => x.key), keywordKey: t.keywordKey } : null;
   };
+  const appleTemplate = await template('apple');
+  // Include phones that power saving will wake for a scan. Use the same transport decision as
+  // capturePoint, rather than requiring environment values whose defaults already support ADB.
+  const applePhones = await db.devicePool.findMany({
+    where: fleetWhere((await getSettings()).powerSave),
+    select: { imageId: true, adbAddr: true },
+  });
+  const appleMaps = appleMapsReadiness(
+    applePhones.some((d) => phoneInScope(d.imageId) && transportFor(d) === 'adb'),
+    appleTemplate,
+  );
   const mobileLow = trafficLow(mobileTraffic, Number(process.env.MOBILE_TRAFFIC_WARN_GB ?? 2));
   if (mobileLow && mobileTraffic) {
     // Metered mobile data (the overflow for the unlimited line) is running low: one email every 12 hours at most.
@@ -813,7 +827,8 @@ async function reportHealth() {
     mobileTraffic,
     // Under MOBILE_TRAFFIC_WARN_GB (2 GB unless set), or less than a day at today's pace.
     mobileTrafficLow: mobileLow,
-    templates: { chrome: await template('chrome'), maps: await template('maps'), google: await template('google') },
+    templates: { chrome: await template('chrome'), maps: await template('maps'), google: await template('google'), apple: appleTemplate },
+    appleMaps,
     // DuoPlus allows about one request a second for the whole account: how busy that line is.
     duoplus: duoplusSlotStats(),
     // Where the time goes in a search, and what was rejected (admin page).

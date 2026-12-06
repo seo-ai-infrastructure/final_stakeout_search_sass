@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 
 type Spot = { label: string; lat: number; lng: number };
@@ -14,7 +14,7 @@ function typedCoordinates(q: string): Spot | null {
 
 type Business = { id: string; name: string; centerLabel: string; centerLat: number; centerLng: number; keywords: string[]; targetType: string; kgmid?: string | null; domain?: string | null };
 
-/** Admin: run one free point (optionally on one phone) to test a template in minutes. */
+/** Admin: run one free point, or a small Apple Maps grid, on the selected phone. */
 export function TestPointCard() {
   const [list, setList] = useState<Business[]>([]);
   const [phones, setPhones] = useState<string[]>([]);
@@ -22,7 +22,10 @@ export function TestPointCard() {
   const [keyword, setKeyword] = useState('');
   const [phone, setPhone] = useState('');
   const [surface, setSurface] = useState('mobile_chrome');
+  const [testPoints, setTestPoints] = useState<1 | 9>(1);
   const [state, setState] = useState<{ busy: boolean; scanId?: string; error?: string }>({ busy: false });
+  const launchIntent = useRef<{ key: string; body: string } | null>(null);
+  const launching = useRef(false);
   // Where the search is made from: the business's centre unless another place is chosen here.
   const [spot, setSpot] = useState<Spot | null>(null);
   const [placeQuery, setPlaceQuery] = useState('');
@@ -40,12 +43,18 @@ export function TestPointCard() {
     }).catch(() => {});
   }, []);
   const biz = list.find((b) => b.id === bizId);
+  const isApple = surface === 'mobile_apple';
+  const pointCount = isApple ? testPoints : 1;
+  function resetIntent() {
+    launchIntent.current = null;
+    setState({ busy: false });
+  }
   async function findPlace() {
     const q = placeQuery.trim();
     if (!q) return;
     setPlaceNote(''); setFound([]);
     const typed = typedCoordinates(q);
-    if (typed) { setSpot(typed); setPlaceQuery(''); return; }
+    if (typed) { resetIntent(); setSpot(typed); setPlaceQuery(''); return; }
     setFinding(true);
     try {
       // The same place search as New scan (US places), nearest the business first.
@@ -60,7 +69,7 @@ export function TestPointCard() {
           const label = [p.name || street, p.name && street, p.city || p.county, [p.state, p.postcode].filter(Boolean).join(' ')].filter(Boolean).join(', ');
           return { label: label || q, lat: Number(f.geometry.coordinates[1].toFixed(6)), lng: Number(f.geometry.coordinates[0].toFixed(6)) };
         });
-      if (hits.length === 1) { setSpot(hits[0]); setPlaceQuery(''); }
+      if (hits.length === 1) { resetIntent(); setSpot(hits[0]); setPlaceQuery(''); }
       else if (hits.length) setFound(hits);
       else setPlaceNote('No US place found for that. Try a ZIP code, a full address, or coordinates like 30.2672, -97.7431.');
     } catch {
@@ -70,48 +79,70 @@ export function TestPointCard() {
     }
   }
   async function run() {
-    if (!biz || !keyword.trim()) return;
+    if (launching.current || finding || state.scanId || !biz || !keyword.trim()) return;
+    launching.current = true;
     setState({ busy: true });
-    const res = await fetch('/api/admin/test-point', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ keyword: keyword.trim(), targetBusiness: biz.name, targetKgmid: biz.kgmid ?? undefined, targetDomain: biz.domain ?? undefined, centerLat: spot?.lat ?? biz.centerLat, centerLng: spot?.lng ?? biz.centerLng, targetType: surface, imageId: phone || undefined }),
-    });
-    const d = await res.json().catch(() => ({}));
-    setState(res.ok ? { busy: false, scanId: d.scanId } : { busy: false, error: d.error ?? 'Could not start the test point.' });
+    try {
+      const body = JSON.stringify({ keyword: keyword.trim(), targetBusiness: biz.name, targetKgmid: biz.kgmid ?? undefined, targetDomain: biz.domain ?? undefined, centerLat: spot?.lat ?? biz.centerLat, centerLng: spot?.lng ?? biz.centerLng, targetType: surface, imageId: phone || undefined, testPoints: pointCount });
+      // An uncertain response must reuse the same launch, including after a network error.
+      // Editing the form or explicitly starting another test creates a new intent.
+      if (!launchIntent.current || launchIntent.current.body !== body) {
+        launchIntent.current = { key: crypto.randomUUID(), body };
+      }
+      const res = await fetch('/api/admin/test-point', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': launchIntent.current.key },
+        body,
+      });
+      const d = await res.json().catch(() => null) as { scanId?: unknown; error?: unknown } | null;
+      if (!res.ok) throw new Error(typeof d?.error === 'string' ? d.error : 'Could not start the test. Please retry.');
+      if (typeof d?.scanId !== 'string' || !d.scanId) throw new Error('The server did not confirm the test. Retry to check the same request.');
+      setState({ busy: false, scanId: d.scanId });
+    } catch (error) {
+      setState({ busy: false, error: error instanceof TypeError ? 'The connection was interrupted. Retry to check the same test.' : error instanceof Error ? error.message : 'Could not confirm the test. Please retry.' });
+    } finally {
+      launching.current = false;
+    }
   }
   return (
-    <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
-      <h2 className="text-base font-bold">Test one point</h2>
-      <p className="mt-1 text-sm text-slate-400">One free search on a 5G line, set up exactly like a real scan, at the business’s centre or at any place you choose. Use it to test a template in a few minutes.</p>
+    <section aria-busy={state.busy} className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+      <h2 className="text-base font-bold">Test a scan</h2>
+      <p className="mt-1 text-sm text-slate-400">Run a free admin test at the business’s centre or another search location. Apple Maps also supports a 3 × 3 test with nine points, one mile apart.</p>
       {!list.length ? (
         <p className="mt-4 text-sm text-slate-400">Save a business in New scan first.</p>
       ) : (
-        <div className="mt-4 grid gap-3 md:grid-cols-[1fr_1fr_170px_160px_auto] md:items-end">
+        <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3 md:items-end">
           <label className="text-sm text-slate-300">Business
-            <select value={bizId} onChange={(e) => { setBizId(e.target.value); setKeyword(list.find((b) => b.id === e.target.value)?.keywords[0] ?? ''); }} className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-sm text-white">
+            <select disabled={state.busy || finding} value={bizId} onChange={(e) => { resetIntent(); setBizId(e.target.value); setKeyword(list.find((b) => b.id === e.target.value)?.keywords[0] ?? ''); }} className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-sm text-white">
               {list.map((b) => <option key={b.id} value={b.id}>{b.name}{b.centerLabel ? ' · ' + b.centerLabel : ''}</option>)}
             </select>
           </label>
           <label className="text-sm text-slate-300">Keyword
-            <input list="test-point-keywords" value={keyword} onChange={(e) => setKeyword(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-sm text-white" />
+            <input disabled={state.busy} list="test-point-keywords" value={keyword} onChange={(e) => { resetIntent(); setKeyword(e.target.value); }} className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-sm text-white" />
             <datalist id="test-point-keywords">{biz?.keywords.map((k) => <option key={k} value={k} />)}</datalist>
           </label>
           <label className="text-sm text-slate-300">Surface
-            <select value={surface} onChange={(e) => setSurface(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-sm text-white">
+            <select disabled={state.busy} value={surface} onChange={(e) => { resetIntent(); setSurface(e.target.value); setTestPoints(1); }} className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-sm text-white">
               <option value="mobile_chrome">Google Chrome</option>
               <option value="mobile_maps">Google Maps app</option>
               <option value="mobile_google">Google app</option>
+              <option value="mobile_apple">Apple Maps</option>
             </select>
           </label>
           <label className="text-sm text-slate-300">Phone
-            <select value={phone} onChange={(e) => setPhone(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-sm text-white">
+            <select disabled={state.busy} value={phone} onChange={(e) => { resetIntent(); setPhone(e.target.value); }} className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-sm text-white">
               <option value="">Any free phone</option>
               {phones.map((p) => <option key={p} value={p}>{p}</option>)}
             </select>
           </label>
-          <button type="button" onClick={run} disabled={state.busy || !keyword.trim()} className="min-h-[42px] rounded-lg bg-emerald-400 px-4 text-sm font-bold text-slate-950 hover:bg-emerald-300 disabled:opacity-50">
-            {state.busy ? 'Starting…' : 'Run test point'}
+          {isApple && <label className="text-sm text-slate-300">Test size
+            <select disabled={state.busy} value={testPoints} onChange={(e) => { resetIntent(); setTestPoints(e.target.value === '9' ? 9 : 1); }} className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-sm text-white">
+              <option value={1}>One point</option>
+              <option value={9}>3 × 3 grid · 9 points · 1 mile apart</option>
+            </select>
+          </label>}
+          <button type="button" onClick={run} disabled={state.busy || finding || Boolean(state.scanId) || !keyword.trim()} className="min-h-[42px] rounded-lg bg-emerald-400 px-4 text-sm font-bold text-slate-950 hover:bg-emerald-300 disabled:opacity-50">
+            {state.busy ? 'Starting…' : state.scanId ? 'Test started' : pointCount === 9 ? 'Run 3 × 3 Apple test' : 'Run test point'}
           </button>
         </div>
       )}
@@ -121,20 +152,20 @@ export function TestPointCard() {
             Searching from: <span className="font-semibold text-white">{spot ? spot.label : (biz?.centerLabel || 'the business’s centre') + ' (the business’s centre)'}</span>
             {spot && <span className="text-slate-500"> · {spot.lat.toFixed(5)}, {spot.lng.toFixed(5)}</span>}
             {spot && (
-              <button type="button" onClick={() => { setSpot(null); setFound([]); setPlaceNote(''); }} className="ml-3 text-emerald-300 underline hover:text-emerald-200">Use the business’s centre</button>
+              <button type="button" disabled={state.busy || finding} onClick={() => { resetIntent(); setSpot(null); setFound([]); setPlaceNote(''); }} className="ml-3 text-emerald-300 underline hover:text-emerald-200 disabled:opacity-50">Use the business’s centre</button>
             )}
           </p>
           <form onSubmit={(e) => { e.preventDefault(); void findPlace(); }} className="mt-2 flex flex-wrap items-end gap-2">
             <label className="min-w-[240px] flex-1 text-sm text-slate-300">Search from somewhere else
-              <input value={placeQuery} onChange={(e) => setPlaceQuery(e.target.value)} placeholder="ZIP code, address, city, or 30.2672, -97.7431" autoComplete="off" className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-sm text-white placeholder:text-slate-600" />
+              <input disabled={state.busy || finding} value={placeQuery} onChange={(e) => setPlaceQuery(e.target.value)} placeholder="ZIP code, address, city, or 30.2672, -97.7431" autoComplete="off" className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-sm text-white placeholder:text-slate-600" />
             </label>
-            <button type="submit" disabled={finding || !placeQuery.trim()} className="min-h-[38px] rounded-lg border border-slate-700 px-4 text-sm font-semibold text-slate-100 hover:border-slate-500 disabled:opacity-50">{finding ? 'Finding…' : 'Find place'}</button>
+            <button type="submit" disabled={state.busy || finding || !placeQuery.trim()} className="min-h-[38px] rounded-lg border border-slate-700 px-4 text-sm font-semibold text-slate-100 hover:border-slate-500 disabled:opacity-50">{finding ? 'Finding…' : 'Find place'}</button>
           </form>
           {found.length > 0 && (
             <ul className="mt-2 divide-y divide-slate-800 rounded-lg border border-slate-800" aria-label="Places found">
               {found.map((f) => (
                 <li key={f.lat + ',' + f.lng}>
-                  <button type="button" onClick={() => { setSpot(f); setFound([]); setPlaceQuery(''); }} className="block w-full px-3 py-2 text-left text-sm text-slate-200 hover:bg-slate-800">{f.label}</button>
+                  <button type="button" disabled={state.busy} onClick={() => { resetIntent(); setSpot(f); setFound([]); setPlaceQuery(''); }} className="block w-full px-3 py-2 text-left text-sm text-slate-200 hover:bg-slate-800 disabled:opacity-50">{f.label}</button>
                 </li>
               ))}
             </ul>
@@ -144,8 +175,9 @@ export function TestPointCard() {
       )}
       {state.scanId && (
         <p role="status" className="mt-3 text-sm text-emerald-300">
-          Test point started (free). Results in about 3–6 minutes:{' '}
-          <Link className="underline" href={'/scans/' + state.scanId}>open its report</Link>, then the Evidence tab.
+          {pointCount === 9 ? 'Apple Maps 3 × 3 test' : 'Test point'} started (free).{' '}
+          <Link className="underline" href={'/scans/' + state.scanId}>Open its report</Link>{isApple ? ' and select a point for its results and recording.' : ', then the Evidence tab.'}
+          <button type="button" onClick={resetIntent} className="ml-3 underline hover:text-emerald-200">Run another test</button>
         </p>
       )}
       {state.error && <p role="alert" className="mt-3 text-sm text-red-300">{state.error}</p>}

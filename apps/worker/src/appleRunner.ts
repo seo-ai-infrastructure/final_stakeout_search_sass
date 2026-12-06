@@ -11,6 +11,7 @@ import { shell } from './deviceShell';
 import { parseAppleMaps } from './appleParser';
 import { screenDigest } from './xmlParser';
 import { capturePoint, type Pin, type RunContext, type SurfaceRunner } from './mobile';
+import { assertAppleCaptureReady } from './appleReadiness';
 
 export const isAppleScan = (targetType: string) => targetType === 'mobile_apple';
 
@@ -18,13 +19,12 @@ const APPLE: SurfaceRunner = {
   surface: 'apple',
   rankSource: 'apple_maps_list',
   async prepare({ p, d, rpaMode, templateVars }) {
+    assertAppleCaptureReady(rpaMode, templateVars);
     // Apple Maps searches the part of the map on screen, not the phone's GPS: the template opens one
     // address holding this point's coordinates and the keyword (its start_url). A template without
     // that variable would search wherever the proxy's address happens to be, which is not a
     // measurement at this point: it is not run.
     const url = appleStartUrl(p.lat, p.lng, p.scan.keyword);
-    if (rpaMode && !templateVars.includes('start_url'))
-      throw new Error('RPA_TEMPLATE_NO_START_URL the Apple Maps template has no start_url variable, so it cannot open the map on a grid point');
     // Apple Maps runs in Firefox Focus: a phone without it cannot do the search (the point goes to another phone).
     if (!(await shell(d, 'pm path org.mozilla.focus 2>/dev/null | head -n 1').catch(() => 'unknown')).trim())
       throw new Error('PHONE_APP_MISSING Firefox Focus (org.mozilla.focus) is not installed on phone ' + d.imageId);

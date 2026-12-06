@@ -63,15 +63,31 @@ export function AppleMapsRankMap({ scan, selected, onSelect }: Props) {
         attributionControl: { compact: true }, cooperativeGestures: true,
       });
       instance.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
-    } catch { setFailed(true); return; }
+    } catch (error) {
+      console.warn('[AppleMapsRankMap] initialization failed', error);
+      setFailed(true);
+      return;
+    }
     map.current = instance;
     let loaded = false;
+    let firstMapError = true;
+    instance.on('error', (event) => {
+      if (disposed || !firstMapError) return;
+      firstMapError = false;
+      // A failed tile can recover. Keep the working map and expose the first cause for diagnosis.
+      console.warn('[AppleMapsRankMap] map error', event.error?.message ?? 'Unknown map error');
+    });
     instance.on('load', () => {
       if (disposed) return;
       loaded = true;
       setReady(true); setFailed(false);
     });
-    const timeout = window.setTimeout(() => { if (!loaded && !disposed) setFailed(true); }, 12000);
+    const timeout = window.setTimeout(() => {
+      if (!loaded && !disposed) {
+        console.warn('[AppleMapsRankMap] map load timed out after 12 seconds');
+        setFailed(true);
+      }
+    }, 12000);
     const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => { if (!disposed) instance.resize(); });
     resize?.observe(container.current);
     return () => {
