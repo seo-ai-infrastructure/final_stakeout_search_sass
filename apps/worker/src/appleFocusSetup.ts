@@ -19,6 +19,13 @@ export const FOCUS_SETUP_APPROVAL = Object.freeze({
 const PACKAGE = 'org.mozilla.focus';
 const AGREEMENT = 'By continuing, you agree to the Firefox Terms of Use.';
 const WELCOME = 'Welcome to Firefox Focus';
+const DEFAULT_PROMPT = [
+  'Focus isn’t like other browsers',
+  'We clear your history when you close the app for extra privacy.',
+  'Make Focus your default to protect your data with every link you open.',
+  'Set as default browser',
+];
+const DEFAULT_PROMPT_LABELS = ['Firefox Focus', ...DEFAULT_PROMPT, 'Skip'];
 const approvalToken = () => process.env.APPLE_FOCUS_SETUP_APPROVAL;
 export const focusSetupRequested = (p: { id: string }) => approvalToken() === FOCUS_SETUP_APPROVAL.token && p.id === FOCUS_SETUP_APPROVAL.pinId;
 
@@ -56,6 +63,14 @@ export function focusSetupScreen(xml: string) {
     return texts.length > 0 && texts.every((s) => s === 'Continue') && bounds(n.bounds);
   }) : [];
   const continueBounds = buttons.length === 1 ? bounds(buttons[0].bounds) : null;
+  const defaultPrompt = native && !welcome && DEFAULT_PROMPT_LABELS.every((s) => labels.includes(s)) &&
+    labels.every((s) => DEFAULT_PROMPT_LABELS.includes(s));
+  const skipButtons = defaultPrompt ? own.filter((n) => {
+    if (n.clickable !== 'true' || n.enabled !== 'true') return false;
+    const texts = descendants(n).map(label).filter(Boolean);
+    return texts.length > 0 && texts.every((s) => s === 'Skip') && bounds(n.bounds);
+  }) : [];
+  const skipBounds = skipButtons.length === 1 ? bounds(skipButtons[0].bounds) : null;
   // These toolbar IDs and this page identity were observed in the original failed
   // recording/XML. One Back returns from the Terms page, without accepting it.
   const termsToolbar = own.some((n) => n['resource-id'] === PACKAGE + ':id/mozac_browser_toolbar_url_view' && /^(?:https:\/\/)?www\.mozilla\.org\/?$/.test(label(n))) &&
@@ -71,7 +86,7 @@ export function focusSetupScreen(xml: string) {
   const ready = native && !labels.includes(WELCOME) && !labels.some((s) => /terms of use|by continuing|set as default|make .{0,40}default|allow|permission/i.test(s)) &&
     own.some((n) => n.class === 'android.widget.EditText' && n.enabled === 'true' &&
       (/^Search or enter (?:an )?address$/i.test(label(n)) || /^Search or enter (?:an )?address$/i.test(normalize(n.hint))));
-  return { kind: welcome ? 'welcome' : termsPage ? 'terms' : ready ? 'ready' : 'unknown', continueBounds, labels: labels.slice(0, 12) };
+  return { kind: welcome ? 'welcome' : defaultPrompt ? 'default_prompt' : termsPage ? 'terms' : ready ? 'ready' : 'unknown', continueBounds, skipBounds, labels: labels.slice(0, 12) };
 }
 
 type Dependencies = {
@@ -117,6 +132,31 @@ export function createApprovedFocusSetup(overrides: Partial<Dependencies> = {}) 
       const xml = await command(`uiautomator dump ${quote(path)} >/dev/null && cat ${quote(path)}`);
       return { xml, path, screen: focusSetupScreen(xml) };
     };
+    const skipDefaultPrompt = async (current: Awaited<ReturnType<typeof dump>>) => {
+      const box = current.screen.skipBounds;
+      if (current.screen.kind !== 'default_prompt' || !box) throw new Error('APPLE_FOCUS_DEFAULT_SKIP_UNAVAILABLE');
+      await command(`cp ${quote(current.path)} ${quote(folder + '/focus-default-before.xml')}`);
+      Object.assign(receipt, {
+        state: 'skipping_default_prompt', optionalAction: 'skip_default_browser', skipBeforeSha256: digest(current.xml),
+        skipBounds: box, skipRequestedAt: new Date(deps.now()).toISOString(), skipCommandReturned: false,
+      });
+      await save();
+      // This is the observed optional Skip control, never the default-browser action.
+      await command(`input tap ${Math.floor((box.left + box.right) / 2)} ${Math.floor((box.top + box.bottom) / 2)}`);
+      receipt.skipCommandReturned = true;
+      await pause(800);
+      const after = await dump('default-after');
+      const atRequestedUrl = focusShowsExactAppleUrl(after.xml, startUrl);
+      const ready = after.screen.kind === 'ready' || atRequestedUrl;
+      Object.assign(receipt, {
+        skipAfterSha256: digest(after.xml), state: ready ? 'default_prompt_skipped' : 'needs_review',
+        observedAfterSkip: atRequestedUrl ? 'requested_url' : after.screen.kind,
+      });
+      if (ready) receipt.verifiedAt = new Date(deps.now()).toISOString();
+      if (atRequestedUrl) receipt.observedUrl = startUrl;
+      await save();
+      if (!ready) throw new Error('APPLE_FOCUS_POST_SKIP_REVIEW ' + after.screen.labels.join(' | ').slice(0, 160));
+    };
     try {
       const version = await command("dumpsys package org.mozilla.focus | sed -n 's/^[[:space:]]*versionName=//p'");
       const versions = version.trim().split(/\r?\n/).map((s) => s.trim());
@@ -133,25 +173,11 @@ export function createApprovedFocusSetup(overrides: Partial<Dependencies> = {}) 
         await pause(300);
       } while (deps.now() < recorderUntil);
       if (!recording) throw new Error('APPLE_FOCUS_RECORDER_NOT_STARTED');
-      // Match the existing Apple template's session preparation without clearing
-      // app storage/history. A possibly completed stop is never retried.
-      receipt.restartState = 'requested';
-      try {
-        const stopped = await command('am force-stop org.mozilla.focus');
-        receipt.restartOutput = stopped.replace(/\s+/g, ' ').trim().slice(0, 600);
-        if (/\bError:|Exception|not allowed|permission denied/i.test(stopped)) throw new Error('APPLE_FOCUS_RESTART_FAILED ' + String(receipt.restartOutput));
-        receipt.restartState = 'completed';
-        await save();
-      } catch (e) {
-        receipt.restartState = 'failed';
-        receipt.restartOutput ??= String(e instanceof Error ? e.message : e).replace(/\s+/g, ' ').slice(0, 600);
-        throw e;
-      }
       let opened: string;
       receipt.launchMode = 'native_launcher';
       try {
-        // Use the observed native MainActivity: an external VIEW intent can open
-        // a URL before Focus presents the welcome screen used by the remote RPA.
+        // Resume the observed native MainActivity without an unnecessary restart.
+        // External VIEW intents can bypass the welcome screen used by remote RPA.
         opened = await command('am start -W -n org.mozilla.focus/.activity.MainActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER');
       } catch (e) {
         receipt.launchOutput = String(e instanceof Error ? e.message : e).replace(/\s+/g, ' ').slice(0, 600);
@@ -174,6 +200,10 @@ export function createApprovedFocusSetup(overrides: Partial<Dependencies> = {}) 
         await save();
         return receipt;
       }
+      if (current.screen.kind === 'default_prompt') {
+        await skipDefaultPrompt(current);
+        return receipt;
+      }
       if (current.screen.kind !== 'welcome' || !current.screen.continueBounds)
         throw new Error('APPLE_FOCUS_UNEXPECTED_SCREEN ' + current.screen.labels.join(' | ').slice(0, 160));
       // Persist the exact matched screen as evidence immediately before the claim.
@@ -190,6 +220,14 @@ export function createApprovedFocusSetup(overrides: Partial<Dependencies> = {}) 
       receipt.tapCommandReturned = true;
       await pause(800);
       const after = await dump('after');
+      if (after.screen.kind === 'default_prompt') {
+        Object.assign(receipt, { afterSha256: digest(after.xml), observedAfter: 'default_prompt' });
+        await save();
+        await skipDefaultPrompt(after);
+        receipt.state = 'accepted';
+        await save();
+        return receipt;
+      }
       const afterAtRequestedUrl = focusShowsExactAppleUrl(after.xml, startUrl);
       const afterReady = after.screen.kind === 'ready' || afterAtRequestedUrl;
       Object.assign(receipt, { afterSha256: digest(after.xml), state: afterReady ? 'accepted' : 'needs_review', observedAfter: afterAtRequestedUrl ? 'requested_url' : after.screen.kind });

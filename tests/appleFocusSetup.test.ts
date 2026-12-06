@@ -4,8 +4,8 @@ import { FOCUS_SETUP_APPROVAL, createApprovedFocusSetup, focusSetupScreen } from
 import { appleStartUrl } from '../packages/core/appleMaps';
 import type { SurfaceActionContext } from '../apps/worker/src/mobile';
 
-// Synthetic guard fixtures. The exact welcome wording and Terms toolbar identity
-// were observed in the original SAPtq recording; actual post-accept UI is reviewed live.
+// Reduced guard fixtures from the observed SAPtq welcome, Terms and optional
+// default-browser screens. The Skip control is the clickable parent of its label.
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 const node = (text: string, attrs: Record<string, string> = {}, children = '') => '<node ' + Object.entries({
   text, package: 'org.mozilla.focus', class: 'android.widget.TextView', enabled: 'true', clickable: 'false', bounds: '[0,0][1080,1920]', ...attrs,
@@ -14,6 +14,12 @@ const page = (body: string) => '<hierarchy>' + node('', { class: 'android.widget
 const button = () => node('Continue', { class: 'android.widget.Button', clickable: 'true', bounds: '[48,1566][1032,1686]' });
 const welcomeBody = node('Welcome to Firefox Focus') + node('By continuing, you agree to the Firefox Terms of Use.');
 const welcome = page(welcomeBody + button());
+const defaultBody = node('Firefox Focus') + node('Focus isn’t like other browsers') +
+  node('We clear your history when you close the app for extra privacy.') +
+  node('Make Focus your default to protect your data with every link you open.') +
+  node('', { class: 'android.view.View', clickable: 'true', bounds: '[48,1386][1032,1530]' }, node('Set as default browser'));
+const skipButton = () => node('', { class: 'android.view.View', clickable: 'true', bounds: '[48,1554][1032,1698]' }, node('Skip', { bounds: '[498,1596][583,1656]' }));
+const defaultPrompt = page(defaultBody + skipButton());
 const ready = page(node('Search or enter address', { class: 'android.widget.EditText', bounds: '[48,100][1032,230]' }));
 const preparedUrl = appleStartUrl(40.882097, -73.393673, 'personal injury attorneys near me');
 const requestedPage = page(node(preparedUrl, { class: 'android.widget.TextView', 'resource-id': 'org.mozilla.focus:id/mozac_browser_toolbar_url_view' }) +
@@ -90,6 +96,23 @@ test('the observed Mozilla Terms page is distinguished from a foreign page or a 
   assert.equal(focusSetupScreen(ready).kind, 'ready');
 });
 
+test('only the exact native optional default screen has one actionable Skip control', () => {
+  assert.equal(focusSetupScreen(defaultPrompt).kind, 'default_prompt');
+  assert.deepEqual(focusSetupScreen(defaultPrompt).skipBounds, { left: 48, top: 1554, right: 1032, bottom: 1698 });
+  for (const xml of [
+    defaultPrompt.replace('We clear your history when you close the app for extra privacy.', 'Different onboarding text.'),
+    defaultPrompt.replace('android.widget.FrameLayout', 'android.webkit.WebView'),
+    page(defaultBody + skipButton() + skipButton()),
+    page(defaultBody + skipButton().replace('enabled="true"', 'enabled="false"')),
+    page(defaultBody + skipButton().replace('[48,1554][1032,1698]', '[0,0][0,0]')),
+    page(defaultBody + node('', { 'visible-to-user': 'false' }, skipButton())),
+    page(node('', { 'visible-to-user': 'false' }, defaultBody) + skipButton()),
+    page(defaultBody + skipButton() + node('Allow', { package: 'com.android.permissioncontroller' })),
+    page(defaultBody + skipButton() + node('Permission required')),
+    page(defaultBody + skipButton() + node('By continuing, you agree to additional Terms of Use.')),
+  ]) assert.equal(focusSetupScreen(xml).skipBounds, null);
+});
+
 test('the approved point records, claims once and taps only the observed Continue bounds', async () => {
   const h = harness();
   const result = await h.run();
@@ -98,19 +121,15 @@ test('the approved point records, claims once and taps only the observed Continu
   assert.equal(h.claims.length, 1);
   assert.equal(h.claims[0].key, 'stakeout:focus-terms:' + FOCUS_SETUP_APPROVAL.token);
   assert.deepEqual(h.commands.filter((c) => /^input /.test(c)), ['input tap 540 1626']);
-  assert.ok(h.commands.findIndex((c) => c.startsWith('cat ') && c.includes('meta.txt')) < h.commands.findIndex((c) => c.startsWith('am start')));
   const recordingAt = h.commands.findIndex((c) => c.startsWith('cat ') && c.includes('meta.txt'));
-  const stopAt = h.commands.indexOf('am force-stop org.mozilla.focus');
-  assert.ok(recordingAt < stopAt && stopAt < h.commands.findIndex((c) => c.startsWith('am start')));
-  assert.equal(h.commands.filter((c) => c === 'am force-stop org.mozilla.focus').length, 1);
-  assert.equal(result.restartState, 'completed');
+  assert.ok(recordingAt < h.commands.findIndex((c) => c.startsWith('am start')));
   assert.equal(h.commands.filter((c) => c.startsWith('am start')).length, 1);
   assert.equal(h.commands.find((c) => c.startsWith('am start')), 'am start -W -n org.mozilla.focus/.activity.MainActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER');
   assert.equal(result.launchMode, 'native_launcher');
   assert.ok(h.commands.some((c) => c.includes('focus-before.xml')));
   assert.ok(h.commands.some((c) => c.includes('focus-after.xml')));
   assert.ok(h.commands.some((c) => c.includes('"consentAction":"accept_firefox_first_run_terms"')));
-  assert.ok(!h.commands.some((c) => /pm clear|\.done|_list_|input swipe/.test(c)));
+  assert.ok(!h.commands.some((c) => /force-stop|pm clear|\.done|_list_|input swipe/.test(c)));
 });
 
 test('only the already observed Terms page permits one Back and preserves the returned welcome', async () => {
@@ -189,6 +208,69 @@ test('an unknown post-Continue choice is retained and no additional choice is ma
   assert.ok(h.commands.some((c) => c.includes('focus-after.xml')));
 });
 
+test('the observed optional default screen resumes with one Skip and no consent claim', async () => {
+  for (const next of [ready, requestedPage]) {
+    const h = harness([defaultPrompt, next], { claim: false });
+    const receipt = await h.run();
+    assert.equal(receipt.state, 'default_prompt_skipped');
+    assert.equal(receipt.optionalAction, 'skip_default_browser');
+    assert.equal(receipt.skipCommandReturned, true);
+    assert.equal(receipt.observedAfterSkip, next === ready ? 'ready' : 'requested_url');
+    assert.equal(h.claims.length, 0);
+    assert.ok(!('consentAction' in receipt) && !('tapRequestedAt' in receipt));
+    assert.deepEqual(h.commands.filter((c) => /^input /.test(c)), ['input tap 540 1626']);
+    assert.ok(h.commands.some((c) => c.startsWith('cp ') && c.includes('focus-initial.xml') && c.includes('focus-default-before.xml')));
+    assert.ok(h.commands.some((c) => c.startsWith('uiautomator dump') && c.includes('focus-default-after.xml')));
+    assert.ok(!h.commands.some((c) => /force-stop|pm clear/.test(c)));
+  }
+});
+
+test('an approved Continue followed by the exact optional screen taps Skip once', async () => {
+  const h = harness([welcome, defaultPrompt, ready]);
+  const receipt = await h.run();
+  assert.equal(receipt.state, 'accepted');
+  assert.equal(receipt.consentAction, 'accept_firefox_first_run_terms');
+  assert.equal(receipt.tapCommandReturned, true);
+  assert.equal(receipt.skipCommandReturned, true);
+  assert.equal(receipt.observedAfter, 'default_prompt');
+  assert.equal(receipt.observedAfterSkip, 'ready');
+  assert.equal(h.claims.length, 1);
+  assert.deepEqual(h.commands.filter((c) => /^input /.test(c)), ['input tap 540 1626', 'input tap 540 1626']);
+  assert.ok(h.commands.some((c) => c.startsWith('cp ') && c.includes('focus-after.xml') && c.includes('focus-default-before.xml')));
+});
+
+test('ambiguous or disabled Skip controls cause no choice and no consent claim', async () => {
+  for (const prompt of [page(defaultBody + skipButton() + skipButton()), page(defaultBody + skipButton().replace('enabled="true"', 'enabled="false"'))]) {
+    const h = harness([prompt], { claim: false });
+    await assert.rejects(h.run(), /APPLE_FOCUS_DEFAULT_SKIP_UNAVAILABLE/);
+    assert.equal(h.claims.length, 0);
+    assert.ok(!h.commands.some((c) => /^input /.test(c)));
+  }
+});
+
+test('an unknown screen after Skip stops with its evidence and does not repeat Skip', async () => {
+  const h = harness([defaultPrompt, page(node('Permission required') + node('Allow'))], { claim: false });
+  await assert.rejects(h.run(), /APPLE_FOCUS_POST_SKIP_REVIEW/);
+  assert.equal(h.claims.length, 0);
+  assert.deepEqual(h.commands.filter((c) => /^input /.test(c)), ['input tap 540 1626']);
+  const finalReceipt = h.commands.filter((c) => c.startsWith('printf %s ')).at(-1)!;
+  assert.match(finalReceipt, /"skipCommandReturned":true/);
+  assert.match(finalReceipt, /"skipAfterSha256":/);
+  assert.match(finalReceipt, /"observedAfterSkip":"unknown"/);
+});
+
+test('an ambiguous Skip response is not retried and retains the possible optional action', async () => {
+  const h = harness([defaultPrompt], { claim: false, command: (c) => { if (c.startsWith('input tap')) throw new Error('ADB response lost'); } });
+  await assert.rejects(h.run(), /APPLE_FOCUS_SETUP_FAILED/);
+  assert.equal(h.claims.length, 0);
+  assert.equal(h.commands.filter((c) => c.startsWith('input tap')).length, 1);
+  const finalReceipt = h.commands.filter((c) => c.startsWith('printf %s ')).at(-1)!;
+  assert.match(finalReceipt, /"optionalAction":"skip_default_browser"/);
+  assert.match(finalReceipt, /"skipRequestedAt":/);
+  assert.match(finalReceipt, /"skipCommandReturned":false/);
+  assert.doesNotMatch(finalReceipt, /"consentAction":|"tapRequestedAt":/);
+});
+
 test('an already ready browser requires no consent claim or UI choice', async () => {
   const h = harness([ready]);
   assert.equal((await h.run()).state, 'already_ready');
@@ -233,21 +315,4 @@ test('a failed native launch saves bounded output and never retries or claims th
   const finalReceipt = h.commands.filter((c) => c.startsWith('printf %s ')).at(-1)!;
   assert.match(finalReceipt, /"launchOutput":"Error: Activity not started, unable to resolve Intent/);
   assert.ok(!finalReceipt.includes('x'.repeat(601)));
-});
-
-test('a failed or ambiguous Focus stop never launches the URL or claims consent', async () => {
-  for (const ambiguous of [false, true]) {
-    const h = harness(undefined, { command: (c) => {
-      if (c !== 'am force-stop org.mozilla.focus') return undefined;
-      if (ambiguous) throw new Error('ADB stop response lost');
-      return 'Error: Permission denied';
-    } });
-    await assert.rejects(h.run(), /APPLE_FOCUS_RESTART_FAILED|APPLE_FOCUS_SETUP_FAILED/);
-    assert.equal(h.commands.filter((c) => c === 'am force-stop org.mozilla.focus').length, 1);
-    assert.ok(!h.commands.some((c) => /^am start|^input /.test(c)));
-    assert.equal(h.claims.length, 0);
-    const finalReceipt = h.commands.filter((c) => c.startsWith('printf %s ')).at(-1)!;
-    assert.match(finalReceipt, /"restartState":"failed"/);
-    assert.match(finalReceipt, /"restartOutput":/);
-  }
 });
