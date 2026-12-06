@@ -27,6 +27,7 @@ import { SCHEDULE_LEAD_MS, zonedMoment } from '@stakeout/core/speed';
 import { GOOGLE_ID_HELP, googleIdOf, googleShortLink } from '@stakeout/core/businessIds';
 import { siteDomain } from '@stakeout/core/businessSite';
 import { scanKeywords } from '@/lib/scanKeywords';
+import { NewScan2DMap } from './NewScan2DMap';
 import styles from './NewScanWizard.module.css';
 import { Crosshair, Layers, RotateCcw, Save, Clock3, Info, ChevronDown, Check, Minus, Plus, SlidersHorizontal } from 'lucide-react';
 type TargetType =
@@ -331,6 +332,7 @@ export function NewScanWizard() {
   const mapRef = useRef<maplibregl.Map | null>(null);
   const previewMarkersRef = useRef<maplibregl.Marker[]>([]);
   const [mapState, setMapState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [use2DMap, setUse2DMap] = useState(false);
   type Place = { label: string; sub: string; lat: number; lng: number; businessId?: string };
   const [places, setPlaces] = useState<Place[]>([]);
   const [placeIdx, setPlaceIdx] = useState(-1);
@@ -450,7 +452,17 @@ export function NewScanWizard() {
   }, [gridSize, spacingKm, targetType, creditBalance, allSkipped, shape, previewPoints, network, mobileData]);
   // 5. MapLibre Initialization
   useEffect(() => {
-    if (!mapContainerRef.current || mapRef.current) return;
+    if (use2DMap || !mapContainerRef.current || mapRef.current) return;
+    let disposed = false;
+    const useFallback = () => {
+      if (disposed) return;
+      setMapState('loading');
+      setUse2DMap(true);
+      // Raster tiles do not contain queryable water or census features. Never reuse stale
+      // vector observations, and return an income-area selection to an ordinary visible grid.
+      setPointInfo({}); setShowWealth(false); setAreas([]);
+      setShape((current) => current === 'wealth' ? 'square' : current);
+    };
     let map: maplibregl.Map;
     try {
       map = new maplibregl.Map({
@@ -462,11 +474,12 @@ export function NewScanWizard() {
         attributionControl: { compact: true },
       });
     } catch (error) {
-      console.error('Unable to initialize the scan map', error);
-      setMapState('error');
+      console.warn('Unable to initialize the vector scan map; using the 2D map', error);
+      useFallback();
       return;
     }
     map.on('load', () => {
+      if (disposed) return;
       // Preserve the light map's roads, landmarks and water styling. Keep the water
       // layer IDs for the existing point-on-water check and exclude-water action.
       for (const l of map.getStyle().layers ?? []) {
@@ -500,23 +513,30 @@ export function NewScanWizard() {
       setCenterLng(Number(e.lngLat.lng.toFixed(6)));
     });
     map.on('load', () => {
+      if (disposed) return;
       setMapState('ready');
       map.resize();
     });
     map.on('error', () => {
-      if (!map.isStyleLoaded()) setMapState('error');
+      if (!disposed && !map.isStyleLoaded()) setMapState('error');
     });
+    const canvas = map.getCanvas();
+    canvas.addEventListener('webglcontextlost', useFallback);
     // The panel can still be 0×0 when the map starts (a blank, black map): follow its size.
     const el = mapContainerRef.current;
     const ro = new ResizeObserver(() => map.resize());
     ro.observe(el);
     mapRef.current = map;
     return () => {
+      disposed = true;
+      canvas.removeEventListener('webglcontextlost', useFallback);
       ro.disconnect();
+      previewMarkersRef.current.forEach((marker) => marker.remove());
+      previewMarkersRef.current = [];
       map.remove();
       mapRef.current = null;
     };
-  }, []);
+  }, [use2DMap]);
   // 6. The grid on the map: points (click to skip), the storefront at the centre, outline and labels.
   const lastFit = useRef('');
   useEffect(() => {
@@ -895,7 +915,7 @@ export function NewScanWizard() {
   const spanW = Number(((shapeCols - 1) * spacingMi).toFixed(1)), spanH = Number(((shapeRows - 1) * spacingMi).toFixed(1));
   // Points on water that are still in the scan, and how many points sit in $100k+ areas.
   const live = previewPoints.filter((p) => !p.out && !p.skipped);
-  const onWater = live.filter((p) => !p.isCenter && pointInfo[p.key]?.water).map((p) => p.key);
+  const onWater = use2DMap ? [] : live.filter((p) => !p.isCenter && pointInfo[p.key]?.water).map((p) => p.key);
   const known = live.filter((p) => pointInfo[p.key]?.inc != null);
   const richStat = known.length >= live.length / 2 && known.length > 0 ? { rich: known.filter((p) => (pointInfo[p.key]?.inc ?? 0) >= 100000).length, known: known.length } : null;
   const oddStep = (v: number, d: number) => Math.max(1, Math.min(gridSize, v + d * 2));
@@ -925,7 +945,13 @@ export function NewScanWizard() {
   return (
     <div className={styles.workspace}>
       <section className={styles.mapPane} aria-label="Scan territory map">
-        <div className={styles.mapFill}><div ref={mapContainerRef} className={styles.mapCanvas} /></div>
+        <div className={styles.mapFill}>{use2DMap ? <NewScan2DMap
+          centerLat={centerLat} centerLng={centerLng} gridSize={gridSize} spacingKm={spacingKm}
+          shape={shape === 'wealth' ? 'square' : shape} points={previewPoints}
+          onCenterChange={(lat, lng) => { setCenterLat(lat); setCenterLng(lng); }}
+          onTogglePoint={(key) => setSkipped((list) => list.includes(key) ? list.filter((item) => item !== key) : [...list, key])}
+          onStatus={setMapState}
+        /> : <div ref={mapContainerRef} className={styles.mapCanvas} />}</div>
         <div className={styles.mapHeading}>
           <span>Search area</span>
           <h2>{detectedCity || 'Your territory'}{detectedState && <small>, {detectedState}</small>}</h2>
@@ -958,8 +984,8 @@ export function NewScanWizard() {
             </select>
           </label>
           <span className={styles.toolDivider} />
-          <button type="button" className={styles.waterAction} disabled={!onWater.length} onClick={() => setSkipped((list) => [...new Set([...list, ...onWater])])}
-            title={onWater.length ? `Exclude ${onWater.length} point${onWater.length === 1 ? '' : 's'} currently on water. They will not be charged.` : 'No active points on water in the loaded map tiles.'}>
+          <button type="button" className={styles.waterAction} disabled={use2DMap || !onWater.length} onClick={() => setSkipped((list) => [...new Set([...list, ...onWater])])}
+            title={use2DMap ? 'Automatic water detection is unavailable in this map. Click individual points to exclude them.' : onWater.length ? `Exclude ${onWater.length} point${onWater.length === 1 ? '' : 's'} currently on water. They will not be charged.` : 'No active points on water in the loaded map tiles.'}>
             <span className={styles.tinyDot} />Water{onWater.length ? ` · ${onWater.length}` : ''}
           </button>
           <button type="button" className={styles.quietTool} onClick={() => setSkipped([])} disabled={!skipped.length} title="Restore excluded pins"><RotateCcw size={14} />Reset pins</button>
@@ -977,15 +1003,16 @@ export function NewScanWizard() {
           <summary><Layers size={16} />Layers<ChevronDown size={13} /></summary>
           <div className={styles.layersBody}>
             {CENSUS_VINTAGE ? <>
-              <label><input type="checkbox" checked={showWealth} onChange={(e) => setShowWealth(e.target.checked)} />Household income</label>
-              <p>Median household income from census areas.</p>
-              <button type="button" onClick={() => { setShape(shape === 'wealth' ? 'square' : 'wealth'); setShowWealth(true); }} aria-pressed={shape === 'wealth'}>{shape === 'wealth' ? 'Use a standard grid' : 'Place pins in top income areas'}</button>
+              <label><input type="checkbox" disabled={use2DMap} checked={!use2DMap && showWealth} onChange={(e) => setShowWealth(e.target.checked)} />Household income</label>
+              <p>{use2DMap ? 'Income layers are unavailable in this map. Use a square, circle or rectangle grid.' : 'Median household income from census areas.'}</p>
+              <button type="button" disabled={use2DMap} onClick={() => { setShape(shape === 'wealth' ? 'square' : 'wealth'); setShowWealth(true); }} aria-pressed={shape === 'wealth'}>{shape === 'wealth' ? 'Use a standard grid' : 'Place pins in top income areas'}</button>
             </> : <p>Demographic layers are not available in this market.</p>}
           </div>
         </details>
 
         <div className={styles.mapNotes}>
-          {showWealth && CENSUS_VINTAGE && <div className={styles.incomeLegend}>
+          {use2DMap && <p className={styles.mapModeNote} role="status">2D map · Select points manually. Water and income tools are unavailable.</p>}
+          {!use2DMap && showWealth && CENSUS_VINTAGE && <div className={styles.incomeLegend}>
             <span>Median household income</span>
             <div>{legend('income', null, SETUP_INCOME_PALETTE).map((band) => <span key={band.label}><i style={{ backgroundColor: band.color }} />{band.label}</span>)}</div>
             {richStat && <small>{richStat.rich} of {richStat.known} known points in $100k+ areas</small>}
