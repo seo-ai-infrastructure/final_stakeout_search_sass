@@ -1036,6 +1036,7 @@ export function NewScanWizard() {
         </header>
 
         <div className={styles.dockBody}>
+          <a className={styles.conversationPreview} href="/demo/ai-conversation"><span>AI Conversation Scan</span><small>Preview →</small></a>
           {errorMsg && <div role="alert" className={styles.error}><AlertCircle size={16} /><span>{errorMsg}</span></div>}
 
           <section className={styles.section}>
