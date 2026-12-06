@@ -16,6 +16,11 @@
 .pin.gap{color:#3e3418}
 .leafletMarker{border:0!important;background:none!important;pointer-events:none!important}
 .leafletMarker .pin{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:auto;margin:0}
+.root .businessReference{box-sizing:border-box;appearance:none;display:flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:2px solid #354d60;border-radius:9px;background:#fff;color:#354d60;box-shadow:0 2px 7px #25374229;cursor:help;z-index:1;touch-action:manipulation}
+.businessReference svg{display:block;flex:none;pointer-events:none}
+.businessReference:focus-visible{outline:3px solid #de252980;outline-offset:3px}
+.leafletBusinessMarker{border:0!important;background:none!important;pointer-events:none!important}
+.leafletBusinessMarker .businessReference{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:auto;margin:0}
 .mapHint{position:absolute;top:19px;left:18px;z-index:2;padding:8px 12px;border:1px solid #e0e5e5;border-radius:9px;background:#fffffff2;color:#5b6873;font-size:11px;line-height:1.4;box-shadow:0 2px 12px #2b3e4b08;pointer-events:none}
 .status{position:absolute;top:60px;left:18px;z-index:3;display:flex;align-items:center;gap:8px;max-width:calc(100% - 85px);padding:10px 13px;border:1px solid #dfe5e9;border-radius:10px;background:#ffffffed;font-size:12px;box-shadow:0 4px 20px #1b293515}
 .status span{width:7px;height:7px;border-radius:50%;background:#de2529;box-shadow:0 0 0 4px #de252915}

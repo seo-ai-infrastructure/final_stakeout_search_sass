@@ -2,9 +2,11 @@
 
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Copy, Expand, Focus, MapPin, MessageCircle, Shrink, X } from 'lucide-react';
+import { Building2, Check, ChevronLeft, ChevronRight, Copy, Expand, Focus, MapPin, MessageCircle, Shrink, X } from 'lucide-react';
 import { SessionAwareHeader } from '@/components/SessionAwareHeader';
 import { CONVERSATION_COUNTS, CONVERSATION_SHAPES, conversationDemoPoints, type ConversationCount, type ConversationShape } from '@/lib/aiConversationDemo';
+import { conversationBusinessSource, type ConversationBusiness, type ConversationLocationSelection } from '@/lib/conversationLocations';
+import ConversationLocationPicker from './ConversationLocationPicker';
 import styles from './AIConversationDemo.module.css';
 
 const ConversationMap = dynamic(() => import('./AIConversationMap'), {
@@ -41,12 +43,14 @@ function ShapeIcon({ shape }: { shape: ConversationShape }) {
   return <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">{points.map(([x, y], i) => <circle key={i} cx={x} cy={y} r="1.65" />)}</svg>;
 }
 
-/** A local planning sandbox. No scan, business, billing, fleet, or queue API is used here. */
+/** A planning preview. Location lookups are read-only; no scan, billing, or phone action is available. */
 export default function AIConversationDemo() {
   const [shape, setShape] = useState<ConversationShape>('balance');
   const [count, setCount] = useState<ConversationCount>(16);
   const [center, setCenter] = useState({ lat: MARKETS[0].lat as number, lng: MARKETS[0].lng as number });
   const [marketId, setMarketId] = useState<string>('lakeland');
+  const [areaLabel, setAreaLabel] = useState<string>('Lakeland, Florida');
+  const [business, setBusiness] = useState<ConversationBusiness | null>(null);
   const [radius, setRadius] = useState(5);
   const [metric, setMetric] = useState<Metric>('income');
   const [selectedId, setSelectedId] = useState('location-01');
@@ -70,12 +74,12 @@ export default function AIConversationDemo() {
     const requestedCount = Number(params.get('points'));
     if (CONVERSATION_COUNTS.includes(requestedCount as ConversationCount)) setCount(requestedCount as ConversationCount);
     const requestedMarket = MARKETS.find(item => item.id === params.get('market'));
-    if (requestedMarket) { setMarketId(requestedMarket.id); setCenter({ lat: requestedMarket.lat, lng: requestedMarket.lng }); }
+    if (requestedMarket) { setMarketId(requestedMarket.id); setAreaLabel(requestedMarket.name); setCenter({ lat: requestedMarket.lat, lng: requestedMarket.lng }); }
     if (params.has('lat') && params.has('lng')) {
       const lat = Number(params.get('lat')), lng = Number(params.get('lng'));
       if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 85 && Math.abs(lng) <= 180) {
         setCenter({ lat, lng });
-        if (!requestedMarket || Math.abs(requestedMarket.lat - lat) > .0001 || Math.abs(requestedMarket.lng - lng) > .0001) setMarketId('custom');
+        if (!requestedMarket || Math.abs(requestedMarket.lat - lat) > .0001 || Math.abs(requestedMarket.lng - lng) > .0001) { setMarketId('custom'); setAreaLabel('Custom map area'); }
       }
     }
     const requestedRadius = Number(params.get('radius'));
@@ -86,25 +90,54 @@ export default function AIConversationDemo() {
   useEffect(() => {
     const fullScreenChanged = () => { if (!document.fullscreenElement) setPresentation(false); };
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !review.current?.open && !questions.current?.open && !share.current?.open && !document.fullscreenElement) setPresentation(false);
+      if (event.key === 'Escape' && !shell.current?.querySelector('dialog[open]') && !event.defaultPrevented && !document.fullscreenElement) setPresentation(false);
     };
     document.addEventListener('fullscreenchange', fullScreenChanged);
     document.addEventListener('keydown', escape);
     return () => { document.removeEventListener('fullscreenchange', fullScreenChanged); document.removeEventListener('keydown', escape); };
   }, []);
 
-  const points = useMemo(() => conversationDemoPoints(shape, count, center, radius), [shape, count, center, radius]);
+  const points = useMemo(() => conversationDemoPoints(shape, count, center, radius).map(point => point.role === 'reference' ? { ...point, label: 'Area center' } : point), [shape, count, center, radius]);
   const selected = points.find(point => point.id === selectedId) ?? points[0];
   const shapeName = CONVERSATION_SHAPES.find(item => item.id === shape)?.name ?? 'Market Balance';
-  const marketName = MARKETS.find(item => item.id === marketId)?.name ?? 'Custom map area';
+  const marketName = areaLabel;
+  const businessReference = business?.center ? { ...business.center, name: business.name, sourceLabel: conversationBusinessSource(business) } : null;
   const moveCenter = useCallback((next: { lat: number; lng: number }) => {
-    setCenter(next); setMarketId('custom'); setSelectedId('location-01');
+    setCenter(next); setMarketId('custom'); setAreaLabel('Custom map area'); setSelectedId('location-01');
   }, []);
+
+  const selectLocation = useCallback((selection: ConversationLocationSelection) => {
+    if (selection.kind === 'business') {
+      setBusiness(selection.business);
+      if (!selection.business.center) return;
+      setCenter(selection.business.center);
+      setAreaLabel(selection.business.address || selection.business.name);
+    } else {
+      setCenter(selection.center);
+      setAreaLabel(selection.label);
+    }
+    setMarketId('custom');
+    setSelectedId('location-01');
+    setResetKey(value => value + 1);
+  }, []);
+
+  function recenterOnBusiness() {
+    if (!business?.center) return;
+    setCenter(business.center);
+    setMarketId('custom');
+    setAreaLabel(business.address || business.name);
+    setSelectedId('location-01');
+    setResetKey(value => value + 1);
+  }
+
+  function useCurrentBusinessCenter() {
+    setBusiness(current => current ? { ...current, center: { ...center }, centerSource: 'chosen' } : null);
+  }
 
   function changeMarket(id: string) {
     const market = MARKETS.find(item => item.id === id);
     if (!market) return;
-    setMarketId(id); setCenter({ lat: market.lat, lng: market.lng }); setSelectedId('location-01');
+    setMarketId(id); setAreaLabel(market.name); setCenter({ lat: market.lat, lng: market.lng }); setSelectedId('location-01');
   }
 
   function selectAdjacent(direction: number) {
@@ -144,7 +177,7 @@ export default function AIConversationDemo() {
         <div><div className={styles.eyebrow}>STAKEOUT / CONVERSATIONAL SEARCH</div><h1>AI Conversation Scan</h1><p>Plan where to search. Follow the conversation through four turns.</p></div>
         <div className={styles.headingActions}>
           <span className={styles.previewBadge}><span />Preview · no sessions used</span>
-          <button type="button" className={styles.iconButton} title="Copy a link to this map setup" aria-label={copied ? 'Demo link copied' : 'Copy demo link'} onClick={() => void copyDemoLink()}>{copied ? <Check size={17} /> : <Copy size={17} />}</button>
+          <button type="button" className={styles.iconButton} title="Copy the map setup; business details and questions are not included" aria-label={copied ? 'Demo link copied' : 'Copy demo link'} onClick={() => void copyDemoLink()}>{copied ? <Check size={17} /> : <Copy size={17} />}</button>
           <button type="button" className={styles.iconButton} title={presentation ? 'Exit presentation mode' : 'Presentation mode for recording'} aria-label={presentation ? 'Exit presentation mode' : 'Enter presentation mode'} aria-pressed={presentation} onClick={() => void togglePresentation()}>{presentation ? <Shrink size={18} /> : <Expand size={18} />}</button>
         </div>
       </header>
@@ -153,9 +186,15 @@ export default function AIConversationDemo() {
         <aside className={styles.sidebar} aria-label="Conversation scan setup">
           <div className={styles.settings}>
             <section className={styles.marketSection}>
-              <label className={styles.label} htmlFor="conversation-market">YOUR MARKET</label>
-              <div className={styles.marketSelect}><MapPin size={17} /><select id="conversation-market" value={marketId} onChange={event => changeMarket(event.target.value)}>{marketId === 'custom' && <option value="custom">Custom map area</option>}{MARKETS.map(market => <option key={market.id} value={market.id}>{market.name}</option>)}</select></div>
-              <p className={styles.hint}>Drag the red reference point to move your area.</p>
+              <ConversationLocationPicker center={center} label={areaLabel} onSelect={selectLocation} />
+              {business && <div className={styles.businessCard} aria-label="Selected business" aria-live="polite">
+                <div className={styles.businessCardHeading}><span className={styles.businessIcon}><Building2 size={16} /></span><div><span className={styles.label}>{business.source === 'gbp' ? 'GOOGLE PROFILE' : business.source === 'saved' ? 'SAVED BUSINESS' : 'GOOGLE MAPS LINK'}</span><strong>{business.name}</strong></div><button type="button" aria-label="Remove selected business" title="Change business or continue with only the scan area" onClick={() => setBusiness(null)}><X size={14} /></button></div>
+                {business.address && <p>{business.address}</p>}
+                <small>{conversationBusinessSource(business)}</small>
+                {business.center ? <><button type="button" className={styles.recenterButton} onClick={recenterOnBusiness}><Focus size={13} />Recenter on business</button><p className={styles.businessHint}>Moving the scan area keeps this business selected.</p></> : <><p className={styles.businessHint}>Search its address or drag the red point, then choose this center.</p><button type="button" className={styles.recenterButton} onClick={useCurrentBusinessCenter}><MapPin size={13} />Use this center for business</button></>}
+              </div>}
+              <details className={styles.marketExamples}><summary>Example cities</summary><label className={styles.label} htmlFor="conversation-market">QUICK PRESET</label><div className={styles.marketSelect}><MapPin size={15} /><select id="conversation-market" value={marketId} onChange={event => changeMarket(event.target.value)}>{marketId === 'custom' && <option value="custom">Custom map area</option>}{MARKETS.map(market => <option key={market.id} value={market.id}>{market.name}</option>)}</select></div></details>
+              <p className={styles.hint}>Drag the red point to move the scan area.</p>
             </section>
 
             <section className={styles.shapeSection}>
@@ -198,13 +237,13 @@ export default function AIConversationDemo() {
           </div>
 
           <div className={styles.mapStage}>
-            <ConversationMap points={points} center={center} radiusMiles={radius} shape={shape} selectedId={selected.id} onSelect={setSelectedId} onCenterChange={moveCenter} metric={metric} resetKey={resetKey} onCensusStatus={setCensus} />
+            <ConversationMap points={points} center={center} radiusMiles={radius} shape={shape} selectedId={selected.id} onSelect={setSelectedId} onCenterChange={moveCenter} businessReference={businessReference} metric={metric} resetKey={resetKey} onCensusStatus={setCensus} />
           </div>
 
           <div className={styles.inspector}>
             <div className={styles.locationDetail}>
-              <div className={styles.locationHeading}><span className={styles.locationNumber} data-role={selected.role}>{String(selected.number).padStart(2, '0')}</span><div><span className={styles.label}>SELECTED LOCATION</span><strong>{selected.role === 'reference' ? 'Business reference' : selected.role === 'gap' ? 'Coverage gap' : selected.role === 'hub' ? 'Area hub' : 'Area sample'}</strong></div><div className={styles.stepButtons}><button type="button" aria-label="Previous location" onClick={() => selectAdjacent(-1)}><ChevronLeft size={15} /></button><button type="button" aria-label="Next location" onClick={() => selectAdjacent(1)}><ChevronRight size={15} /></button></div></div>
-              <p>{selected.lat.toFixed(5)}, {selected.lng.toFixed(5)} <span>·</span> {selected.distanceMiles.toFixed(1)} mi from reference</p>
+              <div className={styles.locationHeading}><span className={styles.locationNumber} data-role={selected.role}>{String(selected.number).padStart(2, '0')}</span><div><span className={styles.label}>SELECTED LOCATION</span><strong>{selected.role === 'reference' ? 'Area center' : selected.role === 'gap' ? 'Coverage gap' : selected.role === 'hub' ? 'Area hub' : 'Area sample'}</strong></div><div className={styles.stepButtons}><button type="button" aria-label="Previous location" onClick={() => selectAdjacent(-1)}><ChevronLeft size={15} /></button><button type="button" aria-label="Next location" onClick={() => selectAdjacent(1)}><ChevronRight size={15} /></button></div></div>
+              <p>{selected.lat.toFixed(5)}, {selected.lng.toFixed(5)} <span>·</span> {selected.distanceMiles.toFixed(1)} mi from area center</p>
             </div>
             <div className={styles.questionDetail}>
               <div className={styles.turnChoices} aria-label="Planned conversation turn">{[0, 1, 2, 3].map(index => <button key={index} type="button" aria-pressed={turn === index} onClick={() => setTurn(index)}>T{index + 1}</button>)}<span>1 session · 4 turns</span></div>
@@ -229,7 +268,7 @@ export default function AIConversationDemo() {
         <div className={styles.dialogFooter}><span>Same four turns at all {count} locations</span><button type="button" onClick={() => questions.current?.close()}>Use in preview</button></div>
       </dialog>
 
-      <dialog ref={share} className={styles.dialog} aria-labelledby="conversation-share-title"><div className={styles.dialogHeading}><h2 id="conversation-share-title">Share this map setup</h2><button type="button" aria-label="Close share link" onClick={() => share.current?.close()}><X size={20} /></button></div><p>Select and copy the demo link.</p><input className={styles.shareInput} readOnly value={shareLink} onFocus={event => event.currentTarget.select()} /></dialog>
+      <dialog ref={share} className={styles.dialog} aria-labelledby="conversation-share-title"><div className={styles.dialogHeading}><h2 id="conversation-share-title">Share this map setup</h2><button type="button" aria-label="Close share link" onClick={() => share.current?.close()}><X size={20} /></button></div><p>This link includes the map center, shape, radius, and point count. Business details and questions are not included.</p><input className={styles.shareInput} readOnly value={shareLink} onFocus={event => event.currentTarget.select()} /></dialog>
     </main>
   </div>;
 }

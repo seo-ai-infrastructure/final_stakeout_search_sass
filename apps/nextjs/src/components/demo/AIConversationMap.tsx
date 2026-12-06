@@ -19,9 +19,11 @@ type Metric = 'income' | 'owners' | 'age' | 'none';
 type CensusProperties = { GEOID: string; income: number | null; owners: number | null; age: number | null };
 type CensusCollection = FeatureCollection<Polygon | MultiPolygon, CensusProperties>;
 export type ConversationCensusStatus = { sourceLabel: string; available: boolean };
+export type ConversationBusinessReference = Center & { name: string; sourceLabel: string };
 type Props = {
   points: ConversationPoint[];
   center: Center;
+  businessReference?: ConversationBusinessReference | null;
   radiusMiles: number;
   shape: ConversationShape;
   selectedId: string;
@@ -44,6 +46,31 @@ const TRACTS = census.tracts as Record<string, { income: number | null; owner_pc
 function finite(value: unknown): number | null { return typeof value === 'number' && Number.isFinite(value) ? value : null; }
 function pinColor(point: ConversationPoint) { return point.role === 'reference' ? '#de2529' : point.role === 'gap' ? '#e7bc4c' : '#315975'; }
 function duration() { return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 400; }
+
+/** The business stays at its own coordinates; suppress a duplicate symbol at the area center. */
+function separateBusinessReference(reference: ConversationBusinessReference | null | undefined, center: Center) {
+  if (!reference || !Number.isFinite(reference.lat) || !Number.isFinite(reference.lng)
+    || Math.abs(reference.lat) > 90 || Math.abs(reference.lng) > 180) return null;
+  const radians = Math.PI / 180;
+  const deltaLat = (reference.lat - center.lat) * radians, deltaLng = (reference.lng - center.lng) * radians;
+  const a = Math.sin(deltaLat / 2) ** 2 + Math.cos(center.lat * radians) * Math.cos(reference.lat * radians) * Math.sin(deltaLng / 2) ** 2;
+  const meters = 2 * 6_371_000 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, a))));
+  return meters > 5 ? reference : null;
+}
+
+function businessReferenceButton(reference: ConversationBusinessReference) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = styles.businessReference;
+  button.dataset.businessReference = 'true';
+  const label = `${reference.name} · ${reference.sourceLabel} · Business reference only; not a sampled location or phone session.`;
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  // Fixed decorative SVG only. The user-provided business name remains plain attribute text.
+  button.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l1.5-5h13L20 10"/><path d="M4 10a2.7 2.7 0 0 0 5.3 0a2.7 2.7 0 0 0 5.4 0a2.7 2.7 0 0 0 5.3 0"/><path d="M5.5 12.5V20h13v-7.5"/><path d="M10 20v-4.5h4V20"/></svg>';
+  button.addEventListener('click', event => event.stopPropagation());
+  return button;
+}
 
 /** GeoJSON point containment preserves polygon holes; only used to show the actual data's coverage. */
 function inRing(lng: number, lat: number, ring: number[][]) {
@@ -137,6 +164,7 @@ export default function AIConversationMap(props: Props) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<GLMap | null>(null);
   const markers = useRef<GLMarker[]>([]);
+  const businessMarker = useRef<GLMarker | null>(null);
   const refreshMarkerSizes = useRef<() => void>(() => {});
   const current = useRef(props); current.current = props;
   const [ready, setReady] = useState(false);
@@ -145,6 +173,8 @@ export default function AIConversationMap(props: Props) {
   const [dense, setDense] = useState(false);
   const [geometry, setGeometry] = useState<CensusCollection | null>(null);
   const pointKey = JSON.stringify(props.points.map(point => [point.id, point.lat, point.lng]));
+  const separateBusiness = separateBusinessReference(props.businessReference, props.center);
+  const businessKey = JSON.stringify(separateBusiness);
   const coverage = useMemo(() => geometry ? props.points.filter(point => hasCoverage(point, geometry)).length : 0, [geometry, pointKey]);
   const available = coverage > 0;
   const context = props.metric !== 'none' && available;
@@ -210,6 +240,7 @@ export default function AIConversationMap(props: Props) {
     return () => {
       disposed = true; window.clearTimeout(timeout); observer?.disconnect();
       markers.current.forEach(marker => marker.remove()); markers.current = [];
+      businessMarker.current?.remove(); businessMarker.current = null;
       instance?.getCanvas().removeEventListener('webglcontextlost', useFallback);
       instance?.remove(); map.current = null;
     };
@@ -236,6 +267,20 @@ export default function AIConversationMap(props: Props) {
     });
     return () => { disposed = true; };
   }, [ready, fallback, pointKey, props.selectedId]);
+
+  useEffect(() => {
+    const instance = map.current;
+    if (!ready || !instance || fallback || !separateBusiness) return;
+    let disposed = false;
+    let marker: GLMarker | undefined;
+    void import('maplibre-gl').then(gl => {
+      if (disposed) return;
+      marker = new gl.Marker({ element: businessReferenceButton(separateBusiness), anchor: 'center', draggable: false })
+        .setLngLat([separateBusiness.lng, separateBusiness.lat]).addTo(instance);
+      businessMarker.current = marker;
+    });
+    return () => { disposed = true; marker?.remove(); if (businessMarker.current === marker) businessMarker.current = null; };
+  }, [ready, fallback, businessKey]);
 
   useEffect(() => {
     const instance = map.current;
@@ -306,6 +351,8 @@ function LeafletPreview(props: Props & { geometry: CensusCollection | null; cont
   const current = useRef(props); current.current = props;
   const [ready, setReady] = useState(false);
   const pointKey = JSON.stringify(props.points.map(point => [point.id, point.lat, point.lng]));
+  const separateBusiness = separateBusinessReference(props.businessReference, props.center);
+  const businessKey = JSON.stringify(separateBusiness);
 
   useEffect(() => {
     let disposed = false; let instance: Leaflet.Map | undefined; let observer: ResizeObserver | undefined; let loaded = false;
@@ -357,6 +404,18 @@ function LeafletPreview(props: Props & { geometry: CensusCollection | null; cont
     refreshMarkerSizes.current();
     if (restoreFocus) markers.current.find(item => item.element.dataset.locationId === restoreFocus)?.element.focus({ preventScroll: true });
   }, [ready, pointKey, props.selectedId, props.geometry, props.context, props.metric, props.center.lat, props.center.lng, props.radiusMiles, props.shape]);
+
+  useEffect(() => {
+    const instance = map.current, L = library.current;
+    if (!ready || !instance || !L || !separateBusiness) return;
+    const button = businessReferenceButton(separateBusiness);
+    L.DomEvent.disableClickPropagation(button);
+    const marker = L.marker([separateBusiness.lat, separateBusiness.lng], {
+      icon: L.divIcon({ className: styles.leafletBusinessMarker, html: button, iconSize: [30, 30], iconAnchor: [15, 15] }),
+      draggable: false, keyboard: false, bubblingMouseEvents: false, zIndexOffset: -200, title: button.title,
+    }).addTo(instance);
+    return () => { marker.remove(); };
+  }, [ready, businessKey]);
 
   useEffect(() => {
     const instance = map.current;

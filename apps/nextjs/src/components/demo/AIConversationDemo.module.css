@@ -29,6 +29,27 @@
 .marketSelect { display:flex; align-items:center; gap:6px; margin-top:8px; color:var(--red); }
 .marketSelect select { min-width:0; width:100%; background:white; color:var(--ink); border:0; padding:3px 2px; font-size:16px; font-weight:700; letter-spacing:-.025em; }
 .hint { font-size:10px; line-height:1.5; color:#758296; margin:8px 0 0; }
+.businessCard { margin-top:12px; padding:12px; border:1px solid #dce5ed; border-radius:10px; background:#f6f9fb; }
+.businessCardHeading { display:flex; align-items:flex-start; gap:8px; }
+.businessIcon { display:grid; place-items:center; flex:none; width:28px; height:28px; color:#315975; border-radius:7px; background:#e6eef4; }
+.businessCardHeading>div { flex:1; min-width:0; }
+.businessCardHeading .label { font-size:8px; }
+.businessCardHeading strong { display:block; margin-top:3px; font-size:12px; line-height:1.4; overflow-wrap:anywhere; }
+.businessCardHeading>button { display:grid; place-items:center; width:24px; height:24px; flex:none; padding:0; color:#6b7c8e; border:0; border-radius:5px; background:transparent; }
+.businessCardHeading>button:hover { color:#b92126; background:#fbe7e6; }
+.businessCard>p { margin:7px 0 0; font-size:10px; color:#63788b; line-height:1.5; overflow-wrap:anywhere; }
+.businessCard>small { display:block; font-size:9px; color:#476782; margin-top:6px; }
+.businessCard .recenterButton { display:flex; align-items:center; justify-content:center; gap:6px; width:100%; padding:8px; margin-top:10px; border:1px solid #cedbe5; border-radius:7px; background:white; color:#294d68; font-size:10px; font-weight:650; }
+.businessCard .recenterButton:hover { border-color:#8da8bd; background:#edf4f9; }
+.businessCard .businessHint { font-size:9px; color:#7a8b9b; }
+.marketExamples { margin-top:12px; color:#6c7d8d; font-size:10px; }
+.marketExamples summary { cursor:pointer; width:max-content; }
+.marketExamples[open] summary { margin-bottom:10px; }
+.marketExamples .marketSelect { margin-top:5px; }
+.marketExamples .marketSelect select { font-size:12px; font-weight:600; }
+.mapToolbar>div:first-child { min-width:0; }
+.mapToolbar>div>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
+.toolbarActions { flex:none; }
 .shapeChoices { display:grid; gap:7px; margin-top:10px; }
 .shapeChoice { display:flex; align-items:center; text-align:left; gap:11px; min-height:57px; border:1px solid #dce3eb; border-radius:10px; background:#fafbfd; padding:9px 11px; color:var(--ink); }
 .shapeChoice:hover { background:#f5f7fa; border-color:#b7c3d1; }

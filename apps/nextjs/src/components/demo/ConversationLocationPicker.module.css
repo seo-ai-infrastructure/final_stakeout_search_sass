@@ -1,0 +1,46 @@
+.root{position:relative;min-width:0;color:#17212d}
+.label{display:block;margin:0 0 10px;font-size:10px;font-weight:750;letter-spacing:.065em;color:#69788b}
+.searchBox{display:flex;align-items:center;gap:8px;width:100%;padding:4px 5px 4px 10px;background:#fff;border:1px solid #dce3eb;border-radius:10px;box-shadow:0 1px 2px #17212d04}
+.searchBox:focus-within{border-color:#de2529;box-shadow:0 0 0 3px #de25290d}
+.searchBox>svg{flex:none;color:#de2529}
+.root .searchBox input{min-width:0;width:100%;height:34px;border:0;outline:none;background:transparent;padding:0;color:#243448;font:500 12px/1.4 var(--font-sans,Inter,Arial,sans-serif)}
+.searchBox input::placeholder{color:#82909e;font-weight:400}
+.root .searchBox button{flex:none;display:grid;place-items:center;width:29px;height:30px;padding:0;border:0;border-radius:7px;background:#f4f6f9;color:#657588}
+.searchBox button:hover:not(:disabled){background:#fff0f0;color:#de2529}
+.searchBox button:disabled{cursor:default;opacity:.55}
+.hint,.note{margin:7px 1px 0;font-size:10px;line-height:1.5;color:#7b8795}
+.note{color:#657181}
+.note a,.panelStatus a{color:#b72026;text-decoration:underline;text-underline-offset:2px}
+.suggestions{list-style:none;margin:7px 0 0;padding:4px;border:1px solid #e1e6ec;border-radius:10px;background:#fff;box-shadow:0 5px 18px #17212d0b;max-height:245px;overflow:auto}
+.suggestions li{display:flex;align-items:center;gap:8px;padding:10px 7px;border-radius:6px;cursor:pointer}
+.suggestions li[aria-selected=true],.suggestions li:hover{background:#fff1f0}
+.suggestions li>svg:first-child{color:#8793a0;flex:none}
+.suggestions li>svg:last-child{color:#8e99a5;flex:none;margin-left:auto}
+.suggestions li>span{min-width:0}
+.suggestions strong,.options strong{display:block;font-size:11px;line-height:1.45;font-weight:650;overflow-wrap:anywhere}
+.suggestions small,.options small{display:block;margin-top:2px;font-size:10px;font-weight:400;line-height:1.45;color:#7b8795;overflow-wrap:anywhere}
+.shortcuts{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}
+.root .shortcuts button{display:flex;align-items:center;justify-content:center;gap:5px;min-width:0;padding:8px 5px;border:1px solid #e0e6ec;border-radius:8px;background:#f9fafc;color:#526174;font:600 10px/1.2 var(--font-sans,Inter,Arial,sans-serif);white-space:nowrap}
+.shortcuts button svg{flex:none}
+.shortcuts button:hover,.shortcuts button[aria-expanded=true]{background:#fff2f1;border-color:#edc4c4;color:#b42529}
+.panel{margin-top:9px;border:1px solid #e1e6ec;border-radius:10px;overflow:hidden;background:#fcfdff}
+.panelHeader{display:flex;align-items:center;justify-content:space-between;padding:10px 11px;border-bottom:1px solid #e9edf2}
+.panelHeader strong{font-size:11px;font-weight:650}
+.root .panelHeader button{display:grid;place-items:center;width:24px;height:24px;border:0;border-radius:5px;background:transparent;color:#7b8795;padding:0}
+.panelHeader button:hover{background:#edf1f5}
+.root .filter{display:block;width:calc(100% - 18px);margin:9px;border:1px solid #dde4ec;border-radius:7px;background:#fff;padding:8px;color:#35465b;font:400 11px/1.4 var(--font-sans,Inter,Arial,sans-serif)}
+.options{max-height:250px;overflow:auto;padding:3px 5px}
+.options:empty{display:none}
+.root .options button{width:100%;display:flex;align-items:center;justify-content:space-between;gap:9px;text-align:left;border:0;border-radius:6px;background:transparent;color:#26374a;padding:10px 6px;font:inherit}
+.options button+button{border-top:1px solid #edf0f5;border-radius:0}
+.options button:hover:not(:disabled){background:#fff1f0;border-radius:6px}
+.options button:disabled{cursor:default;opacity:.65}
+.options button>span{min-width:0}
+.options button>svg{flex:none;color:#81909f}
+.options em{display:inline-block;margin-top:5px;font-size:9px;color:#9a6d45;font-style:normal}
+.panelStatus{margin:0;padding:11px;line-height:1.5;font-size:10px;color:#748295}
+.panelStatus>svg{display:inline-block;margin-right:6px;vertical-align:-2px}
+.spin{animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(max-width:900px){.searchBox{max-width:none}.shortcuts{max-width:390px}.suggestions{max-height:240px}.options{max-height:240px}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}
