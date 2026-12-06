@@ -96,12 +96,17 @@ test('the approved point records, claims once and taps only the observed Continu
   assert.equal(h.claims[0].key, 'stakeout:focus-terms:' + FOCUS_SETUP_APPROVAL.token);
   assert.deepEqual(h.commands.filter((c) => /^input /.test(c)), ['input tap 540 1626']);
   assert.ok(h.commands.findIndex((c) => c.startsWith('cat ') && c.includes('meta.txt')) < h.commands.findIndex((c) => c.startsWith('am start')));
+  const recordingAt = h.commands.findIndex((c) => c.startsWith('cat ') && c.includes('meta.txt'));
+  const stopAt = h.commands.indexOf('am force-stop org.mozilla.focus');
+  assert.ok(recordingAt < stopAt && stopAt < h.commands.findIndex((c) => c.startsWith('am start')));
+  assert.equal(h.commands.filter((c) => c === 'am force-stop org.mozilla.focus').length, 1);
+  assert.equal(result.restartState, 'completed');
   assert.equal(h.commands.filter((c) => c.startsWith('am start')).length, 1);
   assert.match(h.commands.find((c) => c.startsWith('am start'))!, /android\.intent\.action\.VIEW -d 'https:\/\/maps\.apple\.com\/search\?center=40\.882097%2C-73\.393673/);
   assert.ok(h.commands.some((c) => c.includes('focus-before.xml')));
   assert.ok(h.commands.some((c) => c.includes('focus-after.xml')));
   assert.ok(h.commands.some((c) => c.includes('"consentAction":"accept_firefox_first_run_terms"')));
-  assert.ok(!h.commands.some((c) => /pm clear|force-stop|\.done|_list_|input swipe/.test(c)));
+  assert.ok(!h.commands.some((c) => /pm clear|\.done|_list_|input swipe/.test(c)));
 });
 
 test('only the already observed Terms page permits one Back and preserves the returned welcome', async () => {
@@ -215,4 +220,21 @@ test('a failed VIEW launch saves bounded output and never retries or claims the 
   const finalReceipt = h.commands.filter((c) => c.startsWith('printf %s ')).at(-1)!;
   assert.match(finalReceipt, /"launchOutput":"Error: Activity not started, unable to resolve Intent/);
   assert.ok(!finalReceipt.includes('x'.repeat(601)));
+});
+
+test('a failed or ambiguous Focus stop never launches the URL or claims consent', async () => {
+  for (const ambiguous of [false, true]) {
+    const h = harness(undefined, { command: (c) => {
+      if (c !== 'am force-stop org.mozilla.focus') return undefined;
+      if (ambiguous) throw new Error('ADB stop response lost');
+      return 'Error: Permission denied';
+    } });
+    await assert.rejects(h.run(), /APPLE_FOCUS_RESTART_FAILED|APPLE_FOCUS_SETUP_FAILED/);
+    assert.equal(h.commands.filter((c) => c === 'am force-stop org.mozilla.focus').length, 1);
+    assert.ok(!h.commands.some((c) => /^am start|^input /.test(c)));
+    assert.equal(h.claims.length, 0);
+    const finalReceipt = h.commands.filter((c) => c.startsWith('printf %s ')).at(-1)!;
+    assert.match(finalReceipt, /"restartState":"failed"/);
+    assert.match(finalReceipt, /"restartOutput":/);
+  }
 });
