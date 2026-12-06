@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { APPLE_CHROME_RUNNER, appleChromeScreen, appleListSwipe, createAppleChromeCapture } from '../apps/worker/src/appleChromeCapture';
+import { APPLE_CHROME_RUNNER, APPLE_HTTPS_DIAGNOSTIC, appleChromeScreen, appleHttpsDiagnostic, appleListSwipe, createAppleChromeCapture } from '../apps/worker/src/appleChromeCapture';
 import { appleStartUrl } from '../packages/core/appleMaps';
 import { parseAppleMaps } from '../apps/worker/src/appleParser';
 import type { SurfaceActionContext } from '../apps/worker/src/mobile';
@@ -13,7 +13,7 @@ const page = (names: string[], extras = '', identity = true) => `<hierarchy>${no
 const terms = page(['Terms and Conditions'], node('Please review these rights'), false);
 const keyword = "injury  lawyer's & attorney";
 
-function harness(frames: string[], opts: { checkpoint?: (commands: string[]) => void; command?: (command: string) => void; connected?: (command: string) => void; url?: string } = {}) {
+function harness(frames: string[], opts: { checkpoint?: (commands: string[]) => void; command?: (command: string) => string | void; connected?: (command: string) => void; url?: string } = {}) {
   let now = 100000, frame = 0, latest = '';
   const commands: string[] = [], saved: string[] = [];
   const capture = createAppleChromeCapture({
@@ -23,7 +23,8 @@ function harness(frames: string[], opts: { checkpoint?: (commands: string[]) => 
       opts.connected?.(command);
       await beforeExecute?.();
       commands.push(command);
-      opts.command?.(command);
+      const answer = opts.command?.(command);
+      if (typeof answer === 'string') return answer;
       if (command.startsWith('pm list')) return 'package:com.android.chrome\n';
       if (command.startsWith('am start')) return 'Status: ok\n';
       if (command.startsWith('uiautomator dump')) return latest = frames[Math.min(frame++, frames.length - 1)];
@@ -69,7 +70,63 @@ test('native onboarding, permission prompts and CAPTCHA block without any consen
     assert.equal(h.saved.length, 0);
     assert.ok(!h.commands.some((c) => /^input /.test(c)));
     assert.ok(!h.commands.some((c) => /\.done'/.test(c)));
+    assert.ok(!h.commands.some((c) => c === APPLE_HTTPS_DIAGNOSTIC));
   }
+});
+
+test('a real Chrome network error retains bounded connection and version facts without ranking or UI input', async () => {
+  const failed = page([], node('This site can’t be reached') + node('ERR_CONNECTION_CLOSED'));
+  const h = harness([failed], { command: (command) => {
+    if (command.startsWith('v=$(dumpsys package')) return 'chrome_version=133.0.6943.137\nandroid_release=12\nphone_utc=2026-12-06T04:31:00Z\n';
+    if (command === APPLE_HTTPS_DIAGNOSTIC) return 'curl: (35) OpenSSL SSL_connect: unexpected eof while reading\nhttp_status=000\nremote_ip=17.1.2.3\ntls_verify=0\nconnect_s=0.2\nhandshake_s=0\ntotal_s=0.3\ncurl_exit=35\n';
+  } });
+  await assert.rejects(h.run(), /APPLE_CHROME_UNKNOWN_SCREEN/);
+  assert.deepEqual(h.saved, []);
+  assert.equal(h.commands.filter((c) => c === APPLE_HTTPS_DIAGNOSTIC).length, 1);
+  assert.ok(!h.commands.some((c) => /^input |\.done'/.test(c)));
+  const manifest = h.commands.find((c) => c.startsWith('printf %s ') && c.includes('"state":"failed"'))!;
+  assert.match(manifest, /"chromeError":"ERR_CONNECTION_CLOSED"/);
+  assert.match(manifest, /"chromeVersion":"133\.0\.6943\.137"/);
+  assert.match(manifest, /"curlExit":35/);
+  assert.match(manifest, /"certificateValidation":true/);
+  assert.match(manifest, /"tlsVerified":false/);
+});
+
+test('ordinary unknown pages do not trigger a network probe, and near-cap failures skip diagnostics', async () => {
+  const unknown = harness([page([], node('Loading Apple Maps'))]);
+  await assert.rejects(unknown.run(), /UNKNOWN_SCREEN/);
+  assert.ok(!unknown.commands.some((c) => c === APPLE_HTTPS_DIAGNOSTIC));
+  const nearCap = harness([page([], node('ERR_CONNECTION_CLOSED'))]);
+  nearCap.context.deadlineAt = 140000;
+  await assert.rejects(nearCap.run(), /UNKNOWN_SCREEN/);
+  assert.ok(!nearCap.commands.some((c) => c === APPLE_HTTPS_DIAGNOSTIC || c.startsWith('v=$(dumpsys package')));
+  assert.ok(nearCap.commands.some((c) => c.includes('"skipped":"insufficient_action_budget"')));
+});
+
+test('a stop during diagnostic connection prevents the request and preserves cancellation', async () => {
+  let stopped = false;
+  const h = harness([page([], node('ERR_CONNECTION_CLOSED'))], {
+    connected: (command) => { if (command === APPLE_HTTPS_DIAGNOSTIC) stopped = true; },
+    checkpoint: () => { if (stopped) throw new Error('CANCELLED: stopped by the user'); },
+  });
+  await assert.rejects(h.run(), /CANCELLED/);
+  assert.ok(!h.commands.includes(APPLE_HTTPS_DIAGNOSTIC));
+  assert.ok(!h.commands.some((c) => c.includes('"state":"failed"')));
+});
+
+test('a TLS verification error stays a failure and a missing curl is explicit', () => {
+  const failed = appleHttpsDiagnostic('curl: (60) SSL certificate problem\nhttp_status=000\ntls_verify=20\ncurl_exit=60\n');
+  assert.equal(failed.curlExit, 60);
+  assert.equal(failed.tlsVerified, false);
+  assert.equal(failed.tlsVerifyResult, 20);
+  assert.equal(appleHttpsDiagnostic('http_status=200\ntls_verify=0\ncurl_exit=0\n').tlsVerified, true);
+  assert.equal(appleHttpsDiagnostic('curl_exit=127\n').error, 'curl unavailable on phone');
+  assert.equal(failed.url, 'https://maps.apple.com/');
+  assert.equal(failed.followsRedirects, false);
+  // -q is first, so a phone curlrc cannot introduce redirects or a TLS exception.
+  assert.match(APPLE_HTTPS_DIAGNOSTIC, /^curl -q /);
+  assert.match(APPLE_HTTPS_DIAGNOSTIC, /--head --connect-timeout 4 --max-time 8 --proto '=https'/);
+  assert.ok(!/--insecure|--location|--proxy|--user-agent|(?:^|\s)-[kLA](?:\s|$)/.test(APPLE_HTTPS_DIAGNOSTIC));
 });
 
 test('fresh centered Chrome capture saves ordered verified snapshots and real provenance', async () => {
