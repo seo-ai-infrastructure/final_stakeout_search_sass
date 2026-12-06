@@ -203,11 +203,14 @@
 .incomePin:not(.skippedPin) { box-shadow: 0 0 0 3px #d7b26975, 0 1px 5px #24578940; }
 .mapPane :global(.maplibregl-ctrl-top-right) { top: 78px; right: 10px; }
 .mapPane:has(.layers[open]) :global(.maplibregl-ctrl-top-right) { top: 232px; }
-.mapPane :global(.maplibregl-ctrl-group) { background: #fffffff2; border: 1px solid #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 5px 20px #20334b1a; }
+.mapPane :global(.maplibregl-ctrl-group) { background: #fffffff2 !important; border: 1px solid #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 5px 20px #20334b1a !important; }
 .mapPane :global(.maplibregl-ctrl-group button) { border-color: #e3e9f0; width: 38px; height: 38px; }
-.mapPane :global(.maplibregl-ctrl-group button:hover) { background-color: #eef5ff; }
-.mapPane :global(.maplibregl-ctrl-icon) { filter: none; opacity: .7; }
-.mapPane :global(.maplibregl-ctrl-attrib) { color: #607387; background: #ffffffe6; font-size: 10px; }
+.mapPane :global(.maplibregl-ctrl-group button + button) { border-top: 1px solid #e3e9f0 !important; }
+.mapPane :global(.maplibregl-ctrl-group button:hover) { background-color: #eef5ff !important; }
+.mapPane :global(.maplibregl-ctrl-group button .maplibregl-ctrl-icon) { filter: none; opacity: .7; }
+.mapPane :global(.maplibregl-ctrl-attrib) { color: #607387; background: #ffffffe6 !important; font-size: 10px; }
+.mapPane :global(.maplibregl-ctrl-attrib a) { color: #607387 !important; }
+.mapPane :global(.maplibregl-ctrl-attrib-button) { filter: none; }
 .successBackdrop { position: fixed; z-index: 100; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; background: #25395055; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 .successDialog { display: grid; gap: 20px; width: 100%; max-width: 510px; max-height: calc(100dvh - 40px); overflow: auto; border: 1px solid #fff; border-radius: 24px; padding: 28px; background: #fff; box-shadow: 0 24px 80px #19314f30; }
 .successCheck { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 14px; background: #e9f3ff; color: #007aff; margin-bottom: 17px; }
