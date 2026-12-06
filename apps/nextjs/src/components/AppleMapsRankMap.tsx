@@ -8,6 +8,7 @@ import '@/lib/mapWorker';
 import { appleRankObservation } from '@/lib/appleMapsReport';
 import { APPLE_MAP_STYLE_URL, appleMapsBasemapStyle } from '@/lib/appleMapsBasemap';
 import type { GridPinData, GridScanData } from './GeoGridDashboard';
+import { AppleMaps2DMap } from './AppleMaps2DMap';
 import styles from './AppleMapsReport.module.css';
 
 export function applePointArea(pin: GridPinData) {
@@ -39,6 +40,7 @@ export function AppleMapsRankMap({ scan, selected, onSelect }: Props) {
   const choose = useRef(onSelect); choose.current = onSelect;
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [use2D, setUse2D] = useState(false);
   const [mode, setMode] = useState<'map' | 'grid'>('map');
   const located = useMemo(() => scan.pins.filter((pin) => Number.isFinite(pin.lat) && Number.isFinite(pin.lng) && Math.abs(pin.lat) <= 90 && Math.abs(pin.lng) <= 180), [scan.pins]);
   const available = useRef(located); available.current = located;
@@ -47,9 +49,14 @@ export function AppleMapsRankMap({ scan, selected, onSelect }: Props) {
   const markerKey = JSON.stringify(located.map((pin) => [pin.id, pin.lat, pin.lng, pin.rowIdx, pin.colIdx, pin.city, pin.stateCode, pin.zip, appleRankObservation(pin, scan.keyword)]));
   const selectedRef = useRef(selected); selectedRef.current = selected;
   const fittedCoordinates = useRef('');
+  const rasterPoints = useMemo(() => located.map((pin) => ({
+    id: pin.id, lat: pin.lat, lng: pin.lng,
+    label: appleRankObservation(pin, scan.keyword).label,
+    tone: appleRankTone(pin, scan.keyword), description: pointDescription(pin, scan.keyword),
+  })), [located, scan.keyword]);
 
   useEffect(() => {
-    if (!container.current || !available.current.length) return;
+    if (use2D || !container.current || !available.current.length) return;
     setReady(false); setFailed(false); fittedCoordinates.current = '';
     let instance: maplibregl.Map;
     let disposed = false;
@@ -65,7 +72,7 @@ export function AppleMapsRankMap({ scan, selected, onSelect }: Props) {
       instance.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
     } catch (error) {
       console.warn('[AppleMapsRankMap] initialization failed', error);
-      setFailed(true);
+      setUse2D(true);
       return;
     }
     map.current = instance;
@@ -95,7 +102,7 @@ export function AppleMapsRankMap({ scan, selected, onSelect }: Props) {
       markers.current.forEach(({ marker }) => marker.remove()); markers.current = [];
       instance.remove(); map.current = null;
     };
-  }, [scan.id, hasCoordinates]);
+  }, [scan.id, hasCoordinates, use2D]);
 
   useEffect(() => {
     const instance = map.current;
@@ -138,7 +145,8 @@ export function AppleMapsRankMap({ scan, selected, onSelect }: Props) {
       </div>
     </div>
     <div className={styles.mapFrame}>
-      <div ref={container} className={styles.mapCanvas + (useGrid ? ' ' + styles.mapHidden : '')} aria-label="Apple Maps rankings at the recorded search coordinates" aria-hidden={useGrid} />
+      {use2D ? <AppleMaps2DMap scanId={scan.id} points={rasterPoints} selected={selected} active={mode === 'map'} hidden={useGrid} onSelect={onSelect} onStatus={(status) => { setReady(status === 'ready'); setFailed(status === 'failed'); }} />
+        : <div ref={container} className={styles.mapCanvas + (useGrid ? ' ' + styles.mapHidden : '')} aria-label="Apple Maps rankings at the recorded search coordinates" aria-hidden={useGrid} />}
       <div className={styles.pointGridWrap + (!useGrid ? ' ' + styles.gridHidden : '')}>
         <p className={styles.gridDirection}>North <span>Rows run north to south · columns run west to east</span></p>
         <div className={styles.gridScroll}>

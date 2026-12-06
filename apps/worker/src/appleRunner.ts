@@ -7,7 +7,7 @@
 import { appleStartUrl } from '@stakeout/core/appleMaps';
 import { businessKey } from '@stakeout/core/locations';
 import type { LeasedDevice } from './duoplus';
-import { shell } from './deviceShell';
+import { ensureAppleBrowser } from './appleBrowser';
 import { parseAppleMaps } from './appleParser';
 import { screenDigest } from './xmlParser';
 import { capturePoint, type Pin, type RunContext, type SurfaceRunner } from './mobile';
@@ -18,16 +18,15 @@ export const isAppleScan = (targetType: string) => targetType === 'mobile_apple'
 const APPLE: SurfaceRunner = {
   surface: 'apple',
   rankSource: 'apple_maps_list',
-  async prepare({ p, d, rpaMode, templateVars }) {
+  async prepare({ p, d, rpaMode, templateVars, capAt }) {
     assertAppleCaptureReady(rpaMode, templateVars);
     // Apple Maps searches the part of the map on screen, not the phone's GPS: the template opens one
     // address holding this point's coordinates and the keyword (its start_url). A template without
     // that variable would search wherever the proxy's address happens to be, which is not a
     // measurement at this point: it is not run.
     const url = appleStartUrl(p.lat, p.lng, p.scan.keyword);
-    // Apple Maps runs in Firefox Focus: a phone without it cannot do the search (the point goes to another phone).
-    if (!(await shell(d, 'pm path org.mozilla.focus 2>/dev/null | head -n 1').catch(() => 'unknown')).trim())
-      throw new Error('PHONE_APP_MISSING Firefox Focus (org.mozilla.focus) is not installed on phone ' + d.imageId);
+    // Under this point's existing phone lease, provision the pinned official browser if absent.
+    await ensureAppleBrowser(d, capAt);
     return { vars: { start_url: url }, proof: { appleCenter: `${p.lat.toFixed(6)},${p.lng.toFixed(6)}` } };
   },
   // While this kind of scan is new, every run also logs what its snapshots said (the first, and the
@@ -51,4 +50,4 @@ export const measureApple = (p: Pin, d: LeasedDevice, run: RunContext) => captur
  * could not use is not held against the phone (a phone is paused for failing Google searches).
  */
 export const appleStillFitting = (targetType: string, failureCode: string) =>
-  isAppleScan(targetType) && /^(RPA_|UNRECOGNIZED_RESULT_LAYOUT|NO_RESULT_DUMPS|PHONE_APP_MISSING)/.test(failureCode);
+  isAppleScan(targetType) && /^(RPA_|UNRECOGNIZED_RESULT_LAYOUT|NO_RESULT_DUMPS|PHONE_APP_(MISSING|SETUP_FAILED))/.test(failureCode);

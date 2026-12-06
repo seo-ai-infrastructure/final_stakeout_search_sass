@@ -81,6 +81,13 @@
 .mapFrame{position:relative;min-height:430px;background:#e8eee8;border:1px solid #dfdfe7;overflow:hidden}
 .mapCanvas{position:absolute;inset:0;width:100%;height:100%;min-height:430px}
 .mapHidden{visibility:hidden}
+.rasterMap{z-index:0;background:#e8eee8;font-family:inherit}
+.rasterMap :global(.leaflet-control-zoom){border:1px solid #d7dce3;border-radius:12px;overflow:hidden;box-shadow:0 3px 15px #1e344d26}
+.rasterMap :global(.leaflet-control-zoom a){width:38px;height:38px;line-height:38px;background:#fff;color:#1c1c1e;border-color:#d7dce3}
+.rasterMap :global(.leaflet-control-attribution){background:#fffffff0;color:#4d5660;font-size:10px;line-height:1.5;padding:3px 6px}
+.rasterMap :global(.leaflet-control-attribution a){color:#36475a;text-decoration:underline}
+.rasterMap .rasterMarker{display:flex;align-items:center;justify-content:center;border:0;background:transparent}
+.rasterMarker>.mapPin{pointer-events:auto}
 .pointGridWrap{position:relative;z-index:1;min-height:430px;display:flex;flex-direction:column;justify-content:center;padding:22px;background:radial-gradient(ellipse at 50% 40%,#f8fbf8,#e7eee8 75%)}
 .gridHidden{display:none}
 .gridDirection{display:flex;flex-wrap:wrap;gap:5px 12px;justify-content:space-between;margin:0 auto 17px;width:min(100%,480px);font-size:10px;color:#3c4e46;text-transform:uppercase;letter-spacing:.08em}
