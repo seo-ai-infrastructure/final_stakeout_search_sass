@@ -1,9 +1,9 @@
-/** Apple has an explicit remote RPA mode and a code-managed Chrome capture mode. */
+/** Apple has explicit remote RPA and code-managed browser capture modes. */
 export const APPLE_TEMPLATE_VARIABLES = ['keyword', 'pin_id', 'start_url', 'record_start'] as const;
-export type AppleCaptureMode = 'rpa' | 'adb_chrome';
+export type AppleCaptureMode = 'rpa' | 'adb_chrome' | 'adb_focus';
 export function appleCaptureMode(env: Record<string, string | undefined> = process.env): AppleCaptureMode | null {
   const mode = env.APPLE_CAPTURE_MODE?.trim().toLowerCase() || 'rpa';
-  return mode === 'rpa' || mode === 'adb_chrome' ? mode : null;
+  return mode === 'rpa' || mode === 'adb_chrome' || mode === 'adb_focus' ? mode : null;
 }
 
 export type AppleTemplateMetadata = { variables: string[]; keywordKey: string | null };
@@ -28,7 +28,7 @@ export function appleMapsReadiness(
     return blocked('Apple Maps needs an available phone with ADB transport.');
   if (env.EVIDENCE_TRANSFER === 'phone_upload')
     return blocked('Apple Maps needs evidence pulled over ADB, not phone upload.');
-  if (mode === 'adb_chrome') return { ready: true, reason: null };
+  if (mode !== 'rpa') return { ready: true, reason: null };
   if (!template) return blocked('The Apple Maps RPA template could not be read.');
   const missing = missingAppleTemplateVariables(template.variables);
   if (missing.length) return blocked('The Apple Maps RPA template is missing: ' + missing.join(', ') + '.');
@@ -42,7 +42,7 @@ export function assertAppleCaptureReady(rpaMode: boolean, templateVars: readonly
   if (!mode) throw new Error('APPLE_CAPTURE_MODE_INVALID the configured Apple capture mode is unsupported');
   if (!rpaMode)
     throw new Error('RPA_APPLE_REQUIRES_ADB Apple Maps requires ADB evidence capture');
-  if (mode === 'adb_chrome') return;
+  if (mode !== 'rpa') return;
   const missing = missingAppleTemplateVariables(templateVars);
   if (missing.length)
     throw new Error('RPA_APPLE_TEMPLATE_INVALID the Apple Maps template is missing: ' + missing.join(', '));

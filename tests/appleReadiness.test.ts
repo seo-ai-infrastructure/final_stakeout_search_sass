@@ -40,16 +40,17 @@ test('a bad keyword override is reported before a task is submitted', () => {
   assert.equal(appleMapsReadiness(true, { ...template, keywordKey: 'missing_override' }, { SEARCH_MODE: 'rpa' }).ready, false);
 });
 
-test('explicit adb_chrome readiness needs ADB evidence but no remote template, while remote stays default', () => {
+for (const mode of ['adb_chrome', 'adb_focus'] as const) test(`explicit ${mode} readiness needs ADB evidence but no remote template, while remote stays default`, () => {
   assert.equal(appleCaptureMode({}), 'rpa');
-  assert.equal(appleCaptureMode({ APPLE_CAPTURE_MODE: 'adb_chrome' }), 'adb_chrome');
+  assert.equal(appleCaptureMode({ APPLE_CAPTURE_MODE: mode }), mode);
+  assert.equal(appleCaptureMode({ APPLE_CAPTURE_MODE: ' ' + mode.toUpperCase() + ' ' }), mode);
   assert.equal(appleCaptureMode({ APPLE_CAPTURE_MODE: 'unknown' }), null);
-  const env = { APPLE_CAPTURE_MODE: 'adb_chrome' };
+  const env = { APPLE_CAPTURE_MODE: mode };
   assert.deepEqual(appleMapsReadiness(true, null, env), { ready: true, reason: null });
-  assert.doesNotThrow(() => assertAppleCaptureReady(true, [], 'adb_chrome'));
+  assert.doesNotThrow(() => assertAppleCaptureReady(true, [], mode));
   assert.equal(appleMapsReadiness(false, null, env).ready, false);
   assert.equal(appleMapsReadiness(true, null, { ...env, DEVICE_TRANSPORT: 'api' }).ready, false);
   assert.equal(appleMapsReadiness(true, null, { ...env, EVIDENCE_TRANSFER: 'phone_upload' }).ready, false);
-  assert.throws(() => assertAppleCaptureReady(false, [], 'adb_chrome'), /REQUIRES_ADB/);
+  assert.throws(() => assertAppleCaptureReady(false, [], mode), /REQUIRES_ADB/);
   assert.throws(() => assertAppleCaptureReady(true, [], null), /CAPTURE_MODE_INVALID/);
 });
