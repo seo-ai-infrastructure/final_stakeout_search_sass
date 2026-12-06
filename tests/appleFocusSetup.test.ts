@@ -105,7 +105,8 @@ test('the approved point records, claims once and taps only the observed Continu
   assert.equal(h.commands.filter((c) => c === 'am force-stop org.mozilla.focus').length, 1);
   assert.equal(result.restartState, 'completed');
   assert.equal(h.commands.filter((c) => c.startsWith('am start')).length, 1);
-  assert.match(h.commands.find((c) => c.startsWith('am start'))!, /android\.intent\.action\.VIEW -d 'https:\/\/maps\.apple\.com\/search\?center=40\.882097%2C-73\.393673/);
+  assert.equal(h.commands.find((c) => c.startsWith('am start')), 'am start -W -n org.mozilla.focus/.activity.MainActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER');
+  assert.equal(result.launchMode, 'native_launcher');
   assert.ok(h.commands.some((c) => c.includes('focus-before.xml')));
   assert.ok(h.commands.some((c) => c.includes('focus-after.xml')));
   assert.ok(h.commands.some((c) => c.includes('"consentAction":"accept_firefox_first_run_terms"')));
@@ -223,18 +224,7 @@ test('the prepared Apple URL must match this point before any phone command', as
   assert.equal(h.claims.length, 0);
 });
 
-test('the prepared VIEW URL remains shell quoted, including apostrophes in the keyword', async () => {
-  const h = harness();
-  h.context.p.scan.keyword = "injury lawyer's & attorney";
-  h.context.vars.start_url = appleStartUrl(h.context.p.lat, h.context.p.lng, h.context.p.scan.keyword);
-  await h.run();
-  const opened = h.commands.find((c) => c.startsWith('am start'))!;
-  assert.match(opened, /android\.intent\.action\.VIEW/);
-  assert.ok(opened.includes("'\\''"));
-  assert.ok(!opened.includes('android.intent.action.MAIN') && !opened.includes('LAUNCHER'));
-});
-
-test('a failed VIEW launch saves bounded output and never retries or claims the consent tap', async () => {
+test('a failed native launch saves bounded output and never retries or claims the consent tap', async () => {
   const h = harness(undefined, { command: (c) => c.startsWith('am start') ? 'Error: Activity not started, unable to resolve Intent. ' + 'x'.repeat(1000) : undefined });
   await assert.rejects(h.run(), /APPLE_FOCUS_OPEN_FAILED/);
   assert.equal(h.commands.filter((c) => c.startsWith('am start')).length, 1);
