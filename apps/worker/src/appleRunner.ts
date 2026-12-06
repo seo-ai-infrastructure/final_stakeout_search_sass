@@ -15,6 +15,7 @@ import { capturePoint, type Pin, type RunContext, type SurfaceRunner } from './m
 import { appleCaptureMode, assertAppleCaptureReady } from './appleReadiness';
 import { APPLE_CHROME_RUNNER, captureAppleInChrome } from './appleChromeCapture';
 import { completeApprovedFocusSetup, focusSetupRequested } from './appleFocusSetup';
+import { validatedAppleFocusDumps } from './appleOrigin';
 
 export const isAppleScan = (targetType: string) => targetType === 'mobile_apple';
 
@@ -36,11 +37,19 @@ const APPLE: SurfaceRunner = {
   // While this kind of scan is new, every run also logs what its snapshots said (the first, and the
   // one with the most on it), read or not, so the reader can be fitted to what the phones really show.
   read(dumps, scan, tag) {
+    // A remote template finishing is not proof of an Apple page. Native Firefox origin
+    // evidence must precede every snapshot allowed to contribute businesses.
+    const source = appleCaptureMode() === 'rpa' ? validatedAppleFocusDumps(dumps)
+      : { dumps, originalIndices: dumps.map((_, i) => i) };
     const fullest = dumps.reduce((a, x) => (x.length > a.length ? x : a), '');
     console.log('[apple]', tag, 'first:', screenDigest(dumps[0] ?? '', 500));
     console.log('[apple]', tag, 'fullest:', screenDigest(fullest, 3200, false));
     // Apple's name for a business can differ a little from Google's (LLC, "&" and "and").
-    const r = parseAppleMaps(dumps, scan.targetBusiness, (x, y) => businessKey(x) === businessKey(y), scan.keyword);
+    const parsed = parseAppleMaps(source.dumps, scan.targetBusiness, (x, y) => businessKey(x) === businessKey(y), scan.keyword);
+    // The parser assigns its match inside a forEach callback; retain its runtime
+    // number-or-null contract before remapping into the original capture batch.
+    const r = { ...parsed, matchedDumpIndex: parsed.matchedDumpIndex as number | null };
+    if (r.matchedDumpIndex !== null) r.matchedDumpIndex = source.originalIndices[r.matchedDumpIndex];
     console.log('[apple]', tag, 'read', r.orderedBusinesses.length, 'business(es):', r.orderedBusinesses.slice(0, 8).join(' | '), '· rank', r.targetRank ?? 'none');
     return r;
   },

@@ -395,7 +395,7 @@ async function execute(job: Job, token?: string) {
     const msg = e instanceof Error ? e.message : 'PIN_FAILED';
     // A comparison cannot retry or consume another allowance. A one-use approved browser
     // setup failure also needs inspection, rather than retrying a possibly completed consent tap.
-    if (residentialComparison || (isAppleScan(pin.scan.targetType) && /^APPLE_FOCUS_/.test(msg))) {
+    if (residentialComparison || (isAppleScan(pin.scan.targetType) && /^(APPLE_FOCUS_|APPLE_CAPTURE_WRONG_ORIGIN)/.test(msg))) {
       await settlePin(pin.id, { error: msg });
       throw new UnrecoverableError(msg);
     }
