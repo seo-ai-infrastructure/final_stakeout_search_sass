@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { OBSERVE_SH } from '../packages/core/observer';
 
-test('an empty or timed-out code-managed Apple observer never performs the generic UI swipe pass', async (t) => {
+for (const mode of ['adb_chrome', 'apple_rpa']) test(`an empty or timed-out ${mode} Apple observer never performs the generic UI swipe pass`, async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'apple-observer-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const bin = join(root, 'bin'), rt = join(root, 'rt'), marker = join(root, 'markers');
@@ -22,10 +22,10 @@ test('an empty or timed-out code-managed Apple observer never performs the gener
   ]);
   const script = join(root, 'observe.sh');
   await writeFile(script, OBSERVE_SH.replace('T=/sdcard/stakeout', 'T=' + marker).replace('RT=/data/local/tmp/rt', 'RT=' + rt));
-  await promisify(execFile)('/bin/sh', [script, 'scan', 'pin', '0', 'run', '0', 'adb_chrome'], {
+  await promisify(execFile)('/bin/sh', [script, 'scan', 'pin', '0', 'run', '0', mode], {
     env: { ...process.env, PATH: bin + ':' + process.env.PATH, OBSERVER_INPUT_LOG: join(root, 'input.log') }, timeout: 5000,
   });
-  assert.match(await readFile(join(rt, 'scan_pin', 'meta.txt'), 'utf8'), /^mode=adb_chrome$/m);
+  assert.match(await readFile(join(rt, 'scan_pin', 'meta.txt'), 'utf8'), new RegExp(`^mode=${mode}$`, 'm'));
   assert.match(await readFile(join(rt, 'scan_pin', 'meta.txt'), 'utf8'), /^evidence=controlled_capture_empty$/m);
   assert.equal(await readFile(join(rt, 'scan_pin', 'status'), 'utf8'), 'done\n');
   await assert.rejects(readFile(join(root, 'input.log')), { code: 'ENOENT' });

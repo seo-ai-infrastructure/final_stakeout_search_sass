@@ -1106,6 +1106,8 @@ export type SurfaceRunner = {
   prepare?: (c: { p: Pin; d: LeasedDevice; rpaMode: boolean; templateVars: string[]; capAt?: number }) => Promise<{ vars?: Record<string, string>; proof?: Record<string, unknown> }>;
   /** Explicit code-managed action, recorded by the same observer without a remote RPA task. */
   execute?: { provenance: { kind: string; version: string; sha256: string; browserPackage: string }; run(c: SurfaceActionContext): Promise<Record<string, unknown>> };
+  /** A scoped setup step, recorded under the same lease before a remote template starts. */
+  beforeRemote?: (c: SurfaceActionContext) => Promise<Record<string, unknown>>;
   /** Its results, from the run's snapshots in order. */
   read?: (dumps: string[], scan: GridScan, tag: string) => SurfaceRead;
   rankSource?: string;
@@ -1252,7 +1254,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
     const waitRec = runner.execute || tpl?.vars.some((v) => v.key === 'record_start') ? 120 : 0;
     await shell(
       d,
-      `nohup sh ${RT_DIR}/observe.sh ${shellQuote(tagBase)} ${shellQuote(point)} ${rpaSecs + 60} ${shellQuote(tag)} ${waitRec} ${shellQuote(runner.execute ? 'adb_chrome' : 'rpa')} >${RT_DIR}/last_run.log 2>&1 & echo $! > ${pidFile}`,
+      `nohup sh ${RT_DIR}/observe.sh ${shellQuote(tagBase)} ${shellQuote(point)} ${rpaSecs + 60} ${shellQuote(tag)} ${waitRec} ${shellQuote(runner.execute ? 'adb_chrome' : surface === 'apple' ? 'apple_rpa' : 'rpa')} >${RT_DIR}/last_run.log 2>&1 & echo $! > ${pidFile}`,
     );
   } else {
     // One command starts the capture in the background and records its PID.
@@ -1381,6 +1383,20 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
         Object.assign(proof, { captureRunner: { ...runner.execute.provenance, ...details } });
         console.log('[apple-capture]', tag, 'captured', JSON.stringify(details));
       } else {
+      if (runner.beforeRemote) {
+        const setupDeadline = Math.min(Date.now() + 75000, (run.capAt ?? Infinity) - 60000);
+        const checkpoint = async () => {
+          await d.assertOwned();
+          if (Date.now() >= setupDeadline) { capped = true; throw new Error('POINT_TIME_CAP browser setup time limit'); }
+          if ((await db.gridPin.findUnique({ where: { id: p.id }, select: { status: true } }))?.status !== 'PENDING')
+            throw new Error('CANCELLED: stopped by the user');
+        };
+        await checkpoint();
+        const details = await runner.beforeRemote({ p, d, tag, vars: prep.vars ?? {}, deadlineAt: setupDeadline, checkpoint });
+        await checkpoint();
+        Object.assign(proof, { browserSetup: details });
+        console.log('[apple-setup]', tag, JSON.stringify(details));
+      }
       let stopLooked = Date.now();
       const r = await runRpaSearch({
         imageId: d.imageId,
@@ -1413,16 +1429,17 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
       if (p.startedAt) Object.assign(proof, { ranSeconds: Math.round((Date.now() - p.startedAt.getTime()) / 1000) });
     } catch (e) {
       run.marks.templateDone ??= Date.now();
-      const problem = capped || (e instanceof Error && e.message.startsWith('RPA_SURFACE_ERROR')) ? '' : await templateProblem();
+      const cannotInspect = surface === 'apple' && /^(DEVICE_LEASE|CANCELLED)/.test(errMsg(e));
+      const problem = capped || cannotInspect || (e instanceof Error && e.message.startsWith('RPA_SURFACE_ERROR')) ? '' : await templateProblem();
       rpaError = capped ? new Error('POINT_TIME_CAP the search was stopped at the time limit') : problem ? new Error('RPA_SURFACE_ERROR ' + problem.slice(0, 160)) : e;
     } finally {
       templateOver = true;
       // Template finished: the recorder now reads the results list and stops. Template failed:
       // the recorder keeps only the screen as it is now (abort), so the run can be looked at.
-      const failed = rpaError !== null && (Boolean(runner.execute) || !/^CANCELLED/.test(errMsg(rpaError)));
+      const failed = rpaError !== null && (surface === 'apple' || Boolean(runner.execute) || !/^CANCELLED/.test(errMsg(rpaError)));
       // A cancelled/lost action must never touch another lease's phone. Signalling this run's
       // own recorder is cancellation cleanup; it does not make further browser interactions.
-      if (runner.execute) {
+      if (runner.execute || surface === 'apple') {
         await d.assertOwned().then(() => shell(d, (failed ? `touch ${shellQuote(folder + '/abort')}; ` : '') + `touch ${shellQuote(folder + '/stop')}`)).catch(() => {});
       } else await shell(d, (failed ? `touch ${shellQuote(folder + '/abort')}; ` : '') + `touch ${shellQuote(folder + '/stop')}`).catch(() => {});
     }
