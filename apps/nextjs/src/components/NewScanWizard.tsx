@@ -8,7 +8,8 @@ import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import '@/lib/mapWorker';
 import { Protocol } from 'pmtiles';
-import { declutterBasemap, quietBasemap, liftAboveShading, fillColor, legend, CENSUS_VINTAGE, SETUP_INCOME_PALETTE } from '../lib/censusLayer';
+import { liftAboveShading, fillColor, legend, CENSUS_VINTAGE, SETUP_INCOME_PALETTE } from '../lib/censusLayer';
+import { APPLE_MAP_STYLE_URL, appleMapsBasemapStyle } from '@/lib/appleMapsBasemap';
 import {
   Smartphone,
   Monitor,
@@ -454,9 +455,8 @@ export function NewScanWizard() {
     try {
       map = new maplibregl.Map({
         container: mapContainerRef.current,
-        style:
-          process.env.NEXT_PUBLIC_MAP_STYLE_URL ||
-          'https://tiles.openfreemap.org/styles/dark',
+        style: process.env.NEXT_PUBLIC_APPLE_MAP_STYLE_URL?.trim() || APPLE_MAP_STYLE_URL,
+        transformStyle: (_previous, next) => appleMapsBasemapStyle(next),
         center: [centerLng, centerLat],
         zoom: 11.5,
         attributionControl: { compact: true },
@@ -467,21 +467,11 @@ export function NewScanWizard() {
       return;
     }
     map.on('load', () => {
-      declutterBasemap(map);
-      // The same quiet base as the report, so the grid is the only strong colour.
-      quietBasemap(map);
-      // Lakes stand out here (a clear shoreline and blue names), so a point on water is easy to spot.
+      // Preserve the light map's roads, landmarks and water styling. Keep the water
+      // layer IDs for the existing point-on-water check and exclude-water action.
       for (const l of map.getStyle().layers ?? []) {
         const src = (l as { 'source-layer'?: string })['source-layer'];
-        try {
-          if (l.type === 'fill' && src === 'water') {
-            waterLayers.current.push(l.id);
-            map.setPaintProperty(l.id, 'fill-color', '#0d2238');
-            map.setPaintProperty(l.id, 'fill-outline-color', '#3b82a6');
-          } else if (l.type === 'symbol' && src === 'water_name') map.setPaintProperty(l.id, 'text-color', '#7dd3fc');
-        } catch {
-          /* this style lacks the property */
-        }
+        if (l.type === 'fill' && src === 'water') waterLayers.current.push(l.id);
       }
       const beforeLabels = map.getStyle().layers?.find((l) => l.type === 'symbol')?.id;
       if (CENSUS_VINTAGE) {
@@ -499,10 +489,10 @@ export function NewScanWizard() {
       }
       // The grid's outline and the lines between its points.
       map.addSource('grid-frame', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-      map.addLayer({ id: 'grid-lines', type: 'line', source: 'grid-frame', filter: ['==', ['get', 'kind'], 'line'], paint: { 'line-color': '#ff5a1f', 'line-opacity': 0.25, 'line-width': 1, 'line-dasharray': [2, 4] } });
-      map.addLayer({ id: 'grid-ring', type: 'line', source: 'grid-frame', filter: ['==', ['get', 'kind'], 'ring'], paint: { 'line-color': '#e2e8f0', 'line-opacity': 0.35, 'line-width': 1.2, 'line-dasharray': [4, 4] } });
-      map.addLayer({ id: 'grid-fill', type: 'fill', source: 'grid-frame', filter: ['==', ['get', 'kind'], 'box'], paint: { 'fill-color': '#ff5a1f', 'fill-opacity': 0.025 } });
-      map.addLayer({ id: 'grid-box', type: 'line', source: 'grid-frame', filter: ['==', ['get', 'kind'], 'box'], paint: { 'line-color': '#ff5a1f', 'line-opacity': 0.75, 'line-width': 1.3 } });
+      map.addLayer({ id: 'grid-lines', type: 'line', source: 'grid-frame', filter: ['==', ['get', 'kind'], 'line'], paint: { 'line-color': '#007aff', 'line-opacity': 0.3, 'line-width': 1, 'line-dasharray': [2, 4] } });
+      map.addLayer({ id: 'grid-ring', type: 'line', source: 'grid-frame', filter: ['==', ['get', 'kind'], 'ring'], paint: { 'line-color': '#007aff', 'line-opacity': 0.45, 'line-width': 1.2, 'line-dasharray': [4, 4] } });
+      map.addLayer({ id: 'grid-fill', type: 'fill', source: 'grid-frame', filter: ['==', ['get', 'kind'], 'box'], paint: { 'fill-color': '#007aff', 'fill-opacity': 0.035 } });
+      map.addLayer({ id: 'grid-box', type: 'line', source: 'grid-frame', filter: ['==', ['get', 'kind'], 'box'], paint: { 'line-color': '#007aff', 'line-opacity': 0.7, 'line-width': 1.3 } });
     });
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
     map.on('click', (e) => {
@@ -622,8 +612,10 @@ export function NewScanWizard() {
     const fitKey = [centerLat, centerLng, gridSize, spacingKm, shape, rows, cols].join('|');
     if ((inShape.length > 1 || shape === 'wealth') && fitKey !== lastFit.current) {
       lastFit.current = fitKey;
-      const narrow = map.getContainer().clientWidth < 760;
-      map.fitBounds(bounds, { padding: { top: narrow ? 145 : 110, bottom: narrow ? 145 : 160, left: narrow ? 44 : 420, right: narrow ? 44 : 105 }, maxZoom: 14, duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 400 });
+      const mapWidth = map.getContainer().clientWidth;
+      const narrow = mapWidth < 760;
+      const compact = mapWidth <= 1120;
+      map.fitBounds(bounds, { padding: { top: narrow ? (shape === 'custom' ? 320 : 265) : compact ? 250 : 205, bottom: 145, left: narrow ? 44 : compact ? 390 : 440, right: narrow ? 44 : 105 }, maxZoom: 14, duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 400 });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewPoints, mapState, pointInfo, showWealth]);
@@ -934,6 +926,11 @@ export function NewScanWizard() {
     <div className={styles.workspace}>
       <section className={styles.mapPane} aria-label="Scan territory map">
         <div className={styles.mapFill}><div ref={mapContainerRef} className={styles.mapCanvas} /></div>
+        <div className={styles.mapHeading}>
+          <span>Search area</span>
+          <h2>{detectedCity || 'Your territory'}{detectedState && <small>, {detectedState}</small>}</h2>
+          <p>Drag the center to move. Click a point to exclude it.</p>
+        </div>
         {mapState !== 'ready' && (
           <div className={styles.mapLoading} role="status">
             {mapState === 'error' ? 'Map unavailable. Search a place or enter center coordinates in More options.' : 'Loading map…'}
@@ -1003,7 +1000,7 @@ export function NewScanWizard() {
 
       <form onSubmit={handleLaunchScan} className={styles.dock} aria-label="New scan setup">
         <header className={styles.dockHeader}>
-          <div className={styles.dockTitle}><span className={styles.brandMark}><Crosshair size={16} /></span><h1>New scan</h1></div>
+          <div className={styles.dockTitle}><span className={styles.brandMark}><Crosshair size={19} /></span><div><h1>New map scan</h1><p>Choose where to search.</p></div></div>
           <select id="ns-business" aria-label="Load a saved business setup" value={businessId} onChange={(e) => {
             const business = saved.find((item) => item.id === e.target.value);
             if (business) applyBusiness(business);
@@ -1016,7 +1013,7 @@ export function NewScanWizard() {
 
           <section className={styles.section}>
             {businessEditing || !targetBusiness.trim() ? <>
-            <label htmlFor="ns-name" className={styles.sectionLabel}>Business</label>
+            <label htmlFor="ns-name" className={styles.sectionLabel}><span className={styles.stepNumber}>1</span>Business</label>
             <input id="ns-name" className={styles.field} type="text" placeholder="Business name as it appears on Google" value={targetBusiness} onChange={(e) => setTargetBusiness(e.target.value)} onBlur={rememberIdentity} autoComplete="organization" />
             <div className={styles.placeSearch}>
               <MapPin size={15} />
@@ -1044,7 +1041,7 @@ export function NewScanWizard() {
           </section>
 
           <section className={styles.section}>
-            <div className={styles.sectionHeading}><label htmlFor="ns-keywords" className={styles.sectionLabel}>Keywords</label><span className={styles.mono}>{runKeywords.length}</span></div>
+            <div className={styles.sectionHeading}><label htmlFor="ns-keywords" className={styles.sectionLabel}><span className={styles.stepNumber}>2</span>Keywords</label><span className={styles.countBadge}>{runKeywords.length}</span></div>
             <div className={styles.keywordBox}>
               {shownKeywords.length > 0 && <div className={styles.keywordChips}>{shownKeywords.map((word) => <button key={word} type="button" aria-pressed={picked.includes(word)} title={`${picked.includes(word) ? 'Exclude' : 'Include'} this keyword`} onClick={() => togglePick(word)}>{word}{picked.includes(word) && <Check size={12} />}</button>)}</div>}
               <textarea id="ns-keywords" placeholder="Paste keywords, one per line…" rows={1} value={keyword} onChange={(e) => setKeyword(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); addKeyword(); } }} />
@@ -1054,7 +1051,7 @@ export function NewScanWizard() {
           </section>
 
           <section className={styles.section}>
-            <span className={styles.sectionLabel}>Capture surface</span>
+            <span className={styles.sectionLabel}><span className={styles.stepNumber}>3</span>Capture surface</span>
             <div className={styles.surfaces} role="radiogroup" aria-label="Capture surface">{surfaces.map(({ id, title, sub, live }) => <button key={id} type="button" role="radio" aria-checked={targetType === id} disabled={!live} onClick={() => live && setTargetType(id as TargetType)}>
               <span className={styles.radioIndicator}>{targetType === id && <span />}</span><span className={styles.surfaceText}><strong>{id === 'mobile_chrome' ? 'Mobile Search' : title}</strong><small>{id === 'mobile_chrome' ? 'Local Pack + AI Overviews' : sub}</small></span>{!live && <span className={styles.surfaceBadge}>Soon</span>}
             </button>)}</div>
@@ -1076,7 +1073,7 @@ export function NewScanWizard() {
                 </> : <p className={styles.hint}>First in line, at the same one phone session a grid point.</p>}
                 {scheduleProblem && <p className={styles.errorText}>{scheduleProblem}</p>}
               </fieldset>
-              <fieldset><legend>Grid center</legend><div className={styles.dateFields}><label>Latitude<input aria-label="Center latitude" type="number" step="any" min="-85" max="85" value={centerLat} onChange={(e) => setCenterLat(Number(e.target.value))} /></label><label>Longitude<input aria-label="Center longitude" type="number" step="any" min="-180" max="180" value={centerLng} onChange={(e) => setCenterLng(Number(e.target.value))} /></label></div><p className={styles.hint}>You can also drag the orange center marker on the map.</p></fieldset>
+              <fieldset><legend>Grid center</legend><div className={styles.dateFields}><label>Latitude<input aria-label="Center latitude" type="number" step="any" min="-85" max="85" value={centerLat} onChange={(e) => setCenterLat(Number(e.target.value))} /></label><label>Longitude<input aria-label="Center longitude" type="number" step="any" min="-180" max="180" value={centerLng} onChange={(e) => setCenterLng(Number(e.target.value))} /></label></div><p className={styles.hint}>You can also drag the blue center marker on the map.</p></fieldset>
               {businessId && <button type="button" className={styles.deleteBusiness} onClick={deleteBusiness}>Delete saved setup</button>}
             </div>}
           </section>
@@ -1092,26 +1089,27 @@ export function NewScanWizard() {
         </footer>
       </form>
       {launched && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4">
-          <div role="dialog" aria-modal="true" aria-label="Scan queued" className="w-full max-w-lg space-y-3.5 rounded-2xl border border-slate-700 bg-slate-900 p-6">
+        <div className={styles.successBackdrop}>
+          <div role="dialog" aria-modal="true" aria-label="Scan queued" className={styles.successDialog}>
             <div>
-              <h2 className="text-xl font-extrabold text-white">{launched.scheduled ? (launched.ids.length > 1 ? `${launched.ids.length} scans scheduled` : 'Scan scheduled') : launched.ids.length > 1 ? `${launched.ids.length} scans queued` : 'Scan queued'}</h2>
-              <p className="mt-1 text-sm text-slate-300">{launched.summary}</p>
+              <span className={styles.successCheck}><Check size={22} /></span>
+              <h2>{launched.scheduled ? (launched.ids.length > 1 ? `${launched.ids.length} scans scheduled` : 'Scan scheduled') : launched.ids.length > 1 ? `${launched.ids.length} scans queued` : 'Scan queued'}</h2>
+              <p>{launched.summary}</p>
             </div>
             {phoneModels(launched.points).length > 0 && (
               <div>
-                <p className="text-xs text-slate-400">Real Android phones running it</p>
-                <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                <p className={styles.successCaption}>Real Android phones running it</p>
+                <ul className={styles.phoneModels}>
                   {phoneModels(launched.points).map((name) => (
-                    <li key={name} className="flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-950 px-2.5 py-1 text-[13px] font-semibold text-white">
-                      <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-300" />
+                    <li key={name}>
+                      <span aria-hidden className={styles.tinyDot} />
                       {name}
                     </li>
                   ))}
                 </ul>
               </div>
             )}
-            <p className="text-[13px] text-slate-300">
+            <p>
               {launched.scheduled
                 ? `It runs ${launched.scheduled}, with results within 3 hours. ${launched.repeat ? 'It then repeats on its schedule. ' : ''}`
                 : launched.asap
@@ -1119,11 +1117,11 @@ export function NewScanWizard() {
                   : `First results in a few minutes${eta ? `; everything done in ${eta}` : ''}. `}
               Each point records its search, ads, AI Overview and a phone video.
             </p>
-            <div className="flex flex-wrap gap-2">
+            <div className={styles.successActions}>
               <button type="button" onClick={() => router.push(launched.ids.length > 1 ? '/scans' : `/scans/${launched.ids[0]}`)}
                 className={styles.successAction}>{launched.scheduled ? 'See your scans' : 'Watch it run'}</button>
               <button type="button" onClick={() => { setLaunched(null); setIsSubmitting(false); submissionKey.current = null; setSkipped([]); }}
-                className="min-h-[48px] flex-1 rounded-xl border border-slate-700 px-4 text-sm font-semibold text-slate-100">Set up another scan</button>
+                className={styles.anotherScan}>Set up another scan</button>
             </div>
           </div>
         </div>

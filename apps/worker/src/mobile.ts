@@ -1091,7 +1091,7 @@ export type SurfaceRead = {
 export type SurfaceRunner = {
   surface: RpaSurface;
   /** Before the template runs: its own checks (it throws to stop the point), template variables and proof. */
-  prepare?: (c: { p: Pin; d: LeasedDevice; rpaMode: boolean; templateVars: string[] }) => Promise<{ vars?: Record<string, string>; proof?: Record<string, unknown> }>;
+  prepare?: (c: { p: Pin; d: LeasedDevice; rpaMode: boolean; templateVars: string[]; capAt?: number }) => Promise<{ vars?: Record<string, string>; proof?: Record<string, unknown> }>;
   /** Its results, from the run's snapshots in order. */
   read?: (dumps: string[], scan: GridScan, tag: string) => SurfaceRead;
   rankSource?: string;
@@ -1221,7 +1221,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
   const hunt = knowsSkip ? skipFooterHunt(await locationRuns(d.imageId)) : { skip: false, probe: false };
   if (knowsSkip) Object.assign(proof, { locationSkip: hunt.skip, ...(hunt.probe ? { locationProbe: true } : {}) });
   // A surface with steps of its own takes them here, before anything runs on the phone.
-  const prep = runner.prepare ? await runner.prepare({ p, d, rpaMode, templateVars: tpl?.vars.map((v) => v.key) ?? [] }) : {};
+  const prep = runner.prepare ? await runner.prepare({ p, d, rpaMode, templateVars: tpl?.vars.map((v) => v.key) ?? [], capAt: run.capAt }) : {};
   if (prep.proof) Object.assign(proof, prep.proof);
   if (rpaMode) {
     // The recorder only records while the template runs, then reads the results list.

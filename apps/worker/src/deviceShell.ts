@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { duoplusPost } from '@stakeout/core/redis';
 
@@ -115,6 +115,26 @@ export async function adbForward(d: ShellTarget, remote: string): Promise<number
 export async function adbForwardRemove(d: ShellTarget, port: number) {
   if (!d.adbAddr) return;
   await run('adb', ['-s', d.adbAddr, 'forward', '--remove', 'tcp:' + port], { timeout: 10000 }).catch(() => {});
+}
+
+/** Installs a verified local APK once, without replacing/downgrading an existing app. ADB only. */
+export async function adbInstallApk(d: ShellTarget & { assertOwned(): Promise<void> }, localPath: string, deadlineAt: number) {
+  if (transportFor(d) !== 'adb') throw new Error('APK_INSTALL_NEEDS_ADB');
+  if (!isAbsolute(localPath) || !localPath.endsWith('.apk') || localPath.includes('\0')) throw new Error('APK_INSTALL_INVALID_LOCAL_PATH');
+  if (!Number.isFinite(deadlineAt) || deadlineAt <= Date.now()) throw new Error('APK_INSTALL_TIME_BUDGET_EXPIRED');
+  await d.assertOwned();
+  await ensureConnected(d.adbAddr!);
+  await d.assertOwned();
+  const timeout = Math.min(120000, deadlineAt - Date.now());
+  if (timeout < 1000) throw new Error('APK_INSTALL_TIME_BUDGET_EXPIRED');
+  // No -r / -d flags and no automatic retry: an uncertain install result must be inspected by
+  // the caller's package check before any later attempt. execFile never interprets a shell.
+  try {
+    const { stdout } = await run('adb', ['-s', d.adbAddr!, 'install', '--no-streaming', localPath], { timeout, maxBuffer: 1024 * 1024 });
+    if (!/^Success\s*$/m.test(stdout)) throw new Error('APK_INSTALL_FAILED ' + stdout.replace(/\s+/g, ' ').slice(0, 160));
+  } finally {
+    await d.assertOwned();
+  }
 }
 
 /** Runs one shell command on the phone and returns its output. */
