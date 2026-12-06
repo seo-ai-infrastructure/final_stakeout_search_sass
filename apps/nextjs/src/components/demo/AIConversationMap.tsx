@@ -88,7 +88,12 @@ function pinButton(point: ConversationPoint, selected: boolean, onSelect: (id: s
   button.style.setProperty('--point-color', pinColor(point));
   button.dataset.locationId = point.id;
   button.dataset.reference = String(point.role === 'reference');
-  button.textContent = String(point.number);
+  const label = document.createElement('span');
+  label.className = styles.pinLabel;
+  label.dataset.pinLabel = 'true';
+  label.setAttribute('aria-hidden', 'true');
+  label.textContent = String(point.number);
+  button.append(label);
   button.setAttribute('aria-label', `Location ${point.number}: ${point.label}${point.role === 'reference' ? '. Drag to move the area.' : ''}`);
   button.setAttribute('aria-pressed', String(selected));
   button.title = `Location ${point.number} · ${point.label}${point.role === 'reference' ? ' · Drag to move' : ''}`;
@@ -114,6 +119,11 @@ function sizeMarkers(projected: ScreenMarker[], width: number, height: number) {
     point.element.style.setProperty('--point-font', numbered ? `${Math.min(12, size * .34).toFixed(1)}px` : '0px');
     point.element.style.setProperty('--point-halo', size < 23 ? '1px' : '3px');
     point.element.dataset.numberVisible = String(numbered);
+    const label = point.element.querySelector<HTMLElement>('[data-pin-label]');
+    if (label) {
+      label.hidden = !numbered;
+      label.style.display = numbered ? 'block' : 'none';
+    }
   });
   return dense;
 }
@@ -303,7 +313,7 @@ function LeafletPreview(props: Props & { geometry: CensusCollection | null; cont
     void import('leaflet').then(module => {
       if (disposed || !container.current) return;
       const L = module.default; library.current = L;
-      instance = L.map(container.current, { zoomControl: false, scrollWheelZoom: false, fadeAnimation: false, zoomAnimation: false, markerZoomAnimation: false });
+      instance = L.map(container.current, { zoomControl: false, scrollWheelZoom: false, zoomSnap: .25, zoomDelta: .5, fadeAnimation: false, zoomAnimation: false, markerZoomAnimation: false });
       map.current = instance;
       instance.attributionControl.setPrefix(false);
       L.control.zoom({ position: 'topright' }).addTo(instance);

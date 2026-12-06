@@ -5,7 +5,9 @@
 .root :global(.maplibregl-ctrl-group){border-radius:12px;overflow:hidden;box-shadow:0 3px 18px #1a29381c}
 .root :global(.maplibregl-ctrl-attrib){font-size:10px;background:#fffffff0;color:#4b5760}
 .root :global(.maplibregl-ctrl-scale),.root :global(.leaflet-control-scale-line){font-size:10px;border-color:#6f7e88;background:#ffffffbd;color:#3d4e5c}
-.pin{--point-color:#315975;box-sizing:border-box;appearance:none;display:flex;align-items:center;justify-content:center;width:var(--point-size,36px);height:var(--point-size,36px);padding:0;border:var(--point-border,3px) solid #fff;border-radius:50%;background:var(--point-color);color:#fff;font-family:inherit;font-size:var(--point-font,12px);font-weight:700;line-height:1;box-shadow:0 1px 4px #1a293828;cursor:pointer;user-select:none;transition:box-shadow .15s,border-color .15s;touch-action:manipulation}
+.root .pin{--point-color:#315975;box-sizing:border-box;appearance:none;display:flex;align-items:center;justify-content:center;width:var(--point-size,36px);height:var(--point-size,36px);padding:0;border:var(--point-border,3px) solid #fff;border-radius:50%;background:var(--point-color);color:#fff;font-family:inherit;font-size:var(--point-font,12px);font-weight:700;line-height:1;box-shadow:0 1px 4px #1a293828;cursor:pointer;user-select:none;transition:box-shadow .15s,border-color .15s;touch-action:manipulation}
+.pinLabel{display:block;font-size:var(--point-font,12px);font-weight:700;line-height:1;pointer-events:none}
+.pinLabel[hidden]{display:none!important}
 .pin:hover{box-shadow:0 0 0 var(--point-halo,3px) #ffffff91,0 2px 6px #1a293847}
 .pin:focus-visible{outline:3px solid #172b3a;outline-offset:3px}
 .pin.selected{box-shadow:0 0 0 var(--point-halo,3px) #de252970,0 1px 4px #1a293838;border-color:#fff}
