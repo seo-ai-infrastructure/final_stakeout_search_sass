@@ -6,6 +6,7 @@
  */
 import { appleStartUrl } from '@stakeout/core/appleMaps';
 import { businessKey } from '@stakeout/core/locations';
+import { db } from '@stakeout/db';
 import type { LeasedDevice } from './duoplus';
 import { ensureAppleBrowser } from './appleBrowser';
 import { parseAppleMaps } from './appleParser';
@@ -13,6 +14,7 @@ import { screenDigest } from './xmlParser';
 import { capturePoint, type Pin, type RunContext, type SurfaceRunner } from './mobile';
 import { appleCaptureMode, assertAppleCaptureReady } from './appleReadiness';
 import { APPLE_CHROME_RUNNER, captureAppleInChrome } from './appleChromeCapture';
+import { completeApprovedFocusSetup, focusSetupRequested } from './appleFocusSetup';
 
 export const isAppleScan = (targetType: string) => targetType === 'mobile_apple';
 
@@ -46,11 +48,17 @@ const APPLE: SurfaceRunner = {
 
 /** One Apple Maps search on a phone. */
 export const measureApple = (p: Pin, d: LeasedDevice, run: RunContext) => capturePoint(p, d, run,
-  appleCaptureMode() === 'adb_chrome' ? { ...APPLE, execute: { provenance: APPLE_CHROME_RUNNER, run: captureAppleInChrome } } : APPLE);
+  appleCaptureMode() === 'adb_chrome' ? { ...APPLE, execute: { provenance: APPLE_CHROME_RUNNER, run: captureAppleInChrome } }
+    : focusSetupRequested(p) ? { ...APPLE, beforeRemote: async (c) => {
+      await c.checkpoint();
+      const owner = await db.user.findUnique({ where: { id: p.scan.userId }, select: { role: true } });
+      if (owner?.role !== 'ADMIN') throw new Error('APPLE_FOCUS_FORBIDDEN the approved test owner is no longer an admin');
+      return completeApprovedFocusSetup(c);
+    } } : APPLE);
 
 /**
  * Apple Maps is a new kind of scan: while its template and reader are being fitted, a page it
  * could not use is not held against the phone (a phone is paused for failing Google searches).
  */
 export const appleStillFitting = (targetType: string, failureCode: string) =>
-  isAppleScan(targetType) && /^(APPLE_CHROME_|APPLE_CAPTURE_|RPA_|UNRECOGNIZED_RESULT_LAYOUT|NO_RESULT_DUMPS|PHONE_APP_(MISSING|SETUP_FAILED))/.test(failureCode);
+  isAppleScan(targetType) && /^(APPLE_CHROME_|APPLE_CAPTURE_|APPLE_FOCUS_|RPA_|UNRECOGNIZED_RESULT_LAYOUT|NO_RESULT_DUMPS|PHONE_APP_(MISSING|SETUP_FAILED))/.test(failureCode);

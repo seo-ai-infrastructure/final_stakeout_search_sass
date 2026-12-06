@@ -393,9 +393,9 @@ async function execute(job: Job, token?: string) {
     if (lanePoint) await leaveLane(pin.id).catch(() => {});
     if (e instanceof DelayedError) throw e;
     const msg = e instanceof Error ? e.message : 'PIN_FAILED';
-    // Unlike ordinary scans, a comparison cannot retry a failed proxy or search, or consume
-    // another allowance through the usual proxy-delay loop. Start a new explicit test instead.
-    if (residentialComparison) {
+    // A comparison cannot retry or consume another allowance. A one-use approved browser
+    // setup failure also needs inspection, rather than retrying a possibly completed consent tap.
+    if (residentialComparison || (isAppleScan(pin.scan.targetType) && /^APPLE_FOCUS_/.test(msg))) {
       await settlePin(pin.id, { error: msg });
       throw new UnrecoverableError(msg);
     }

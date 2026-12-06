@@ -9,7 +9,7 @@
  * (the template failed or timed out), only the screen as it is now is kept, without scrolling.
  */
 export const OBSERVE_SH = `#!/system/bin/sh
-# observe v12
+# observe v13
 SCAN=$1; PIN=$2; MAXS=$3; RUN=$4; WAITREC=\${5:-0}; CAPTUREMODE=\${6:-rpa}
 [ -n "$MAXS" ] || MAXS=420
 TS=$(date +%s)
@@ -123,9 +123,9 @@ elif [ -n "$RUN" ] && { [ -e "$T/$RUN".blocked ] || [ -e "$T/$RUN".surface_error
   echo "evidence=template_blocked" >> "$D/meta.txt"
   for x in error.xml rpa_status.json rpa_events.tsv; do [ -s "$T/$RUN"_$x ] && cp "$T/$RUN"_$x "$D/$x"; done
   for x in events.tsv captures.tsv; do [ -s "$T/$RUN.$x" ] && cp "$T/$RUN.$x" "$D/$x"; done
-elif [ "$CAPTUREMODE" = adb_chrome ]; then
-  # The code-managed Apple action owns every interaction. An absent/failed action must never
-  # fall through to the generic Google footer pass, including after a lost worker lease.
+elif [ "$CAPTUREMODE" = adb_chrome ] || [ "$CAPTUREMODE" = apple_rpa ]; then
+  # Apple owns its interactions. An absent/failed action or unfinished browser setup must
+  # never fall through to the generic Google footer pass, including after a lost worker lease.
   echo "evidence=controlled_capture_empty" >> "$D/meta.txt"
   uiautomator dump "$D/dump_$n.xml" >/dev/null 2>&1 && n=$((n+1))
 else
