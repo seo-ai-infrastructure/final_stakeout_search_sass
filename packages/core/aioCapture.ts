@@ -1,3 +1,4 @@
+import { firstOverviewMapCard } from './aioMapCard';
 /**
  * v280 capture: one point's AI Overview in the shape of the capture schema (aio_captures with its
  * sentences, sentence citations, unreferenced web sources and card action links), built from the
@@ -153,7 +154,7 @@ export interface AioCardActionLink extends Seen {
 export type AioMatchRole = 'card' | 'inline_link' | 'inline_mention' | 'prose_name' | 'listing_citation' | 'website_citation' | 'website_citation_unverified' | 'sources_row' | 'ad';
 
 /** Where Google featured a business: its card (and whether it was on screen before "Show more"), or a sentence recommending it by a linked name. */
-export type AioPlacement = { kind: 'card'; card_position: number; /** How many business cards the overview held. */ card_count: number; after_expansion: boolean | null } | { kind: 'inline'; sentence_index: number };
+export type AioPlacement = { kind: 'card'; card_position: number; /** How many business cards the overview held. */ card_count?: number; after_expansion: boolean | null } | { kind: 'inline'; sentence_index: number };
 
 /** The receipt of one match: what was matched, where, and by what (an ID, an address, words). */
 export interface AioReceipt {
@@ -558,6 +559,8 @@ export function buildAioCapture(
   opts: {
     keyword: string;
     targetDomain?: string | null;
+    targetPlaceId?: string | null;
+    overviewText?: string | null;
     targetBusinessId?: string | null;
     /** The tracked business's name, matched exactly in the answer's words. */
     targetName?: string | null;
@@ -789,7 +792,16 @@ export function buildAioCapture(
   // A card the page read could not tie to a business takes the copy's card at its place, when the
   // copy and the page show the same number of cards.
   if (copyUsed && copied!.cards.length === cards.length) cards.forEach((c, i) => (c.id ??= copied!.cards[i].id));
-  const known = cards.filter((c) => c.id || c.links.some((l) => l.action === 'website'));
+  const cardPlaceIds = (card: Card) => card.links.flatMap(({ r, action }) => {
+    if (!r.url || (action !== 'directions' && action !== 'listing')) return [];
+    try {
+      const u = new URL(r.url);
+      if (!/(^|\.)google\.com$/i.test(u.hostname)) return [];
+      const id = u.searchParams.get('destination_place_id') || u.searchParams.get('query_place_id');
+      return id ? [id] : [];
+    } catch { return []; }
+  });
+  const known = cards.filter((c) => c.id || cardPlaceIds(c).length || c.links.some((l) => l.action === 'website'));
   known.forEach((c, i) => (c.position = i + 1));
   const cardSite = (c: Card) => {
     const w = c.links.find((l) => l.action === 'website');
@@ -837,7 +849,7 @@ export function buildAioCapture(
   // ---- Which sentence is a card's own description: the copy says (the first citing line under a
   // card's name), unless the page's text of it shows it is not under a card's buttons; without the
   // copy, the page's sentences that start with a card's buttons, in card order.
-  const keyOfCard = (c: Card) => c.id ?? (cardSite(c) ? 'site:' + cardSite(c) : null);
+  const keyOfCard = (c: Card) => c.id ?? (cardPlaceIds(c)[0] ? 'place:' + cardPlaceIds(c)[0] : null) ?? (cardSite(c) ? 'site:' + cardSite(c) : null);
   const sentCard = new Map<number, string>();
   if (copyUsed) {
     for (const s of sents) {
@@ -898,7 +910,7 @@ export function buildAioCapture(
   // Cards: featured, in their order (the page's; the copy's when the page read missed one).
   for (const c of known) {
     const site = cardSite(c);
-    const r = c.id ? make(c.id, c.id, 'listing') : make('site:' + site, null, 'listing', site);
+    const r = make(keyOfCard(c)!, c.id, 'listing', site);
     r.card ??= c.position;
     r.domain ??= site;
     r.name ??= (c.id && names.get(c.id)) || null;
@@ -918,6 +930,17 @@ export function buildAioCapture(
         receipt(r, { role: 'card', card_position: c.pos, text: c.name });
       }
     }
+  let mapCardKey: string | null = null;
+  if (opts.overviewOnScreen && !cards.length && (!copyUsed || !copied?.cards.length)) {
+    const name = firstOverviewMapCard(opts.overviewText, opts.screenCards);
+    if (name) {
+      const r = make('name:' + flatWords(name).trim(), null, 'listing');
+      mapCardKey = r.key;
+      r.name = name;
+      r.card = 1;
+      receipt(r, { role: 'card', card_position: 1, text: name });
+    }
+  }
   // A card whose Website button was not read (no page read): the site its own description cites,
   // when it fits its name, is its probable website (unverified).
   for (const [si, key] of sentCard) {
@@ -1043,7 +1066,7 @@ export function buildAioCapture(
     }
   const cardTotal = [...recs.values()].filter((r) => r.card !== null).length;
   const placementOf = (r: Rec): AioPlacement | null =>
-    r.card !== null ? { kind: 'card', card_position: r.card, card_count: cardTotal, after_expansion: r.afterExpansion } : r.recommended.size ? { kind: 'inline', sentence_index: Math.min(...r.recommended) } : null;
+    r.card !== null ? { kind: 'card', card_position: r.card, ...(r.key === mapCardKey ? {} : { card_count: cardTotal }), after_expansion: r.afterExpansion } : r.recommended.size ? { kind: 'inline', sentence_index: Math.min(...r.recommended) } : null;
   const businesses: AioBusiness[] = [...recs.values()].map((r) => ({
     business_key: r.key,
     business_id: r.id,
@@ -1093,14 +1116,27 @@ export function buildAioCapture(
   // business here has it; else, with no ID saved, its exact name) is apart from where Google put it:
   // a name match finds the same card or recommendation, only less surely.
   const tId = opts.targetBusinessId || null;
+  const placeOwners = new Set<string>();
+  const otherPlaces = new Set<string>();
+  for (const card of known) {
+    const key = keyOfCard(card);
+    if (!key || !opts.targetPlaceId) continue;
+    for (const id of cardPlaceIds(card))
+      (id === opts.targetPlaceId ? placeOwners : otherPlaces).add(key);
+  }
   const tSite = registrableDomain(opts.targetDomain);
   const tName = opts.targetName?.trim() || null;
   let t = tId ? (recs.get(tId) ?? null) : null;
+  if (t && otherPlaces.has(t.key)) t = null;
+  if (!t && placeOwners.size === 1) {
+    const owner = recs.get([...placeOwners][0]);
+    if (owner && !otherPlaces.has(owner.key) && (!tId || !owner.id || owner.id === tId)) t = owner;
+  }
   let identity: AioCaptureResult['target_identity'] = t ? 'listing' : null;
-  if (!t && tSite) {
+  if (!t && tSite && !opts.targetPlaceId) {
     // The business whose card opens that website; else one whose name fits it. Once an ID is saved,
     // only a business without one can be it by its website (another branch is not).
-    const pick = (list: Rec[]) => list.filter((o) => !tId || !o.id);
+    const pick = (list: Rec[]) => list.filter((o) => !otherPlaces.has(o.key) && (!tId || !o.id));
     const verifiedOwners = pick(byDomain(tSite));
     const owners = verifiedOwners.length ? verifiedOwners : pick(byProbable(tSite));
     if (owners.length === 1) {
@@ -1110,7 +1146,8 @@ export function buildAioCapture(
   }
   let suggested: string | null = null;
   if (!t && !identity && !tId && tName) {
-    const same = [...recs.values()].find((r) => r.name && flatWords(r.name) === flatWords(tName));
+    const matches = [...recs.values()].filter((r) => !otherPlaces.has(r.key) && r.name && flatWords(r.name) === flatWords(tName));
+    const same = matches.length === 1 ? matches[0] : null;
     if (same) {
       t = same;
       identity = 'name';

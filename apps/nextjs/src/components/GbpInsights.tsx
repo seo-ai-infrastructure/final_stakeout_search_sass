@@ -54,7 +54,7 @@ function Ready({ tone, children, onClick, title }: { tone: 'good' | 'todo' | 'qu
  * Google's own numbers for the listing: what customers did, where it was seen and the searches
  * that showed it. `range` is the tab's date choice, as a query string.
  */
-export default function GbpInsights({ profile, location, businessName, place, range, onOpen }: { profile: string; location: string; businessName: string; place: string; range: string; onOpen?: (what: 'reviews' | 'edit') => void }) {
+export default function GbpInsights({ placeId, profile, location, businessName, place, range, onOpen }: { profile: string; location: string; businessName: string; placeId?: string; place: string; range: string; onOpen?: (what: 'reviews' | 'edit') => void }) {
   const [data, setData] = useState<Insights | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
   const [error, setError] = useState('');
@@ -164,7 +164,7 @@ export default function GbpInsights({ profile, location, businessName, place, ra
   const top = Math.max(1, ...rows.map((r) => r.latest ?? 0));
   const toggle = (k: string) => setPicked((x) => (x.includes(k) ? x.filter((y) => y !== k) : x.length < MAX_PICK ? [...x, k] : x));
   // A scan of these searches for this listing, starting from where it is on the map when Google says where that is.
-  const scanLink = (kws: string[], grid?: number) => '/new-scan?' + new URLSearchParams([['name', businessName], ...kws.map((k) => ['kw', k] as [string, string]), ...(health?.point ? [['lat', String(health.point.lat)], ['lng', String(health.point.lng)]] : []), ...(grid ? [['grid', String(grid)]] : [])]).toString();
+  const scanLink = (kws: string[], grid?: number) => '/new-scan?' + new URLSearchParams([['name', businessName], ...(placeId ? [['placeId', placeId]] : []), ...kws.map((k) => ['kw', k] as [string, string]), ...(health?.point ? [['lat', String(health.point.lat)], ['lng', String(health.point.lng)]] : []), ...(grid ? [['grid', String(grid)]] : [])]).toString();
   const cols = 4 + (months.length > 1 ? 2 : 0) + (months.length > 2 ? 2 : 0);
 
   return (

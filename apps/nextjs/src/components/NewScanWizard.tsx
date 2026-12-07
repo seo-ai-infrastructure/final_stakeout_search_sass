@@ -135,9 +135,11 @@ export function NewScanWizard() {
     setPicked((list) => scanKeywords(list, keyword));
     setKeyword('');
   }
+  const [profilePlaceId, setProfilePlaceId] = useState('');
   function applyBusiness(b: SavedBusiness) {
     setBusinessEditing(false);
     setBusinessId(b.id);
+    setProfilePlaceId('');
     setTargetBusiness(b.name);
     setWebsite(b.domain ?? '');
     setGoogleId(b.kgmid ?? '');
@@ -194,7 +196,7 @@ export function NewScanWizard() {
       const kws = [...new Set(q.getAll('kw').map((k) => k.trim().slice(0, 120)).filter(Boolean))].slice(0, 10);
       if (kws.length) {
         const name = (q.get('name') ?? '').trim().toLowerCase();
-        const match = name ? list.find((x) => x.name.trim().toLowerCase() === name) : undefined;
+        const match = name && !q.get('placeId') ? list.find((x) => x.name.trim().toLowerCase() === name) : undefined;
         incoming.current = kws;
         if (match) applyBusiness(match);
         else {
@@ -203,6 +205,7 @@ export function NewScanWizard() {
           // From a listing with a place on the map (&lat=&lng=): the scan starts there, under the listing's name.
           const lat = Number(q.get('lat')), lng = Number(q.get('lng'));
           if (q.get('lat') && q.get('lng') && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (q.get('name') ?? '').trim()) {
+            setProfilePlaceId(q.get('placeId') ?? '');
             setTargetBusiness((q.get('name') ?? '').trim().slice(0, 200));
             setCenterLat(lat);
             setCenterLng(lng);
@@ -219,6 +222,7 @@ export function NewScanWizard() {
         const scan = await fetch('/api/scans/' + encodeURIComponent(from)).then((r) => (r.ok ? r.json() : null)).catch(() => null);
         const sc = scan?.scan ?? scan;
         if (!live || !sc?.keyword) return;
+        setProfilePlaceId(sc.targetPlaceId ?? '');
         setTargetBusiness(sc.targetBusiness);
         setCenterLat(sc.centerLat);
         setCenterLng(sc.centerLng);
@@ -227,7 +231,7 @@ export function NewScanWizard() {
         if (sc.spacingKm) setSpacingKm(sc.spacingKm);
         // The network is not carried over: every new scan starts on Automatic (the server chooses).
         setTrackAiOverviews(Boolean(sc.trackAiOverviews));
-        const match = list.find((x) => x.name === sc.targetBusiness);
+        const match = sc.targetPlaceId ? undefined : list.find((x) => x.name === sc.targetBusiness);
         if (match) setBusinessId(match.id);
         setGoogleId(sc.targetKgmid ?? match?.kgmid ?? '');
         setWebsite(sc.targetDomain ?? match?.domain ?? '');
@@ -261,7 +265,7 @@ export function NewScanWizard() {
   // account's saved businesses and earlier scans (the place nearest this grid), into whichever of
   // the two fields is still empty.
   function rememberIdentity() {
-    if (!businessId) void fillRemembered(targetBusiness.trim(), centerLat, centerLng, { site: Boolean(website.trim()), id: Boolean(googleId.trim()) });
+    if (!businessId && !profilePlaceId) void fillRemembered(targetBusiness.trim(), centerLat, centerLng, { site: Boolean(website.trim()), id: Boolean(googleId.trim()) });
   }
   async function fillRemembered(name: string, lat: number, lng: number, have: { site: boolean; id: boolean }) {
     rememberedFor.current = name;
@@ -826,6 +830,7 @@ export function NewScanWizard() {
           keyword: kw,
           targetBusiness: targetBusiness.trim(),
           ...(website.trim() ? { targetDomain: website.trim() } : {}),
+          ...(profilePlaceId ? { targetPlaceId: profilePlaceId } : {}),
           ...(googleId.trim() ? { targetKgmid: googleId.trim() } : {}),
           centerLat,
           centerLng,
@@ -1031,7 +1036,7 @@ export function NewScanWizard() {
           <select id="ns-business" aria-label="Load a saved business setup" value={businessId} onChange={(e) => {
             const business = saved.find((item) => item.id === e.target.value);
             if (business) applyBusiness(business);
-            else { rememberedFor.current = ''; setBusinessEditing(true); setBusinessId(''); setTargetBusiness(''); setWebsite(''); setGoogleId(''); setGoogleIdNote(null); setIdentityNote(''); setKeywordList(incoming.current); setPicked(incoming.current); }
+            else { rememberedFor.current = ''; setBusinessEditing(true); setBusinessId(''); setProfilePlaceId(''); setTargetBusiness(''); setWebsite(''); setGoogleId(''); setGoogleIdNote(null); setIdentityNote(''); setKeywordList(incoming.current); setPicked(incoming.current); }
           }}><option value="">Load setup</option>{saved.map((business) => <option key={business.id} value={business.id}>{business.name}</option>)}</select>
         </header>
 
@@ -1042,7 +1047,7 @@ export function NewScanWizard() {
           <section className={styles.section}>
             {businessEditing || !targetBusiness.trim() ? <>
             <label htmlFor="ns-name" className={styles.sectionLabel}><span className={styles.stepNumber}>1</span>Business</label>
-            <input id="ns-name" className={styles.field} type="text" placeholder="Business name as it appears on Google" value={targetBusiness} onChange={(e) => setTargetBusiness(e.target.value)} onBlur={rememberIdentity} autoComplete="organization" />
+            <input id="ns-name" className={styles.field} type="text" placeholder="Business name as it appears on Google" value={targetBusiness} onChange={(e) => { setProfilePlaceId(''); setTargetBusiness(e.target.value); }} onBlur={rememberIdentity} autoComplete="organization" />
             <div className={styles.placeSearch}>
               <MapPin size={15} />
               <input type="text" role="combobox" aria-expanded={places.length > 0} aria-controls="place-suggestions" aria-label="Search business, address, city or ZIP" placeholder="Search an address, city or ZIP" value={addressQuery} onChange={(e) => { typedRef.current = true; setAddressQuery(e.target.value); }}
