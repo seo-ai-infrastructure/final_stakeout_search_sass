@@ -1,6 +1,7 @@
 /**
  * The Stakeout Test Lab: open on every plan. Pay three months of any Stakeout plan up front and the
- * three-month mastermind and private mobile telemetry testing come with it. Free of the database, so the page and tests can read it.
+ * three-month mastermind, private mobile telemetry testing, and Office beta access come with it.
+ * Free of the database, so the page and tests can read it.
  */
 import { ACCOUNT_PLANS, type AccountPlan } from '@stakeout/core/gbpPlans';
 
@@ -10,9 +11,18 @@ export const LAB = {
   /** Cohort 01's founding seats, and how many were spoken for before the page opened. */
   foundingSeats: 12,
   foundingTaken: 8,
-  /** Fixed 48-hour infrastructure offer: December 4 at 11:45 PM through December 6 at 11:45 PM Eastern. */
-  closes: '2026-12-06T23:45:00-05:00',
-  closesLabel: 'Sunday, December 6 at 11:45 PM Eastern',
+  /** Final enrollment day, including the Office beta bonus: December 7, 2026, Eastern. */
+  closes: '2026-12-07T23:45:00-05:00',
+  closesLabel: 'Monday, December 7 at 11:45 PM Eastern',
+} as const;
+
+export const LAB_OFFICE_BETA = {
+  name: 'Stakeout Office beta access',
+  cohort: '2026-12-07',
+  opensLabel: 'this week, December 7–13',
+  receiptTiming: 'the week of December 7, 2026',
+  description: 'Join the limited Stakeout Office beta opening this week, December 7–13. Explore early AI employee workflows under the Stakeout Search umbrella, using your existing account and shared client setup. Beta invitation details arrive by email.',
+  checkoutDescription: 'Test Lab bonuses and Stakeout Office beta access included. The limited beta opens the week of December 7, 2026; invitation details arrive by email.',
 } as const;
 
 export type LabTier = 'scout' | 'agency' | 'scale' | 'max';
@@ -36,6 +46,12 @@ export type LabOption = {
 
 /** Included free with every qualifying three-month prepayment. */
 export const LAB_BENEFITS = [
+  {
+    id: 'office-beta',
+    kicker: 'NEW · LIMITED BETA · OPENS THIS WEEK',
+    title: LAB_OFFICE_BETA.name,
+    description: LAB_OFFICE_BETA.description,
+  },
   {
     id: 'mastermind',
     kicker: 'THREE MONTHS · SIX LIVE SESSIONS',

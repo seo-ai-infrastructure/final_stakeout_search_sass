@@ -8,6 +8,7 @@ import { UserSessionBadge } from './UserSessionBadge';
 import { AlertsBell, ClientSwitcher, JumpTo, useHeaderData } from './HeaderTools';
 import styles from './DashboardHeader.module.css';
 import type { NavigationProps } from '@/lib/navigation';
+import { OfficeBetaAnnouncement } from './OfficeBetaAnnouncement';
 
 export type DashboardHeaderProps = NavigationProps & { publicNavigation?: boolean };
 
@@ -85,5 +86,6 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
   {isAdmin && <nav className={styles.adminBar} aria-label="Admin pages">
     <span className={styles.adminBarLabel}><LockKeyhole size={12} aria-hidden="true" />Admin</span>
     {adminLinks.map(([href, label]) => <Link key={href} href={href} className={styles.adminBarLink} aria-current={pathname === href || pathname.startsWith(href + '/') ? 'page' : undefined}>{label}</Link>)}
-  </nav>}</>;
+  </nav>}
+  <OfficeBetaAnnouncement /></>;
 }

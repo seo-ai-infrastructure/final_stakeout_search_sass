@@ -4,7 +4,7 @@ import { InputError } from '@stakeout/core/grid';
 import { stripe, stripeConfigured } from '@/lib/stripe';
 import { merchantId, paypal, paypalSandbox } from '@/lib/paypal';
 import { mailerConfigured, sendNoticeEmail } from '@/lib/mailer';
-import { LAB, LAB_OPTIONS, labOpen, labOption, usd, type LabOption, type LabTier } from '@/lib/labOffer';
+import { LAB, LAB_OFFICE_BETA, LAB_OPTIONS, labOpen, labOption, usd, type LabOption, type LabTier } from '@/lib/labOffer';
 
 /**
  * Test Lab seats: a one-time payment on PayPal (first choice, so the money is on hand quickly) or
@@ -49,13 +49,13 @@ export async function labCheckout(tier: unknown, provider: unknown, origin: stri
   if (o.cap && ((await labState()).left[o.key] ?? 0) <= 0) throw new InputError(`All ${o.cap} ${o.name} seats are taken or at checkout right now. Try again in a few minutes, or choose another option.`, 409);
   if (provider === 'stripe') {
     if (!stripeConfigured()) throw new InputError('Card checkout is not switched on yet.', 503);
-    const meta = { kind: 'lab_seat', tier: o.key };
+    const meta = { kind: 'lab_seat', tier: o.key, office_beta: 'included', office_beta_cohort: LAB_OFFICE_BETA.cohort };
     const s = await stripe<StripeSession>('/checkout/sessions', 'POST', {
       mode: 'payment',
       metadata: meta,
       expires_at: Math.floor(Date.now() / 1000) + HOLD_MINUTES * 60,
       payment_intent_data: { description: 'Stakeout Search · ' + describe(o), metadata: meta },
-      line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: o.cents, product_data: { name: 'Stakeout Search · ' + describe(o), description: o.line } } }],
+      line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: o.cents, product_data: { name: 'Stakeout Search · ' + describe(o), description: o.line + ' ' + LAB_OFFICE_BETA.checkoutDescription } } }],
       success_url: origin + '/lab?paid={CHECKOUT_SESSION_ID}',
       cancel_url: origin + '/lab#options',
     }, randomBytes(16).toString('hex'));
@@ -86,12 +86,14 @@ async function seat(checkoutId: string, o: LabOption, by: 'PayPal' | 'Stripe', e
       `${o.name} was paid for: ${usd(o.cents)} via ${by}.`,
       'Buyer: ' + (name ?? 'no name') + ' · ' + (email ?? 'no email'),
       `To switch on by hand: the ${o.plan} plan for ${o.months} months, lab access, and their invite to the sessions.`,
+      `Included bonus: ${LAB_OFFICE_BETA.name}. Send the beta invitation for ${LAB_OFFICE_BETA.receiptTiming}. Use the buyer's existing Stakeout account and shared clients.`,
       'Payment reference: ' + (paymentId ?? checkoutId),
     ]).catch((e) => console.error('[lab] sale alert not sent:', (e as Error).message));
     if (email)
       await sendNoticeEmail(email, 'You’re in: ' + LAB.name + ' (' + o.name + ')', [
         `Your payment of ${usd(o.cents)} went through. Welcome to the ${LAB.name}.`,
         `Your ${o.plan} plan for ${o.months} months and your lab access are being set up now. You’ll get a second email from us with your account details and the date of the first session.`,
+        `Your prepayment also includes ${LAB_OFFICE_BETA.name}. The limited beta opens ${LAB_OFFICE_BETA.receiptTiming}; we’ll email your invitation details. You’ll use your Stakeout account and shared client setup.`,
         'Questions in the meantime: reply to this email.',
       ]).catch((e) => console.error('[lab] welcome not sent:', (e as Error).message));
   }

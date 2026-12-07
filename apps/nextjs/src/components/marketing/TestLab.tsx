@@ -4,12 +4,13 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { ArrowRight, Check, CheckCircle2, ChevronDown, Clock3, FlaskConical, LibraryBig, Loader2, Network, PlayCircle, Smartphone, Sparkles, Users, Vote, type LucideIcon } from 'lucide-react';
 import { SiteHeader, SiteFooter } from './SiteChrome';
-import { LAB, LAB_BENEFITS, LAB_OPTIONS, LAB_TRY_FIRST, usd, type LabOption, type LabTier } from '@/lib/labOffer';
+import { LAB, LAB_BENEFITS, LAB_OFFICE_BETA, LAB_OPTIONS, LAB_TRY_FIRST, usd, type LabOption, type LabTier } from '@/lib/labOffer';
 import type { LabReceipt, LabState } from '@/lib/lab';
 import './marketing.css';
 import './test-lab.css';
 
 const benefitIcons: Record<string, LucideIcon> = {
+  'office-beta': Sparkles,
   mastermind: Users,
   vault: LibraryBig,
   'device-pool': Smartphone,
@@ -61,7 +62,7 @@ function PlanOption({ option, state, open, busy, error, pay }: {
         <p>One payment. No automatic renewal.</p>
       </div>
       <div className="tl-plan-bonus"><span><FlaskConical size={17} aria-hidden="true" />Entire Test Lab package</span><strong>$0</strong></div>
-      <p className="tl-plan-bonus-note">All six benefits. Free with your prepayment.</p>
+      <p className="tl-plan-bonus-note">Includes Office beta access opening {LAB_OFFICE_BETA.opensLabel}. All {LAB_BENEFITS.length} benefits free with your prepayment.</p>
       <div className="tl-plan-actions">
         {state.paypal && <button type="button" onClick={() => pay(option.key, 'paypal')} disabled={disabled} className="tl-button tl-button-primary" aria-label={`${checkoutLabel} for ${usd(option.cents)} with PayPal`}>{busy === option.key + ':paypal' ? <><Loader2 className="tl-spinner" size={17} aria-hidden="true" />Opening PayPal…</> : <>{checkoutLabel}<ArrowRight size={16} aria-hidden="true" /></>}</button>}
         {state.stripe && <button type="button" onClick={() => pay(option.key, 'stripe')} disabled={disabled} className={'tl-button ' + (state.paypal ? 'tl-button-secondary' : 'tl-button-primary')} aria-label={`${checkoutLabel} for ${usd(option.cents)} by card`}>{busy === option.key + ':stripe' ? <><Loader2 className="tl-spinner" size={17} aria-hidden="true" />Opening checkout…</> : state.paypal && open && !soldOut ? 'Or pay by card' : <>{checkoutLabel}<ArrowRight size={16} aria-hidden="true" /></>}</button>}
@@ -117,15 +118,15 @@ export default function TestLab({ state, receipt, problem }: { state: LabState; 
       <SiteHeader current="lab" />
       <main id="lab-main">
         <div className="tl-shell">
-          {receipt && <section role="status" className="tl-receipt"><CheckCircle2 size={25} aria-hidden="true" /><div><p className="tl-eyebrow">Payment received</p><h2>You’re in: {receipt.option}.</h2><p>Your {receipt.plan} plan for {receipt.months} months and your free Test Lab access are being set up by our team. {receipt.email ? `Watch ${receipt.email}` : 'Watch your email'} for your confirmation, account details and first session date.</p></div></section>}
+          {receipt && <section role="status" className="tl-receipt"><CheckCircle2 size={25} aria-hidden="true" /><div><p className="tl-eyebrow">Payment received</p><h2>You’re in: {receipt.option}.</h2><p>Your {receipt.plan} plan for {receipt.months} months and your free Test Lab access are being set up by our team. Your prepayment also includes <strong>{LAB_OFFICE_BETA.name}</strong>, opening {LAB_OFFICE_BETA.receiptTiming}. {receipt.email ? `Watch ${receipt.email}` : 'Watch your email'} for your confirmation, beta invitation details and first session date.</p></div></section>}
           {error?.tier === null && <p role="alert" tabIndex={-1} id="lab-return-error" className="tl-error tl-return-error">{error.message}</p>}
         </div>
 
         <section className="tl-shell tl-hero" aria-labelledby="lab-hero-title">
           <div className="tl-hero-copy">
-            <p className="tl-eyebrow"><span className="tl-eyebrow-mark" aria-hidden="true" />Stakeout Test Lab<span className="tl-eyebrow-divider" aria-hidden="true">/</span>48-hour prepay offer</p>
-            <h1 id="lab-hero-title">Three months of your plan.<br /><span>The entire Lab, free.</span></h1>
-            <p className="tl-hero-lead">Pay for three months of Stakeout Search in advance at the standard monthly rate. Get the three-month mastermind and full Test Lab package <strong>free.</strong></p>
+            <p className="tl-eyebrow"><span className="tl-eyebrow-mark" aria-hidden="true" />Stakeout Test Lab<span className="tl-eyebrow-divider" aria-hidden="true">/</span>{open ? 'Final-day prepay offer' : 'Enrollment closed'}</p>
+            <h1 id="lab-hero-title">Three months of your plan.<br /><span>Office beta + the Lab, free.</span></h1>
+            <p className="tl-hero-lead">Prepay three months of Stakeout Search at the standard monthly rate. Get <strong>Stakeout Office beta access</strong> as our limited beta opens {LAB_OFFICE_BETA.opensLabel}, plus the three-month mastermind and full Test Lab package <strong>free.</strong></p>
             <div className="tl-funding-note"><Network size={20} aria-hidden="true" /><div><p className="tl-funding-label">The reason for the offer</p><h2>Fund the mobile network infrastructure.</h2><p>Your upfront payment helps fund the build. <strong>That’s why this offer has a short deadline.</strong></p></div></div>
             <div className="tl-hero-actions"><a href="#options" className="tl-button tl-button-primary">{open ? 'Choose your plan' : 'View the plans'}<ArrowRight size={18} aria-hidden="true" /></a><a href="#included" className="tl-text-link">See everything you get<ChevronDown size={16} aria-hidden="true" /></a></div>
             <div className="tl-deadline"><Clock3 size={16} aria-hidden="true" /><div>{open ? <TimeRemaining now={now} /> : <span>Enrollment is closed.</span>}<p>{open ? 'Closes ' + LAB.closesLabel : 'Closed ' + LAB.closesLabel}</p></div></div>
@@ -136,12 +137,12 @@ export default function TestLab({ state, receipt, problem }: { state: LabState; 
             <div className="tl-summary-heading"><span className="tl-summary-symbol" aria-hidden="true"><FlaskConical size={23} /></span><div><p className="tl-eyebrow">Included with every plan</p><h2>The complete Lab package</h2></div></div>
             <div className="tl-summary-price"><div><strong>$0</strong><span>extra for the Lab</span></div><p>Included free with<br />any three-month plan</p></div>
             <ul className="tl-summary-benefits">{LAB_BENEFITS.map((benefit) => <li key={benefit.id}><Check size={17} aria-hidden="true" /><span>{benefit.id === 'mastermind' ? 'Six live mastermind sessions' : benefit.title}</span><FreeLabel compact /></li>)}</ul>
-            <div className="tl-summary-footer"><span>You pay for your plan.<br /><strong>We add the entire Lab.</strong></span><span className="tl-summary-term">{LAB_BENEFITS.length} benefits<br /><strong>3 months included</strong></span></div>
+            <div className="tl-summary-footer"><span>You pay for your plan.<br /><strong>We add Office beta + the Lab.</strong></span><span className="tl-summary-term">{LAB_BENEFITS.length} benefits<br /><strong>Included free</strong></span></div>
           </aside>
         </section>
 
         <section id="included" className="tl-shell tl-section tl-included" aria-labelledby="lab-included-title">
-          <div className="tl-section-heading"><div><p className="tl-eyebrow">Included on every plan</p><h2 id="lab-included-title">Your software is the purchase.<br />Everything below is the bonus.</h2></div><p>Three months inside the research, the live discussions and the tools we’re building. All six benefits come free with your plan prepayment.</p></div>
+          <div className="tl-section-heading"><div><p className="tl-eyebrow">Included on every plan</p><h2 id="lab-included-title">Your software is the purchase.<br />Everything below is the bonus.</h2></div><p>Join the limited Office beta and get three months inside the Lab’s research and live discussions. All {LAB_BENEFITS.length} benefits come free with your plan prepayment.</p></div>
           <div className="tl-benefit-grid">{LAB_BENEFITS.map((benefit) => { const Icon = benefitIcons[benefit.id] ?? FlaskConical; return <article className="tl-benefit" key={benefit.id}><div className="tl-benefit-top"><span className="tl-icon"><Icon size={23} aria-hidden="true" /></span><FreeLabel /></div><p className="tl-card-kicker">{benefit.kicker}</p><h3>{benefit.title}</h3><p className="tl-card-copy">{benefit.description}</p>{benefit.id === 'early-access' && <a href="#try-it-first" className="tl-text-link">Explore what’s next<ArrowRight size={15} aria-hidden="true" /></a>}</article>; })}</div>
         </section>
 
@@ -152,28 +153,30 @@ export default function TestLab({ state, receipt, problem }: { state: LabState; 
 
         <section id="options" className="tl-pricing-section" aria-labelledby="lab-pricing-title">
           <div className="tl-shell">
-            <div className="tl-section-heading tl-pricing-heading"><div><p className="tl-eyebrow">Choose the plan you need</p><h2 id="lab-pricing-title">Same plan pricing.<br />All six bonuses free.</h2></div><div><p>Prepay three months at the regular monthly rate. The full Test Lab package adds <strong>$0</strong> to your total.</p><p className="tl-pricing-deadline"><Clock3 size={15} aria-hidden="true" />{open ? 'Enrollment closes ' : 'Enrollment closed '}{LAB.closesLabel}</p></div></div>
+            <div className="tl-section-heading tl-pricing-heading"><div><p className="tl-eyebrow">Choose the plan you need</p><h2 id="lab-pricing-title">Same plan pricing.<br />Office beta included.</h2></div><div><p>Prepay three months at the regular monthly rate. Stakeout Office beta access and the full Test Lab package add <strong>$0</strong> to your total.</p><p className="tl-pricing-deadline"><Clock3 size={15} aria-hidden="true" />{open ? 'Enrollment closes ' : 'Enrollment closed '}{LAB.closesLabel}</p></div></div>
             {!open && <div className="tl-closed" role="status"><Clock3 size={22} aria-hidden="true" /><div><h3>This enrollment window has closed.</h3><p><a href="mailto:support@stakeoutsearch.com">Contact support</a> to ask about the next Test Lab.</p></div></div>}
             {open && !state.paypal && !state.stripe && <div className="tl-closed" role="status"><div><h3>Checkout is temporarily unavailable.</h3><p><a href="mailto:support@stakeoutsearch.com">Contact support@stakeoutsearch.com</a> for help with your plan prepayment.</p></div></div>}
             <div className="tl-checkout-note tl-proration-note"><CheckCircle2 size={19} aria-hidden="true" /><p><strong>Recently purchased a monthly plan?</strong> We’ll apply a prorated credit for the unused portion toward your three-month prepayment. Email <a href="mailto:support@stakeoutsearch.com">support@stakeoutsearch.com</a> before purchasing so we can arrange the adjustment.</p></div>
             <div className="tl-plan-grid">{LAB_OPTIONS.map((option) => <PlanOption key={option.key} option={option} state={state} open={open} busy={busy} error={error} pay={pay} />)}</div>
-            <div className="tl-checkout-note"><CheckCircle2 size={17} aria-hidden="true" /><p>One-time purchase. This offer does not automatically renew. Our team sets up your plan and Lab access after payment and sends your account details and session information by email.</p></div>
+            <div className="tl-checkout-note"><CheckCircle2 size={17} aria-hidden="true" /><p>One-time purchase. This offer does not automatically renew. Our team sets up your plan and Lab access after payment. Office beta access opens {LAB_OFFICE_BETA.receiptTiming}; your beta invitation and session information arrive by email.</p></div>
           </div>
         </section>
 
         <section className="tl-shell tl-section tl-faq-section" aria-labelledby="lab-questions-title">
           <div className="tl-faq-intro"><p className="tl-eyebrow">Before you join</p><h2 id="lab-questions-title">A clear offer.<br />A clear reason.</h2><p>We want to expand our mobile network infrastructure nationally, with AT&amp;T, Verizon and T-Mobile as part of that goal. Prepayments help fund the upfront investment.</p><p>Our aim is broader testing coverage and lower operating costs, so we can deliver more scans for your money and a higher-quality product. This is the build we’re funding, and why we’re opening a short enrollment window.</p><Link href="/intelligence" className="tl-text-link">Explore Stakeout Intelligence<ArrowRight size={16} aria-hidden="true" /></Link></div>
           <div className="tl-faq-list">
-            <details open><summary>What exactly am I paying for?<ChevronDown size={18} aria-hidden="true" /></summary><div><p>Three months of your chosen Stakeout Search plan, paid in advance at its standard monthly rate. For example, {firstPlan.name} is {usd(firstPlan.monthlyCents)} per month, so your three-month payment is {usd(firstPlan.cents)}. The mastermind, Intelligence Vault, private testing, experiment voting, recordings and Try It First access are all included free.</p></div></details>
+            <details open><summary>What exactly am I paying for?<ChevronDown size={18} aria-hidden="true" /></summary><div><p>Three months of your chosen Stakeout Search plan, paid in advance at its standard monthly rate. For example, {firstPlan.name} is {usd(firstPlan.monthlyCents)} per month, so your three-month payment is {usd(firstPlan.cents)}. Stakeout Office beta access, the mastermind, Intelligence Vault, private testing, experiment voting, recordings and Try It First access are all included free.</p></div></details>
+            <details><summary>When does Stakeout Office beta access open?<ChevronDown size={18} aria-hidden="true" /></summary><div><p>The limited beta opens {LAB_OFFICE_BETA.receiptTiming}. Enroll in this three-month prepay offer by {LAB.closesLabel} to have beta access included. We’ll email your invitation details as access opens. You’ll be trying early AI employee workflows and helping shape the product.</p></div></details>
+            <details><summary>Do I have to add my clients again for Office?<ChevronDown size={18} aria-hidden="true" /></summary><div><p>No. Stakeout Office is a product under the Stakeout Search umbrella. You’ll use your Stakeout account and shared client setup, with access to your authorized data and connections as beta workflows become available.</p></div></details>
             <details><summary>How does the mastermind work?<ChevronDown size={18} aria-hidden="true" /></summary><div><p>There are six live sessions over three months: one every two weeks. We discuss the research, review tests and work through member campaigns. Every session is recorded so you can revisit it or catch up if you miss the live call. Your session details arrive by email after your access is set up.</p></div></details>
             <details><summary>I recently purchased a monthly plan. Do I get credit?<ChevronDown size={18} aria-hidden="true" /></summary><div><p>Yes. We’ll apply a prorated credit for the unused portion of your monthly plan toward your three-month prepayment. Email <a href="mailto:support@stakeoutsearch.com">support@stakeoutsearch.com</a> with your account email before purchasing, and our team will calculate the credit and arrange the adjustment.</p></div></details>
             <details><summary>When can I use the Try It First tools?<ChevronDown size={18} aria-hidden="true" /></summary><div><p>Early access opens as each tool or research preview becomes available. That includes predictive machine learning, Apple Maps, Gemini and voice search. These are research previews that we develop and test with members, with access opening as the capabilities become ready.</p></div></details>
             <details><summary>Why does the offer have a deadline?<ChevronDown size={18} aria-hidden="true" /></summary><div><p>We are collecting plan prepayments to help fund mobile network infrastructure upfront. A short enrollment window helps us plan that investment now. This offer closes {LAB.closesLabel}.</p></div></details>
-            <details><summary>What happens after I pay?<ChevronDown size={18} aria-hidden="true" /></summary><div><p>Our team sets up your three-month plan and Test Lab access. You receive confirmation and then your account details and first session information by email. If you need help, contact <a href="mailto:support@stakeoutsearch.com">support@stakeoutsearch.com</a>.</p></div></details>
+            <details><summary>What happens after I pay?<ChevronDown size={18} aria-hidden="true" /></summary><div><p>Our team sets up your three-month plan and Test Lab access. You receive confirmation, then your account details, Office beta invitation and first session information by email. The Office beta opens {LAB_OFFICE_BETA.receiptTiming}. If you need help, contact <a href="mailto:support@stakeoutsearch.com">support@stakeoutsearch.com</a>.</p></div></details>
           </div>
         </section>
 
-        <section className="tl-shell tl-final-section" aria-labelledby="lab-final-title"><div><p className="tl-eyebrow">Your plan. Three months. The Lab, free.</p><h2 id="lab-final-title">Put your next three months<br />to work.</h2></div><div><a href="#options" className="tl-button tl-button-primary">{open ? 'Choose your plan' : 'View enrollment details'}<ArrowRight size={18} aria-hidden="true" /></a><p>{open ? 'Closes ' : 'Closed '}{LAB.closesLabel}</p></div></section>
+        <section className="tl-shell tl-final-section" aria-labelledby="lab-final-title"><div><p className="tl-eyebrow">Your plan. Three months. Office beta + the Lab.</p><h2 id="lab-final-title">Put your next three months<br />to work.</h2></div><div><a href="#options" className="tl-button tl-button-primary">{open ? 'Get Office beta + the Lab' : 'View enrollment details'}<ArrowRight size={18} aria-hidden="true" /></a><p>{open ? 'Closes ' : 'Closed '}{LAB.closesLabel}</p></div></section>
       </main>
       <SiteFooter />
     </div>
