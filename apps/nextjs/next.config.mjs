@@ -1,4 +1,6 @@
 export default {
+  // Trace the invite-only office assets into its Node function without publishing them as public files.
+  outputFileTracingIncludes: { '/office-demo/**': ['./src/office-demo/assets/**/*'] },
   transpilePackages: ['@stakeout/db', '@stakeout/core'],
   experimental: { cpus: 2, authInterrupts: true },
   serverExternalPackages: ['@prisma/client', 'bullmq', 'ioredis', 'zipcodes'],
