@@ -28,6 +28,7 @@ type Cand = {
   aiText: string | null;
   keyword: string;
   target: string;
+  placeId: string | null;
   kgmid: string | null;
   domain: string | null;
   userId: string;
@@ -72,7 +73,7 @@ export async function aioBackfill() {
       (p."proxyMeta" ? 'aiLead') AS copied, p."proxyMeta"->'aioSources'->>'key' AS "readKey",
       p."proxyMeta"->'aioSources'->'capture'->'telemetry' AS tele, p."aiOverviewText" AS "aiText",
       p."proxyMeta"->>'rankFrom' AS "rankFrom", p."topCompetitors" AS list, p.insights,
-      s.keyword, s."targetBusiness" AS target, s."targetKgmid" AS kgmid, s."targetDomain" AS domain, s."userId", s."createdAt", u.role
+      s.keyword, s."targetBusiness" AS target, s."targetKgmid" AS kgmid, s."targetPlaceId" AS "placeId", s."targetDomain" AS domain, s."userId", s."createdAt", u.role
     FROM "GridPin" p JOIN "GridScan" s ON s.id = p."scanId" JOIN "User" u ON u.id = s."userId"
     WHERE p.status = 'COMPLETED' AND p."hasAiOverview" = true
     ORDER BY s."createdAt" DESC, p."rowIdx", p."colIdx"`;
@@ -125,6 +126,8 @@ export async function aioBackfill() {
         keyword: c.keyword,
         targetDomain: c.domain,
         targetBusinessId: c.kgmid,
+        targetPlaceId: c.placeId,
+        overviewText: c.aiText,
         targetName: c.target,
         mapPackRank: c.rankFound,
         copy,

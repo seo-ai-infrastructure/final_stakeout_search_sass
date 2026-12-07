@@ -503,3 +503,32 @@ test('the Centerport point: the firm’s own nearby-list entry reads as card #1,
   const b = aiPresence(buildAioCapture(noPageRead('q'), { ...base, shownBeforeExpansion: ['Brian J. Levy & Associates, P.C.', 'Law Office of Carl Maltese', 'The Odierno Law Firm'] }));
   assert.deepEqual([b.status, b.featured?.kind, b.featured && 'card_position' in b.featured ? b.featured.card_position : null, b.featured && 'after_expansion' in b.featured ? b.featured.after_expansion : 'x'], ['parsed', 'card', 1, null]);
 });
+
+test('map-first mobile Overview distinguishes the primary card from related results', () => {
+  const name = 'Ranger Guard Security Las Vegas';
+  const header = 'Map of security companies las vegas\nExpand map\nMap data ©2026 Google\nTerms\n';
+  const card = name + ' Rated 4.7 out of 5, 34 reviews. ·Security guard service Open ·6605 Grand Montecito Pkwy Unit 100\nCall\nDirections\nWebsite';
+  const read = (text: string, roster: string[], shown = true) => aiPresence(buildAioCapture(noPageRead('q'), {
+    keyword: 'q', targetName: name, overviewOnScreen: shown, overviewText: text, screenCards: roster, telemetry: facts,
+  }));
+  const first = read(header + card + '\nRelated results\nPinnacle Protection Group', [name]);
+  assert.equal(first.featured?.kind === 'card' && first.featured.card_position, 1);
+  assert.equal(first.identity, 'name');
+  assert.equal(first.named, false);
+  assert.equal(first.websiteCited, false);
+  assert.equal(first.listingCitedAsSource, false);
+  assert.equal(read(header + 'Pinnacle Protection Group\nRelated results\n' + card, [name]).featured, null);
+  assert.equal(read(header + card, ['Another branch']).featured, null);
+  assert.equal(read(header + card, [name], false).featured, null);
+});
+
+test('a directions Place ID identifies a renamed branch and a conflicting ID excludes it', () => {
+  const id = 'ChIJjYrW6fPBwoARxGSleVleLRY';
+  const d = page([], [row(1, 'https://www.google.com/maps/dir/?api=1&destination_place_id=' + id)]);
+  const read = (targetPlaceId: string) => aiPresence(buildAioCapture(d, {
+    keyword: 'security', targetName: 'Renamed office', targetPlaceId, telemetry: facts,
+  }));
+  assert.equal(read(id).identity, 'listing');
+  assert.equal(read(id).featured?.kind, 'card');
+  assert.equal(read('other-office').featured, null);
+});

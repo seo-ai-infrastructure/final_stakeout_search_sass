@@ -103,6 +103,7 @@ export function parseSpec(input: Record<string, unknown>) {
     targetBusiness: targetBusiness.trim(),
     targetDomain,
     targetKgmid,
+    ...(typeof input.targetPlaceId === 'string' && /^[A-Za-z0-9_-]{10,255}$/.test(input.targetPlaceId) ? { targetPlaceId: input.targetPlaceId } : {}),
     centerLat,
     centerLng,
     gridSize,
@@ -215,6 +216,7 @@ export function campaignId(userId: string, s: ScanSpec) {
         s.ispMode,
         [...s.isps].sort(),
         s.trackAiOverviews,
+        ...(s.targetPlaceId ? [s.targetPlaceId] : []),
         // Mobile and mixed runs are their own campaigns; home-internet ids stay exactly as they were.
         ...(s.network && s.network !== 'residential' ? [s.network] : []),
       ]),

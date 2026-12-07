@@ -20,8 +20,8 @@ async function fetchR2(key: string): Promise<Uint8Array> {
  * is replayed once per capture version.
  */
 export async function replayAioCaptures(limit = 40) {
-  const pins = await db.$queryRaw<{ id: string; scanId: string; dumpsTarUrl: string | null; hasAiOverview: boolean; rankFound: number | null; keyword: string; target: string; kgmid: string | null; domain: string | null; role: string }[]>`
-    SELECT p.id, p."scanId", p."dumpsTarUrl", p."hasAiOverview", p."rankFound", s.keyword, s."targetBusiness" AS target, s."targetKgmid" AS kgmid, s."targetDomain" AS domain, u.role
+  const pins = await db.$queryRaw<{ id: string; scanId: string; dumpsTarUrl: string | null; hasAiOverview: boolean; rankFound: number | null; keyword: string; target: string; kgmid: string | null; placeId: string | null; domain: string | null; role: string }[]>`
+    SELECT p.id, p."scanId", p."dumpsTarUrl", p."hasAiOverview", p."rankFound", s.keyword, s."targetBusiness" AS target, s."targetKgmid" AS kgmid, s."targetPlaceId" AS "placeId", s."targetDomain" AS domain, u.role
     FROM "GridPin" p JOIN "GridScan" s ON s.id = p."scanId" JOIN "User" u ON u.id = s."userId"
     WHERE p.status = 'COMPLETED' AND p."proxyMeta"->'aioSources'->>'key' IS NOT NULL
       AND COALESCE(p."proxyMeta"->'aioSources'->'capture'->>'capture_version', '') <> ${AIO_CAPTURE_VERSION}
@@ -31,7 +31,7 @@ export async function replayAioCaptures(limit = 40) {
   if (!pins.length) return;
   let done = 0;
   for (const p of pins) {
-    const row = await db.gridPin.findUnique({ where: { id: p.id }, select: { proxyMeta: true, insights: true } });
+    const row = await db.gridPin.findUnique({ where: { id: p.id }, select: { proxyMeta: true, insights: true, aiOverviewText: true, topCompetitors: true } });
     const meta = (row?.proxyMeta as Record<string, unknown> | null) ?? {};
     const kept = (meta.aioSources as Record<string, unknown> | undefined) ?? {};
     try {
@@ -68,6 +68,9 @@ export async function replayAioCaptures(limit = 40) {
         keyword: p.keyword,
         targetDomain: p.domain,
         targetBusinessId: p.kgmid,
+        targetPlaceId: p.placeId,
+        overviewText: row?.aiOverviewText,
+        screenCards: meta.rankFrom === 'ai_overview_list' && Array.isArray(row?.topCompetitors) ? row.topCompetitors.map(String) : null,
         targetName: p.target,
         mapPackRank: (was?.map_pack_rank as number | null | undefined) ?? p.rankFound,
         copy,

@@ -20,6 +20,7 @@ export async function rescanAt() {
     keyword: old.keyword,
     targetBusiness: old.targetBusiness,
     targetDomain: old.targetDomain ?? '',
+    targetPlaceId: old.targetPlaceId,
     targetKgmid: old.targetKgmid ?? '',
     centerLat: Number(lat),
     centerLng: Number(lng),

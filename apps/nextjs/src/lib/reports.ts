@@ -1,3 +1,4 @@
+import { firstOverviewMapCard } from '@stakeout/core/aioMapCard';
 import { pinAi, presenceOf, withoutFlags } from '@stakeout/core/aiFlags';
 import { getSettings } from '@stakeout/core/settings';
 import { siteFromScans } from '@/lib/businessSite';
@@ -106,6 +107,20 @@ export async function report(where: Prisma.GridScanWhereInput, opts: { admin?: b
   const aiFlags = Boolean(opts.admin) || aiFlagsLive;
   // Share of local search by page one (see searchShare): admins always, customers once it is switched on.
   const pageOneLive = live?.pageOneShareForCustomers ?? false;
+  if (aiFlags) for (const pin of found.pins) {
+    const old = presenceOf(pin);
+    const meta = pin.proxyMeta as { aiPosition?: number; rankFrom?: string; noLocal?: boolean } | null;
+    if (!pin.hasAiOverview || !meta?.noLocal || meta.aiPosition !== 1 || meta.rankFrom !== 'ai_overview_list' ||
+        found.targetKgmid || found.targetPlaceId || old?.status !== 'parsed' || old.featured || old.identity || old.advertised) continue;
+    const ins = pin.insights as Prisma.JsonObject;
+    const ai = ins.ai as Prisma.JsonObject;
+    const name = firstOverviewMapCard(pin.aiOverviewText, ai.named);
+    if (!name || name.toLowerCase() !== found.targetBusiness.trim().toLowerCase()) continue;
+    pin.targetCitedInAi = true; // Legacy report aggregate means any confirmed AI visibility.
+    pin.insights = { ...ins, ai: { ...ai, presence: { ...(ai.presence as Prisma.JsonObject), identity: 'name',
+      featured: { kind: 'card', card_position: 1, after_expansion: null },
+      evidence: [...(old.evidence ?? []), { flag: 'featured', card: 1, sentence: null, url: null, text: name }] } } };
+  }
   const s = aiFlags ? found : { ...found, pins: found.pins.map((p) => withoutFlags(p)) };
   // A whole-history client report uses already recorded neighborhood data for older runs.
   // Opening its anchor scan still refreshes census data as usual.

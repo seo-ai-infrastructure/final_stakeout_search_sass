@@ -1760,6 +1760,8 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
           keyword: scan.keyword,
           targetDomain: scan.targetDomain,
           targetBusinessId: scan.targetKgmid,
+          targetPlaceId: scan.targetPlaceId,
+          overviewText: result.aiOverviewText,
           targetName: scan.targetBusiness,
           mapPackRank,
           copy: b.aiCopy ?? null,

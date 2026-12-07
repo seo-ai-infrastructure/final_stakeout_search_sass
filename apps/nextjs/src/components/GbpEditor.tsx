@@ -426,7 +426,7 @@ export default function GbpEditor({ addon = false }: { addon?: boolean } = {}) {
             ))}
           </div>
 
-          {view === 'insights' && <SearchInsights profile={pick.profile} location={pick.location} businessName={live.title ?? ''} place={[live.storefrontAddress?.locality, live.storefrontAddress?.administrativeArea].filter(Boolean).join(' ')} website={live.websiteUri ?? ''} onOpen={paidListing ? (what) => setView(what) : undefined} />}
+          {view === 'insights' && <SearchInsights placeId={typeof live.metadata?.placeId === 'string' ? live.metadata.placeId : undefined} profile={pick.profile} location={pick.location} businessName={live.title ?? ''} place={[live.storefrontAddress?.locality, live.storefrontAddress?.administrativeArea].filter(Boolean).join(' ')} website={live.websiteUri ?? ''} onOpen={paidListing ? (what) => setView(what) : undefined} />}
           {view !== 'insights' && !paidListing && <UpgradeCard profile={pick.profile} location={pick.location} name={live.title ?? 'this listing'} what={view === 'edit' ? 'Editing' : view === 'posts' ? 'Posting' : 'Reviews'} onDone={() => { readProfiles(); setNotice(addon ? 'This listing has the listing add-on now.' : 'This listing is on a Command seat.'); }} />}
           {view === 'posts' && paidListing && <GbpPosts profile={pick.profile} location={pick.location} name={live.title ?? openName} />}
           {view === 'reviews' && paidListing && profiles && <GbpReviews key={pick.location} profiles={profiles} only={pick} oneListing={!admin} onOpenListing={(p) => { setPick(p); setView('insights'); }} />}
