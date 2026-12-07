@@ -3,6 +3,7 @@ import { errorResponse } from '@/lib/api';
 import { officeAccess, officeRequest, officeResponse } from '@/lib/officeAccess';
 import { InputError } from '@stakeout/core/grid';
 import { getOfficeModelSettings, saveOfficeModelSettings, revokeOfficeModelCredential } from '@stakeout/core/officeModelStore';
+import { checkOfficeModelConnection } from '@stakeout/core/officeConnection';
 import type { OfficeGoogleConnection, OfficeModelProvider } from '@stakeout/core/officeModelTypes';
 
 export const runtime = 'nodejs';
@@ -44,6 +45,11 @@ export async function POST(req: Request) {
     }
     const access = await officeAccess(user);
     if (!access.canAnalyze) throw new InputError(access.note, 403);
+    if (body.action === 'check') {
+      if (selectedProvider !== 'anthropic') throw new InputError('Connection checks currently support Claude.');
+      if (Object.keys(body).some((key) => key !== 'action' && key !== 'provider')) throw new InputError('Save model settings before checking the stored connection.');
+      return officeResponse({ check: await checkOfficeModelConnection(user.id) });
+    }
     if (body.action !== 'save') throw new InputError('Unsupported model settings action.');
     if (body.fundingMode !== 'managed' && body.fundingMode !== 'byok') throw new InputError('Choose how model usage is funded.');
     if (body.model !== undefined && (typeof body.model !== 'string' || !body.model.trim() || body.model.length > 200)) throw new InputError('Choose a supported model for this provider.');

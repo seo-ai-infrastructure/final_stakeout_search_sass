@@ -113,7 +113,7 @@ function classifyProviderRejection(status:number,provider:OfficeModelSelection['
   const type=typeof error.type==='string'?error.type.slice(0,100):'';
   const message=typeof error.message==='string'?error.message.slice(0,4096):'';
   const errorType:OfficeProviderError['errorType']=['invalid_request_error','authentication_error','billing_error','permission_error','not_found_error','request_too_large','rate_limit_error','api_error','timeout_error','overloaded_error'].includes(type)?type as OfficeProviderError['errorType']:'OTHER';
-  const errorCode:OfficeProviderError['errorCode']=['enforced_spend_limit_reached','insufficient_quota','insufficient_credits','billing_hard_limit_reached','billing_not_active','model_not_found','invalid_json_schema','invalid_schema'].includes(code)?code as OfficeProviderError['errorCode']:'OTHER';
+  const errorCode:OfficeProviderError['errorCode']=['enforced_spend_limit_reached','insufficient_quota','insufficient_credits','billing_hard_limit_reached','billing_not_active','model_not_found','invalid_json_schema','invalid_schema','organization_on_hold','claude_code_key_creator_not_member'].includes(code)?code as OfficeProviderError['errorCode']:'OTHER';
   const patterns:[NonNullable<OfficeProviderError['hints']>[number],RegExp][]=[
     ['OUTPUT_FORMAT',/\b(?:output[ _-]?format|output_config|response_format|responseJsonSchema|json[ _-]?schema)\b/i],
     ['SCHEMA_COMPLEXITY',/\bschema is too complex\b/i],['UNSUPPORTED',/\b(?:unsupported|not supported)\b/i],
@@ -127,6 +127,9 @@ function classifyProviderRejection(status:number,provider:OfficeModelSelection['
   if(status>=500||status===408)return reject('unknown','PROVIDER_UNCERTAIN','The provider returned an uncertain processing error. Its allowance remains reserved; no automatic duplicate request will be sent.');
   if(status===401)return reject('blocked','AUTHENTICATION','The provider rejected this API key. Reconnect it; no alternate funding source was used.');
   if(status===403)return reject('blocked','PERMISSION_DENIED','The provider connection lacks permission for this request. Check its API and model access; no alternate funding source was used.');
+  if(provider==='anthropic'&&status===400&&/\banthropic-workspace-id\b/i.test(message)&&/\b(?:not scoped|must include|required|must be a valid)\b/i.test(message))return reject('blocked','WORKSPACE_REQUIRED','This Claude connection requires a valid workspace ID. Use a Developer API key scoped to the intended workspace, or configure that workspace before trying again.');
+  if(provider==='anthropic'&&(code==='claude_code_key_creator_not_member'||/\bonly authorized for use with Claude Code\b/i.test(message)||(/\badmin (?:api )?keys?\b/i.test(message)&&/\b(?:cannot|can.t|not (?:supported|permitted|allowed))\b/i.test(message))))return reject('blocked','CREDENTIAL_UNSUPPORTED','This Claude credential cannot be used for Office requests. Use a Claude Developer API key authorized for the intended workspace.');
+  if(provider==='anthropic'&&code==='organization_on_hold')return reject('blocked','ORGANIZATION_BLOCKED','Claude reports that this organization is on hold. Review its status with Anthropic before trying again.');
   const spendLimit=code==='enforced_spend_limit_reached'||code==='billing_hard_limit_reached'||(/\b(?:spend(?:ing)?|billing|budget) (?:hard |monthly |daily )?limit\b/i.test(message)&&/\b(?:reach(?:ed)?|exceed(?:s|ed)?|exhausted|hit)\b/i.test(message));
   if(spendLimit)return reject('blocked','SPEND_LIMIT','The provider account or workspace has reached its spending limit. Review its billing limit before trying again. The verified scan brief remains available.');
   const creditRequired=code==='insufficient_quota'||code==='insufficient_credits'||code==='billing_not_active'||status===402||
@@ -149,7 +152,7 @@ function providerContentType(response:Response):OfficeProviderError['contentType
   const value=(response.headers.get('content-type')??'').split(';',1)[0].trim().toLowerCase();
   return !value?'MISSING':value==='application/json'||value.endsWith('+json')?'JSON':value==='text/html'?'HTML':value.startsWith('text/')?'TEXT':'OTHER';
 }
-async function boundedJson(response:Response):Promise<unknown>{
+export async function readOfficeProviderJson(response:Response):Promise<unknown>{
   if(!response.body)throw new ProviderResponseReadError('EMPTY');
   const reader=response.body.getReader();let total=0;const parts:Uint8Array[]=[];
   try {while(true){const r=await reader.read();if(r.done)break;total+=r.value.byteLength;if(total>128_000)throw new ProviderResponseReadError('OVERSIZE');parts.push(r.value);}}
@@ -158,6 +161,13 @@ async function boundedJson(response:Response):Promise<unknown>{
   const text=Buffer.concat(parts).toString('utf8');
   if(!text.trim())throw new ProviderResponseReadError('EMPTY');
   try{return JSON.parse(text);}catch{throw new ProviderResponseReadError('NON_JSON');}
+}
+/** Shared server-side reader: only fixed diagnostics leave the rejected-response path. */
+export async function readOfficeProviderRejection(response:Response,provider:OfficeModelSelection['provider']):Promise<ProviderReply>{
+  let errorBody:unknown,responseState:OfficeProviderError['responseState']='JSON';
+  try{errorBody=await readOfficeProviderJson(response);}catch(e){responseState=e instanceof ProviderResponseReadError?e.state:'READ_ERROR';}
+  const requestId=safeProviderRequestId(response.headers.get(provider==='openai'?'x-request-id':provider==='google'?'x-goog-request-id':'request-id'));
+  return{...classifyProviderRejection(response.status,provider,errorBody,{contentType:providerContentType(response),responseState}),requestId};
 }
 function googleOfficeReply(body:unknown,selection:OfficeModelSelection,headerRequestId:string|null):ProviderReply{
   const unknownUsage=(reason:string):ProviderReply=>({outcome:'unknown',reason,requestId:headerRequestId});
@@ -218,11 +228,9 @@ export async function requestOfficeInterpretation(input:{selection:OfficeModelSe
   const requestId=safeProviderRequestId(response.headers.get(provider==='openai'?'x-request-id':provider==='google'?'x-goog-request-id':'request-id'));
   if(!response.ok){
     // Never expose provider error text; it can echo user data or secrets.
-    let errorBody:unknown,responseState:OfficeProviderError['responseState']='JSON';
-    try{errorBody=await boundedJson(response);}catch(e){responseState=e instanceof ProviderResponseReadError?e.state:'READ_ERROR';}
-    return{...classifyProviderRejection(response.status,provider,errorBody,{contentType:providerContentType(response),responseState}),requestId};
+    return readOfficeProviderRejection(response,provider);
   }
-  let body:unknown;try{body=await boundedJson(response);}catch{return{outcome:'unknown',reason:'The provider response could not be read completely. Usage remains reserved until its outcome is known.',requestId};}
+  let body:unknown;try{body=await readOfficeProviderJson(response);}catch{return{outcome:'unknown',reason:'The provider response could not be read completely. Usage remains reserved until its outcome is known.',requestId};}
   if(provider==='google')return googleOfficeReply(body,input.selection,requestId);
   if(!plainObject(body)||!plainObject(body.usage))return{outcome:'unknown',reason:'The provider returned no verifiable usage record. Its allowance remains reserved.',requestId};
   let inputTokens=body.usage.input_tokens;

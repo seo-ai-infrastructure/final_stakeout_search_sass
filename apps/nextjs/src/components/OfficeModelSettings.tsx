@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Check, Cloud, KeyRound, Loader2, LockKeyhole, ShieldCheck, Sparkles, TriangleAlert, X } from 'lucide-react';
-import type { OfficeGoogleConnection, OfficeModelSettings as OfficeModelSettingsValue } from '@stakeout/core/officeModelTypes';
+import type { OfficeConnectionCheck, OfficeGoogleConnection, OfficeModelSettings as OfficeModelSettingsValue } from '@stakeout/core/officeModelTypes';
 import styles from './OfficeModelSettings.module.css';
 
 export type { OfficeModelSettings as OfficeModelSettingsValue } from '@stakeout/core/officeModelTypes';
@@ -48,7 +48,9 @@ export default function OfficeModelSettings({ settings, canManage, canSave, load
   const initialGoogle = savedGoogleConnection(settings);
   const [googleMode, setGoogleMode] = useState<OfficeGoogleConnection['mode']>(initialGoogle?.mode ?? 'express');
   const [googleProjectId, setGoogleProjectId] = useState(initialGoogle?.mode === 'project' ? initialGoogle.projectId : '');
-  const [busy, setBusy] = useState<'save' | 'revoke' | null>(null);
+  const [busy, setBusy] = useState<'save' | 'revoke' | 'check' | null>(null);
+  const [connectionCheck, setConnectionCheck] = useState<OfficeConnectionCheck | null>(null);
+  const checkRequest = useRef<AbortController | null>(null);
   const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
   const close = useRef<HTMLButtonElement>(null);
@@ -64,6 +66,12 @@ export default function OfficeModelSettings({ settings, canManage, canSave, load
   const googleConnectionChanged = provider === 'google' && fundingMode === 'byok' && Boolean(selectedProvider?.hasKey)
     && (storedGoogle?.mode !== google.mode || (google.mode === 'project' && (storedGoogle?.mode !== 'project' || storedGoogle.projectId !== google.projectId)));
   const needsGoogleKey = googleConnectionChanged && !apiKey.trim();
+  const savedClaudeSelected = provider === 'anthropic' && settings?.provider === 'anthropic'
+    && model === settings.model && fundingMode === settings.fundingMode && !apiKey.trim();
+  const canCheck = canManage && canSave && !busy && savedClaudeSelected && Boolean(settings?.ready);
+
+  useEffect(() => { setConnectionCheck(null); }, [provider, model, fundingMode, apiKey]);
+  useEffect(() => () => { checkRequest.current?.abort(); }, []);
 
   function restoreGoogle(value: OfficeModelSettingsValue | null) {
     const saved = savedGoogleConnection(value);
@@ -100,7 +108,7 @@ export default function OfficeModelSettings({ settings, canManage, canSave, load
       if (needsGoogleKey) { setFormError('Paste a matching replacement API key when changing the Google connection type or project.'); return; }
     }
     const suppliedKey = apiKey.trim();
-    setApiKey(''); setBusy(action); setFormError(''); setNotice('');
+    setApiKey(''); setBusy(action); setFormError(''); setNotice(''); setConnectionCheck(null);
     try {
       const response = await fetch('/api/office/model-settings', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -120,6 +128,25 @@ export default function OfficeModelSettings({ settings, canManage, canSave, load
       const message = cause instanceof Error ? cause.message : 'The settings could not be saved.';
       setFormError(message + (suppliedKey ? ' Re-enter the API key to try saving it again.' : ''));
     } finally { setBusy(null); }
+  }
+
+  async function checkConnection() {
+    if (!canCheck) return;
+    const controller = new AbortController();
+    checkRequest.current?.abort(); checkRequest.current = controller;
+    setBusy('check'); setFormError(''); setNotice(''); setConnectionCheck(null);
+    try {
+      const response = await fetch('/api/office/model-settings', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+        body: JSON.stringify({ action: 'check', provider: 'anthropic' }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (controller.signal.aborted) return;
+      if (!response.ok || !body.check) throw new Error(typeof body.error === 'string' ? body.error : 'The connection check could not finish.');
+      setConnectionCheck(body.check as OfficeConnectionCheck);
+    } catch (cause) {
+      if (!controller.signal.aborted) setFormError(cause instanceof Error ? cause.message : 'The connection check could not finish.');
+    } finally { if (!controller.signal.aborted) setBusy(null); }
   }
 
   const cannotSave = !canManage || !canSave || Boolean(busy) || !settings
@@ -175,6 +202,12 @@ export default function OfficeModelSettings({ settings, canManage, canSave, load
             {canManage && canSave && <label className={styles.field}><span className={styles.label}>{googleConnectionChanged ? 'Matching replacement API key' : selectedProvider?.hasKey ? 'Replace API key (optional)' : provider === 'google' ? googleMode === 'express' ? 'Express API key' : 'Google Cloud project API key' : `${selectedProvider?.label ?? 'Provider'} API key`}</span><input type="password" name="office-provider-api-key" value={apiKey} onChange={(event) => setApiKey(event.target.value)} className={`${styles.input} ${styles.key}`} placeholder={googleConnectionChanged ? 'Paste the key that matches these connection details' : selectedProvider?.hasKey ? 'Leave blank to keep the saved key' : 'Paste your API key'} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={4096} disabled={!settings.vaultReady || Boolean(busy)} /><span className={styles.hint}>Encrypted before storage. The saved key is never returned to this page. Removing it blocks future jobs that need it.</span></label>}
             {!settings.vaultReady && <div className={styles.notice}><LockKeyhole size={14} /><span>The credential vault is not available yet. API keys cannot be saved until the Office connection is ready.</span></div>}
           </>}
+          {provider === 'anthropic' && canManage && <div className={styles.connectionCheck}>
+            <div><strong>Check saved Claude connection</strong><p className={styles.hint}>Checks access to the selected model without generating an answer or sending scan evidence. Billing and answer generation are checked when an AI assignment runs.</p></div>
+            <button type="button" className={styles.button} disabled={!canCheck} onClick={() => void checkConnection()}>{busy === 'check' ? <Loader2 size={13} className={styles.spin} /> : <ShieldCheck size={13} />}{busy === 'check' ? 'Checking…' : 'Check Claude connection'}</button>
+            {!savedClaudeSelected && <p className={styles.hint}>Save your Claude settings before checking the connection.</p>}
+            {connectionCheck && <div className={`${styles.notice} ${connectionCheck.status === 'accessible' ? styles.success : styles.error}`} role="status">{connectionCheck.status === 'accessible' ? <Check size={14} /> : <TriangleAlert size={14} />}<div><strong>{connectionCheck.status === 'accessible' ? 'Model access checked' : 'Connection needs attention'}</strong><p>{connectionCheck.reason}</p>{connectionCheck.providerError && <p className={styles.hint}>Provider HTTP {connectionCheck.providerError.httpStatus} · {connectionCheck.providerError.category.replaceAll('_', ' ')}</p>}</div></div>}
+          </div>}
           <div className={styles.budget}><div className={styles.budgetTitle}><ShieldCheck size={14} /> Bounded model usage</div><div className={styles.budgetRows}><div className={styles.budgetItem}><strong>{officeModelMoney(settings.limits.maxCostMicros)}</strong><span>Maximum per assignment</span></div><div className={styles.budgetItem}><strong>{officeModelMoney(settings.limits.dailyCostMicros)}</strong><span>Daily ceiling (UTC)</span></div><div className={styles.budgetItem}><strong>{officeModelMoney(settings.usageToday.costMicros)}</strong><span>Estimated cost today</span></div></div><p className={styles.budgetNote}>{settings.usageToday.reservedMicros > 0 ? `${officeModelMoney(settings.usageToday.reservedMicros)} is reserved for pending or unresolved requests, including holds from earlier days. ` : ''}{(settings.usageToday.inputTokens + settings.usageToday.outputTokens).toLocaleString()} provider tokens recorded today. Estimates use configured rates before promotional credits or discounts. These limits also apply to agency keys.</p></div>
           <div className={styles.disclosure}><ShieldCheck size={14} /><span>When you select “Add AI interpretation,” the saved scan summary and selected pin evidence are sent to {selectedProvider?.label ?? 'your selected provider'}. Model usage is separate from phone sessions. An agency key never silently switches to Office funding.</span></div>
           {settings.note && <p className={styles.hint}>{settings.note}</p>}

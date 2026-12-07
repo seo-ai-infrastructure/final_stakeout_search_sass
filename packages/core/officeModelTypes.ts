@@ -17,12 +17,18 @@ export type OfficeModelInterpretation = {
 export type OfficeProviderError = {
   httpStatus: number;
   category: 'CREDIT_REQUIRED' | 'SPEND_LIMIT' | 'AUTHENTICATION' | 'PERMISSION_DENIED' | 'MODEL_UNAVAILABLE' |
-    'SCHEMA_INVALID' | 'REQUEST_INVALID' | 'REQUEST_TOO_LARGE' | 'RATE_LIMIT' | 'PROVIDER_UNCERTAIN' | 'HTTP_REJECTED';
+    'SCHEMA_INVALID' | 'REQUEST_INVALID' | 'REQUEST_TOO_LARGE' | 'RATE_LIMIT' | 'PROVIDER_UNCERTAIN' | 'HTTP_REJECTED' |
+    'WORKSPACE_REQUIRED' | 'CREDENTIAL_UNSUPPORTED' | 'ORGANIZATION_BLOCKED';
   contentType?: 'JSON' | 'HTML' | 'TEXT' | 'OTHER' | 'MISSING';
   responseState?: 'JSON' | 'NON_JSON' | 'EMPTY' | 'OVERSIZE' | 'READ_ERROR';
   errorType?: 'invalid_request_error' | 'authentication_error' | 'billing_error' | 'permission_error' | 'not_found_error' | 'request_too_large' | 'rate_limit_error' | 'api_error' | 'timeout_error' | 'overloaded_error' | 'OTHER';
-  errorCode?: 'enforced_spend_limit_reached' | 'insufficient_quota' | 'insufficient_credits' | 'billing_hard_limit_reached' | 'billing_not_active' | 'model_not_found' | 'invalid_json_schema' | 'invalid_schema' | 'OTHER';
+  errorCode?: 'enforced_spend_limit_reached' | 'insufficient_quota' | 'insufficient_credits' | 'billing_hard_limit_reached' | 'billing_not_active' | 'model_not_found' | 'invalid_json_schema' | 'invalid_schema' | 'organization_on_hold' | 'claude_code_key_creator_not_member' | 'OTHER';
   hints?: ('OUTPUT_FORMAT' | 'SCHEMA_COMPLEXITY' | 'UNSUPPORTED' | 'API_VERSION' | 'MODEL' | 'MAX_TOKENS' | 'MESSAGES' | 'BETA' | 'BILLING' | 'QUOTA' | 'USAGE_LIMIT')[];
+};
+export type OfficeConnectionCheck = {
+  status: 'accessible' | 'blocked' | 'failed' | 'unavailable';
+  reason: string; provider: OfficeModelProvider; model: string; checkedAt: string;
+  providerError?: OfficeProviderError; inferenceTested: false;
 };
 export type OfficeModelEnrichment = {
   status: 'succeeded' | 'blocked' | 'failed' | 'unknown';

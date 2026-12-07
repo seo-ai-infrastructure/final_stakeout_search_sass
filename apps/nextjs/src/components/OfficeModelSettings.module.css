@@ -23,6 +23,9 @@
 .googleConnection .input { background: #fff; border-color: #d6e2e8; }
 .connectionChange { display: flex; align-items: flex-start; gap: 7px; padding: 9px 10px; border: 1px solid #eadbc0; background: #fff9eb; border-radius: 6px; font-size: 10px; color: #806438; line-height: 1.7; }
 .connectionChange svg { flex-shrink: 0; margin-top: 2px; }
+.connectionCheck { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; border: 1px solid #e3ead8; border-radius: 8px; padding: 13px; font-size: 11px; }
+.connectionCheck > div, .connectionCheck .notice { width: 100%; }
+.connectionCheck strong { font-weight: 650; }
 .remove { margin-left: auto; font-size: 10px !important; color: #9b4d3b; text-decoration: underline; font-weight: 600 !important; }
 .budget { border: 1px solid #e3ead8; border-radius: 8px; overflow: hidden; }
 .budgetTitle { display: flex; gap: 7px; align-items: center; padding: 11px 12px; background: #f6f9f0; border-bottom: 1px solid #e7eddd; color: #657c4f; font-size: 11px; font-weight: 650; }
