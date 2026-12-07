@@ -9,6 +9,7 @@ import { AlertsBell, ClientSwitcher, JumpTo, useHeaderData } from './HeaderTools
 import styles from './DashboardHeader.module.css';
 import type { NavigationProps } from '@/lib/navigation';
 import { OfficeBetaAnnouncement } from './OfficeBetaAnnouncement';
+import { productHref } from '@/lib/productNavigation';
 
 export type DashboardHeaderProps = NavigationProps & { publicNavigation?: boolean };
 
@@ -19,10 +20,16 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
   const header = useHeaderData();
   // Places only: New scan is the button on the right; plan and sign-out are in the account menu. Listings and AI agents are two tabs of the same page.
   const [profileTab, setProfileTab] = useState('');
-  useEffect(() => { setProfileTab(new URLSearchParams(window.location.search).get('tab') ?? ''); }, [pathname]);
+  const [activeClient, setActiveClient] = useState('');
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setProfileTab(params.get('tab') ?? '');
+    setActiveClient(params.get('client') ?? '');
+  }, [pathname]);
   const onProfiles = pathname === '/profiles' || pathname.startsWith('/profiles/');
   const links: { href: string; label: string; hard?: boolean; on?: boolean; admin?: boolean; connect?: boolean; tone?: 'red' | 'yellow' }[] = [
     { href: '/scans', label: 'Scans' },
+    { href: '/office', label: 'Office' },
     ...(prospecting ? [{ href: '/prospects', label: 'Prospects' }] : []),
     ...(profilesOpen ? [
       { href: '/profiles', label: connected ? 'Locations' : 'Connect Google', connect: !connected, hard: true, on: onProfiles && profileTab !== 'agents' },
@@ -57,8 +64,8 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
     const common = { className: styles.navLink, 'aria-current': active ? ('page' as const) : undefined, 'data-connect': link.connect ? true : undefined, 'data-tone': link.tone };
     // The two tabs of the Connected Accounts page are opened afresh, so the page shows the right one.
     return link.hard
-      ? <a key={link.href} href={link.href} {...common}>{inner}</a>
-      : <Link key={link.href} href={link.href} {...common} onClick={() => setMenuOpen(false)}>{inner}</Link>;
+      ? <a key={link.href} href={productHref(link.href, activeClient)} {...common}>{inner}</a>
+      : <Link key={link.href} href={productHref(link.href, activeClient)} {...common} onClick={() => setMenuOpen(false)}>{inner}</Link>;
   });
 
   // Pages only the admin can open, on a strip of their own so they are never buried in a menu.
@@ -66,7 +73,7 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
 
   return <><header className={styles.header}>
     <div className={styles.bar}>
-      <Link href="/scans" className={styles.brand} aria-label="Stakeout Search: scans" onClick={() => setMenuOpen(false)}>
+      <Link href={productHref('/scans', activeClient)} className={styles.brand} aria-label="Stakeout Search: scans" onClick={() => setMenuOpen(false)}>
         <img src="/brand/stakeout-precision.svg" alt="" width={34} height={48} className={styles.brandMark} />
         <span className={styles.wordmark} aria-hidden="true"><span>STAKEOUT</span><span className={styles.search}>{'SEARCH'.split('').map((letter) => <span key={letter}>{letter}</span>)}</span></span>
       </Link>

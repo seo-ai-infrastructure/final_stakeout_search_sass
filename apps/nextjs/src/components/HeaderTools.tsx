@@ -2,6 +2,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Bell, Building2, Check, CheckCircle2, ChevronDown, Layers, Plus, Search } from 'lucide-react';
 import styles from './DashboardHeader.module.css';
+import { usePathname } from 'next/navigation';
+import { clientWorkspaceHref } from '@/lib/productNavigation';
 
 type Client = { key: string; name: string; place: string; scans: number };
 type Alert = { id: string; kind: 'change' | 'scan'; client: string; title: string; detail: string; at: string; href: string };
@@ -36,10 +38,12 @@ function usePopover() {
 
 /** The client switcher: opens a client's scans (the Scans page filtered to that business). */
 export function ClientSwitcher({ clients }: { clients: Client[] }) {
+  const pathname = usePathname();
   const { open, setOpen, ref } = usePopover();
   const [q, setQ] = useState('');
   const [current, setCurrent] = useState('');
-  useEffect(() => { setCurrent(window.location.pathname === '/scans' ? new URLSearchParams(window.location.search).get('client') ?? '' : ''); }, []);
+  useEffect(() => { setCurrent(new URLSearchParams(window.location.search).get('client') ?? ''); }, [pathname]);
+  const selectedClientUrl = (key: string) => clientWorkspaceHref(pathname, key);
   const shown = useMemo(() => clients.filter((c) => !q.trim() || (c.name + ' ' + c.place).toLowerCase().includes(q.trim().toLowerCase())).slice(0, 40), [clients, q]);
   const picked = clients.find((c) => c.key === current);
   if (!clients.length) return null;
@@ -55,9 +59,9 @@ export function ClientSwitcher({ clients }: { clients: Client[] }) {
         <div className={styles.panel + ' ' + styles.panelLeft}>
           <label className={styles.find}><Search size={14} aria-hidden="true" /><input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a client or town" aria-label="Find a client or town" /></label>
           <ul role="listbox" aria-label="Clients" className={styles.list}>
-            {!q.trim() && <li><a role="option" aria-selected={!current} href={clientUrl('')} className={styles.row}><span className={styles.rowMain}><Layers size={15} aria-hidden="true" /><span><b>All clients ({clients.length})</b><small>Every scan, newest first</small></span></span>{!current && <Check size={15} aria-hidden="true" />}</a></li>}
+            {!q.trim() && <li><a role="option" aria-selected={!current} href={selectedClientUrl('')} className={styles.row}><span className={styles.rowMain}><Layers size={15} aria-hidden="true" /><span><b>All clients ({clients.length})</b><small>Your shared client workspace</small></span></span>{!current && <Check size={15} aria-hidden="true" />}</a></li>}
             {shown.map((c) => (
-              <li key={c.key}><a role="option" aria-selected={c.key === current} href={clientUrl(c.key)} className={styles.row}><span className={styles.rowMain}><span className={styles.dot} aria-hidden="true" /><span><b>{c.name}</b><small>{[c.place, c.scans + (c.scans === 1 ? ' scan' : ' scans')].filter(Boolean).join(' · ')}</small></span></span>{c.key === current && <Check size={15} aria-hidden="true" />}</a></li>
+              <li key={c.key}><a role="option" aria-selected={c.key === current} href={selectedClientUrl(c.key)} className={styles.row}><span className={styles.rowMain}><span className={styles.dot} aria-hidden="true" /><span><b>{c.name}</b><small>{[c.place, c.scans + (c.scans === 1 ? ' scan' : ' scans')].filter(Boolean).join(' · ')}</small></span></span>{c.key === current && <Check size={15} aria-hidden="true" />}</a></li>
             ))}
             {!shown.length && <li className={styles.none}>No client matches that.</li>}
           </ul>
@@ -68,7 +72,7 @@ export function ClientSwitcher({ clients }: { clients: Client[] }) {
   );
 }
 
-const PLACES: [string, string][] = [['New scan', '/new-scan'], ['Scans', '/scans'], ['Prospects', '/prospects'], ['Locations', '/profiles'], ['AI Agents', '/profiles?tab=agents'], ['Playbooks', '/learn'], ['Fulfillment', '/services'], ['Plan and billing', '/profiles?tab=plan']];
+const PLACES: [string, string][] = [['New scan', '/new-scan'], ['Scans', '/scans'], ['Stakeout Office', '/office'], ['Prospects', '/prospects'], ['Locations', '/profiles'], ['AI Agents', '/profiles?tab=agents'], ['Playbooks', '/learn'], ['Fulfillment', '/services'], ['Plan and billing', '/profiles?tab=plan']];
 
 /** Jump to (Ctrl K or ⌘K): a page, or a client's scans. */
 export function JumpTo({ clients }: { clients: Client[] }) {

@@ -1,7 +1,8 @@
 import { db } from '@stakeout/db';
 import { getAuthenticatedUser } from '@/lib/auth';
 import { paidLocations } from '@/lib/gbpAccess';
-import { clientKey } from '@stakeout/core/clientNames';
+import { clientKey, clientName } from '@stakeout/core/clientNames';
+import { clientMerges } from '@stakeout/core/clients';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,16 +15,18 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   try {
     const u = await getAuthenticatedUser();
-    const [scans, mine] = await Promise.all([
+    const [scans, mine, merges] = await Promise.all([
       db.gridScan.findMany({ where: { userId: u.id }, orderBy: { createdAt: 'desc' }, take: 600, select: { id: true, targetBusiness: true, keyword: true, city: true, stateCode: true, gridSize: true, status: true, solv: true, createdAt: true, completedAt: true } }),
       u.role === 'ADMIN' ? Promise.resolve(null) : paidLocations(u.id).then((m) => [...m.keys()]).catch(() => [] as string[]),
+      clientMerges(u.id),
     ]);
     const clients = new Map<string, { key: string; name: string; place: string; scans: number; last: Date }>();
     for (const s of scans) {
-      const key = clientKey(s.targetBusiness);
+      const name = clientName(s.targetBusiness, merges);
+      const key = clientKey(name);
       const c = clients.get(key);
       if (c) c.scans++;
-      else clients.set(key, { key, name: s.targetBusiness, place: [s.city, s.stateCode].filter(Boolean).join(', '), scans: 1, last: s.createdAt });
+      else clients.set(key, { key, name, place: [s.city, s.stateCode].filter(Boolean).join(', '), scans: 1, last: s.createdAt });
     }
     const drifts = mine && !mine.length ? [] : await db.gbpDrift.findMany({ where: { status: 'OPEN', ...(mine ? { locationId: { in: mine } } : {}) }, orderBy: { foundAt: 'desc' }, take: 8 });
     const since = Date.now() - 3 * 86400000;

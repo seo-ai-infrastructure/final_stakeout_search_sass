@@ -1,0 +1,49 @@
+import { db } from '@stakeout/db';
+import { getAuthenticatedUser, getSignedInUser } from '@/lib/auth';
+import { errorResponse } from '@/lib/api';
+import { officeAccess, officeRequest, officeResponse } from '@/lib/officeAccess';
+import { clientMerges } from '@stakeout/core/clients';
+import { clientName } from '@stakeout/core/clientNames';
+import { bindPlatformScan, platformScanBindings } from '@stakeout/core/platformClients';
+import { validOfficeRequestKey } from '@stakeout/core/platformIdentity';
+import { InputError } from '@stakeout/core/grid';
+import { createOfficeWorkOrder, getOfficeWorkerHealth, listOfficeWorkOrders } from '@stakeout/core/officeRuntime';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+export async function GET() {
+  try {
+    const user = await getAuthenticatedUser();
+    const [scans, orders, worker, access, merges] = await Promise.all([
+      db.gridScan.findMany({ where: { userId: user.id, status: { in: ['COMPLETED', 'PARTIAL'] }, completedPins: { gt: 0 } },
+        orderBy: { createdAt: 'desc' }, take: 200,
+        select: { id: true, campaignId: true, targetBusiness: true, keyword: true, status: true, targetType: true,
+          createdAt: true, completedAt: true, completedPins: true, totalPins: true, city: true, stateCode: true } }),
+      listOfficeWorkOrders(user.id, { limit: 50 }), getOfficeWorkerHealth(), officeAccess(user), clientMerges(user.id),
+    ]);
+    const bindings = await platformScanBindings(user.id, scans.map((scan) => scan.id));
+    return officeResponse({
+      scans: scans.map((scan) => ({ ...scan, client: clientName(scan.targetBusiness, merges), ...bindings[scan.id] })),
+      orders, worker, capabilities: { ...access, analysisMode: 'verified-evidence', phoneSessionsPerReview: 0, modelConnected: false },
+    });
+  } catch (error) { return errorResponse(error); }
+}
+
+export async function POST(req: Request) {
+  try {
+    const user = await getAuthenticatedUser();
+    const actor = await getSignedInUser();
+    const body = await officeRequest(req);
+    const access = await officeAccess(user);
+    if (!access.canAnalyze) throw new InputError(access.note, 403);
+    if (typeof body.scanId !== 'string' || body.scanId.length > 100 || !body.scanId) throw new InputError('Choose a completed scan.');
+    if (!validOfficeRequestKey(body.requestKey)) throw new InputError('Refresh the page and try assigning the scan again.');
+    const baselineScanId = body.baselineScanId === undefined || body.baselineScanId === null || body.baselineScanId === '' ? null : body.baselineScanId;
+    if (baselineScanId !== null && (typeof baselineScanId !== 'string' || baselineScanId.length > 100)) throw new InputError('Choose a valid baseline scan.');
+    const binding = await bindPlatformScan(user.id, body.scanId);
+    const order = await createOfficeWorkOrder({ userId: user.id, actorId: actor.id, scanId: body.scanId,
+      baselineScanId, requestKey: body.requestKey, ...binding });
+    return officeResponse({ order }, 202);
+  } catch (error) { return errorResponse(error); }
+}

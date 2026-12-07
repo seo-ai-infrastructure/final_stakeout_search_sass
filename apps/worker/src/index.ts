@@ -50,6 +50,7 @@ import { proxyProviders } from '@stakeout/core/decodo';
 import { mobileProvider, voidmobUsage } from '@stakeout/core/voidmob';
 import { voidmobLogin, voidmobLoginNote } from './voidmobLogin';
 import { claimProxyProbe, clearProxyOutage, noteProxyOutage, proxyOutageSince } from './proxyOutage';
+import { startOfficeWorker } from './office';
 
 function formatErr(e: unknown) {
   if (e instanceof Error) {
@@ -87,6 +88,11 @@ const DRAIN_MS = Math.max(30, Number(process.env.DRAIN_SECONDS ?? 780)) * 1000;
 /** The phones this worker's points hold right now (for a shutdown that cannot wait any longer). */
 const held = new Map<string, LeasedDevice>();
 let closing = false;
+// Office has its own queue and durable leases. It never enters the phone dispatch loop.
+const officeWorker = startOfficeWorker().catch((error) => {
+  console.warn('[office] startup unavailable; saved assignments will wait:', formatErr(error).name ?? 'runtime');
+  return null;
+});
 
 async function execute(job: Job, token?: string) {
   const pin = await db.gridPin.findUnique({
@@ -1087,7 +1093,7 @@ async function close() {
   clearInterval(timer);
   const running = held.size;
   console.log('[stop] asked to stop:', running, 'point(s) running; they get up to', Math.round(DRAIN_MS / 60000), 'minutes to finish, nothing new is started');
-  const finished = Promise.all([deviceWorker.close(), cronWorker.close()]).then(() => true);
+  const finished = Promise.all([deviceWorker.close(), cronWorker.close(), officeWorker.then((worker) => worker?.close())]).then(() => true);
   const inTime = await Promise.race([finished, new Promise<boolean>((r) => setTimeout(() => r(false), DRAIN_MS))]).catch(() => false);
   if (inTime) {
     // Evidence still being pulled from phones already handed back.

@@ -3,6 +3,7 @@ import { getAuthenticatedUser } from '@/lib/auth';
 import { errorResponse } from '@/lib/api';
 import { clientMerges } from '@stakeout/core/clients';
 import { clientName } from '@stakeout/core/clientNames';
+import { platformScanBindings } from '@stakeout/core/platformClients';
 export async function GET() {
   try {
     const user = await getAuthenticatedUser();
@@ -32,11 +33,14 @@ export async function GET() {
     });
     // The client each scan belongs to: its business name, after this account's merges.
     const merges = await clientMerges(user.id);
+    const bindings = await platformScanBindings(user.id, scans.map((scan) => scan.id));
     return Response.json({
       merges,
       scans: scans.map((s, i) => ({
         ...s,
         client: clientName(s.targetBusiness, merges),
+        clientId: bindings[s.id]?.clientId ?? null,
+        locationId: bindings[s.id]?.locationId ?? null,
         prevScanId:
           scans
             .slice(i + 1)

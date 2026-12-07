@@ -1,0 +1,410 @@
+'use client';
+
+import Link from 'next/link';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import {
+  ArrowRight, ArrowUpRight, Building2, Check, CheckCheck, ChevronRight, CircleHelp,
+  Clock3, ExternalLink, FileCheck2, FileText, Fingerprint, FolderOpen, Leaf,
+  Loader2, LockKeyhole, MapPin, Monitor, Pause, Play, RefreshCw, Search, ShieldCheck,
+  Sparkles, TriangleAlert, X,
+} from 'lucide-react';
+import { clientKey } from '@stakeout/core/clientNames';
+import type { OfficeWorkOrder, OfficeWorkOrderDetail, OfficeWorkerHealth } from '@stakeout/core/officeTypes';
+import type { OfficeAnalysisReport, OfficeEvidence } from '@stakeout/core/officeAnalysis';
+import styles from './StakeoutOffice.module.css';
+
+type ScanOption = {
+  id: string; targetBusiness: string; client: string; keyword: string; status: string;
+  targetType: string; createdAt: string; completedPins: number; totalPins: number;
+  city?: string; stateCode?: string;
+};
+type OfficeInventory = {
+  scans: ScanOption[];
+  orders: OfficeWorkOrder[];
+  worker: OfficeWorkerHealth;
+  capabilities: { canAnalyze: boolean; note?: string };
+};
+type EvidenceResponse = { evidence: OfficeEvidence; recordingUrl?: string | null; recordingNote?: string };
+
+const RUNNING = new Set(['QUEUED', 'RUNNING']);
+const FINISHED = new Set(['COMPLETED', 'COMPLETED_WITH_GAPS']);
+const STATUS: Record<string, string> = {
+  QUEUED: 'Queued', RUNNING: 'Working', COMPLETED: 'Brief ready', COMPLETED_WITH_GAPS: 'Ready · gaps noted',
+  FAILED: 'Needs attention', CANCELLED: 'Cancelled',
+};
+const STEPS: Record<string, string> = {
+  SNAPSHOT: 'Verifying saved evidence', COMPUTE: 'Checking visibility and coverage', PUBLISH: 'Saving the brief',
+};
+const SURFACES: Record<string, string> = {
+  mobile_chrome: 'Google mobile search', mobile_google: 'Google app', mobile_maps: 'Google Maps',
+  mobile_apple: 'Apple Maps', desktop_aimode: 'AI Mode',
+};
+const date = (value: string | null | undefined) => value && Number.isFinite(new Date(value).getTime())
+  ? new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'Date unavailable';
+const when = (value: string | null | undefined) => value && Number.isFinite(new Date(value).getTime())
+  ? new Date(value).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Time unavailable';
+const known = (value: boolean | null) => value === true ? 'Yes' : value === false ? 'No' : 'Not established';
+const statusTone = (status: string) => FINISHED.has(status) ? 'good' : status === 'FAILED' ? 'bad' : RUNNING.has(status) ? 'active' : 'neutral';
+
+async function readJson<T>(response: Response): Promise<T> {
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof body.error === 'string' ? body.error : `The request could not be completed (${response.status}).`);
+  return body as T;
+}
+
+export default function StakeoutOffice() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const selectedClient = searchParams.get('client') ?? '';
+  const [inventory, setInventory] = useState<OfficeInventory | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [detailError, setDetailError] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [scanId, setScanId] = useState('');
+  const [baselineId, setBaselineId] = useState('');
+  const [activeId, setActiveId] = useState('');
+  const [detail, setDetail] = useState<OfficeWorkOrderDetail | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [evidence, setEvidence] = useState<OfficeEvidence | null>(null);
+  const [detailRevision, setDetailRevision] = useState(0);
+  const inventoryRequest = useRef<AbortController | null>(null);
+  const requestKey = useRef<{ input: string; key: string } | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  const loadInventory = useCallback(async () => {
+    if (inventoryRequest.current) return;
+    const controller = new AbortController();
+    inventoryRequest.current = controller;
+    setRefreshing(true);
+    try {
+      const data = await readJson<OfficeInventory>(await fetch('/api/office', { cache: 'no-store', signal: controller.signal }));
+      if (!Array.isArray(data.scans) || !Array.isArray(data.orders) || !data.worker || !data.capabilities) throw new Error('Office returned an incomplete workspace. Please try again.');
+      setInventory(data);
+      setLoadError('');
+      setActiveId((current) => current || data.orders[0]?.id || '');
+    } catch (error) {
+      if (!controller.signal.aborted) setLoadError(error instanceof Error ? error.message : 'Office could not be loaded.');
+    } finally {
+      if (inventoryRequest.current === controller) inventoryRequest.current = null;
+      if (!controller.signal.aborted) setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadInventory();
+    const refresh = () => { if (!document.hidden) void loadInventory(); };
+    const timer = setInterval(refresh, 10_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', refresh); inventoryRequest.current?.abort(); inventoryRequest.current = null; };
+  }, [loadInventory]);
+
+  useEffect(() => {
+    if (!activeId) { setDetail(null); return; }
+    let stopped = false;
+    let controller: AbortController | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let pending = false;
+    setDetail((previous) => previous?.id === activeId ? previous : null);
+    setEvidence(null);
+    setDetailError('');
+    const load = async () => {
+      if (stopped || pending || document.hidden) return;
+      pending = true;
+      controller = new AbortController();
+      let again = true;
+      try {
+        const { order } = await readJson<{ order: OfficeWorkOrderDetail }>(await fetch(`/api/office/${encodeURIComponent(activeId)}`, { cache: 'no-store', signal: controller.signal }));
+        if (!order || order.id !== activeId) throw new Error('That assignment could not be loaded.');
+        if (!stopped) { setDetail(order); setDetailError(''); }
+        again = RUNNING.has(order.status);
+      } catch (error) {
+        if (!stopped && !controller.signal.aborted) setDetailError(error instanceof Error ? error.message : 'Assignment details are unavailable.');
+      } finally {
+        pending = false;
+        if (!stopped && again) timer = setTimeout(() => { void load(); }, 4000);
+      }
+    };
+    const visible = () => { if (!document.hidden) { if (timer) clearTimeout(timer); void load(); } };
+    void load();
+    document.addEventListener('visibilitychange', visible);
+    return () => { stopped = true; if (timer) clearTimeout(timer); controller?.abort(); document.removeEventListener('visibilitychange', visible); };
+  }, [activeId, detailRevision]);
+
+  const clients = useMemo(() => {
+    const unique = new Map<string, string>();
+    for (const scan of inventory?.scans ?? []) unique.set(clientKey(scan.client || scan.targetBusiness), scan.client || scan.targetBusiness);
+    return [...unique].map(([key, name]) => ({ key, name })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [inventory?.scans]);
+  const scans = useMemo(() => (inventory?.scans ?? []).filter((scan) => !selectedClient || clientKey(scan.client || scan.targetBusiness) === selectedClient), [inventory?.scans, selectedClient]);
+  const selectedScan = scans.find((scan) => scan.id === scanId) ?? scans[0] ?? null;
+  const actualScanId = selectedScan?.id ?? '';
+  const baselines = useMemo(() => scans.filter((scan) => scan.id !== actualScanId && scan.targetBusiness === selectedScan?.targetBusiness && scan.keyword === selectedScan?.keyword && scan.targetType === selectedScan?.targetType && new Date(scan.createdAt).getTime() < new Date(selectedScan.createdAt).getTime()), [scans, actualScanId, selectedScan]);
+  const actualBaselineId = baselines.some((scan) => scan.id === baselineId) ? baselineId : '';
+  const orders = useMemo(() => (inventory?.orders ?? []).filter((order) => {
+    const scan = inventory?.scans.find((item) => item.id === order.scanId);
+    return !selectedClient || clientKey(scan?.client || order.targetBusiness) === selectedClient;
+  }), [inventory?.orders, inventory?.scans, selectedClient]);
+  const activeOrder = detail?.id === activeId ? detail : orders.find((order) => order.id === activeId) ?? null;
+  const runningOrders = orders.filter((order) => RUNNING.has(order.status));
+  const finishedOrders = orders.filter((order) => FINISHED.has(order.status));
+  const attentionOrders = orders.filter((order) => order.status === 'FAILED');
+  const workerOnline = inventory?.worker.state === 'available';
+  const canAnalyze = inventory?.capabilities.canAnalyze === true;
+  const busyOrder = runningOrders[0];
+
+  useEffect(() => {
+    if (inventory) setActiveId((current) => orders.some((order) => order.id === current) ? current : orders[0]?.id ?? '');
+    // The client selector changes which saved assignments are visible, never their ownership.
+  }, [selectedClient, inventory, orders]);
+
+  function changeClient(value: string) {
+    const params = new URLSearchParams(searchParams.toString());
+    value ? params.set('client', value) : params.delete('client');
+    setScanId(''); setBaselineId(''); setActionError('');
+    router.replace('/office' + (params.toString() ? '?' + params.toString() : ''), { scroll: false });
+  }
+
+  async function assign(event: React.FormEvent) {
+    event.preventDefault();
+    if (!actualScanId || submitting || !canAnalyze) return;
+    setSubmitting(true); setActionError('');
+    const input = `${actualScanId}:${actualBaselineId}`;
+    if (!requestKey.current || requestKey.current.input !== input) requestKey.current = { input, key: crypto.randomUUID() };
+    try {
+      const { order } = await readJson<{ order: OfficeWorkOrder }>(await fetch('/api/office', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scanId: actualScanId, ...(actualBaselineId ? { baselineScanId: actualBaselineId } : {}), requestKey: requestKey.current.key }),
+      }));
+      if (!order?.id) throw new Error('Office did not return an assignment. Retry to check the same request.');
+      requestKey.current = null;
+      setActiveId(order.id);
+      setDetailRevision((value) => value + 1);
+      await loadInventory();
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'The assignment could not be created.');
+    } finally { setSubmitting(false); }
+  }
+
+  async function cancel() {
+    if (!activeOrder || cancelling) return;
+    setCancelling(true); setActionError('');
+    try {
+      await readJson(await fetch(`/api/office/${encodeURIComponent(activeOrder.id)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'cancel' }) }));
+      setDetailRevision((value) => value + 1);
+      await loadInventory();
+    } catch (error) { setActionError(error instanceof Error ? error.message : 'The assignment could not be cancelled.'); }
+    finally { setCancelling(false); }
+  }
+
+  return (
+    <div className={styles.office}>
+      <div className={styles.container}>
+        <header className={styles.header}>
+          <div>
+            <div className={styles.eyebrow}><Building2 size={13} /> Stakeout Search <ChevronRight size={10} /> Office <span className={styles.beta}>Beta</span></div>
+            <h1 className={styles.heading}>Your evidence. Put to work.</h1>
+            <p className={styles.description}>Give your team an assignment. Follow the work. Open the evidence behind every finding.</p>
+          </div>
+          <div className={styles.headerActions}>
+            <Link href="/office-demo" className={styles.button}><Play size={12} /> Watch the guided demo <ArrowUpRight size={12} /></Link>
+            <button type="button" onClick={() => { void loadInventory(); setDetailRevision((value) => value + 1); }} className={styles.iconButton} aria-label="Refresh Office" disabled={refreshing}><RefreshCw size={14} className={refreshing ? styles.spin : undefined} /></button>
+          </div>
+        </header>
+
+        {loadError && <div className={`${styles.notice} ${styles.error}`} role="alert"><TriangleAlert size={15} /><span>{loadError}{inventory ? ' Showing the last loaded workspace.' : ''}</span><button type="button" onClick={() => void loadInventory()}>Try again</button></div>}
+        {inventory && !canAnalyze && <div className={styles.notice}><LockKeyhole size={15} /><span>{inventory.capabilities.note || 'Stakeout Office beta access is not enabled for this account yet. Your existing clients and scan reports are still available.'}</span></div>}
+        {inventory && !workerOnline && canAnalyze && <div className={styles.notice}><Clock3 size={15} /><span>The analyst is waiting for its background connection. Assignments stay saved in the queue.{inventory.worker.heartbeatAt ? ` Last connected ${when(inventory.worker.heartbeatAt)}.` : ' No worker heartbeat has been received yet.'}</span></div>}
+
+        <div className={styles.stats} aria-label="Office activity in the selected client scope">
+          <Stat icon={<FileCheck2 size={17} />} value={inventory ? String(finishedOrders.length) : '—'} label="Recent saved briefs" note="Evidence you can inspect" />
+          <Stat icon={<Monitor size={17} />} value={inventory ? String(runningOrders.length) : '—'} label="Active assignments" note="Continue in the background" />
+          <Stat icon={<ShieldCheck size={17} />} value="0" label="Phone sessions used by Office" note="This workflow reads existing scans" />
+        </div>
+
+        <div className={styles.workspace}>
+          <div className={styles.main}>
+            <section className={styles.panel} aria-labelledby="office-team-title">
+              <div className={styles.panelHeader}><h2 id="office-team-title" className={styles.panelTitle}><Building2 size={14} /> Your office</h2><span className={styles.status} data-tone={workerOnline ? 'good' : 'warning'}><i className={styles.dot} />{!inventory ? 'Connecting' : workerOnline ? 'Analyst connected' : 'Awaiting connection'}</span></div>
+              <div className={styles.floor}>
+                <div className={styles.floorLabel}><span>Client intelligence studio</span><span><Leaf size={13} /> Built around your evidence</span></div>
+                <div className={styles.desks}>
+                  <div className={`${styles.desk} ${styles.deskActive}`}>
+                    <div className={styles.deskScreen} />
+                    <div className={styles.deskTop}><div className={styles.avatar}><Search size={18} /></div><span className={styles.deskNumber}>01</span></div>
+                    <h3 className={styles.deskName}>Visibility Analyst</h3>
+                    <p className={styles.deskCopy}>{busyOrder ? busyOrder.targetBusiness : 'Turns captured searches into a verified scan brief.'}</p>
+                    <div className={styles.deskBottom}><span className={styles.status} data-tone={busyOrder ? workerOnline ? 'active' : 'warning' : canAnalyze ? 'good' : 'neutral'}><i className={styles.dot} />{busyOrder ? !workerOnline ? 'Waiting for connection' : busyOrder.status === 'QUEUED' ? 'Assignment queued' : busyOrder.currentStep ? STEPS[busyOrder.currentStep] : 'Assignment queued' : canAnalyze ? 'Ready for an assignment' : 'Beta access'}</span></div>
+                  </div>
+                  <div className={`${styles.desk} ${styles.deskMuted}`}>
+                    <div className={styles.deskScreen} />
+                    <div className={styles.deskTop}><div className={`${styles.avatar} ${styles.avatarGbp}`}><MapPin size={18} /></div><span className={styles.deskNumber}>02</span></div>
+                    <h3 className={styles.deskName}>GBP Specialist</h3>
+                    <p className={styles.deskCopy}>Reviewable listing work and replies, grounded in your business.</p>
+                    <div className={styles.deskBottom}><span className={styles.status}>Coming to the team</span></div>
+                  </div>
+                  <div className={`${styles.desk} ${styles.deskMuted}`}>
+                    <div className={styles.deskScreen} />
+                    <div className={styles.deskTop}><div className={`${styles.avatar} ${styles.avatarReport}`}><FileText size={18} /></div><span className={styles.deskNumber}>03</span></div>
+                    <h3 className={styles.deskName}>Reporting Specialist</h3>
+                    <p className={styles.deskCopy}>Client updates across your connected sources, with proof attached.</p>
+                    <div className={styles.deskBottom}><span className={styles.status}>Coming to the team</span></div>
+                  </div>
+                </div>
+                <div className={styles.floorFooter}><span><ShieldCheck size={12} /> Shared clients. Saved work. Inspectable evidence.</span><strong>STAKEOUT OFFICE</strong></div>
+              </div>
+            </section>
+
+            <section className={styles.panel} aria-labelledby="office-work-title">
+              <div className={styles.panelHeader}><h2 id="office-work-title" className={styles.panelTitle}><FolderOpen size={14} /> Assignments <span className={styles.count}>{orders.length}</span></h2><span className={styles.helper}>Visibility Analyst</span></div>
+              {!inventory && !loadError ? <div className={styles.loading}><Loader2 size={15} className={styles.spin} /> Opening your workspace…</div> : !orders.length ? (
+                <div className={styles.empty}><div className={styles.emptyIcon}><FileCheck2 size={23} /></div><h3>Your first brief starts here.</h3><p>Choose a completed scan. The analyst checks its visibility, flags gaps, and saves findings with the supporting pin evidence.</p><button type="button" className={styles.button} onClick={() => { formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); formRef.current?.querySelector('select')?.focus(); }}><ArrowRight size={12} /> Choose a scan</button></div>
+              ) : (
+                <div className={styles.workArea}>
+                  <div className={styles.orderList} aria-label="Saved assignments">
+                    {orders.map((order) => <button key={order.id} type="button" className={`${styles.orderButton} ${activeId === order.id ? styles.orderSelected : ''}`} aria-pressed={activeId === order.id} onClick={() => setActiveId(order.id)}><span className={styles.orderTitle}>{order.targetBusiness}</span><span className={styles.orderQuery}>{order.keyword}</span><span className={styles.status} data-tone={statusTone(order.status)}>{order.status === 'RUNNING' && !workerOnline ? 'Recovering connection' : STATUS[order.status] ?? order.status}</span><span className={styles.orderTime}>{when(order.createdAt)}</span></button>)}
+                  </div>
+                  <div className={styles.workDetail}>
+                    {detailError && <div className={`${styles.notice} ${styles.error}`} role="alert"><TriangleAlert size={14} /><span>{detailError}</span><button type="button" onClick={() => setDetailRevision((value) => value + 1)}>Retry</button></div>}
+                    {!activeOrder ? <div className={styles.loading}>Choose an assignment.</div> : <>
+                      <div className={styles.briefTop}><div><span className={styles.eyebrow}>Verified scan brief</span><h3 className={styles.briefTitle}>{activeOrder.targetBusiness}</h3><p className={styles.briefQuery}>“{activeOrder.keyword}”{activeOrder.city ? ` · ${activeOrder.city}${activeOrder.stateCode ? ', ' + activeOrder.stateCode : ''}` : ''}</p><p className={styles.briefMeta}>Assigned {when(activeOrder.createdAt)} · Updated {when(activeOrder.updatedAt)}</p></div><span className={styles.status} data-tone={statusTone(activeOrder.status)}>{activeOrder.status === 'RUNNING' && !workerOnline ? 'Recovering connection' : STATUS[activeOrder.status]}</span></div>
+                      {detail?.id !== activeId ? <div className={styles.loading}><Loader2 size={15} className={styles.spin} /> Loading saved work…</div> : detail.report ? <Brief report={detail.report} snapshotHash={detail.snapshotHash} onEvidence={setEvidence} /> : <>
+                        <div className={styles.timeline} aria-label="Assignment steps">
+                          {detail.steps.map((step, index) => <div key={step.id} className={styles.step}><span className={styles.stepMark} data-state={step.status}>{step.status === 'SUCCEEDED' ? <Check size={12} /> : step.status === 'FAILED' ? <X size={11} /> : index + 1}</span><div className={styles.stepText}><strong>{step.label}</strong><small>{step.status === 'SUCCEEDED' ? `Saved ${when(step.completedAt)}` : step.status === 'RUNNING' ? workerOnline ? `Started ${when(step.startedAt)}` : 'Waiting for the worker to reconnect' : step.status === 'READY' ? 'Queued for the worker' : step.status === 'RETRY_WAIT' ? 'Waiting to retry this step' : step.status === 'CANCELLED' ? 'Cancelled' : step.lastError || 'Waiting for the previous step'}</small></div></div>)}
+                        </div>
+                        {detail.errorMessage && <div className={`${styles.notice} ${styles.error}`}><TriangleAlert size={14} /><span>{detail.errorMessage}</span></div>}
+                        <p className={styles.progressNote}>{detail.progress.at(-1)?.message || 'The assignment is saved. Its progress will appear here.'}{RUNNING.has(detail.status) ? ' You can leave this page; the work continues in the background.' : ''}</p>
+                      </>}
+                      {detail?.id === activeId && detail.report && <details className={styles.limitations}><summary>Execution record · {detail.progress.length} events</summary><ul>{detail.progress.map((event) => <li key={event.id}><strong>{when(event.createdAt)}</strong> — {event.message}</li>)}</ul></details>}
+                      {RUNNING.has(activeOrder.status) && <button type="button" className={styles.button} style={{ marginTop: 18 }} onClick={() => void cancel()} disabled={cancelling}>{cancelling ? <Loader2 size={12} className={styles.spin} /> : <Pause size={12} />} Cancel assignment</button>}
+                    </>}
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
+
+          <aside className={styles.rail}>
+            <section className={styles.panel} aria-labelledby="office-assign-title">
+              <div className={styles.panelHeader}><h2 id="office-assign-title" className={styles.panelTitle}><Sparkles size={14} /> Give an assignment</h2></div>
+              <form ref={formRef} onSubmit={assign} className={styles.form}>
+                <label className={styles.field}><span className={styles.fieldLabel}>Client</span><select className={styles.select} value={selectedClient} onChange={(event) => changeClient(event.target.value)} aria-label="Assignment client"><option value="">All clients</option>{selectedClient && !clients.some((client) => client.key === selectedClient) && <option value={selectedClient}>Selected client</option>}{clients.map((client) => <option key={client.key} value={client.key}>{client.name}</option>)}</select></label>
+                <label className={styles.field}><span className={styles.fieldLabel}>Completed scan</span><select className={styles.select} value={actualScanId} onChange={(event) => { setScanId(event.target.value); setBaselineId(''); setActionError(''); }} disabled={!scans.length} aria-label="Completed scan to review">{!scans.length && <option value="">{inventory ? 'No completed scans yet' : 'Loading scans…'}</option>}{scans.map((scan) => <option key={scan.id} value={scan.id}>{scan.keyword} · {date(scan.createdAt)} · {scan.targetBusiness}</option>)}</select></label>
+                {selectedScan ? <div className={styles.scanMeta}><span><strong>{selectedScan.completedPins}/{selectedScan.totalPins}</strong> completed points<br />{SURFACES[selectedScan.targetType] ?? selectedScan.targetType}</span><span>{selectedScan.status === 'PARTIAL' ? 'Partial capture' : 'Saved capture'}<br /><Link href={`/scans/${encodeURIComponent(selectedScan.id)}`} target="_blank" className={styles.helper}>View source ↗</Link></span></div> : inventory && <p className={styles.helper}>Your existing completed scans appear here automatically. <Link href="/scans" style={{ textDecoration: 'underline' }}>Open Search</Link> to view your scan history.</p>}
+                <details className={styles.details}><summary>Add a comparison baseline</summary><label className={styles.field}><span className={styles.fieldLabel}>Earlier scan</span><select className={styles.select} value={actualBaselineId} onChange={(event) => setBaselineId(event.target.value)} disabled={!baselines.length}><option value="">Single-scan review</option>{baselines.map((scan) => <option key={scan.id} value={scan.id}>{date(scan.createdAt)} · {scan.completedPins}/{scan.totalPins} points</option>)}</select><span className={styles.helper}>The analyst verifies compatible locations and measurements before reporting a change.</span></label></details>
+                <p className={styles.cost}><ShieldCheck size={15} /><span>Reads saved evidence. <strong>0 phone sessions</strong> and 0 model tokens for this workflow.</span></p>
+                {actionError && <div className={`${styles.notice} ${styles.error}`} role="alert" style={{ margin: 0 }}><TriangleAlert size={14} /><span>{actionError}</span></div>}
+                <button type="submit" className={`${styles.button} ${styles.primary}`} disabled={!canAnalyze || !actualScanId || submitting}>{submitting ? <Loader2 size={14} className={styles.spin} /> : !canAnalyze ? <LockKeyhole size={13} /> : <ArrowRight size={14} />}{submitting ? 'Saving assignment…' : !canAnalyze ? 'Beta access required' : 'Assign to Visibility Analyst'}</button>
+                <p className={styles.helper}>A verified brief with saved counts, coverage notes, and pin evidence. All work stays in your Stakeout account.</p>
+              </form>
+            </section>
+            <section className={styles.panel} aria-labelledby="office-needs-title"><div className={styles.panelHeader}><h2 id="office-needs-title" className={styles.panelTitle}><CircleHelp size={14} /> Needs you</h2><span className={styles.count}>{attentionOrders.length}</span></div><div className={styles.sideBody}>{attentionOrders.length ? <div className={styles.needsList}>{attentionOrders.slice(0, 5).map((order) => <button type="button" className={styles.needsButton} key={order.id} onClick={() => setActiveId(order.id)}><TriangleAlert size={14} /><span><strong>{order.targetBusiness}</strong><small>{order.errorMessage || 'An assignment needs attention. Open its execution details.'}</small></span></button>)}</div> : <div className={styles.quiet}><CheckCheck size={18} /><div><p className={styles.quietTitle}>Nothing waiting on you.</p><p className={styles.quietCopy}>Blocked assignments appear here. Coverage gaps stay attached to each brief.</p></div></div>}</div></section>
+            <p className={styles.sideNote}><strong>One Stakeout account.</strong> Office uses your existing clients and authorized search evidence. New specialist workflows will join this same workspace.</p>
+          </aside>
+        </div>
+      </div>
+      {evidence && detail && <EvidenceDrawer evidence={evidence} orderId={detail.id} baseline={evidence.scanId !== detail.scanId} onClose={() => setEvidence(null)} />}
+    </div>
+  );
+}
+
+function Stat({ icon, value, label, note }: { icon: React.ReactNode; value: string; label: string; note: string }) {
+  return <div className={styles.stat}><span className={styles.statIcon}>{icon}</span><div><div className={styles.statNumber}>{value}</div><div className={styles.statLabel}>{label}</div></div><span className={styles.statNote}>{note}</span></div>;
+}
+
+function Brief({ report, snapshotHash, onEvidence }: { report: OfficeAnalysisReport; snapshotHash: string; onEvidence: (evidence: OfficeEvidence) => void }) {
+  return <>
+    <p className={styles.summary}>{report.summary}</p>
+    <div className={styles.metrics}>{report.metrics.map((metric) => <div className={styles.metric} key={metric.key}><span className={styles.metricLabel}>{metric.label}</span><div className={styles.metricValue}>{metric.denominator ? <>{metric.numerator}<span className={styles.metricDenom}> / {metric.denominator}</span></> : <span style={{ fontSize: 13 }}>Not available</span>}</div><p className={styles.metricNote}>{metric.denominator && metric.percent !== null ? `${metric.percent}% · ` : ''}{metric.note}{metric.excluded ? ` · ${metric.excluded} excluded` : ''}</p></div>)}</div>
+    <div className={styles.sectionLabel}><FileCheck2 size={13} /> Findings backed by saved evidence</div>
+    {report.findings.map((finding) => {
+      const evidence = report.evidence.filter((pin) => finding.evidenceIds.includes(pin.id));
+      return <article className={styles.finding} key={finding.id}><h4 className={styles.findingTitle} data-severity={finding.severity}>{finding.severity === 'attention' ? <TriangleAlert size={13} /> : finding.severity === 'opportunity' ? <Search size={13} /> : <Check size={13} />}{finding.title}</h4><p>{finding.statement}</p>{finding.recommendedAction && <div className={styles.recommendation}><strong>Next step:</strong> {finding.recommendedAction}</div>}{evidence.length > 0 && <FindingEvidence key={finding.id} evidence={evidence} scanId={report.scanId} onEvidence={onEvidence} />}</article>;
+    })}
+    {report.evidence.length > 0 && <details className={styles.limitations}><summary>All saved pin observations · {report.evidence.length}</summary><div className={styles.evidencePills}>{report.evidence.map((pin) => <button type="button" key={pin.id} className={styles.evidencePill} onClick={() => onEvidence(pin)}><MapPin size={10} /><span>{pin.scanId !== report.scanId ? 'Baseline · ' : ''}{pin.label}{pin.status !== 'COMPLETED' ? ` · ${pin.status.toLowerCase()}` : ''}</span></button>)}</div></details>}
+    {report.limitations.length > 0 && <details className={styles.limitations}><summary>Coverage and limitations · {report.limitations.length}</summary><ul>{report.limitations.map((limitation, index) => <li key={index}>{limitation}</li>)}</ul></details>}
+    <div className={styles.proofFooter}><span title={snapshotHash}><Fingerprint size={11} style={{ display: 'inline', marginRight: 4, verticalAlign: 'text-bottom' }} /> Saved evidence snapshot · {snapshotHash.slice(0, 10)}</span><Link href={`/scans/${encodeURIComponent(report.scanId)}`} target="_blank">Current scan report <ExternalLink size={10} /></Link></div>
+  </>;
+}
+
+function FindingEvidence({ evidence, scanId, onEvidence }: { evidence: OfficeEvidence[]; scanId: string; onEvidence: (evidence: OfficeEvidence) => void }) {
+  const [expanded, setExpanded] = useState(false);
+  const shown = expanded ? evidence : evidence.slice(0, 4);
+  return <div className={styles.evidencePills}>{shown.map((pin) => <button type="button" key={pin.id} className={styles.evidencePill} onClick={() => onEvidence(pin)}><MapPin size={10} /><span>{pin.scanId !== scanId ? 'Baseline · ' : ''}{pin.label}{pin.city ? ` · ${pin.city}` : ''}</span><ArrowUpRight size={10} /></button>)}{evidence.length > 4 && <button type="button" className={styles.evidencePill} aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>{expanded ? 'Show fewer' : `+${evidence.length - 4} supporting pins`}</button>}</div>;
+}
+
+function EvidenceDrawer({ evidence, orderId, baseline, onClose }: { evidence: OfficeEvidence; orderId: string; baseline: boolean; onClose: () => void }) {
+  const dialog = useRef<HTMLElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const [recording, setRecording] = useState<{ url: string | null; note: string; loading: boolean }>({ url: null, note: '', loading: true });
+  const [videoFailed, setVideoFailed] = useState(false);
+  const closeRef = useRef(onClose); closeRef.current = onClose;
+
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    closeButton.current?.focus();
+    const key = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); closeRef.current(); }
+      if (event.key !== 'Tab') return;
+      const focusable = dialog.current?.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),video[controls],[tabindex="0"]');
+      if (!focusable?.length) return;
+      const first = focusable[0], last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', key);
+    return () => { document.body.style.overflow = overflow; document.removeEventListener('keydown', key); opener?.focus(); };
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setRecording({ url: null, note: '', loading: true }); setVideoFailed(false);
+    void fetch(`/api/office/${encodeURIComponent(orderId)}/evidence/${encodeURIComponent(evidence.pinId)}`, { cache: 'no-store', signal: controller.signal })
+      .then(readJson<EvidenceResponse>)
+      .then((response) => {
+        if (controller.signal.aborted) return;
+        // The server only returns a recording when it can bind it to this saved observation.
+        const url = typeof response.recordingUrl === 'string' && (/^\/(?!\/)/.test(response.recordingUrl) || response.recordingUrl.startsWith('https://')) ? response.recordingUrl : null;
+        setRecording({ url, note: response.recordingNote || (evidence.hasRecording ? 'The original recording is not available in this saved snapshot. You can open the current source report below.' : 'No recording was available for this point when the brief was saved.'), loading: false });
+      })
+      .catch((error) => { if (!controller.signal.aborted) setRecording({ url: null, note: error instanceof Error ? error.message : 'Recording access could not be checked.', loading: false }); });
+    return () => controller.abort();
+  }, [orderId, evidence.pinId, evidence.hasRecording]);
+
+  const rank = evidence.localRankState === 'observed' ? `#${evidence.rank}` : evidence.localRankState === 'not_found' ? 'Target not found' : evidence.localRankState === 'no_local_results' ? 'No local results' : 'Not established';
+  return <>
+    <div className={styles.overlay} onClick={onClose} aria-hidden="true" />
+    <section ref={dialog} className={styles.drawer} role="dialog" aria-modal="true" aria-labelledby="office-evidence-title">
+      <header className={styles.drawerHeader}><div><span className={styles.eyebrow}><Fingerprint size={12} /> {baseline ? 'Baseline pin evidence' : 'Saved pin evidence'}</span><h2 id="office-evidence-title">{evidence.label}{evidence.city ? ` · ${evidence.city}` : ''}</h2><p>{evidence.capturedAt ? `Captured ${when(evidence.capturedAt)}` : 'Capture time unavailable'} · {evidence.lat.toFixed(5)}, {evidence.lng.toFixed(5)}</p></div><button type="button" ref={closeButton} className={styles.iconButton} onClick={onClose} aria-label="Close evidence"><X size={17} /></button></header>
+      <div className={styles.drawerBody}>
+        <div className={styles.frozen}><ShieldCheck size={14} /><span>These observations were saved with this assignment. A later scan update does not rewrite this brief.</span></div>
+        <div className={styles.factGrid}>
+          <Fact label="Local position" value={rank} />
+          <Fact label="AI Overview appeared" value={known(evidence.aiOverview)} />
+          <Fact label="Business named" value={known(evidence.named)} />
+          <Fact label="Business featured" value={known(evidence.featured)} />
+          <Fact label="Google listing cited" value={known(evidence.listingCited)} />
+          <Fact label="Website cited" value={known(evidence.websiteCited)} />
+        </div>
+        {evidence.possibleWebsiteCitation && <p className={styles.helper} style={{ marginTop: 10 }}>A possible website citation was captured but has not been verified.</p>}
+        <h3 className={styles.sectionLabel}><Monitor size={13} /> Device recording</h3>
+        {recording.loading ? <p className={styles.helper}>Checking the saved recording…</p> : recording.url && !videoFailed ? <video key={recording.url} className={styles.video} controls preload="metadata" src={recording.url} onError={() => setVideoFailed(true)} aria-label={`Device recording for ${evidence.label}`} /> : <p className={styles.helper}>{videoFailed ? 'The recording could not be loaded. The saved observations above are still available.' : recording.note}</p>}
+        <h3 className={styles.sectionLabel}><FileText size={13} /> Captured AI text</h3>
+        {evidence.aiExcerpt ? <div className={styles.excerpt}>{evidence.aiExcerpt}</div> : <p className={styles.helper}>{evidence.aiOverview === false ? 'An AI Overview was not observed at this point.' : 'No readable AI text was saved for this point.'}</p>}
+        {evidence.citedSites.length > 0 && <><h3 className={styles.sectionLabel}>Captured cited sources</h3><div className={styles.sourceList}>{evidence.citedSites.map((source, index) => <span className={styles.source} key={`${index}-${source}`}>{source}</span>)}</div></>}
+        {evidence.topResults.length > 0 && <><h3 className={styles.sectionLabel}>Captured local results</h3><ol className={styles.resultList}>{evidence.topResults.map((result, index) => <li key={`${index}-${result}`}>{result}</li>)}</ol></>}
+        <div className={styles.drawerLinks}><Link className={styles.button} href={evidence.reportUrl} target="_blank">Current scan report <ExternalLink size={12} /></Link><button type="button" className={styles.button} onClick={onClose}>Back to the brief <ArrowRight size={12} /></button></div>
+        <p className={styles.helper} style={{ marginTop: 10 }}>The current scan report may contain newer results if this scan was rerun.</p>
+        <p className={styles.fingerprint}>Evidence ID: {evidence.id}{evidence.fingerprint ? <><br />Capture fingerprint: {evidence.fingerprint}</> : null}</p>
+      </div>
+    </section>
+  </>;
+}
+
+function Fact({ label, value }: { label: string; value: string }) {
+  return <div className={styles.fact}><span>{label}</span><strong>{value}</strong></div>;
+}
