@@ -19,6 +19,7 @@ import { queueScanWebhook } from './webhooks';
 import { mobileOverflowTown } from './overflowTown';
 import { pointPrice, scanCost } from './network';
 import { speedFactor, type Speed } from './speed';
+import { recordOfficeScanFinalized } from './officeScanEvents';
 
 export async function createScan(
   userId: string,
@@ -200,7 +201,7 @@ export async function settlePin(
             proxyMeta: true,
           },
         });
-        await tx.gridScan.update({
+        const finalizedScan = await tx.gridScan.update({
           where: { id: scan.id },
           data: {
             ...metrics(completed.map((c) => ({ ...c, noLocal: noLocalResults(c.proxyMeta) }))),
@@ -212,6 +213,8 @@ export async function settlePin(
                 : 'COMPLETED',
           },
         });
+        // The Office event and its dispatch intents commit with these exact terminal results.
+        await recordOfficeScanFinalized(tx, finalizedScan);
         finished = scan.id;
       }
     },

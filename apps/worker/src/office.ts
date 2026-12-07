@@ -1,5 +1,6 @@
 import { Queue, Worker } from 'bullmq';
 import { createRedisClient, redis } from '@stakeout/core/redis';
+import { processOfficeAutomations } from '@stakeout/core/officeAutomation';
 import {
   OFFICE_QUEUE_NAME, claimOfficeStep, completeOfficeStep, dispatchOfficeWork,
   failOfficeStep, officeWorkerHeartbeat, recoverOfficeWork, runOfficeStep,
@@ -45,6 +46,7 @@ export async function startOfficeWorker(): Promise<{ close(): Promise<void> }> {
     ticking = true;
     try {
       await recoverOfficeWork();
+      await processOfficeAutomations();
       await dispatchOfficeWork(publish);
       if (connection.status === 'ready' && worker.isRunning()) await officeWorkerHeartbeat();
     } catch {
@@ -55,7 +57,7 @@ export async function startOfficeWorker(): Promise<{ close(): Promise<void> }> {
   await tick();
   const interval = setInterval(() => void tick(), 15_000);
   interval.unref();
-  console.log('[office] Visibility Analyst worker ready; reads saved evidence, zero new phone sessions');
+  console.log('[office] Visibility Analyst worker ready; verified briefs and optional bounded AI interpretation, zero new phone sessions');
   return {
     async close() {
       closing = true;

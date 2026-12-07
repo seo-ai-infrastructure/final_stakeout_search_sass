@@ -1,14 +1,20 @@
 /** Public Office DTOs. No credentials, raw device bundles or operational URLs belong here. */
 import type { OfficeAnalysisReport } from './officeAnalysis';
+import type { OfficeModelEnrichment } from './officeModelTypes';
 
 export const OFFICE_WORKFLOW_VERSION = 'visibility_analyst.v1' as const;
+export const OFFICE_AI_WORKFLOW_VERSION = 'visibility_analyst.ai.v1' as const;
 export const OFFICE_STEP_KEYS = ['SNAPSHOT', 'COMPUTE', 'PUBLISH'] as const;
-export type OfficeStepKey = typeof OFFICE_STEP_KEYS[number];
+export const OFFICE_AI_STEP_KEYS = ['SNAPSHOT', 'COMPUTE', 'ENRICH', 'PUBLISH'] as const;
+export type OfficeStepKey = typeof OFFICE_AI_STEP_KEYS[number];
+export type OfficeAnalysisMode = 'verified' | 'ai-assisted';
+export type OfficeModelStatus = 'not_requested' | 'pending' | 'running' | 'succeeded' | 'blocked' | 'failed' | 'unknown' | 'cancelled';
 export type OfficeWorkStatus = 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'COMPLETED_WITH_GAPS' | 'FAILED' | 'CANCELLED';
 export type OfficeStepStatus = 'WAITING' | 'READY' | 'RUNNING' | 'RETRY_WAIT' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED';
 export const OFFICE_STEP_LABELS: Record<OfficeStepKey, string> = {
   SNAPSHOT: 'Verify saved scan evidence',
   COMPUTE: 'Measure visibility and evidence gaps',
+  ENRICH: 'Interpret the verified evidence with AI',
   PUBLISH: 'Save the evidence brief',
 };
 
@@ -19,7 +25,7 @@ export type OfficeWorkOrder = {
   locationId: string | null;
   scanId: string;
   baselineScanId: string | null;
-  workflowVersion: typeof OFFICE_WORKFLOW_VERSION;
+  workflowVersion: typeof OFFICE_WORKFLOW_VERSION | typeof OFFICE_AI_WORKFLOW_VERSION;
   status: OfficeWorkStatus;
   currentStep: OfficeStepKey | null;
   title: string;
@@ -34,8 +40,12 @@ export type OfficeWorkOrder = {
   errorCode: string | null;
   errorMessage: string | null;
   phoneSessions: 0;
-  modelTokens: 0;
-  executionMode: 'deterministic';
+  modelTokens: number;
+  modelCostMicros: number;
+  modelReservedMicros: number;
+  modelStatus: OfficeModelStatus;
+  modelReason: string | null;
+  executionMode: 'deterministic' | 'ai-assisted';
 };
 
 export type OfficeWorkOrderStep = {
@@ -63,9 +73,12 @@ export type OfficeWorkOrderDetail = OfficeWorkOrder & {
   steps: OfficeWorkOrderStep[];
   progress: OfficeProgressEvent[];
   report: OfficeAnalysisReport | null;
+  enrichment: OfficeModelEnrichment | null;
 };
 
 export type OfficeWorkerHealth = {
   state: 'available' | 'unavailable';
   heartbeatAt: string | null;
+  supportsModelInterpretation: boolean;
+  supportsAutomation: boolean;
 };

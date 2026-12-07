@@ -1,15 +1,17 @@
 /**
  * Durable, bounded Office analysis. Postgres owns runnable state; Redis only delivers attempts.
- * This workflow reads saved scans. It never starts a scan, debits sessions or calls a model.
+ * Analysis reads saved scans and never starts scans or debits phone sessions. Model interpretation
+ * is an explicit, separately funded bounded step; verified observations remain deterministic.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import type { Prisma } from '@stakeout/db';
 import { InputError } from './grid';
 import { buildOfficeScanSnapshot, analyzeOfficeSnapshot, validateOfficeSnapshot, validateOfficeAnalysis, type OfficeScanSnapshot, type OfficeAnalysisReport, type OfficeEvidence, type OfficeArtifactLocator } from './officeAnalysis';
+import type { OfficeModelSelection, OfficeModelEnrichment } from './officeModelTypes';
 import {
-  OFFICE_WORKFLOW_VERSION, OFFICE_STEP_KEYS, OFFICE_STEP_LABELS,
+  OFFICE_WORKFLOW_VERSION, OFFICE_AI_WORKFLOW_VERSION, OFFICE_STEP_KEYS, OFFICE_AI_STEP_KEYS, OFFICE_STEP_LABELS,
   type OfficeStepKey, type OfficeStepStatus, type OfficeWorkStatus,
-  type OfficeWorkOrder, type OfficeWorkOrderDetail, type OfficeWorkerHealth,
+  type OfficeWorkOrder, type OfficeWorkOrderDetail, type OfficeWorkerHealth, type OfficeAnalysisMode, type OfficeModelStatus,
 } from './officeTypes';
 
 export const OFFICE_QUEUE_NAME = 'stakeout-office-steps';
@@ -20,6 +22,7 @@ const RECOVERY_AGE_MS = 60_000;
 const MAX_INPUT_BYTES = 2_000_000;
 const MAX_OUTPUT_BYTES = 2_000_000;
 const MAX_ACCOUNT_ACTIVE = 2;
+const MODEL_JOB_DEADLINE_MS = 15 * 60_000;
 const database = async () => (await import('@stakeout/db')).db;
 type Tx = Prisma.TransactionClient;
 
@@ -68,18 +71,40 @@ export const OFFICE_SCHEMA_SQL = [
   `CREATE TABLE IF NOT EXISTS "OfficeRuntimeHeartbeat" ("name" TEXT PRIMARY KEY, "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
 ] as const;
 
+/** Widen the workflow without rewriting existing orders, checkpoints or evidence. */
+export const OFFICE_AI_UPGRADE_SQL = [
+  `ALTER TABLE "OfficeWorkOrder" ADD COLUMN IF NOT EXISTS "modelStatus" TEXT NOT NULL DEFAULT 'not_requested'`,
+  `ALTER TABLE "OfficeWorkOrder" ADD COLUMN IF NOT EXISTS "modelJson" JSONB`,
+  `ALTER TABLE "OfficeWorkOrderStep" DROP CONSTRAINT IF EXISTS "OfficeWorkOrderStep_key_check"`,
+  `ALTER TABLE "OfficeWorkOrderStep" ADD CONSTRAINT "OfficeWorkOrderStep_key_check" CHECK ("key" IN ('SNAPSHOT','COMPUTE','ENRICH','PUBLISH'))`,
+] as const;
+
 export async function bootstrapOfficeRuntime(): Promise<void> {
   const db = await database();
   await db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext('stakeout-office-schema-v1'))`;
     for (const sql of OFFICE_SCHEMA_SQL) await tx.$executeRawUnsafe(sql);
+    for (const sql of OFFICE_AI_UPGRADE_SQL) await tx.$executeRawUnsafe(sql);
   }, { timeout: 30_000 });
 }
 
 export type OfficeFrozenInput = {
   current: OfficeScanSnapshot;
   baseline: OfficeScanSnapshot | null;
+  /** Absent on v1 assignments. No credential secret is frozen, only the versioned reference. */
+  analysisMode?: OfficeAnalysisMode;
+  modelSelection?: OfficeModelSelection | null;
+  modelDeadlineAt?: string | null;
+  automation?: { ruleId: string; eventId: string; ruleVersion: number; revision: number };
 };
+export function officeWorkflow(mode: OfficeAnalysisMode) {
+  return mode === 'ai-assisted'
+    ? { version: OFFICE_AI_WORKFLOW_VERSION, steps: OFFICE_AI_STEP_KEYS }
+    : { version: OFFICE_WORKFLOW_VERSION, steps: OFFICE_STEP_KEYS };
+}
+export function officeWorkflowSupported(version: string): boolean {
+  return version === OFFICE_WORKFLOW_VERSION || version === OFFICE_AI_WORKFLOW_VERSION;
+}
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, v]) => [key, canonical(v)]));
@@ -108,6 +133,7 @@ type OrderRow = {
   workflowVersion: string; status: OfficeWorkStatus; targetBusiness: string; keyword: string; city: string; stateCode: string;
   createdAt: Date; updatedAt: Date; completedAt: Date | null; cancelledAt: Date | null; errorCode: string | null; errorMessage: string | null;
   currentStep?: OfficeStepKey | null; inputJson: OfficeFrozenInput; inputHash: string; reportJson: OfficeAnalysisReport | null;
+  modelStatus: OfficeModelStatus; modelJson: OfficeModelEnrichment | null;
 };
 type StepRow = {
   id: string; workOrderId: string; key: OfficeStepKey; position: number; status: OfficeStepStatus; attempts: number; fence: number;
@@ -115,13 +141,18 @@ type StepRow = {
   lastError: string | null; outputJson: unknown;
 };
 
-function orderDto(row: OrderRow): OfficeWorkOrder {
+type OfficeUsage = OfficeModelEnrichment['usage'];
+const zeroModelUsage = (): OfficeUsage => ({ inputTokens: 0, outputTokens: 0, costMicros: 0, reservedMicros: 0 });
+function orderDto(row: OrderRow, usage: OfficeUsage = row.modelJson?.usage ?? zeroModelUsage()): OfficeWorkOrder {
   return {
     id: row.id, userId: row.userId, clientId: row.clientId, locationId: row.locationId, scanId: row.scanId, baselineScanId: row.baselineScanId,
-    workflowVersion: OFFICE_WORKFLOW_VERSION, status: row.status, currentStep: row.currentStep ?? null,
+    workflowVersion: row.workflowVersion as OfficeWorkOrder['workflowVersion'], status: row.status, currentStep: row.currentStep ?? null,
     title: `Visibility brief · ${row.targetBusiness}`, targetBusiness: row.targetBusiness, keyword: row.keyword, city: row.city, stateCode: row.stateCode,
     createdAt: iso(row.createdAt)!, updatedAt: iso(row.updatedAt)!, completedAt: iso(row.completedAt), cancelledAt: iso(row.cancelledAt),
-    errorCode: row.errorCode, errorMessage: row.errorMessage, phoneSessions: 0, modelTokens: 0, executionMode: 'deterministic',
+    errorCode: row.errorCode, errorMessage: row.errorMessage, phoneSessions: 0,
+    modelTokens: usage.inputTokens + usage.outputTokens, modelCostMicros: usage.costMicros, modelReservedMicros: usage.reservedMicros,
+    modelStatus: row.modelStatus ?? 'not_requested', modelReason: row.modelJson?.reason ?? null,
+    executionMode: row.workflowVersion === OFFICE_AI_WORKFLOW_VERSION ? 'ai-assisted' : 'deterministic',
   };
 }
 
@@ -133,7 +164,7 @@ async function dispatchIntent(tx: Tx, stepId: string, generation: number): Promi
 }
 
 /** The same platform entitlement used by the web route, rechecked before background work. */
-async function officeAccountAllowed(tx: Tx, userId: string): Promise<boolean> {
+export async function officeAccountAllowed(tx: Tx, userId: string): Promise<boolean> {
   const row = (await tx.$queryRaw<{ allowed: boolean }[]>`
     SELECT CASE WHEN u."role"='BLOCKED' THEN FALSE WHEN u."role"='ADMIN' THEN TRUE
       WHEN a.user_id IS NOT NULL THEN a.revoked_at IS NULL
@@ -145,14 +176,25 @@ async function officeAccountAllowed(tx: Tx, userId: string): Promise<boolean> {
   return row?.allowed === true;
 }
 
-async function cancelForAccess(tx: Tx, orderId: string): Promise<void> {
-  await tx.$executeRaw`UPDATE "OfficeWorkOrder" SET "status"='CANCELLED',"cancelledAt"=NOW(),"updatedAt"=NOW(),"errorCode"='ACCESS_PAUSED',"errorMessage"='Office access was paused before this assignment finished.' WHERE "id"=${orderId}`;
+async function cancelForAccess(tx: Tx, orderId: string, rulePaused = false): Promise<void> {
+  const message = rulePaused ? 'The standing assignment was paused or changed. This saved brief stopped before its next checkpoint.' : 'Office access was paused before this assignment finished.';
+  await tx.$executeRaw`UPDATE "OfficeWorkOrder" SET "status"='CANCELLED',"cancelledAt"=NOW(),"updatedAt"=NOW(),"modelStatus"=CASE WHEN "modelStatus" IN ('pending','running') THEN 'cancelled' ELSE "modelStatus" END,"errorCode"=${rulePaused ? 'RULE_PAUSED' : 'ACCESS_PAUSED'},"errorMessage"=${message} WHERE "id"=${orderId}`;
   await tx.$executeRaw`UPDATE "OfficeWorkOrderStep" SET "status"='CANCELLED',"fence"="fence"+1,"leaseUntil"=NULL,"updatedAt"=NOW() WHERE "workOrderId"=${orderId} AND "status" NOT IN ('SUCCEEDED','FAILED','CANCELLED')`;
-  await event(tx, orderId, null, 'CANCELLED', 'Office access is paused. The assignment stopped; its saved evidence remains available.');
+  await event(tx, orderId, null, 'CANCELLED', message + ' Its saved evidence remains available.');
+}
+
+async function officeStandingRuleAllowed(tx: Tx,userId: string,input: OfficeFrozenInput): Promise<boolean> {
+  if (!input.automation) return true;
+  const rule = input.automation;
+  const rows = await tx.$queryRaw<{id:string}[]>`SELECT id FROM "OfficeAssignment" WHERE id=${rule.ruleId} AND "userId"=${userId} AND active=TRUE AND version=${rule.ruleVersion}`;
+  return rows.length === 1;
 }
 
 export async function createOfficeWorkOrder(input: {
   userId: string; actorId?: string; scanId: string; baselineScanId?: string | null; clientId?: string | null; locationId?: string | null; requestKey: string;
+  analysisMode?: OfficeAnalysisMode; modelSelection?: OfficeModelSelection | null;
+  /** Server-only event identity. Public routes must not forward this field from request bodies. */
+  internalAutomation?: { ruleId: string; eventId: string; ruleVersion: number };
 }): Promise<OfficeWorkOrderDetail> {
   const userId = boundedId(input.userId, 'account'), scanId = boundedId(input.scanId, 'scan'), requestKey = boundedId(input.requestKey, 'request key');
   const baselineScanId = input.baselineScanId ? boundedId(input.baselineScanId, 'baseline scan') : null;
@@ -160,21 +202,42 @@ export async function createOfficeWorkOrder(input: {
   if (input.clientId) boundedId(input.clientId, 'client');
   if (input.locationId) boundedId(input.locationId, 'location');
   if (input.locationId && !input.clientId) throw new OfficeRuntimeError('INVALID_SCOPE', 'A location must belong to the selected client.');
+  const analysisMode = input.analysisMode ?? 'verified';
+  if (!['verified','ai-assisted'].includes(analysisMode)) throw new OfficeRuntimeError('INVALID_MODE', 'Choose a supported Office analysis mode.');
+  const selected = input.modelSelection;
+  if (analysisMode === 'ai-assisted' && (!selected || selected.profileVersion !== 'office-model.v1'
+    || !['openai','anthropic'].includes(selected.provider) || !['managed','byok'].includes(selected.fundingMode)
+    || typeof selected.model !== 'string' || !selected.model || selected.model.length > 100
+    || typeof selected.credentialVersion !== 'string' || selected.credentialVersion.length > 160
+    || !Number.isInteger(selected.maxCostMicros) || selected.maxCostMicros <= 0 || selected.maxCostMicros > 1_000_000
+    || !Number.isInteger(selected.maxOutputTokens) || selected.maxOutputTokens <= 0 || selected.maxOutputTokens > 4000))
+    throw new OfficeRuntimeError('MODEL_NOT_CONFIGURED', 'Choose an available Office model connection before requesting AI interpretation.');
+  const modelSelection: OfficeModelSelection | null = analysisMode === 'ai-assisted' && selected ? {
+    profileVersion: selected.profileVersion, fundingMode: selected.fundingMode, provider: selected.provider, model: selected.model,
+    credentialId: selected.credentialId, credentialVersion: selected.credentialVersion, maxCostMicros: selected.maxCostMicros, maxOutputTokens: selected.maxOutputTokens,
+  } : null;
+  const workflow = officeWorkflow(analysisMode);
+  if (input.internalAutomation && (analysisMode !== 'verified' || baselineScanId || modelSelection))
+    throw new OfficeRuntimeError('AUTOMATION_MODE', 'Automatic assignments only use verified saved scan evidence.');
   const db = await database();
   const id = await db.$transaction(async (tx) => {
     // Serializes admissions for this account, including its idempotency key and active-job cap.
     await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext('stakeout-office-admission'), hashtext(${userId}))`;
     if (!(await officeAccountAllowed(tx, userId))) throw new OfficeRuntimeError('ACCESS_PAUSED', 'Office beta access is not active for this account.', 403);
-    const duplicate = (await tx.$queryRaw<{ id: string; scanId: string; baselineScanId: string | null; clientId: string | null; locationId: string | null }[]>`
-      SELECT "id","scanId","baselineScanId","clientId","locationId" FROM "OfficeWorkOrder" WHERE "userId"=${userId} AND "requestKey"=${requestKey}`)[0];
+    const duplicate = (await tx.$queryRaw<{ id: string; scanId: string; baselineScanId: string | null; clientId: string | null; locationId: string | null; workflowVersion: string; modelSelection: OfficeModelSelection | null }[]>`
+      SELECT "id","scanId","baselineScanId","clientId","locationId","workflowVersion","inputJson"->'modelSelection' AS "modelSelection" FROM "OfficeWorkOrder" WHERE "userId"=${userId} AND "requestKey"=${requestKey}`)[0];
     if (duplicate) {
-      if (duplicate.scanId !== scanId || duplicate.baselineScanId !== baselineScanId || duplicate.clientId !== (input.clientId ?? null) || duplicate.locationId !== (input.locationId ?? null))
+      if (duplicate.scanId !== scanId || duplicate.baselineScanId !== baselineScanId || duplicate.clientId !== (input.clientId ?? null) || duplicate.locationId !== (input.locationId ?? null)
+        || duplicate.workflowVersion !== workflow.version || officeInputHash(duplicate.modelSelection ?? null) !== officeInputHash(modelSelection))
         throw new OfficeRuntimeError('REQUEST_CONFLICT', 'This request key already belongs to a different assignment.', 409);
       return duplicate.id;
     }
     const count = (await tx.$queryRaw<{ n: bigint }[]>`SELECT COUNT(*) AS n FROM "OfficeWorkOrder" WHERE "userId"=${userId} AND "status" IN ('QUEUED','RUNNING')`)[0]?.n ?? 0n;
     if (Number(count) >= MAX_ACCOUNT_ACTIVE) throw new OfficeRuntimeError('ACTIVE_LIMIT', 'Two Office assignments are already in progress. Let one finish before adding another.', 409);
-    if (input.clientId) {
+    const automatic = input.internalAutomation ? await (await import('./officeAutomation')).loadOfficeAutomationInput(tx, {
+      userId, scanId, clientId: input.clientId ?? null, locationId: input.locationId ?? null, ...input.internalAutomation,
+    }) : null;
+    if (input.clientId && !automatic) {
       const binding = (await tx.$queryRaw<{ client_id: string; location_id: string | null }[]>`
         SELECT client_id,location_id FROM platform_resource_bindings WHERE user_id=${userId} AND source_type='scan' AND source_id=${scanId}`)[0];
       if (!binding || binding.client_id !== input.clientId || binding.location_id !== (input.locationId ?? null))
@@ -182,22 +245,25 @@ export async function createOfficeWorkOrder(input: {
     }
     // Lock scan rows in a stable order. Existing reruns update the same rows; they cannot change
     // the configuration while this transaction freezes the evidence used by the assignment.
-    const ids = [scanId, ...(baselineScanId ? [baselineScanId] : [])].sort();
+    const ids = automatic ? [] : [scanId, ...(baselineScanId ? [baselineScanId] : [])].sort();
     for (const lockedId of ids) {
       const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "GridScan" WHERE "id"=${lockedId} AND "userId"=${userId} FOR UPDATE`;
       if (!rows.length) throw new OfficeRuntimeError('SCAN_NOT_FOUND', 'That scan is not available in this account.', 404);
       await tx.$queryRaw`SELECT "id" FROM "GridPin" WHERE "scanId"=${lockedId} ORDER BY "id" FOR SHARE`;
     }
-    const scan = await tx.gridScan.findFirst({ where: { id: scanId, userId }, include: { pins: { orderBy: [{ rowIdx: 'asc' }, { colIdx: 'asc' }] } } });
+    const scan = automatic ? null : await tx.gridScan.findFirst({ where: { id: scanId, userId }, include: { pins: { orderBy: [{ rowIdx: 'asc' }, { colIdx: 'asc' }] } } });
     const baseline = baselineScanId ? await tx.gridScan.findFirst({ where: { id: baselineScanId, userId }, include: { pins: { orderBy: [{ rowIdx: 'asc' }, { colIdx: 'asc' }] } } }) : null;
-    if (!scan || (baselineScanId && !baseline)) throw new OfficeRuntimeError('SCAN_NOT_FOUND', 'That scan is not available in this account.', 404);
-    if (scan.pins.length > 225 || (baseline?.pins.length ?? 0) > 225) throw new OfficeRuntimeError('INPUT_LIMIT', 'This beta supports scans of up to 225 points.');
+    if ((!scan && !automatic) || (baselineScanId && !baseline)) throw new OfficeRuntimeError('SCAN_NOT_FOUND', 'That scan is not available in this account.', 404);
+    if ((scan?.pins.length ?? 0) > 225 || (baseline?.pins.length ?? 0) > 225) throw new OfficeRuntimeError('INPUT_LIMIT', 'This beta supports scans of up to 225 points.');
     const frozenAt = new Date().toISOString();
     let frozen: OfficeFrozenInput;
     try {
       frozen = {
-        current: buildOfficeScanSnapshot(scan, frozenAt),
+        current: automatic ? automatic.snapshot : buildOfficeScanSnapshot(scan!, frozenAt),
         baseline: baseline ? buildOfficeScanSnapshot(baseline, frozenAt) : null,
+        analysisMode, modelSelection,
+        modelDeadlineAt: modelSelection ? new Date(Date.now() + MODEL_JOB_DEADLINE_MS).toISOString() : null,
+        ...(automatic ? { automation: { ...input.internalAutomation!, revision: automatic.revision } } : {}),
       };
     } catch (e) {
       throw new OfficeRuntimeError('SCAN_NOT_READY', e instanceof Error ? e.message.slice(0,220) : 'Use a completed scan with readable results.');
@@ -208,15 +274,19 @@ export async function createOfficeWorkOrder(input: {
     const orderId = randomUUID();
     await tx.$executeRaw`INSERT INTO "OfficeWorkOrder" (
       "id","userId","actorId","clientId","locationId","scanId","baselineScanId","workflowVersion","requestKey","status",
-      "inputJson","inputHash","targetBusiness","keyword","city","stateCode"
-    ) VALUES (${orderId},${userId},${input.actorId ?? userId},${input.clientId ?? null},${input.locationId ?? null},${scanId},${baselineScanId},${OFFICE_WORKFLOW_VERSION},${requestKey},'QUEUED',
-      ${JSON.stringify(frozen)}::jsonb,${officeInputHash(frozen)},${scan.targetBusiness},${scan.keyword},${scan.city},${scan.stateCode})`;
-    for (const [position, key] of OFFICE_STEP_KEYS.entries()) {
+      "inputJson","inputHash","targetBusiness","keyword","city","stateCode","modelStatus"
+    ) VALUES (${orderId},${userId},${input.actorId ?? userId},${input.clientId ?? null},${input.locationId ?? null},${scanId},${baselineScanId},${workflow.version},${requestKey},'QUEUED',
+      ${JSON.stringify(frozen)}::jsonb,${officeInputHash(frozen)},${automatic ? automatic.snapshot.business : scan!.targetBusiness},${automatic ? automatic.snapshot.keyword : scan!.keyword},${automatic ? automatic.city : scan!.city},${automatic ? automatic.stateCode : scan!.stateCode},${modelSelection ? 'pending' : 'not_requested'})`;
+    for (const [position, key] of workflow.steps.entries()) {
       const stepId = randomUUID();
       await tx.$executeRaw`INSERT INTO "OfficeWorkOrderStep" ("id","workOrderId","key","position","status") VALUES (${stepId},${orderId},${key},${position},${position === 0 ? 'READY' : 'WAITING'})`;
       if (position === 0) await dispatchIntent(tx, stepId, 0);
     }
     await event(tx, orderId, null, 'QUEUED', 'Assignment saved with a frozen copy of the scan evidence. No new phone sessions are used.');
+    if (automatic) {
+      await tx.$executeRaw`UPDATE "OfficeAutoDispatch" SET status='ADMITTED',"workOrderId"=${orderId},reason=NULL,"updatedAt"=NOW() WHERE id=${automatic.dispatchId} AND "userId"=${userId}`;
+      await tx.$executeRaw`UPDATE "OfficeAssignment" SET "lastRunAt"=NOW(),"updatedAt"=NOW() WHERE id=${input.internalAutomation!.ruleId} AND "userId"=${userId}`;
+    }
     return orderId;
   }, { timeout: 20_000 });
   const detail = await getOfficeWorkOrder(userId, id);
@@ -229,16 +299,18 @@ export async function listOfficeWorkOrders(userId: string, options: { limit?: nu
   const limit = Math.max(1, Math.min(50, Math.floor(options.limit ?? 30)));
   const clientId = options.clientId ?? null;
   const rows = await (await database()).$queryRaw<OrderRow[]>`
-    SELECT w."id",w."userId",w."clientId",w."locationId",w."scanId",w."baselineScanId",w."workflowVersion",w."status",w."targetBusiness",w."keyword",w."city",w."stateCode",w."createdAt",w."updatedAt",w."completedAt",w."cancelledAt",w."errorCode",w."errorMessage",
+    SELECT w."id",w."userId",w."clientId",w."locationId",w."scanId",w."baselineScanId",w."workflowVersion",w."status",w."targetBusiness",w."keyword",w."city",w."stateCode",w."createdAt",w."updatedAt",w."completedAt",w."cancelledAt",w."errorCode",w."errorMessage",w."modelStatus",w."modelJson",
       (SELECT s."key" FROM "OfficeWorkOrderStep" s WHERE s."workOrderId"=w."id" AND s."status" IN ('READY','RUNNING','RETRY_WAIT') ORDER BY s."position" LIMIT 1) AS "currentStep"
     FROM "OfficeWorkOrder" w WHERE w."userId"=${userId} AND (${clientId}::text IS NULL OR w."clientId"=${clientId}) ORDER BY w."createdAt" DESC LIMIT ${limit}`;
-  return rows.map(orderDto);
+  const modelIds = rows.filter((r) => r.workflowVersion === OFFICE_AI_WORKFLOW_VERSION).map((r) => r.id);
+  const usage = modelIds.length ? await (await import('./officeModelStore')).readOfficeModelUsage(userId, modelIds) : {};
+  return rows.map((row) => orderDto(row, usage[row.id]));
 }
 
 export async function getOfficeWorkOrder(userId: string, id: string): Promise<OfficeWorkOrderDetail | null> {
   boundedId(userId, 'account'); boundedId(id, 'assignment');
   const db = await database();
-  const row = (await db.$queryRaw<OrderRow[]>`SELECT "id","userId","clientId","locationId","scanId","baselineScanId","workflowVersion","status","targetBusiness","keyword","city","stateCode","createdAt","updatedAt","completedAt","cancelledAt","errorCode","errorMessage","inputHash","reportJson" FROM "OfficeWorkOrder" WHERE "id"=${id} AND "userId"=${userId}`)[0];
+  const row = (await db.$queryRaw<OrderRow[]>`SELECT "id","userId","clientId","locationId","scanId","baselineScanId","workflowVersion","status","targetBusiness","keyword","city","stateCode","createdAt","updatedAt","completedAt","cancelledAt","errorCode","errorMessage","inputHash","reportJson","modelStatus","modelJson" FROM "OfficeWorkOrder" WHERE "id"=${id} AND "userId"=${userId}`)[0];
   if (!row) return null;
   const [steps, progress] = await Promise.all([
     db.$queryRaw<StepRow[]>`SELECT s."id",s."key",s."position",s."status",s."attempts",s."startedAt",s."completedAt",s."heartbeatAt",s."lastError"
@@ -247,12 +319,14 @@ export async function getOfficeWorkOrder(userId: string, id: string): Promise<Of
       SELECT e.* FROM "OfficeProgressEvent" e JOIN "OfficeWorkOrder" w ON w."id"=e."workOrderId" WHERE w."id"=${id} AND w."userId"=${userId} ORDER BY e."id" DESC LIMIT 80`,
   ]);
   row.currentStep = steps.find((s) => ['READY','RUNNING','RETRY_WAIT'].includes(s.status))?.key ?? null;
+  const usage = row.workflowVersion === OFFICE_AI_WORKFLOW_VERSION ? (await (await import('./officeModelStore')).readOfficeModelUsage(userId, [id]))[id] : zeroModelUsage();
   return {
-    ...orderDto(row), snapshotHash: row.inputHash,
+    ...orderDto(row, usage), snapshotHash: row.inputHash,
     steps: steps.map((s) => ({ id: s.id, key: s.key, label: OFFICE_STEP_LABELS[s.key], status: s.status, attempts: s.attempts,
       startedAt: iso(s.startedAt), completedAt: iso(s.completedAt), heartbeatAt: iso(s.heartbeatAt), lastError: s.lastError })),
     progress: progress.reverse().map((p) => ({ ...p, id: p.id.toString(), createdAt: iso(p.createdAt)! })),
     report: row.reportJson,
+    enrichment: row.modelJson,
   };
 }
 
@@ -284,7 +358,7 @@ export async function cancelOfficeWorkOrder(userId: string, id: string): Promise
   await db.$transaction(async (tx) => {
     const row = (await tx.$queryRaw<{ status: OfficeWorkStatus }[]>`SELECT "status" FROM "OfficeWorkOrder" WHERE "id"=${id} AND "userId"=${userId} FOR UPDATE`)[0];
     if (!row || officeTerminal(row.status)) return;
-    await tx.$executeRaw`UPDATE "OfficeWorkOrder" SET "status"='CANCELLED',"cancelledAt"=NOW(),"updatedAt"=NOW() WHERE "id"=${id} AND "userId"=${userId}`;
+    await tx.$executeRaw`UPDATE "OfficeWorkOrder" SET "status"='CANCELLED',"cancelledAt"=NOW(),"updatedAt"=NOW(),"modelStatus"=CASE WHEN "modelStatus" IN ('pending','running') THEN 'cancelled' ELSE "modelStatus" END WHERE "id"=${id} AND "userId"=${userId}`;
     await tx.$executeRaw`UPDATE "OfficeWorkOrderStep" SET "status"='CANCELLED',"fence"="fence"+1,"leaseUntil"=NULL,"updatedAt"=NOW() WHERE "workOrderId"=${id} AND "status" NOT IN ('SUCCEEDED','FAILED','CANCELLED')`;
     await event(tx, id, null, 'CANCELLED', 'Assignment cancelled. Its saved evidence and completed steps remain available.');
   });
@@ -292,53 +366,143 @@ export async function cancelOfficeWorkOrder(userId: string, id: string): Promise
 }
 
 export async function getOfficeWorkerHealth(): Promise<OfficeWorkerHealth> {
-  const row = (await (await database()).$queryRaw<{ updatedAt: Date }[]>`SELECT "updatedAt" FROM "OfficeRuntimeHeartbeat" WHERE "name"='worker'`)[0];
-  return { state: row && Date.now() - row.updatedAt.getTime() < 90_000 ? 'available' : 'unavailable', heartbeatAt: iso(row?.updatedAt) };
+  const rows = await (await database()).$queryRaw<{ name: string; updatedAt: Date }[]>`SELECT "name","updatedAt" FROM "OfficeRuntimeHeartbeat" WHERE "name" IN ('worker','worker-ai-v1','worker-automation-v1')`;
+  const row = rows.find((r) => r.name === 'worker'), model = rows.find((r) => r.name === 'worker-ai-v1'), automation = rows.find((r) => r.name === 'worker-automation-v1');
+  return { state: row && Date.now() - row.updatedAt.getTime() < 90_000 ? 'available' : 'unavailable', heartbeatAt: iso(row?.updatedAt), supportsModelInterpretation: Boolean(model && Date.now() - model.updatedAt.getTime() < 90_000), supportsAutomation: Boolean(automation && Date.now() - automation.updatedAt.getTime() < 90_000) };
 }
 export async function officeWorkerHeartbeat(): Promise<void> {
-  await (await database()).$executeRaw`INSERT INTO "OfficeRuntimeHeartbeat" ("name","updatedAt") VALUES ('worker',NOW()) ON CONFLICT ("name") DO UPDATE SET "updatedAt"=NOW()`;
+  await (await database()).$executeRaw`INSERT INTO "OfficeRuntimeHeartbeat" ("name","updatedAt") VALUES ('worker',NOW()),('worker-ai-v1',NOW()) ON CONFLICT ("name") DO UPDATE SET "updatedAt"=NOW()`;
+  if (process.env.OFFICE_AUTOMATION_ENABLED === 'true') await (await database()).$executeRaw`INSERT INTO "OfficeRuntimeHeartbeat" ("name","updatedAt") VALUES ('worker-automation-v1',NOW()) ON CONFLICT ("name") DO UPDATE SET "updatedAt"=NOW()`;
 }
 
-export type OfficeStepClaim = { stepId: string; workOrderId: string; userId: string; key: OfficeStepKey; fence: number; attempts: number; leaseUntil: Date; input: OfficeFrozenInput; inputHash: string };
+export type OfficeStepClaim = { stepId: string; workOrderId: string; userId: string; key: OfficeStepKey; fence: number; attempts: number; leaseUntil: Date; input: OfficeFrozenInput; inputHash: string; workflowVersion: string };
 export async function claimOfficeStep(stepId: string, generation: number): Promise<OfficeStepClaim | null> {
   const db = await database();
   return db.$transaction(async (tx) => {
-    const joined = (await tx.$queryRaw<(StepRow & { userId: string; workStatus: OfficeWorkStatus; inputJson: OfficeFrozenInput; inputHash: string })[]>`
-      SELECT s.*,w."userId",w."status" AS "workStatus",w."inputJson",w."inputHash" FROM "OfficeWorkOrderStep" s JOIN "OfficeWorkOrder" w ON w."id"=s."workOrderId"
+    const joined = (await tx.$queryRaw<(StepRow & { userId: string; workStatus: OfficeWorkStatus; inputJson: OfficeFrozenInput; inputHash: string; workflowVersion: string })[]>`
+      SELECT s.*,w."userId",w."status" AS "workStatus",w."inputJson",w."inputHash",w."workflowVersion" FROM "OfficeWorkOrderStep" s JOIN "OfficeWorkOrder" w ON w."id"=s."workOrderId"
       WHERE s."id"=${stepId} FOR UPDATE OF w,s`)[0];
-    if (!joined || officeTerminal(joined.workStatus) || joined.dispatchGeneration !== generation || !['READY','RETRY_WAIT'].includes(joined.status) || joined.attempts >= OFFICE_MAX_ATTEMPTS) return null;
+    if (!joined || !officeWorkflowSupported(joined.workflowVersion) || officeTerminal(joined.workStatus) || joined.dispatchGeneration !== generation || !['READY','RETRY_WAIT'].includes(joined.status) || joined.attempts >= OFFICE_MAX_ATTEMPTS) return null;
     if (!(await officeAccountAllowed(tx, joined.userId))) { await cancelForAccess(tx, joined.workOrderId); return null; }
+    if (!(await officeStandingRuleAllowed(tx, joined.userId, joined.inputJson))) { await cancelForAccess(tx, joined.workOrderId, true); return null; }
     const rows = await tx.$queryRaw<StepRow[]>`UPDATE "OfficeWorkOrderStep" SET "status"='RUNNING',"attempts"="attempts"+1,"fence"="fence"+1,
       "leaseUntil"=NOW()+(${OFFICE_LEASE_MS}*INTERVAL '1 millisecond'),"startedAt"=COALESCE("startedAt",NOW()),"heartbeatAt"=NOW(),"updatedAt"=NOW()
       WHERE "id"=${stepId} AND "nextAttemptAt"<=NOW() RETURNING *`;
     const claimed = rows[0];
     if (!claimed) return null;
     await tx.$executeRaw`UPDATE "OfficeWorkOrder" SET "status"='RUNNING',"updatedAt"=NOW(),"errorCode"=NULL,"errorMessage"=NULL WHERE "id"=${joined.workOrderId}`;
+    if (joined.key === 'ENRICH') await tx.$executeRaw`UPDATE "OfficeWorkOrder" SET "modelStatus"='running' WHERE "id"=${joined.workOrderId}`;
     await event(tx, joined.workOrderId, joined.key, 'STARTED', OFFICE_STEP_LABELS[joined.key]);
     return { stepId, workOrderId: joined.workOrderId, userId: joined.userId, key: joined.key, fence: claimed.fence, attempts: claimed.attempts,
-      leaseUntil: claimed.leaseUntil!, input: joined.inputJson, inputHash: joined.inputHash };
+      leaseUntil: claimed.leaseUntil!, input: joined.inputJson, inputHash: joined.inputHash, workflowVersion: joined.workflowVersion };
   });
+}
+
+export function officeModelFallback(selection: OfficeModelSelection, status: 'blocked' | 'failed' | 'unknown', reason: string): OfficeModelEnrichment {
+  return { status, reason, retryable: false, provider: selection.provider, model: selection.model, fundingMode: selection.fundingMode, usage: zeroModelUsage() };
+}
+
+class OfficeEnrichmentRetry extends Error {
+  constructor(public outcome: OfficeModelEnrichment) { super(outcome.reason ?? 'The model provider asked Office to retry.'); }
+}
+type OfficePublishOutput = { report: OfficeAnalysisReport; enrichment: OfficeModelEnrichment };
+
+async function validateEnrichmentCheckpoint(claim: OfficeStepClaim, enrichment: OfficeModelEnrichment, report: OfficeAnalysisReport): Promise<OfficeModelEnrichment> {
+  const selection = claim.input.modelSelection;
+  if (!selection) throw new OfficeRuntimeError('MODEL_INPUT_INVALID', 'The frozen model configuration is missing.');
+  if (enrichment.status !== 'succeeded') return enrichment;
+  const { validateOfficeModelInterpretation } = await import('./officeModel');
+  if (enrichment.provider === selection.provider && enrichment.model === selection.model && enrichment.fundingMode === selection.fundingMode
+    && validateOfficeModelInterpretation(enrichment.interpretation, report, claim.input.current)) return enrichment;
+  return { ...officeModelFallback(selection, 'failed', 'The AI interpretation did not pass its evidence check. The verified brief is preserved.'), usage: enrichment.usage };
+}
+
+/** External-request admission rechecks cancellation, entitlement, the lease and current fence. */
+export async function officeClaimMayCall(claim: OfficeStepClaim): Promise<boolean> {
+  if (claim.key !== 'ENRICH' || Date.now() >= claim.leaseUntil.getTime() - 2_000
+    || (claim.input.modelDeadlineAt && Date.now() >= Date.parse(claim.input.modelDeadlineAt))) return false;
+  const db = await database();
+  return db.$transaction(async (tx) => {
+    const row = (await tx.$queryRaw<{ permitted: boolean }[]>`
+      SELECT TRUE AS permitted FROM "OfficeWorkOrderStep" s JOIN "OfficeWorkOrder" w ON w.id=s."workOrderId"
+      WHERE s.id=${claim.stepId} AND s."workOrderId"=${claim.workOrderId} AND s.key='ENRICH'
+        AND s.status='RUNNING' AND s.fence=${claim.fence} AND s."leaseUntil">NOW()+INTERVAL '2 seconds'
+        AND w."userId"=${claim.userId} AND w.status='RUNNING'`)[0];
+    return row?.permitted === true && await officeAccountAllowed(tx, claim.userId);
+  });
+}
+
+async function runOfficeEnrichment(claim: OfficeStepClaim, report: OfficeAnalysisReport): Promise<OfficeModelEnrichment> {
+  const selection = claim.input.modelSelection;
+  if (!selection) throw new OfficeRuntimeError('MODEL_INPUT_INVALID', 'The frozen model configuration is missing.');
+  if (claim.input.modelDeadlineAt && Date.now() >= Date.parse(claim.input.modelDeadlineAt))
+    return officeModelFallback(selection, 'blocked', 'The AI interpretation deadline elapsed. The verified brief is still available.');
+  const controller = new AbortController();
+  const timeoutAt = Math.min(claim.leaseUntil.getTime() - 2_000, claim.input.modelDeadlineAt ? Date.parse(claim.input.modelDeadlineAt) : Infinity);
+  const timeout = setTimeout(() => controller.abort(), Math.max(1, timeoutAt - Date.now()));
+  timeout.unref();
+  let watching = false;
+  const monitor = setInterval(() => {
+    if (watching || controller.signal.aborted) return;
+    watching = true;
+    void officeClaimMayCall(claim).then((allowed) => { if (!allowed) controller.abort(); })
+      .catch(() => controller.abort()).finally(() => { watching = false; });
+  }, 2_000);
+  monitor.unref();
+  try {
+    if (!(await officeClaimMayCall(claim))) return officeModelFallback(selection, 'blocked', 'The assignment is no longer authorized to start an AI request.');
+    const { enrichOfficeReport } = await import('./officeModel');
+    const outcome = await enrichOfficeReport({
+      workOrderId: claim.workOrderId, userId: claim.userId, stepId: claim.stepId, fence: claim.fence, attempt: claim.attempts,
+      selection, report, snapshot: claim.input.current, signal: controller.signal,
+      beforeRequest: async () => !controller.signal.aborted && await officeClaimMayCall(claim),
+    });
+    if (outcome.retryable && outcome.status !== 'unknown' && claim.attempts < OFFICE_MAX_ATTEMPTS) throw new OfficeEnrichmentRetry(outcome);
+    return { ...outcome, retryable: false };
+  } finally { clearTimeout(timeout); clearInterval(monitor); }
 }
 
 /** Only the current, unexpired claim can checkpoint or expose a report. */
 export async function completeOfficeStep(claim: OfficeStepClaim, output: unknown): Promise<boolean> {
   if (jsonSize(output) > MAX_OUTPUT_BYTES) throw new OfficeRuntimeError('OUTPUT_LIMIT', 'The analysis exceeded the Office output limit.');
+  if (claim.key === 'ENRICH' || claim.key === 'PUBLISH') {
+    if (!officeInputIsIntact(claim.input, claim.inputHash)) throw new OfficeRuntimeError('EVIDENCE_INTEGRITY', 'The saved evidence changed before checkpointing.');
+    const expected = analyzeOfficeSnapshot(claim.input.current, claim.input.baseline);
+    if (claim.key === 'ENRICH') output = await validateEnrichmentCheckpoint(claim, output as OfficeModelEnrichment, expected);
+    else {
+      const assisted = claim.workflowVersion === OFFICE_AI_WORKFLOW_VERSION;
+      const report = assisted ? (output as OfficePublishOutput).report : output as OfficeAnalysisReport;
+      if (!validateOfficeAnalysis(report, claim.input.current, claim.input.baseline) || officeInputHash(report) !== officeInputHash(expected))
+        throw new OfficeRuntimeError('REPORT_INTEGRITY', 'The verified report changed before publication.');
+      if (assisted) output = { report, enrichment: await validateEnrichmentCheckpoint(claim, (output as OfficePublishOutput).enrichment, expected) } satisfies OfficePublishOutput;
+    }
+  }
   const db = await database();
   return db.$transaction(async (tx) => {
     const state = (await tx.$queryRaw<(StepRow & { workStatus: OfficeWorkStatus })[]>`
       SELECT s.*,w."status" AS "workStatus" FROM "OfficeWorkOrderStep" s JOIN "OfficeWorkOrder" w ON w."id"=s."workOrderId" WHERE s."id"=${claim.stepId} AND w."userId"=${claim.userId} FOR UPDATE OF w,s`)[0];
     if (!state || state.workOrderId !== claim.workOrderId || state.key !== claim.key || officeTerminal(state.workStatus) || !officeClaimIsCurrent(state, claim.fence)) return false;
     if (!(await officeAccountAllowed(tx, claim.userId))) { await cancelForAccess(tx, claim.workOrderId); return false; }
+    if (!(await officeStandingRuleAllowed(tx, claim.userId, claim.input))) { await cancelForAccess(tx, claim.workOrderId, true); return false; }
     const accepted = await tx.$executeRaw`UPDATE "OfficeWorkOrderStep" SET "status"='SUCCEEDED',"outputJson"=${JSON.stringify(output)}::jsonb,
       "completedAt"=NOW(),"updatedAt"=NOW(),"heartbeatAt"=NOW(),"leaseUntil"=NULL,"lastError"=NULL
       WHERE "id"=${claim.stepId} AND "fence"=${claim.fence} AND "status"='RUNNING' AND "leaseUntil">NOW()`;
     if (accepted !== 1) return false;
-    await event(tx, claim.workOrderId, claim.key, 'COMPLETED', `${OFFICE_STEP_LABELS[claim.key]} — complete.`);
+    const modelOutcome = claim.key === 'ENRICH' ? output as OfficeModelEnrichment : null;
+    await event(tx, claim.workOrderId, claim.key, 'COMPLETED', modelOutcome
+      ? modelOutcome.status === 'succeeded' ? 'AI interpretation saved with supporting evidence.' : modelOutcome.reason ?? 'AI interpretation was unavailable. The verified brief will still be saved.'
+      : `${OFFICE_STEP_LABELS[claim.key]} — complete.`);
+    if (modelOutcome) await tx.$executeRaw`UPDATE "OfficeWorkOrder" SET "modelStatus"=${modelOutcome.status},"modelJson"=${JSON.stringify(modelOutcome)}::jsonb WHERE id=${claim.workOrderId}`;
     if (claim.key === 'PUBLISH') {
-      const report = output as OfficeAnalysisReport;
-      const hasGaps = report.status === 'completed_with_gaps';
+      const assisted = claim.workflowVersion === OFFICE_AI_WORKFLOW_VERSION;
+      const report = assisted ? (output as OfficePublishOutput).report : output as OfficeAnalysisReport;
+      const enrichment = assisted ? (output as OfficePublishOutput).enrichment : null;
+      const hasGaps = report.status === 'completed_with_gaps' || Boolean(assisted && enrichment?.status !== 'succeeded');
       await tx.$executeRaw`UPDATE "OfficeWorkOrder" SET "status"=${hasGaps ? 'COMPLETED_WITH_GAPS' : 'COMPLETED'},"reportJson"=${JSON.stringify(report)}::jsonb,"completedAt"=NOW(),"updatedAt"=NOW() WHERE "id"=${claim.workOrderId}`;
-      await event(tx, claim.workOrderId, null, 'COMPLETED', 'The evidence brief is ready. No model tokens or phone sessions were used.');
+      if (enrichment) await tx.$executeRaw`UPDATE "OfficeWorkOrder" SET "modelStatus"=${enrichment.status},"modelJson"=${JSON.stringify(enrichment)}::jsonb WHERE id=${claim.workOrderId}`;
+      await event(tx, claim.workOrderId, null, 'COMPLETED', assisted
+        ? enrichment?.status === 'succeeded' ? 'The verified brief and AI interpretation are ready. No new phone sessions were used.' : 'The verified brief is ready with a note about the unavailable AI interpretation. No new phone sessions were used.'
+        : 'The evidence brief is ready. No model tokens or phone sessions were used.');
     } else {
       const next = (await tx.$queryRaw<{ id: string; dispatchGeneration: number }[]>`UPDATE "OfficeWorkOrderStep" SET "status"='READY',"nextAttemptAt"=NOW(),"updatedAt"=NOW()
         WHERE "workOrderId"=${claim.workOrderId} AND "position"=${state.position + 1} AND "status"='WAITING' RETURNING "id","dispatchGeneration"`)[0];
@@ -351,16 +515,25 @@ export async function completeOfficeStep(claim: OfficeStepClaim, output: unknown
 }
 
 export async function failOfficeStep(claim: OfficeStepClaim, error: unknown): Promise<void> {
+  const enrichmentRetry = error instanceof OfficeEnrichmentRetry;
+  if (claim.key === 'ENRICH' && !enrichmentRetry && claim.input.modelSelection
+    && !(error instanceof OfficeRuntimeError && ['EVIDENCE_INTEGRITY','EVIDENCE_SCOPE','REPORT_INTEGRITY','MISSING_CHECKPOINT','MODEL_INPUT_INVALID'].includes(error.code))) {
+    // An unexpected exception may follow provider acceptance. Never repeat it speculatively.
+    // The model ledger retains any reservation or late usage even if this checkpoint is stale.
+    await completeOfficeStep(claim, officeModelFallback(claim.input.modelSelection, 'unknown', 'The AI request outcome could not be confirmed. It will not be repeated automatically; the verified brief is preserved.'));
+    return;
+  }
   const known = error instanceof OfficeRuntimeError;
   const code = known ? error.code : 'STEP_ERROR';
   // Driver/provider errors can include connection details. Keep them out of client progress.
-  const message = known ? error.message.slice(0, 240) : 'This step could not finish. Office will retry it within its saved attempt limit.';
-  const retryable = !known && claim.attempts < OFFICE_MAX_ATTEMPTS;
+  const message = enrichmentRetry ? error.message.slice(0,240) : known ? error.message.slice(0, 240) : 'This step could not finish. Office will retry it within its saved attempt limit.';
+  const retryable = (!known || enrichmentRetry) && claim.attempts < OFFICE_MAX_ATTEMPTS;
   await (await database()).$transaction(async (tx) => {
     const state = (await tx.$queryRaw<(StepRow & { workStatus: OfficeWorkStatus })[]>`
       SELECT s.*,w."status" AS "workStatus" FROM "OfficeWorkOrderStep" s JOIN "OfficeWorkOrder" w ON w."id"=s."workOrderId" WHERE s."id"=${claim.stepId} AND w."userId"=${claim.userId} FOR UPDATE OF w,s`)[0];
     if (!state || state.workOrderId !== claim.workOrderId || state.key !== claim.key || officeTerminal(state.workStatus) || !officeClaimIsCurrent(state, claim.fence)) return;
     if (retryable) {
+      if (enrichmentRetry) await tx.$executeRaw`UPDATE "OfficeWorkOrder" SET "modelStatus"='pending',"modelJson"=${JSON.stringify(error.outcome)}::jsonb WHERE id=${claim.workOrderId}`;
       const generation = state.dispatchGeneration + 1;
       await tx.$executeRaw`UPDATE "OfficeWorkOrderStep" SET "status"='RETRY_WAIT',"dispatchGeneration"=${generation},"nextAttemptAt"=NOW()+(${officeRetryDelayMs(claim.attempts)}*INTERVAL '1 millisecond'),"leaseUntil"=NULL,"lastError"=${message},"updatedAt"=NOW() WHERE "id"=${claim.stepId}`;
       await dispatchIntent(tx, claim.stepId, generation);
@@ -374,11 +547,12 @@ export async function failOfficeStep(claim: OfficeStepClaim, error: unknown): Pr
 }
 
 export async function runOfficeStep(claim: OfficeStepClaim): Promise<unknown> {
+  if (!officeWorkflowSupported(claim.workflowVersion)) throw new OfficeRuntimeError('WORKFLOW_UNSUPPORTED', 'This worker does not support the saved workflow version.');
   if (!officeInputIsIntact(claim.input, claim.inputHash)) throw new OfficeRuntimeError('EVIDENCE_INTEGRITY', 'The saved evidence fingerprint could not be verified.');
   if (claim.input.current.userId !== claim.userId || (claim.input.baseline && claim.input.baseline.userId !== claim.userId)) throw new OfficeRuntimeError('EVIDENCE_SCOPE', 'This evidence does not belong to the assignment account.');
   if (!validateOfficeSnapshot(claim.input.current) || (claim.input.baseline && !validateOfficeSnapshot(claim.input.baseline))) throw new OfficeRuntimeError('EVIDENCE_INTEGRITY', 'The scan evidence manifest could not be verified.');
   if (Date.now() >= claim.leaseUntil.getTime()) throw new OfficeRuntimeError('LEASE_EXPIRED', 'This attempt expired before the analysis started.');
-  if (claim.key === 'SNAPSHOT') return { verified: true, snapshotHash: claim.inputHash, workflowVersion: OFFICE_WORKFLOW_VERSION };
+  if (claim.key === 'SNAPSHOT') return { verified: true, snapshotHash: claim.inputHash, workflowVersion: claim.workflowVersion };
   if (claim.key === 'COMPUTE') return analyzeOfficeSnapshot(claim.input.current, claim.input.baseline);
   const db = await database();
   const saved = (await db.$queryRaw<{ outputJson: OfficeAnalysisReport }[]>`
@@ -389,6 +563,17 @@ export async function runOfficeStep(claim: OfficeStepClaim): Promise<unknown> {
   // checkpoint; an altered output cannot be promoted to an apparently sourced finding.
   const expected = analyzeOfficeSnapshot(claim.input.current, claim.input.baseline);
   if (!validateOfficeAnalysis(saved.outputJson, claim.input.current, claim.input.baseline) || officeInputHash(saved.outputJson) !== officeInputHash(expected)) throw new OfficeRuntimeError('REPORT_INTEGRITY', 'The measured results failed their publication check.');
+  if (claim.key === 'ENRICH') return runOfficeEnrichment(claim, saved.outputJson);
+  if (claim.workflowVersion === OFFICE_AI_WORKFLOW_VERSION) {
+    const enriched = (await db.$queryRaw<{ outputJson: OfficeModelEnrichment }[]>`
+      SELECT s."outputJson" FROM "OfficeWorkOrderStep" s JOIN "OfficeWorkOrder" w ON w.id=s."workOrderId"
+      WHERE s."workOrderId"=${claim.workOrderId} AND w."userId"=${claim.userId} AND s.key='ENRICH' AND s.status='SUCCEEDED'`)[0]?.outputJson;
+    const selection = claim.input.modelSelection;
+    if (!selection) throw new OfficeRuntimeError('MODEL_INPUT_INVALID', 'The frozen model configuration is missing.');
+    const enrichment = await validateEnrichmentCheckpoint(claim,
+      enriched ?? officeModelFallback(selection, 'failed', 'The AI interpretation checkpoint is unavailable. The verified brief is preserved.'), saved.outputJson);
+    return { report: saved.outputJson, enrichment } satisfies OfficePublishOutput;
+  }
   return saved.outputJson;
 }
 
@@ -396,13 +581,27 @@ export async function runOfficeStep(claim: OfficeStepClaim): Promise<unknown> {
 export async function recoverOfficeWork(): Promise<number> {
   const db = await database();
   return db.$transaction(async (tx) => {
-    const rows = await tx.$queryRaw<(StepRow & { workStatus: OfficeWorkStatus })[]>`
-      SELECT s.*,w."status" AS "workStatus" FROM "OfficeWorkOrderStep" s JOIN "OfficeWorkOrder" w ON w."id"=s."workOrderId"
+    const rows = await tx.$queryRaw<(StepRow & { workStatus: OfficeWorkStatus; workflowVersion: string; inputJson: OfficeFrozenInput })[]>`
+      SELECT s.*,w."status" AS "workStatus",w."workflowVersion",w."inputJson" FROM "OfficeWorkOrderStep" s JOIN "OfficeWorkOrder" w ON w."id"=s."workOrderId"
       WHERE w."status" IN ('QUEUED','RUNNING') AND (
         (s."status"='RUNNING' AND s."leaseUntil"<NOW()) OR
         (s."status" IN ('READY','RETRY_WAIT') AND s."nextAttemptAt"<=NOW() AND s."updatedAt"<NOW()-(${RECOVERY_AGE_MS}*INTERVAL '1 millisecond')))
       ORDER BY s."updatedAt" LIMIT 40 FOR UPDATE OF w,s SKIP LOCKED`;
     for (const step of rows) {
+      if (!officeWorkflowSupported(step.workflowVersion)) continue;
+      if (step.key === 'ENRICH' && step.status === 'RUNNING' && step.inputJson.modelSelection) {
+        // The provider may have accepted the request before the worker disappeared. Keep its
+        // reservation in the model ledger and finish the verified report without another call.
+        const outcome = officeModelFallback(step.inputJson.modelSelection, 'unknown', 'The worker stopped before the AI request outcome was confirmed. The request will not be repeated automatically.');
+        await tx.$executeRaw`UPDATE "OfficeWorkOrderStep" SET status='SUCCEEDED',fence=fence+1,"leaseUntil"=NULL,"outputJson"=${JSON.stringify(outcome)}::jsonb,"completedAt"=NOW(),"updatedAt"=NOW(),"lastError"=${outcome.reason ?? null} WHERE id=${step.id}`;
+        await tx.$executeRaw`UPDATE "OfficeWorkOrder" SET "modelStatus"='unknown',"modelJson"=${JSON.stringify(outcome)}::jsonb,"updatedAt"=NOW() WHERE id=${step.workOrderId}`;
+        const next = (await tx.$queryRaw<{ id: string; dispatchGeneration: number }[]>`
+          UPDATE "OfficeWorkOrderStep" SET status='READY',"nextAttemptAt"=NOW(),"updatedAt"=NOW()
+          WHERE "workOrderId"=${step.workOrderId} AND position=${step.position + 1} AND status='WAITING' RETURNING id,"dispatchGeneration"`)[0];
+        if (next) await dispatchIntent(tx, next.id, next.dispatchGeneration);
+        await event(tx, step.workOrderId, step.key, 'RECOVERING', outcome.reason!);
+        continue;
+      }
       if (step.status === 'RUNNING' && step.attempts >= OFFICE_MAX_ATTEMPTS) {
         await tx.$executeRaw`UPDATE "OfficeWorkOrderStep" SET "status"='FAILED',"fence"="fence"+1,"leaseUntil"=NULL,"lastError"='Worker recovery limit reached.',"updatedAt"=NOW() WHERE "id"=${step.id}`;
         await tx.$executeRaw`UPDATE "OfficeWorkOrder" SET "status"='FAILED',"errorCode"='RECOVERY_LIMIT',"errorMessage"='Office could not recover this assignment within its attempt limit.',"updatedAt"=NOW() WHERE "id"=${step.workOrderId}`;
@@ -429,7 +628,8 @@ export async function dispatchOfficeWork(publish: (id: string, message: OfficeDi
       JOIN "OfficeWorkOrderStep" s ON s."id"=d."stepId" JOIN "OfficeWorkOrder" w ON w."id"=s."workOrderId"
       WHERE d."publishedAt" IS NULL AND (d."leaseUntil" IS NULL OR d."leaseUntil"<NOW())
         AND d."generation"=s."dispatchGeneration" AND s."status" IN ('READY','RETRY_WAIT') AND s."nextAttemptAt"<=NOW()
-        AND w."status" IN ('QUEUED','RUNNING') AND (${workOrderId ?? null}::text IS NULL OR w."id"=${workOrderId ?? null})
+        AND w."status" IN ('QUEUED','RUNNING') AND w."workflowVersion" IN (${OFFICE_WORKFLOW_VERSION},${OFFICE_AI_WORKFLOW_VERSION})
+        AND (${workOrderId ?? null}::text IS NULL OR w."id"=${workOrderId ?? null})
       ORDER BY d."createdAt" LIMIT 20 FOR UPDATE OF d SKIP LOCKED`;
     for (const p of pending) await tx.$executeRaw`UPDATE "OfficeDispatch" SET "leaseToken"=${token},"leaseUntil"=NOW()+(${DISPATCH_LEASE_MS}*INTERVAL '1 millisecond') WHERE "id"=${p.id}`;
     return pending;

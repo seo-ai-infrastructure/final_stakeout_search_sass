@@ -178,6 +178,29 @@
 .video { width: 100%; max-height: 500px; border-radius: 8px; background: #202621; margin: 10px 0; }
 .drawerLinks { display: flex; gap: 9px; margin-top: 24px; flex-wrap: wrap; }
 .fingerprint { font-family: monospace; font-size: 9px; color: #a1ad93; overflow-wrap: anywhere; margin-top: 22px; line-height: 1.7; }
+.modelChoice { border: 1px solid #e3e4db; border-radius: 8px; padding: 12px; background: #fcfbf7; }
+.modelToggle { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+.modelToggle input { accent-color: #de2529; margin-top: 2px; width: 14px; height: 14px; flex-shrink: 0; }
+.modelToggle strong { display: block; font-size: 11px; line-height: 1.5; font-weight: 650; color: #565e4a; }
+.modelToggle small { display: block; font-size: 10px; color: #737b65; line-height: 1.7; margin-top: 3px; }
+.modelToggle > svg { color: #a58962; flex-shrink: 0; margin-top: 2px; }
+.modelDisclosure { margin-top: 10px; font-size: 10px; color: #777663; line-height: 1.8; overflow-wrap: anywhere; }
+.modelSettingsLink { display: flex; align-items: center; gap: 4px; margin-top: 9px; color: #8c624d; font-size: 10px !important; font-weight: 650 !important; text-decoration: underline; }
+.modelReport { margin-top: 23px; padding: 17px; border: 1px solid #e7dccd; border-radius: 9px; background: #fffcf7; }
+.modelReportHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 13px; }
+.modelReportHeader h4 { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 650; color: #7c6149; }
+.modelReportHeader p { font-size: 10px; color: #897961; line-height: 1.7; margin-top: 5px; overflow-wrap: anywhere; }
+.modelSummary { font-size: 11px; line-height: 1.8; color: #7e715b; }
+.modelFinding { margin-top: 16px; padding-top: 15px; border-top: 1px solid #eee4d6; }
+.modelKind { font-size: 9px; text-transform: uppercase; letter-spacing: .08em; color: #9a7b56; font-weight: 650; }
+.modelFinding h5 { font-size: 12px; line-height: 1.6; color: #735f47; font-weight: 650; margin: 5px 0; }
+.modelFinding p { font-size: 11px; line-height: 1.8; color: #7d715d; }
+.modelAction { padding: 10px; border-left: 2px solid #e0cfb4; background: #f9f4e9; font-size: 10px; color: #7b684e; line-height: 1.8; margin-top: 9px; }
+.modelLimits { color: #87785f; font-size: 10px; line-height: 1.8; margin: 15px 0 0; padding-left: 16px; }
+.modelUsage { display: flex; gap: 8px 15px; flex-wrap: wrap; padding-top: 12px; margin-top: 15px; border-top: 1px solid #ece2d3; font-size: 10px; color: #7e745d; line-height: 1.6; }
+.modelUsage strong { color: #776347; font-weight: 650; }
+.modelReservation { font-size: 10px; color: #946a36; line-height: 1.7; margin-top: 7px; }
+.deskBottom .status { max-width: 100%; white-space: normal; line-height: 1.5; }
 /* Small operational labels must remain legible on the light office surface. */
 .statLabel, .statNote, .helper, .quietCopy, .sideNote, .orderQuery, .orderTime,
 .briefQuery, .briefMeta, .stepText small, .progressNote, .metricLabel, .metricNote,

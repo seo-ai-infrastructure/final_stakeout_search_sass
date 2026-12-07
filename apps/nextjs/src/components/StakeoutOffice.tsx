@@ -6,16 +6,18 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowRight, ArrowUpRight, Building2, Check, CheckCheck, ChevronRight, CircleHelp,
   Clock3, ExternalLink, FileCheck2, FileText, Fingerprint, FolderOpen, Leaf,
-  Loader2, LockKeyhole, MapPin, Monitor, Pause, Play, RefreshCw, Search, ShieldCheck,
+  Loader2, LockKeyhole, MapPin, Monitor, Pause, Play, RefreshCw, Search, Settings2, ShieldCheck,
   Sparkles, TriangleAlert, X,
 } from 'lucide-react';
 import { clientKey } from '@stakeout/core/clientNames';
 import type { OfficeWorkOrder, OfficeWorkOrderDetail, OfficeWorkerHealth } from '@stakeout/core/officeTypes';
 import type { OfficeAnalysisReport, OfficeEvidence } from '@stakeout/core/officeAnalysis';
+import OfficeModelSettings, { officeModelMoney, type OfficeModelSettingsValue } from './OfficeModelSettings';
+import OfficeAutomationPanel from './OfficeAutomationPanel';
 import styles from './StakeoutOffice.module.css';
 
 type ScanOption = {
-  id: string; targetBusiness: string; client: string; keyword: string; status: string;
+  id: string; campaignId?: string | null; targetBusiness: string; client: string; keyword: string; status: string;
   targetType: string; createdAt: string; completedPins: number; totalPins: number;
   city?: string; stateCode?: string;
 };
@@ -34,7 +36,7 @@ const STATUS: Record<string, string> = {
   FAILED: 'Needs attention', CANCELLED: 'Cancelled',
 };
 const STEPS: Record<string, string> = {
-  SNAPSHOT: 'Verifying saved evidence', COMPUTE: 'Checking visibility and coverage', PUBLISH: 'Saving the brief',
+  SNAPSHOT: 'Verifying saved evidence', COMPUTE: 'Checking visibility and coverage', ENRICH: 'Interpreting selected receipts', PUBLISH: 'Saving the brief',
 };
 const SURFACES: Record<string, string> = {
   mobile_chrome: 'Google mobile search', mobile_google: 'Google app', mobile_maps: 'Google Maps',
@@ -70,7 +72,14 @@ export default function StakeoutOffice() {
   const [cancelling, setCancelling] = useState(false);
   const [evidence, setEvidence] = useState<OfficeEvidence | null>(null);
   const [detailRevision, setDetailRevision] = useState(0);
+  const [addAi, setAddAi] = useState(false);
+  const [modelSettingsOpen, setModelSettingsOpen] = useState(false);
+  const [modelSettings, setModelSettings] = useState<OfficeModelSettingsValue | null>(null);
+  const [modelCanManage, setModelCanManage] = useState(false);
+  const [modelLoading, setModelLoading] = useState(false);
+  const [modelError, setModelError] = useState('');
   const inventoryRequest = useRef<AbortController | null>(null);
+  const modelRequest = useRef<AbortController | null>(null);
   const requestKey = useRef<{ input: string; key: string } | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -92,6 +101,23 @@ export default function StakeoutOffice() {
       if (!controller.signal.aborted) setRefreshing(false);
     }
   }, []);
+
+  const loadModelSettings = useCallback(async () => {
+    if (modelRequest.current) return;
+    const controller = new AbortController(); modelRequest.current = controller;
+    setModelLoading(true);
+    try {
+      const data = await readJson<{ settings: OfficeModelSettingsValue; canManage: boolean }>(await fetch('/api/office/model-settings', { cache: 'no-store', signal: controller.signal }));
+      if (!data.settings || !Array.isArray(data.settings.providers)) throw new Error('Model settings are incomplete. Please try again.');
+      if (!controller.signal.aborted) { setModelSettings(data.settings); setModelCanManage(data.canManage === true); setModelError(''); }
+    } catch (error) { if (!controller.signal.aborted) setModelError(error instanceof Error ? error.message : 'Model settings could not be loaded.'); }
+    finally { if (modelRequest.current === controller) modelRequest.current = null; if (!controller.signal.aborted) setModelLoading(false); }
+  }, []);
+
+  useEffect(() => {
+    if (inventory?.capabilities.canAnalyze) void loadModelSettings();
+  }, [inventory?.capabilities.canAnalyze, loadModelSettings]);
+  useEffect(() => () => { modelRequest.current?.abort(); }, []);
 
   useEffect(() => {
     void loadInventory();
@@ -150,15 +176,21 @@ export default function StakeoutOffice() {
   const activeOrder = detail?.id === activeId ? detail : orders.find((order) => order.id === activeId) ?? null;
   const runningOrders = orders.filter((order) => RUNNING.has(order.status));
   const finishedOrders = orders.filter((order) => FINISHED.has(order.status));
-  const attentionOrders = orders.filter((order) => order.status === 'FAILED');
+  const attentionOrders = orders.filter((order) => order.status === 'FAILED' || ['blocked', 'failed', 'unknown'].includes(order.modelStatus));
   const workerOnline = inventory?.worker.state === 'available';
   const canAnalyze = inventory?.capabilities.canAnalyze === true;
+  const selectedModelProvider = modelSettings?.providers.find((provider) => provider.id === modelSettings.provider);
+  const canUseAi = Boolean(modelSettings?.ready && workerOnline && inventory?.worker.supportsModelInterpretation);
   const busyOrder = runningOrders[0];
 
   useEffect(() => {
     if (inventory) setActiveId((current) => orders.some((order) => order.id === current) ? current : orders[0]?.id ?? '');
     // The client selector changes which saved assignments are visible, never their ownership.
   }, [selectedClient, inventory, orders]);
+
+  useEffect(() => {
+    if (detail?.executionMode === 'ai-assisted' && ['succeeded', 'blocked', 'failed', 'unknown'].includes(detail.modelStatus)) void loadModelSettings();
+  }, [detail?.id, detail?.modelStatus, detail?.executionMode, loadModelSettings]);
 
   function changeClient(value: string) {
     const params = new URLSearchParams(searchParams.toString());
@@ -169,14 +201,15 @@ export default function StakeoutOffice() {
 
   async function assign(event: React.FormEvent) {
     event.preventDefault();
-    if (!actualScanId || submitting || !canAnalyze) return;
+    if (!actualScanId || submitting || !canAnalyze || (addAi && !canUseAi)) return;
     setSubmitting(true); setActionError('');
-    const input = `${actualScanId}:${actualBaselineId}`;
+    const analysisMode = addAi ? 'ai-assisted' : 'verified';
+    const input = `${actualScanId}:${actualBaselineId}:${analysisMode}:${addAi ? modelSettings?.provider + ':' + modelSettings?.fundingMode : ''}`;
     if (!requestKey.current || requestKey.current.input !== input) requestKey.current = { input, key: crypto.randomUUID() };
     try {
       const { order } = await readJson<{ order: OfficeWorkOrder }>(await fetch('/api/office', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scanId: actualScanId, ...(actualBaselineId ? { baselineScanId: actualBaselineId } : {}), requestKey: requestKey.current.key }),
+        body: JSON.stringify({ scanId: actualScanId, ...(actualBaselineId ? { baselineScanId: actualBaselineId } : {}), analysisMode, requestKey: requestKey.current.key }),
       }));
       if (!order?.id) throw new Error('Office did not return an assignment. Retry to check the same request.');
       requestKey.current = null;
@@ -209,6 +242,7 @@ export default function StakeoutOffice() {
             <p className={styles.description}>Give your team an assignment. Follow the work. Open the evidence behind every finding.</p>
           </div>
           <div className={styles.headerActions}>
+            <button type="button" className={styles.button} onClick={() => { setModelSettingsOpen(true); void loadModelSettings(); }}><Settings2 size={12} /> Model settings</button>
             <Link href="/office-demo" className={styles.button}><Play size={12} /> Watch the guided demo <ArrowUpRight size={12} /></Link>
             <button type="button" onClick={() => { void loadInventory(); setDetailRevision((value) => value + 1); }} className={styles.iconButton} aria-label="Refresh Office" disabled={refreshing}><RefreshCw size={14} className={refreshing ? styles.spin : undefined} /></button>
           </div>
@@ -277,6 +311,7 @@ export default function StakeoutOffice() {
                         {detail.errorMessage && <div className={`${styles.notice} ${styles.error}`}><TriangleAlert size={14} /><span>{detail.errorMessage}</span></div>}
                         <p className={styles.progressNote}>{detail.progress.at(-1)?.message || 'The assignment is saved. Its progress will appear here.'}{RUNNING.has(detail.status) ? ' You can leave this page; the work continues in the background.' : ''}</p>
                       </>}
+                      {detail?.id === activeId && detail.executionMode === 'ai-assisted' && <ModelInterpretation order={detail} onEvidence={setEvidence} onSettings={() => { setModelSettingsOpen(true); void loadModelSettings(); }} />}
                       {detail?.id === activeId && detail.report && <details className={styles.limitations}><summary>Execution record · {detail.progress.length} events</summary><ul>{detail.progress.map((event) => <li key={event.id}><strong>{when(event.createdAt)}</strong> — {event.message}</li>)}</ul></details>}
                       {RUNNING.has(activeOrder.status) && <button type="button" className={styles.button} style={{ marginTop: 18 }} onClick={() => void cancel()} disabled={cancelling}>{cancelling ? <Loader2 size={12} className={styles.spin} /> : <Pause size={12} />} Cancel assignment</button>}
                     </>}
@@ -294,18 +329,25 @@ export default function StakeoutOffice() {
                 <label className={styles.field}><span className={styles.fieldLabel}>Completed scan</span><select className={styles.select} value={actualScanId} onChange={(event) => { setScanId(event.target.value); setBaselineId(''); setActionError(''); }} disabled={!scans.length} aria-label="Completed scan to review">{!scans.length && <option value="">{inventory ? 'No completed scans yet' : 'Loading scans…'}</option>}{scans.map((scan) => <option key={scan.id} value={scan.id}>{scan.keyword} · {date(scan.createdAt)} · {scan.targetBusiness}</option>)}</select></label>
                 {selectedScan ? <div className={styles.scanMeta}><span><strong>{selectedScan.completedPins}/{selectedScan.totalPins}</strong> completed points<br />{SURFACES[selectedScan.targetType] ?? selectedScan.targetType}</span><span>{selectedScan.status === 'PARTIAL' ? 'Partial capture' : 'Saved capture'}<br /><Link href={`/scans/${encodeURIComponent(selectedScan.id)}`} target="_blank" className={styles.helper}>View source ↗</Link></span></div> : inventory && <p className={styles.helper}>Your existing completed scans appear here automatically. <Link href="/scans" style={{ textDecoration: 'underline' }}>Open Search</Link> to view your scan history.</p>}
                 <details className={styles.details}><summary>Add a comparison baseline</summary><label className={styles.field}><span className={styles.fieldLabel}>Earlier scan</span><select className={styles.select} value={actualBaselineId} onChange={(event) => setBaselineId(event.target.value)} disabled={!baselines.length}><option value="">Single-scan review</option>{baselines.map((scan) => <option key={scan.id} value={scan.id}>{date(scan.createdAt)} · {scan.completedPins}/{scan.totalPins} points</option>)}</select><span className={styles.helper}>The analyst verifies compatible locations and measurements before reporting a change.</span></label></details>
-                <p className={styles.cost}><ShieldCheck size={15} /><span>Reads saved evidence. <strong>0 phone sessions</strong> and 0 model tokens for this workflow.</span></p>
+                <div className={styles.modelChoice}>
+                  <label className={styles.modelToggle}><input type="checkbox" checked={addAi} onChange={(event) => setAddAi(event.target.checked)} disabled={(!canUseAi && !addAi) || submitting} /><span><strong>Add AI interpretation</strong><small>Optional hypotheses and proposed next steps from selected receipts.</small></span><Sparkles size={14} /></label>
+                  {canUseAi ? <p className={styles.modelDisclosure}>{selectedModelProvider?.label} · {selectedModelProvider?.model}<br />{modelSettings?.fundingMode === 'byok' ? 'Agency API key' : 'Office managed allowance'} · up to {officeModelMoney(modelSettings?.limits.maxCostMicros ?? 0)} per assignment{addAi ? '. Saved scan summaries and selected pin evidence will be sent to this provider.' : '.'}</p> : <p className={styles.modelDisclosure}>{modelLoading ? 'Checking model availability…' : modelError ? 'Model settings are unavailable. Verified scan review is ready.' : !modelSettings?.ready ? modelSettings?.note || 'Choose model funding and save an API key to enable interpretation.' : 'AI assignments will be available when the updated analyst worker connects.'}</p>}
+                  <button type="button" className={styles.modelSettingsLink} disabled={!canAnalyze} onClick={() => { setModelSettingsOpen(true); void loadModelSettings(); }}>{modelSettings?.ready ? 'View model settings' : 'Set up model access'} <ArrowUpRight size={10} /></button>
+                </div>
+                <p className={styles.cost}><ShieldCheck size={15} /><span>Reads saved evidence. <strong>0 phone sessions.</strong> {addAi ? 'Model usage is tracked and funded separately.' : '0 model tokens with AI interpretation off.'}</span></p>
                 {actionError && <div className={`${styles.notice} ${styles.error}`} role="alert" style={{ margin: 0 }}><TriangleAlert size={14} /><span>{actionError}</span></div>}
-                <button type="submit" className={`${styles.button} ${styles.primary}`} disabled={!canAnalyze || !actualScanId || submitting}>{submitting ? <Loader2 size={14} className={styles.spin} /> : !canAnalyze ? <LockKeyhole size={13} /> : <ArrowRight size={14} />}{submitting ? 'Saving assignment…' : !canAnalyze ? 'Beta access required' : 'Assign to Visibility Analyst'}</button>
+                <button type="submit" className={`${styles.button} ${styles.primary}`} disabled={!canAnalyze || !actualScanId || submitting || (addAi && !canUseAi)}>{submitting ? <Loader2 size={14} className={styles.spin} /> : !canAnalyze ? <LockKeyhole size={13} /> : <ArrowRight size={14} />}{submitting ? 'Saving assignment…' : !canAnalyze ? 'Beta access required' : addAi ? 'Assign with AI interpretation' : 'Assign to Visibility Analyst'}</button>
                 <p className={styles.helper}>A verified brief with saved counts, coverage notes, and pin evidence. All work stays in your Stakeout account.</p>
               </form>
             </section>
-            <section className={styles.panel} aria-labelledby="office-needs-title"><div className={styles.panelHeader}><h2 id="office-needs-title" className={styles.panelTitle}><CircleHelp size={14} /> Needs you</h2><span className={styles.count}>{attentionOrders.length}</span></div><div className={styles.sideBody}>{attentionOrders.length ? <div className={styles.needsList}>{attentionOrders.slice(0, 5).map((order) => <button type="button" className={styles.needsButton} key={order.id} onClick={() => setActiveId(order.id)}><TriangleAlert size={14} /><span><strong>{order.targetBusiness}</strong><small>{order.errorMessage || 'An assignment needs attention. Open its execution details.'}</small></span></button>)}</div> : <div className={styles.quiet}><CheckCheck size={18} /><div><p className={styles.quietTitle}>Nothing waiting on you.</p><p className={styles.quietCopy}>Blocked assignments appear here. Coverage gaps stay attached to each brief.</p></div></div>}</div></section>
+            <OfficeAutomationPanel scan={selectedScan} canAnalyze={canAnalyze} workerReady={Boolean(workerOnline && inventory?.worker.supportsAutomation)} />
+            <section className={styles.panel} aria-labelledby="office-needs-title"><div className={styles.panelHeader}><h2 id="office-needs-title" className={styles.panelTitle}><CircleHelp size={14} /> Needs you</h2><span className={styles.count}>{attentionOrders.length}</span></div><div className={styles.sideBody}>{attentionOrders.length ? <div className={styles.needsList}>{attentionOrders.slice(0, 5).map((order) => <button type="button" className={styles.needsButton} key={order.id} onClick={() => setActiveId(order.id)}><TriangleAlert size={14} /><span><strong>{order.targetBusiness}</strong><small>{order.modelReason || order.errorMessage || 'An assignment needs attention. Open its execution details.'}</small></span></button>)}</div> : <div className={styles.quiet}><CheckCheck size={18} /><div><p className={styles.quietTitle}>Nothing waiting on you.</p><p className={styles.quietCopy}>Blocked assignments appear here. Coverage gaps stay attached to each brief.</p></div></div>}</div></section>
             <p className={styles.sideNote}><strong>One Stakeout account.</strong> Office uses your existing clients and authorized search evidence. New specialist workflows will join this same workspace.</p>
           </aside>
         </div>
       </div>
       {evidence && detail && <EvidenceDrawer evidence={evidence} orderId={detail.id} baseline={evidence.scanId !== detail.scanId} onClose={() => setEvidence(null)} />}
+      {modelSettingsOpen && <OfficeModelSettings settings={modelSettings} canManage={modelCanManage} canSave={canAnalyze} loading={modelLoading} error={modelError} onRetry={() => void loadModelSettings()} onClose={() => setModelSettingsOpen(false)} onSaved={(settings) => { setModelSettings(settings); setModelError(''); requestKey.current = null; void loadInventory(); }} />}
     </div>
   );
 }
@@ -327,6 +369,34 @@ function Brief({ report, snapshotHash, onEvidence }: { report: OfficeAnalysisRep
     {report.limitations.length > 0 && <details className={styles.limitations}><summary>Coverage and limitations · {report.limitations.length}</summary><ul>{report.limitations.map((limitation, index) => <li key={index}>{limitation}</li>)}</ul></details>}
     <div className={styles.proofFooter}><span title={snapshotHash}><Fingerprint size={11} style={{ display: 'inline', marginRight: 4, verticalAlign: 'text-bottom' }} /> Saved evidence snapshot · {snapshotHash.slice(0, 10)}</span><Link href={`/scans/${encodeURIComponent(report.scanId)}`} target="_blank">Current scan report <ExternalLink size={10} /></Link></div>
   </>;
+}
+
+function ModelInterpretation({ order, onEvidence, onSettings }: { order: OfficeWorkOrderDetail; onEvidence: (evidence: OfficeEvidence) => void; onSettings: () => void }) {
+  const enrichment = order.enrichment;
+  const interpretation = enrichment?.interpretation;
+  const status = order.modelStatus;
+  const pending = status === 'pending' || status === 'running';
+  const unavailable = status === 'blocked' || status === 'failed' || status === 'unknown';
+  const label = status === 'succeeded' ? 'Interpretation ready' : status === 'running' ? 'Reviewing evidence' : status === 'pending' ? 'Queued' : status === 'unknown' ? 'Outcome unresolved' : status === 'cancelled' ? 'Cancelled' : status === 'blocked' ? 'Needs connection or budget' : 'Interpretation unavailable';
+  // Durable order totals include every request and any late settlements after a timeout/cancel.
+  const tokens = order.modelTokens;
+  const cost = order.modelCostMicros;
+  const reserved = order.modelReservedMicros;
+  return <section className={styles.modelReport} aria-label="Optional AI interpretation">
+    <div className={styles.modelReportHeader}><div><h4><Sparkles size={14} /> AI interpretation</h4><p>{enrichment ? `${enrichment.provider === 'anthropic' ? 'Anthropic' : 'OpenAI'} · ${enrichment.model} · ${enrichment.fundingMode === 'byok' ? 'Agency API key' : 'Office managed'}` : 'Optional review of selected saved receipts'}</p></div><span className={styles.status} data-tone={status === 'succeeded' ? 'good' : pending ? 'active' : 'warning'}>{label}</span></div>
+    {status === 'succeeded' && interpretation && order.report ? <>
+      <p className={styles.modelSummary}>{interpretation.summary}</p>
+      {interpretation.findings.map((finding, index) => {
+        const supporting = order.report!.evidence.filter((pin) => finding.evidencePinIds.includes(pin.pinId));
+        return <article className={styles.modelFinding} key={`${index}-${finding.title}`}><span className={styles.modelKind}>Hypothesis</span><h5>{finding.title}</h5><p>{finding.interpretation}</p>{finding.recommendedAction && <div className={styles.modelAction}><strong>Proposed next step:</strong> {finding.recommendedAction}</div>}{supporting.length > 0 && <FindingEvidence evidence={supporting} scanId={order.scanId} onEvidence={onEvidence} />}</article>;
+      })}
+      {interpretation.limitations.length > 0 && <ul className={styles.modelLimits}>{interpretation.limitations.map((limitation, index) => <li key={index}>{limitation}</li>)}</ul>}
+      <p className={styles.helper} style={{ marginTop: 12 }}>The verified measurements above remain the source for every count. Proposed actions require a separate decision.</p>
+    </> : <p className={styles.modelSummary}>{order.modelReason || enrichment?.reason || (pending ? 'The bounded model step will interpret selected receipts and attach its evidence references here.' : status === 'cancelled' ? 'AI interpretation was cancelled.' : status === 'succeeded' ? 'The interpretation is saved. Its linked brief is being finalized.' : 'The AI interpretation is unavailable for this assignment.')}{unavailable && order.report ? ' Your verified scan brief and its receipts remain available above.' : ''}</p>}
+    {unavailable && <button type="button" className={styles.modelSettingsLink} onClick={onSettings}>Review model settings <ArrowUpRight size={11} /></button>}
+    <div className={styles.modelUsage}><span><strong>{Number.isFinite(tokens) ? tokens.toLocaleString() : 'Unavailable'}</strong> recorded model tokens</span><span><strong>{officeModelMoney(cost)}</strong> estimated provider cost</span><span><strong>0</strong> phone sessions</span></div>
+    {reserved > 0 && <p className={styles.modelReservation}>{officeModelMoney(reserved)} reserved{status === 'unknown' ? ' while the provider outcome is unresolved' : ' for pending provider usage'}. Reserved usage has not been released as free capacity.</p>}
+  </section>;
 }
 
 function FindingEvidence({ evidence, scanId, onEvidence }: { evidence: OfficeEvidence[]; scanId: string; onEvidence: (evidence: OfficeEvidence) => void }) {

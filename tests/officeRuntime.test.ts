@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { officeInputHash, officeInputIsIntact, officeClaimIsCurrent, officeRetryDelayMs, officeTerminal, runOfficeStep, OfficeRuntimeError, type OfficeStepClaim } from '../packages/core/officeRuntime';
+import { officeInputHash, officeInputIsIntact, officeClaimIsCurrent, officeRetryDelayMs, officeTerminal, runOfficeStep, OfficeRuntimeError, officeWorkflow, officeWorkflowSupported, officeModelFallback, type OfficeStepClaim } from '../packages/core/officeRuntime';
 import { buildOfficeScanSnapshot, type OfficeAnalysisReport } from '../packages/core/officeAnalysis';
 
 test('frozen input survives JSONB object-key reordering but detects changed evidence', () => {
@@ -39,7 +39,7 @@ function fixtureClaim(): OfficeStepClaim {
     pins: [{ id: 'saved-pin', scanId: 'saved-scan', rowIdx: 0, colIdx: 0, lat: 28, lng: -81, status: 'COMPLETED', rankFound: 3 }],
   }, '2026-01-01T10:00:00.000Z');
   const input = { current, baseline: null };
-  return { stepId: 'step', workOrderId: 'order', userId: 'owner', key: 'SNAPSHOT', fence: 1, attempts: 1, leaseUntil: new Date(Date.now() + 60_000), input, inputHash: officeInputHash(input) };
+  return { stepId: 'step', workOrderId: 'order', userId: 'owner', key: 'SNAPSHOT', fence: 1, attempts: 1, leaseUntil: new Date(Date.now() + 60_000), input, inputHash: officeInputHash(input), workflowVersion: 'visibility_analyst.v1' };
 }
 
 test('the bounded worker computes from frozen evidence without a provider or database call', async () => {
@@ -56,4 +56,22 @@ test('an injected account, altered manifest, or expired attempt cannot reach com
   await assert.rejects(runOfficeStep({ ...claim, userId: 'another-owner' }), (error: unknown) => error instanceof OfficeRuntimeError && error.code === 'EVIDENCE_SCOPE');
   await assert.rejects(runOfficeStep({ ...claim, inputHash: '0'.repeat(64) }), (error: unknown) => error instanceof OfficeRuntimeError && error.code === 'EVIDENCE_INTEGRITY');
   await assert.rejects(runOfficeStep({ ...claim, leaseUntil: new Date(0) }), (error: unknown) => error instanceof OfficeRuntimeError && error.code === 'LEASE_EXPIRED');
+});
+
+test('AI interpretation is an explicit versioned branch while historical verified jobs keep three steps', () => {
+  assert.deepEqual(officeWorkflow('verified'), { version: 'visibility_analyst.v1', steps: ['SNAPSHOT','COMPUTE','PUBLISH'] });
+  assert.deepEqual(officeWorkflow('ai-assisted'), { version: 'visibility_analyst.ai.v1', steps: ['SNAPSHOT','COMPUTE','ENRICH','PUBLISH'] });
+  assert.equal(officeWorkflowSupported('visibility_analyst.ai.v1'), true);
+  assert.equal(officeWorkflowSupported('unreviewed-agent-loop.v1'), false);
+});
+
+test('an unknown provider outcome has no invented interpretation and never authorizes a retry', () => {
+  const selection = { profileVersion: 'office-model.v1' as const, fundingMode: 'byok' as const, provider: 'anthropic' as const,
+    model: 'chosen-model', credentialId: 'credential-reference', credentialVersion: 'version-one', maxCostMicros: 100000, maxOutputTokens: 1600 };
+  const outcome = officeModelFallback(selection, 'unknown', 'Provider acceptance could not be confirmed.');
+  assert.equal(outcome.status, 'unknown');
+  assert.equal(outcome.retryable, false);
+  assert.equal(outcome.interpretation, undefined);
+  assert.equal(outcome.fundingMode, 'byok');
+  assert.equal(JSON.stringify(outcome).includes('credential-reference'), false);
 });
