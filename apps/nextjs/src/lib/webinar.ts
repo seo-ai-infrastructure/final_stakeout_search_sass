@@ -14,13 +14,14 @@ import { COURSE } from '@/lib/courseOffer';
  * on the day (stage and the YouTube video) is a stored flag ("Kept": scope webinar, key <slug>), set
  * from the host view, so going live needs no deploy.
  */
-export const WEBINARS: Record<string, { title: string; short: string; startsAt: string; when: string; minutes: number }> = {
+export const WEBINARS: Record<string, { title: string; short: string; startsAt: string; when: string; minutes: number; registrationClosed?: boolean }> = {
   'green-grids-dead-phones': {
     title: 'Green Grids, Dead Phones: How to Generate Calls with AI Search',
     short: 'Green Grids, Dead Phones',
     startsAt: '2026-12-03T14:00:00-05:00',
     when: 'Thursday, December 3 · 2:00 PM ET',
     minutes: 90,
+    registrationClosed: true,
   },
 };
 /** Webinar emails go out from an address nobody reads, on the site's own verified domain. */
@@ -119,6 +120,7 @@ const pageUrl = (slug: string) => appUrl('/webinars/' + slug);
 
 export async function register(slug: string, body: Record<string, unknown>, req: Request) {
   const w = webinarOf(slug);
+  if (w.registrationClosed) throw new InputError('Registration for this webinar is closed.', 410);
   // A field people never see: only a script fills it in.
   if (clean(body.company, 50)) return { ok: true };
   const email = clean(body.email, 200).toLowerCase();
