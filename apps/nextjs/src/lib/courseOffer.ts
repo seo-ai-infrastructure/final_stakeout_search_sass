@@ -12,10 +12,10 @@ export const COURSE = {
 
 export const LESSONS: { title: string; blurb: string }[] = [
   { title: 'Green Grids, Dead Phones: The Citywide AI Overview Takeover', blurb: 'Why a green grid no longer means a ringing phone, and what the AI Overview now shows across a whole city.' },
-  { title: 'Feeding the Local Graph: Structured GBP Services & Booking Endpoints', blurb: 'Listing every service, category and attribute, and wiring the booking link, so the listing matches specific searches.' },
-  { title: 'The “Linkify” Trigger: Getting Your Phone Number Tappable at the Top of AI Overviews', blurb: 'What the listings whose number shows as a tap-to-call link have in common, and how to set yours up the same way.' },
+  { title: 'Turn 1 to Turn 4: Inside a Real Legal AI SEO Audit (No Rank Trackers)', blurb: 'Listing every service, category and attribute, and wiring the booking link, so the listing matches specific searches.' },
+  { title: 'Over-the-Shoulder: Turn 1 to Turn 4 AI Search Audit for Home Services', blurb: 'What the listings whose number shows as a tap-to-call link have in common, and how to set yours up the same way.' },
   { title: 'The Asymmetric URL Silo & How RAG Retrievers Score Pages', blurb: 'How to lay out service pages and URLs, and how retrieval systems choose which page to read.' },
-  { title: 'Winning Turn 2 & Turn 3 (The Conversational Re-Rank)', blurb: 'What the answer asks next, and the facts that keep a business in it at the second and third question.' },
+  { title: 'How Two-Way Contextual Bridges Keep You in AI Follow-Up Answers', blurb: 'What the answer asks next, and the facts that keep a business in it at the second and third question.' },
   { title: 'Penny Local Clicks: Google Ads Setup for Dirt-Cheap Geo-Targeted Traffic', blurb: 'Setting up a small, tightly targeted Google Ads campaign for low-cost clicks from real local searchers.' },
   { title: 'Conversion Tracking + GTM Lead Telemetry', blurb: 'Tracking calls, forms and bookings with Google Tag Manager so every lead is counted.' },
   { title: 'Beyond Google & The Directional RAG Feeder Stack (ChatGPT, Claude, Perplexity & AIO Drawers)', blurb: 'Getting named in ChatGPT, Claude, Perplexity and the AI Overview source drawer, and the sites those answers draw from.' },
