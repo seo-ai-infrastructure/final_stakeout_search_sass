@@ -1,0 +1,29 @@
+#handoff-player{min-width:0;width:100%;color:#242b28}
+#handoff-player button{font:inherit;cursor:pointer;touch-action:manipulation}
+#handoff-player button:focus-visible{outline:3px solid #3870d2;outline-offset:2px}
+.ho-launch{width:100%;display:flex;align-items:center;gap:11px;padding:9px 14px;border:0;background:transparent;text-align:left;border-radius:6px;color:#29332f}
+.ho-launch:hover{background:#eef1ec}
+.ho-launch-icon{height:33px;width:33px;flex:none;display:grid;place-items:center;border-radius:50%;border:1px solid #bfc9bf;background:white;color:#37483b}
+.ho-launch-icon svg{margin-left:1px}
+.ho-launch strong,.ho-launch small{display:block}
+.ho-launch strong{font-weight:700;font-size:14px;line-height:1.35}
+.ho-launch small{color:#566258;font-size:12px;line-height:1.45}
+.ho-panel{padding:8px 14px 10px;text-align:left}
+.ho-line,.ho-controls,.ho-links,.ho-owner,.ho-pin,.ho-icon{display:flex;align-items:center}
+.ho-line{justify-content:space-between;gap:6px}
+.ho-eyebrow{text-transform:uppercase;color:#616d61;font:650 11px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.65px}
+.ho-controls{gap:4px}
+.ho-icon,.ho-again{border:1px solid #cbd3ca;background:#fff;border-radius:5px;justify-content:center;color:#425044}
+.ho-icon{height:29px;width:29px;padding:4px}
+.ho-again{font-size:12px!important;padding:4px 8px;min-height:29px}
+.ho-icon:hover,.ho-again:hover,.ho-owner:hover,.ho-pin:hover{background:#eaf0e9}
+.ho-progress{display:flex;gap:3px;margin:6px 0 8px}
+.ho-progress i{height:3px;flex:1;background:#dfe5de;border-radius:2px}
+.ho-progress i.ho-on{background:#c22c31}
+.ho-story strong{font-size:15px;letter-spacing:-.02em}
+.ho-story p{margin:3px 0 6px;color:#526052;font-size:13px;line-height:1.45}
+.ho-links{gap:5px 9px;flex-wrap:wrap}
+.ho-owner,.ho-pin{font-size:12px!important;padding:4px 0;border:0;font-weight:650!important;color:#3e5143;background:transparent;border-radius:4px}
+.ho-owner{text-decoration:underline;text-underline-offset:3px}
+.ho-pin{gap:3px;color:#9f252c}
+@media(max-width:700px){.ho-launch{padding:8px 10px}.ho-panel{padding:8px 10px 12px}.ho-icon{height:34px;width:34px}.ho-launch-icon{height:32px;width:32px}.ho-owner,.ho-pin{min-height:31px}}
