@@ -111,10 +111,11 @@ test('Claude billing and spend-limit rejections are actionable, non-retryable an
     const reply=await requestOfficeInterpretation({selection:s,key:secret,body:officeRequestBody(s,context)},(async()=>{
       calls++;return new Response(JSON.stringify({type:'error',error:{type:c.type,code:secret,message:`${c.message} ${secret} ${email} <script>untrusted</script>`},extra:secret}),{status:c.status,headers:{'request-id':'req_safe-123'}});
     })as typeof fetch);
-    assert.equal(calls,1);assert.equal(reply.outcome,'blocked');assert.deepEqual(reply.providerError,{httpStatus:c.status,category:c.category});
+    assert.equal(calls,1);assert.equal(reply.outcome,'blocked');assert.equal(reply.providerError?.httpStatus,c.status);assert.equal(reply.providerError?.category,c.category);
     assert.equal(reply.requestId,'req_safe-123');assert.equal(reply.inputTokens,undefined);assert.equal(reply.outputTokens,undefined);assert.equal(reply.costMicros,undefined);
     assert.match(reply.reason!,/billing/i);
-    for(const raw of [secret,email,'<script>',c.type,c.message])assert.ok(!JSON.stringify(reply).includes(raw));
+    assert.equal(reply.providerError?.errorType,c.type);
+    for(const raw of [secret,email,'<script>',c.message])assert.ok(!JSON.stringify(reply).includes(raw));
   }
 });
 test('Claude missing-model and schema rejections retain only fixed diagnostics and cannot retry',async()=>{
@@ -128,7 +129,7 @@ test('Claude missing-model and schema rejections retain only fixed diagnostics a
     let calls=0;const reply=await requestOfficeInterpretation({selection:s,key:'never-leak',body:officeRequestBody(s,context)},(async()=>{
       calls++;return new Response(JSON.stringify({error:{type:c.type,message:c.message}}),{status:c.status});
     })as typeof fetch);
-    assert.equal(calls,1);assert.equal(reply.outcome,c.outcome);assert.deepEqual(reply.providerError,{httpStatus:c.status,category:c.category});
+    assert.equal(calls,1);assert.equal(reply.outcome,c.outcome);assert.equal(reply.providerError?.httpStatus,c.status);assert.equal(reply.providerError?.category,c.category);
     assert.ok(!JSON.stringify(reply).includes(c.message));assert.equal(reply.costMicros,undefined);
   }
 });
@@ -142,7 +143,7 @@ test('authentication and uncertain HTTP statuses override misleading billing err
     {status:529,outcome:'unknown',category:'PROVIDER_UNCERTAIN'},
   ]){
     const reply=await requestOfficeInterpretation({selection:s,key:'never-leak',body:officeRequestBody(s,context)},(async()=>new Response(JSON.stringify({error:{type:'billing_error',code:'insufficient_quota',message:'Your credit balance is too low. never-leak'}}),{status:c.status}))as typeof fetch);
-    assert.equal(reply.outcome,c.outcome);assert.deepEqual(reply.providerError,{httpStatus:c.status,category:c.category});assert.ok(!JSON.stringify(reply).includes('never-leak'));
+    assert.equal(reply.outcome,c.outcome);assert.equal(reply.providerError?.httpStatus,c.status);assert.equal(reply.providerError?.category,c.category);assert.ok(!JSON.stringify(reply).includes('never-leak'));
     if(c.outcome==='unknown')assert.match(reply.reason!,/allowance remains reserved/);
   }
 });
@@ -150,7 +151,7 @@ test('Claude token-rate limits stay retryable and malformed errors preserve auth
   const{context}=fixture(),s=selection('anthropic');
   for(const body of [JSON.stringify({error:{type:'rate_limit_error',message:'This request would exceed the input tokens per minute limit.'}}),'non-JSON private error']){
     let calls=0;const reply=await requestOfficeInterpretation({selection:s,key:'never-leak',body:officeRequestBody(s,context)},(async()=>{calls++;return new Response(body,{status:429});})as typeof fetch);
-    assert.equal(calls,1);assert.equal(reply.outcome,'retry');assert.deepEqual(reply.providerError,{httpStatus:429,category:'RATE_LIMIT'});assert.ok(!JSON.stringify(reply).includes(body));
+    assert.equal(calls,1);assert.equal(reply.outcome,'retry');assert.equal(reply.providerError?.httpStatus,429);assert.equal(reply.providerError?.category,'RATE_LIMIT');assert.ok(!JSON.stringify(reply).includes(body));
   }
 });
 test('provider request IDs are bounded safe ASCII on both success and rejection',async()=>{
@@ -161,6 +162,40 @@ test('provider request IDs are bounded safe ASCII on both success and rejection'
     const expected=/^[A-Za-z0-9_-]{1,200}$/.test(id)?id:null;
     assert.equal(reply.requestId,expected);
     if(expected===null)assert.ok(!JSON.stringify(reply).includes(id));
+  }
+});
+test('HTTP 400 diagnostics distinguish JSON, HTML, malformed, empty, oversized and interrupted bodies',async()=>{
+  const{context}=fixture(),s=selection('anthropic');
+  const cases=[
+    {body:JSON.stringify({error:{type:'invalid_request_error',message:'Private request issue'}}),mime:'application/json; charset=utf-8',state:'JSON',contentType:'JSON',category:'REQUEST_INVALID'},
+    {body:'<html>private provider page</html>',mime:'text/html',state:'NON_JSON',contentType:'HTML',category:'HTTP_REJECTED'},
+    {body:'{"error":private',mime:'application/json',state:'NON_JSON',contentType:'JSON',category:'HTTP_REJECTED'},
+    {body:'',mime:'text/plain',state:'EMPTY',contentType:'TEXT',category:'HTTP_REJECTED'},
+    {body:'private'.repeat(20_000),mime:'application/json',state:'OVERSIZE',contentType:'JSON',category:'HTTP_REJECTED'},
+  ];
+  for(const c of cases){
+    const reply=await requestOfficeInterpretation({selection:s,key:'never-leak',body:officeRequestBody(s,context)},(async()=>new Response(c.body,{status:400,headers:{'content-type':c.mime}}))as typeof fetch);
+    assert.equal(reply.outcome,'failed');assert.equal(reply.providerError?.httpStatus,400);assert.equal(reply.providerError?.responseState,c.state);assert.equal(reply.providerError?.contentType,c.contentType);assert.equal(reply.providerError?.category,c.category);
+    assert.ok(!JSON.stringify(reply).includes('private'));assert.equal(reply.costMicros,undefined);
+  }
+  const reply=await requestOfficeInterpretation({selection:s,key:'never-leak',body:officeRequestBody(s,context)},(async()=>new Response(new ReadableStream({start(controller){controller.error(new Error('private stream error'));}}),{status:400}))as typeof fetch);
+  assert.equal(reply.providerError?.responseState,'READ_ERROR');assert.equal(reply.providerError?.contentType,'MISSING');assert.equal(reply.providerError?.category,'HTTP_REJECTED');assert.ok(!JSON.stringify(reply).includes('private'));
+});
+test('documented nested Anthropic spend-limit code blocks retries but cannot release an uncertain outcome',async()=>{
+  const{context}=fixture(),s=selection('anthropic');
+  for(const status of [400,429,500]){
+    const reply=await requestOfficeInterpretation({selection:s,key:'never-leak',body:officeRequestBody(s,context)},(async()=>new Response(JSON.stringify({error:{type:'rate_limit_error',details:{error_code:'enforced_spend_limit_reached',secret:'never-leak'},message:'You have reached your API usage limits.'}}),{status,headers:{'content-type':'application/json'}}))as typeof fetch);
+    assert.equal(reply.outcome,status===500?'unknown':'blocked');assert.equal(reply.providerError?.category,status===500?'PROVIDER_UNCERTAIN':'SPEND_LIMIT');
+    assert.equal(reply.providerError?.errorCode,'enforced_spend_limit_reached');assert.equal(reply.providerError?.errorType,'rate_limit_error');assert.deepEqual(reply.providerError?.hints,['USAGE_LIMIT']);assert.ok(!JSON.stringify(reply).includes('never-leak'));
+  }
+});
+test('output-format and schema-complexity diagnostics retain only allowlisted types, codes and hints',async()=>{
+  const{context}=fixture(),s=selection('anthropic');
+  for(const message of ['This model does not support this output format; it is not supported.','Schema is too complex for compilation.']){
+    const reply=await requestOfficeInterpretation({selection:s,key:'never-leak',body:officeRequestBody(s,context)},(async()=>new Response(JSON.stringify({error:{type:'private-error-type',details:{error_code:'private-error-code'},message:message+' sk-ant-private-secret private@example.invalid'}}),{status:400,headers:{'content-type':'application/problem+json; private=secret'}}))as typeof fetch);
+    assert.equal(reply.providerError?.category,'SCHEMA_INVALID');assert.equal(reply.providerError?.contentType,'JSON');assert.equal(reply.providerError?.errorType,'OTHER');assert.equal(reply.providerError?.errorCode,'OTHER');
+    assert.deepEqual(reply.providerError?.hints,message.startsWith('Schema')?['SCHEMA_COMPLEXITY']:['OUTPUT_FORMAT','UNSUPPORTED','MODEL']);
+    for(const secret of ['private','sk-ant-',message,'application/problem'])assert.ok(!JSON.stringify(reply).includes(secret));
   }
 });
 test('uncertain transport and server errors retain unknown outcomes; malformed usage is not free',async()=>{

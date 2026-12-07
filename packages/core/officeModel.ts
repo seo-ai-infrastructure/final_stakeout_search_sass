@@ -106,17 +106,28 @@ export function officeAttemptReservationMicros(selection:OfficeModelSelection,bo
 type ProviderReply = { outcome:'ok'|'blocked'|'retry'|'failed'|'unknown'; reason?:string; value?:unknown; inputTokens?:number;outputTokens?:number;costMicros?:number;requestId?:string|null;providerError?:OfficeProviderError };
 const safeProviderRequestId = (value:unknown):string|null => typeof value==='string'&&/^[A-Za-z0-9_-]{1,200}$/.test(value)?value:null;
 /** Read error fields only to select fixed categories; no provider text escapes this function. */
-function classifyProviderRejection(status:number,provider:OfficeModelSelection['provider'],body:unknown):ProviderReply {
+function classifyProviderRejection(status:number,provider:OfficeModelSelection['provider'],body:unknown,diagnostics:Pick<OfficeProviderError,'contentType'|'responseState'>):ProviderReply {
   const error=plainObject(body)&&plainObject(body.error)?body.error:{};
-  const code=typeof error.code==='string'?error.code.slice(0,100):'';
+  const nestedCode=plainObject(error.details)?error.details.error_code:undefined;
+  const code=typeof nestedCode==='string'?nestedCode.slice(0,100):typeof error.code==='string'?error.code.slice(0,100):'';
   const type=typeof error.type==='string'?error.type.slice(0,100):'';
   const message=typeof error.message==='string'?error.message.slice(0,4096):'';
-  const reject=(outcome:ProviderReply['outcome'],category:OfficeProviderError['category'],reason:string):ProviderReply=>({outcome,reason,providerError:{httpStatus:status,category}});
+  const errorType:OfficeProviderError['errorType']=['invalid_request_error','authentication_error','billing_error','permission_error','not_found_error','request_too_large','rate_limit_error','api_error','timeout_error','overloaded_error'].includes(type)?type as OfficeProviderError['errorType']:'OTHER';
+  const errorCode:OfficeProviderError['errorCode']=['enforced_spend_limit_reached','insufficient_quota','insufficient_credits','billing_hard_limit_reached','billing_not_active','model_not_found','invalid_json_schema','invalid_schema'].includes(code)?code as OfficeProviderError['errorCode']:'OTHER';
+  const patterns:[NonNullable<OfficeProviderError['hints']>[number],RegExp][]=[
+    ['OUTPUT_FORMAT',/\b(?:output[ _-]?format|output_config|response_format|responseJsonSchema|json[ _-]?schema)\b/i],
+    ['SCHEMA_COMPLEXITY',/\bschema is too complex\b/i],['UNSUPPORTED',/\b(?:unsupported|not supported)\b/i],
+    ['API_VERSION',/\banthropic[ _-]version\b/i],['MODEL',/\bmodels?\b/i],['MAX_TOKENS',/\bmax_tokens\b/i],
+    ['MESSAGES',/\bmessages?\b/i],['BETA',/\bbeta\b/i],['BILLING',/\b(?:billing|credits?|spend(?:ing)?)\b/i],
+    ['QUOTA',/\bquota\b/i],['USAGE_LIMIT',/\busage limits?\b/i],
+  ];
+  const hints=patterns.filter(([,pattern])=>pattern.test(message)).map(([hint])=>hint);
+  const reject=(outcome:ProviderReply['outcome'],category:OfficeProviderError['category'],reason:string):ProviderReply=>({outcome,reason,providerError:{httpStatus:status,category,...diagnostics,errorType,errorCode,hints}});
   // An uncertain processing status must never become a free/retryable request based on its body.
   if(status>=500||status===408)return reject('unknown','PROVIDER_UNCERTAIN','The provider returned an uncertain processing error. Its allowance remains reserved; no automatic duplicate request will be sent.');
   if(status===401)return reject('blocked','AUTHENTICATION','The provider rejected this API key. Reconnect it; no alternate funding source was used.');
   if(status===403)return reject('blocked','PERMISSION_DENIED','The provider connection lacks permission for this request. Check its API and model access; no alternate funding source was used.');
-  const spendLimit=code==='billing_hard_limit_reached'||(/\b(?:spend(?:ing)?|billing|budget) (?:hard |monthly |daily )?limit\b/i.test(message)&&/\b(?:reach(?:ed)?|exceed(?:s|ed)?|exhausted|hit)\b/i.test(message));
+  const spendLimit=code==='enforced_spend_limit_reached'||code==='billing_hard_limit_reached'||(/\b(?:spend(?:ing)?|billing|budget) (?:hard |monthly |daily )?limit\b/i.test(message)&&/\b(?:reach(?:ed)?|exceed(?:s|ed)?|exhausted|hit)\b/i.test(message));
   if(spendLimit)return reject('blocked','SPEND_LIMIT','The provider account or workspace has reached its spending limit. Review its billing limit before trying again. The verified scan brief remains available.');
   const creditRequired=code==='insufficient_quota'||code==='insufficient_credits'||code==='billing_not_active'||status===402||
     (provider==='anthropic'&&type==='billing_error')||/\b(?:credit balance (?:is )?too low|insufficient (?:api )?(?:credits?|funds|balance)|(?:no available|not enough) (?:api )?credits?)\b/i.test(message);
@@ -126,16 +137,27 @@ function classifyProviderRejection(status:number,provider:OfficeModelSelection['
   if(status===429)return reject('retry','RATE_LIMIT','The provider is rate-limiting this connection. A bounded retry may follow.');
   if(status===404||code==='model_not_found'||(provider==='anthropic'&&type==='not_found_error'))return reject('blocked','MODEL_UNAVAILABLE','The selected model is unavailable to this provider connection. Check model access before trying again. The verified scan brief remains available.');
   if(status===413||(provider==='anthropic'&&type==='request_too_large'))return reject('failed','REQUEST_TOO_LARGE','The provider rejected the interpretation request size. The verified scan brief remains available.');
-  if(code==='invalid_json_schema'||code==='invalid_schema'||(status===400&&/\b(?:json[ _-]?schema|response[ _-]?schema|output_config|response_format|responseJsonSchema|structured outputs?)\b/i.test(message)))return reject('failed','SCHEMA_INVALID','The provider rejected the interpretation output schema. The integration needs review; the verified scan brief remains available.');
+  if(code==='invalid_json_schema'||code==='invalid_schema'||(status===400&&(/\b(?:json[ _-]?schema|response[ _-]?schema|output[ _-]?format|output_config|response_format|responseJsonSchema|structured outputs?)\b/i.test(message)||hints.includes('SCHEMA_COMPLEXITY'))))return reject('failed','SCHEMA_INVALID','The provider rejected the interpretation output schema. The integration needs review; the verified scan brief remains available.');
+  if(status===400&&(diagnostics.responseState!=='JSON'||!plainObject(body)||!plainObject(body.error)))return reject('failed','HTTP_REJECTED','The provider rejected the request without a readable error explanation. The verified scan brief remains available.');
   if(status===400||(provider==='anthropic'&&type==='invalid_request_error'))return reject('failed','REQUEST_INVALID','The provider rejected the interpretation request format. The integration needs review; the verified scan brief remains available.');
   return reject('failed','HTTP_REJECTED','The provider could not accept this interpretation request. The verified scan brief remains available.');
 }
+class ProviderResponseReadError extends Error {
+  constructor(readonly state:Exclude<OfficeProviderError['responseState'],'JSON'|undefined>){super('Provider response could not be parsed.');}
+}
+function providerContentType(response:Response):OfficeProviderError['contentType']{
+  const value=(response.headers.get('content-type')??'').split(';',1)[0].trim().toLowerCase();
+  return !value?'MISSING':value==='application/json'||value.endsWith('+json')?'JSON':value==='text/html'?'HTML':value.startsWith('text/')?'TEXT':'OTHER';
+}
 async function boundedJson(response:Response):Promise<unknown>{
-  if(!response.body)throw new Error('Missing response body');
+  if(!response.body)throw new ProviderResponseReadError('EMPTY');
   const reader=response.body.getReader();let total=0;const parts:Uint8Array[]=[];
-  try {while(true){const r=await reader.read();if(r.done)break;total+=r.value.byteLength;if(total>128_000)throw new Error('Response limit');parts.push(r.value);}}
+  try {while(true){const r=await reader.read();if(r.done)break;total+=r.value.byteLength;if(total>128_000)throw new ProviderResponseReadError('OVERSIZE');parts.push(r.value);}}
+  catch(e){throw e instanceof ProviderResponseReadError?e:new ProviderResponseReadError('READ_ERROR');}
   finally {await reader.cancel().catch(()=>{});}
-  return JSON.parse(Buffer.concat(parts).toString('utf8'));
+  const text=Buffer.concat(parts).toString('utf8');
+  if(!text.trim())throw new ProviderResponseReadError('EMPTY');
+  try{return JSON.parse(text);}catch{throw new ProviderResponseReadError('NON_JSON');}
 }
 function googleOfficeReply(body:unknown,selection:OfficeModelSelection,headerRequestId:string|null):ProviderReply{
   const unknownUsage=(reason:string):ProviderReply=>({outcome:'unknown',reason,requestId:headerRequestId});
@@ -196,8 +218,9 @@ export async function requestOfficeInterpretation(input:{selection:OfficeModelSe
   const requestId=safeProviderRequestId(response.headers.get(provider==='openai'?'x-request-id':provider==='google'?'x-goog-request-id':'request-id'));
   if(!response.ok){
     // Never expose provider error text; it can echo user data or secrets.
-    let errorBody:unknown;try{errorBody=await boundedJson(response);}catch{/* status remains authoritative */}
-    return{...classifyProviderRejection(response.status,provider,errorBody),requestId};
+    let errorBody:unknown,responseState:OfficeProviderError['responseState']='JSON';
+    try{errorBody=await boundedJson(response);}catch(e){responseState=e instanceof ProviderResponseReadError?e.state:'READ_ERROR';}
+    return{...classifyProviderRejection(response.status,provider,errorBody,{contentType:providerContentType(response),responseState}),requestId};
   }
   let body:unknown;try{body=await boundedJson(response);}catch{return{outcome:'unknown',reason:'The provider response could not be read completely. Usage remains reserved until its outcome is known.',requestId};}
   if(provider==='google')return googleOfficeReply(body,input.selection,requestId);
