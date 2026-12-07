@@ -109,8 +109,8 @@ export async function report(where: Prisma.GridScanWhereInput, opts: { admin?: b
   const pageOneLive = live?.pageOneShareForCustomers ?? false;
   if (aiFlags) for (const pin of found.pins) {
     const old = presenceOf(pin);
-    const meta = pin.proxyMeta as { aiPosition?: number; rankFrom?: string; noLocal?: boolean } | null;
-    if (!pin.hasAiOverview || !meta?.noLocal || meta.aiPosition !== 1 || meta.rankFrom !== 'ai_overview_list' ||
+    const meta = pin.proxyMeta as { rankFrom?: string } | null;
+    if (!pin.hasAiOverview || !noLocalResults(meta) || aiPositionOf(meta, pin.rankFound) !== 1 || meta?.rankFrom !== 'ai_overview_list' ||
         found.targetKgmid || found.targetPlaceId || old?.status !== 'parsed' || old.featured || old.identity || old.advertised) continue;
     const ins = pin.insights as Prisma.JsonObject;
     const ai = ins.ai as Prisma.JsonObject;
