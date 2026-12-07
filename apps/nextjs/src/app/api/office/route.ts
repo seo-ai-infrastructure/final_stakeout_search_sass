@@ -44,12 +44,16 @@ export async function POST(req: Request) {
     if (baselineScanId !== null && (typeof baselineScanId !== 'string' || baselineScanId.length > 100)) throw new InputError('Choose a valid baseline scan.');
     const analysisMode = body.analysisMode ?? 'verified';
     if (analysisMode !== 'verified' && analysisMode !== 'ai-assisted') throw new InputError('Choose a supported analysis mode.');
-    if (analysisMode === 'ai-assisted' && !(await getOfficeWorkerHealth()).supportsModelInterpretation) {
+    const worker = analysisMode === 'ai-assisted' ? await getOfficeWorkerHealth() : undefined;
+    if (analysisMode === 'ai-assisted' && !worker?.supportsModelInterpretation) {
       throw new InputError('AI interpretation is getting connected. You can still create a verified evidence brief.', 409);
     }
     // Funding, model and credential identity are resolved on the server. The browser cannot
     // supply a model, spend ceiling, foreign credential or a different account's connection.
     const modelSelection = analysisMode === 'ai-assisted' ? await resolveOfficeModelSelection(user.id) : undefined;
+    if (modelSelection?.provider === 'google' && !worker?.supportsGoogleCloud) {
+      throw new InputError('Google Cloud analysis will be available when the updated Office worker connects. You can still create a verified evidence brief.', 409);
+    }
     const binding = await bindPlatformScan(user.id, body.scanId);
     const order = await createOfficeWorkOrder({ userId: user.id, actorId: actor.id, scanId: body.scanId,
       baselineScanId, requestKey: body.requestKey, analysisMode, modelSelection, ...binding });

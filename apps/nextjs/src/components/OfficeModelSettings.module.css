@@ -17,6 +17,12 @@
 .hint { font-size: 10px; line-height: 1.7; color: #738362; }
 .savedKey { display: flex; gap: 8px; align-items: center; padding: 10px 11px; background: #f4f8ed; border: 1px solid #e2ebd5; border-radius: 7px; color: #677e51; font-size: 11px; }
 .savedKey svg { flex-shrink: 0; }
+.googleConnection { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid #d8e6ec; background: #f6fafc; border-radius: 8px; }
+.googleConnection h3 { display: flex; gap: 7px; align-items: center; color: #486677; font-size: 12px; font-weight: 650; }
+.googleConnection .hint { color: #586e7a; }
+.googleConnection .input { background: #fff; border-color: #d6e2e8; }
+.connectionChange { display: flex; align-items: flex-start; gap: 7px; padding: 9px 10px; border: 1px solid #eadbc0; background: #fff9eb; border-radius: 6px; font-size: 10px; color: #806438; line-height: 1.7; }
+.connectionChange svg { flex-shrink: 0; margin-top: 2px; }
 .remove { margin-left: auto; font-size: 10px !important; color: #9b4d3b; text-decoration: underline; font-weight: 600 !important; }
 .budget { border: 1px solid #e3ead8; border-radius: 8px; overflow: hidden; }
 .budgetTitle { display: flex; gap: 7px; align-items: center; padding: 11px 12px; background: #f6f9f0; border-bottom: 1px solid #e7eddd; color: #657c4f; font-size: 11px; font-weight: 650; }

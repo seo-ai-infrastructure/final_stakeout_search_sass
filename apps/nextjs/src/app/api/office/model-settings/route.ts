@@ -3,14 +3,24 @@ import { errorResponse } from '@/lib/api';
 import { officeAccess, officeRequest, officeResponse } from '@/lib/officeAccess';
 import { InputError } from '@stakeout/core/grid';
 import { getOfficeModelSettings, saveOfficeModelSettings, revokeOfficeModelCredential } from '@stakeout/core/officeModelStore';
-import type { OfficeModelProvider } from '@stakeout/core/officeModelTypes';
+import type { OfficeGoogleConnection, OfficeModelProvider } from '@stakeout/core/officeModelTypes';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 function provider(value: unknown): OfficeModelProvider {
-  if (value !== 'openai' && value !== 'anthropic') throw new InputError('Choose OpenAI or Anthropic.');
+  if (value !== 'openai' && value !== 'anthropic' && value !== 'google') throw new InputError('Choose OpenAI, Claude, or Google Cloud.');
   return value;
+}
+
+function googleConnection(value: unknown): OfficeGoogleConnection {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new InputError('Choose the Google connection type that matches your API key.');
+  const connection = value as Record<string, unknown>;
+  if (connection.mode === 'express') return { mode: 'express' };
+  if (connection.mode !== 'project') throw new InputError('Choose an Express API key or a Google Cloud project API key.');
+  if (typeof connection.projectId !== 'string' || !connection.projectId.trim() || connection.projectId.length > 100) throw new InputError('Enter the Google Cloud project ID that matches your API key.');
+  if (connection.location !== 'global') throw new InputError('Google Cloud project connections currently use the global location.');
+  return { mode: 'project', projectId: connection.projectId.trim(), location: 'global' };
 }
 
 export async function GET() {
@@ -36,9 +46,14 @@ export async function POST(req: Request) {
     if (!access.canAnalyze) throw new InputError(access.note, 403);
     if (body.action !== 'save') throw new InputError('Unsupported model settings action.');
     if (body.fundingMode !== 'managed' && body.fundingMode !== 'byok') throw new InputError('Choose how model usage is funded.');
+    if (body.model !== undefined && (typeof body.model !== 'string' || !body.model.trim() || body.model.length > 200)) throw new InputError('Choose a supported model for this provider.');
     if (body.apiKey !== undefined && (typeof body.apiKey !== 'string' || body.apiKey.length > 4096)) throw new InputError('Enter a valid provider API key.');
+    const google = selectedProvider === 'google' && body.fundingMode === 'byok' ? googleConnection(body.google) : undefined;
+    if (body.google !== undefined && !google) throw new InputError('Google connection details apply to a Google agency API key.');
     const settings = await saveOfficeModelSettings(user.id, {
       provider: selectedProvider, fundingMode: body.fundingMode,
+      ...(typeof body.model === 'string' ? { model: body.model.trim() } : {}),
+      ...(google ? { google } : {}),
       ...(typeof body.apiKey === 'string' && body.apiKey.trim() ? { apiKey: body.apiKey.trim() } : {}),
     });
     return officeResponse({ settings, canManage: true });

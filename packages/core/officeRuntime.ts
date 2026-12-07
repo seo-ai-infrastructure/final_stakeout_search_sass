@@ -8,6 +8,7 @@ import type { Prisma } from '@stakeout/db';
 import { InputError } from './grid';
 import { buildOfficeScanSnapshot, analyzeOfficeSnapshot, validateOfficeSnapshot, validateOfficeAnalysis, type OfficeScanSnapshot, type OfficeAnalysisReport, type OfficeEvidence, type OfficeArtifactLocator } from './officeAnalysis';
 import type { OfficeModelSelection, OfficeModelEnrichment } from './officeModelTypes';
+import { validOfficeModelSelection, normalizeOfficeGoogleConnection } from './officeModelStore';
 import {
   OFFICE_WORKFLOW_VERSION, OFFICE_AI_WORKFLOW_VERSION, OFFICE_STEP_KEYS, OFFICE_AI_STEP_KEYS, OFFICE_STEP_LABELS,
   type OfficeStepKey, type OfficeStepStatus, type OfficeWorkStatus,
@@ -205,16 +206,12 @@ export async function createOfficeWorkOrder(input: {
   const analysisMode = input.analysisMode ?? 'verified';
   if (!['verified','ai-assisted'].includes(analysisMode)) throw new OfficeRuntimeError('INVALID_MODE', 'Choose a supported Office analysis mode.');
   const selected = input.modelSelection;
-  if (analysisMode === 'ai-assisted' && (!selected || selected.profileVersion !== 'office-model.v1'
-    || !['openai','anthropic'].includes(selected.provider) || !['managed','byok'].includes(selected.fundingMode)
-    || typeof selected.model !== 'string' || !selected.model || selected.model.length > 100
-    || typeof selected.credentialVersion !== 'string' || selected.credentialVersion.length > 160
-    || !Number.isInteger(selected.maxCostMicros) || selected.maxCostMicros <= 0 || selected.maxCostMicros > 1_000_000
-    || !Number.isInteger(selected.maxOutputTokens) || selected.maxOutputTokens <= 0 || selected.maxOutputTokens > 4000))
+  if (analysisMode === 'ai-assisted' && (!selected || !validOfficeModelSelection(selected)))
     throw new OfficeRuntimeError('MODEL_NOT_CONFIGURED', 'Choose an available Office model connection before requesting AI interpretation.');
   const modelSelection: OfficeModelSelection | null = analysisMode === 'ai-assisted' && selected ? {
     profileVersion: selected.profileVersion, fundingMode: selected.fundingMode, provider: selected.provider, model: selected.model,
     credentialId: selected.credentialId, credentialVersion: selected.credentialVersion, maxCostMicros: selected.maxCostMicros, maxOutputTokens: selected.maxOutputTokens,
+    ...(selected.provider==='google'?{google:normalizeOfficeGoogleConnection(selected.google)}:{}),
   } : null;
   const workflow = officeWorkflow(analysisMode);
   if (input.internalAutomation && (analysisMode !== 'verified' || baselineScanId || modelSelection))
@@ -366,12 +363,12 @@ export async function cancelOfficeWorkOrder(userId: string, id: string): Promise
 }
 
 export async function getOfficeWorkerHealth(): Promise<OfficeWorkerHealth> {
-  const rows = await (await database()).$queryRaw<{ name: string; updatedAt: Date }[]>`SELECT "name","updatedAt" FROM "OfficeRuntimeHeartbeat" WHERE "name" IN ('worker','worker-ai-v1','worker-automation-v1')`;
-  const row = rows.find((r) => r.name === 'worker'), model = rows.find((r) => r.name === 'worker-ai-v1'), automation = rows.find((r) => r.name === 'worker-automation-v1');
-  return { state: row && Date.now() - row.updatedAt.getTime() < 90_000 ? 'available' : 'unavailable', heartbeatAt: iso(row?.updatedAt), supportsModelInterpretation: Boolean(model && Date.now() - model.updatedAt.getTime() < 90_000), supportsAutomation: Boolean(automation && Date.now() - automation.updatedAt.getTime() < 90_000) };
+  const rows = await (await database()).$queryRaw<{ name: string; updatedAt: Date }[]>`SELECT "name","updatedAt" FROM "OfficeRuntimeHeartbeat" WHERE "name" IN ('worker','worker-ai-v1','worker-automation-v1','worker-google-v1')`;
+  const row = rows.find((r) => r.name === 'worker'), model = rows.find((r) => r.name === 'worker-ai-v1'), automation = rows.find((r) => r.name === 'worker-automation-v1'),google=rows.find((r)=>r.name==='worker-google-v1');
+  return { state: row && Date.now() - row.updatedAt.getTime() < 90_000 ? 'available' : 'unavailable', heartbeatAt: iso(row?.updatedAt), supportsModelInterpretation: Boolean(model && Date.now() - model.updatedAt.getTime() < 90_000), supportsAutomation: Boolean(automation && Date.now() - automation.updatedAt.getTime() < 90_000),supportsGoogleCloud:Boolean(google&&Date.now()-google.updatedAt.getTime()<90_000) };
 }
 export async function officeWorkerHeartbeat(): Promise<void> {
-  await (await database()).$executeRaw`INSERT INTO "OfficeRuntimeHeartbeat" ("name","updatedAt") VALUES ('worker',NOW()),('worker-ai-v1',NOW()) ON CONFLICT ("name") DO UPDATE SET "updatedAt"=NOW()`;
+  await (await database()).$executeRaw`INSERT INTO "OfficeRuntimeHeartbeat" ("name","updatedAt") VALUES ('worker',NOW()),('worker-ai-v1',NOW()),('worker-google-v1',NOW()) ON CONFLICT ("name") DO UPDATE SET "updatedAt"=NOW()`;
   if (process.env.OFFICE_AUTOMATION_ENABLED === 'true') await (await database()).$executeRaw`INSERT INTO "OfficeRuntimeHeartbeat" ("name","updatedAt") VALUES ('worker-automation-v1',NOW()) ON CONFLICT ("name") DO UPDATE SET "updatedAt"=NOW()`;
 }
 

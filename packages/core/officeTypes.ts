@@ -81,4 +81,5 @@ export type OfficeWorkerHealth = {
   heartbeatAt: string | null;
   supportsModelInterpretation: boolean;
   supportsAutomation: boolean;
+  supportsGoogleCloud: boolean;
 };

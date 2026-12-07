@@ -1,10 +1,12 @@
 /** Hosted interpretation is optional and separate from verified scan measurements. */
-export type OfficeModelProvider = 'openai' | 'anthropic';
+export type OfficeModelProvider = 'openai' | 'anthropic' | 'google';
 export type OfficeFundingMode = 'managed' | 'byok';
+export type OfficeGoogleConnection = { mode: 'express' } | { mode: 'project'; projectId: string; location: 'global' };
 export type OfficeModelSelection = {
   profileVersion: 'office-model.v1'; fundingMode: OfficeFundingMode; provider: OfficeModelProvider;
   model: string; credentialId: string | null; credentialVersion: string;
   maxCostMicros: number; maxOutputTokens: number;
+  google?: OfficeGoogleConnection;
 };
 export type OfficeModelInterpretation = {
   summary: string;
@@ -19,16 +21,35 @@ export type OfficeModelEnrichment = {
   provider: OfficeModelProvider; model: string; fundingMode: OfficeFundingMode;
 };
 export type OfficeModelSettings = {
-  fundingMode: OfficeFundingMode; provider: OfficeModelProvider; ready: boolean; vaultReady: boolean;
-  providers: { id: OfficeModelProvider; label: string; model: string; managedAvailable: boolean; hasKey: boolean; keyLast4: string | null }[];
+  fundingMode: OfficeFundingMode; provider: OfficeModelProvider; model: string; ready: boolean; vaultReady: boolean;
+  /** Selected Google scope: environment configuration for managed, credential metadata for BYOK. */
+  google?: OfficeGoogleConnection;
+  providers: { id: OfficeModelProvider; label: string; model: string; models: { id: string; label: string; maxOutputTokens: number; googleModes?: ('express'|'project')[] }[]; managedAvailable: boolean; hasKey: boolean; keyLast4: string | null; google?: OfficeGoogleConnection }[];
   limits: { maxCostMicros: number; dailyCostMicros: number; maxOutputTokens: number };
   usageToday: { costMicros: number; reservedMicros: number; inputTokens: number; outputTokens: number };
   note: string;
 };
 
-/** USD micros: 1,000,000 units = one US dollar. Frozen prices exclude discounts. */
+/** USD micros: 1,000,000 units = one US dollar. Estimates exclude discounts and promotional credits. */
 export const OFFICE_MODEL_PROFILES = {
-  openai: { label: 'OpenAI', model: 'gpt-5.4-mini-2026-03-17', inputMicrosPerToken: 0.75, outputMicrosPerToken: 4.5, env: 'OFFICE_OPENAI_API_KEY' },
-  anthropic: { label: 'Claude', model: 'claude-haiku-4-5-20251001', inputMicrosPerToken: 1, outputMicrosPerToken: 5, env: 'OFFICE_ANTHROPIC_API_KEY' },
+  openai: { label: 'OpenAI', model: 'gpt-5.4-mini-2026-03-17', inputMicrosPerToken: 0.75, outputMicrosPerToken: 4.5, env: 'OFFICE_OPENAI_API_KEY', maxOutputTokens: 1600 },
+  anthropic: { label: 'Claude', model: 'claude-haiku-4-5-20251001', inputMicrosPerToken: 1, outputMicrosPerToken: 5, env: 'OFFICE_ANTHROPIC_API_KEY', maxOutputTokens: 1600 },
+  google: { label: 'Google Cloud', model: 'gemini-3.8-flash', inputMicrosPerToken: 1.5, outputMicrosPerToken: 7.5, env: 'OFFICE_GOOGLE_API_KEY', maxOutputTokens: 4096 },
 } as const;
+export type OfficeModelProfile = {
+  provider: OfficeModelProvider; label: string; model: string; inputMicrosPerToken: number;
+  outputMicrosPerToken: number; env: string; maxOutputTokens: number;
+  googleModes?: readonly ('express'|'project')[];
+};
+/** Callable, tested profiles only. Provider credentials never authorize arbitrary Model Garden IDs. */
+export const OFFICE_MODEL_CATALOG: readonly OfficeModelProfile[] = [
+  { ...OFFICE_MODEL_PROFILES.openai, provider:'openai',label:'GPT-5.4 mini' },
+  { ...OFFICE_MODEL_PROFILES.anthropic, provider:'anthropic',label:'Claude Haiku 4.5' },
+  { ...OFFICE_MODEL_PROFILES.google, provider:'google',label:'Gemini 3.8 Flash',googleModes:['express','project'] },
+  { ...OFFICE_MODEL_PROFILES.google, provider:'google',model:'gemini-3.5-flash-lite',label:'Gemini 3.5 Flash-Lite',inputMicrosPerToken:0.3,outputMicrosPerToken:2.5,googleModes:['project'] },
+];
+export function officeModelProfile(provider:OfficeModelProvider,model?:string):OfficeModelProfile|null {
+  const id=model??OFFICE_MODEL_PROFILES[provider]?.model;
+  return OFFICE_MODEL_CATALOG.find(profile=>profile.provider===provider&&profile.model===id)??null;
+}
 export const OFFICE_MODEL_LIMITS = { maxCostMicros: 100_000, dailyCostMicros: 3_000_000, maxOutputTokens: 1600, maxRequests: 3, maxInputBytes: 24_000 } as const;

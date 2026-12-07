@@ -180,7 +180,8 @@ export default function StakeoutOffice() {
   const workerOnline = inventory?.worker.state === 'available';
   const canAnalyze = inventory?.capabilities.canAnalyze === true;
   const selectedModelProvider = modelSettings?.providers.find((provider) => provider.id === modelSettings.provider);
-  const canUseAi = Boolean(modelSettings?.ready && workerOnline && inventory?.worker.supportsModelInterpretation);
+  const canUseAi = Boolean(modelSettings?.ready && workerOnline && inventory?.worker.supportsModelInterpretation
+    && (modelSettings.provider !== 'google' || inventory?.worker.supportsGoogleCloud));
   const busyOrder = runningOrders[0];
 
   useEffect(() => {
@@ -383,7 +384,7 @@ function ModelInterpretation({ order, onEvidence, onSettings }: { order: OfficeW
   const cost = order.modelCostMicros;
   const reserved = order.modelReservedMicros;
   return <section className={styles.modelReport} aria-label="Optional AI interpretation">
-    <div className={styles.modelReportHeader}><div><h4><Sparkles size={14} /> AI interpretation</h4><p>{enrichment ? `${enrichment.provider === 'anthropic' ? 'Anthropic' : 'OpenAI'} · ${enrichment.model} · ${enrichment.fundingMode === 'byok' ? 'Agency API key' : 'Office managed'}` : 'Optional review of selected saved receipts'}</p></div><span className={styles.status} data-tone={status === 'succeeded' ? 'good' : pending ? 'active' : 'warning'}>{label}</span></div>
+    <div className={styles.modelReportHeader}><div><h4><Sparkles size={14} /> AI interpretation</h4><p>{enrichment ? `${enrichment.provider === 'google' ? 'Google Cloud' : enrichment.provider === 'anthropic' ? 'Anthropic' : 'OpenAI'} · ${enrichment.model} · ${enrichment.fundingMode === 'byok' ? 'Agency API key' : 'Office managed'}` : 'Optional review of selected saved receipts'}</p></div><span className={styles.status} data-tone={status === 'succeeded' ? 'good' : pending ? 'active' : 'warning'}>{label}</span></div>
     {status === 'succeeded' && interpretation && order.report ? <>
       <p className={styles.modelSummary}>{interpretation.summary}</p>
       {interpretation.findings.map((finding, index) => {
