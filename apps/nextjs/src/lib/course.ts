@@ -10,8 +10,8 @@ import { courseDescription, courseLessonNumber, courseResourceId } from '@/lib/c
 import { resolveCourseResources } from '@/lib/courseResources';
 
 /**
- * The makeup course: nine videos, free for everyone who registered for the December 3 webinar
- * before that list closed, and a one-time payment for anyone else. The admin pastes each
+ * The makeup course: nine videos, free for everyone who registered for the December 3 webinar,
+ * and a one-time payment for anyone else. The admin pastes each
  * video's YouTube link; a video with no link yet shows as coming soon.
  */
 
@@ -40,11 +40,11 @@ async function videoIds(): Promise<(string | null)[]> {
   return LESSONS.map((_, i) => youtubeIdOf(saved[i]));
 }
 
-/** free: registered for the webinar in time. paid: bought it. admin: the site's admin. */
+/** free: registered for the webinar. paid: bought it. admin: the site's admin. */
 async function accessOf(u: Me): Promise<'admin' | 'free' | 'paid' | null> {
   if (u.role === 'ADMIN') return 'admin';
   const rows = await db.$queryRaw<{ free: boolean; paid: boolean }[]>`
-    SELECT EXISTS (SELECT 1 FROM webinar_signups s WHERE s.slug = ${COURSE.webinar} AND s.email = ${u.email.trim().toLowerCase()} AND s.created_at <= ${new Date(COURSE.freeUntil)}) AS free,
+    SELECT EXISTS (SELECT 1 FROM webinar_signups s WHERE s.slug = ${COURSE.webinar} AND s.email = ${u.email.trim().toLowerCase()}) AS free,
            EXISTS (SELECT 1 FROM course_access a WHERE a.course = ${COURSE.slug} AND a.user_id = ${u.id} AND a.paid_at IS NOT NULL) AS paid`;
   return rows[0]?.free ? 'free' : rows[0]?.paid ? 'paid' : null;
 }
@@ -184,11 +184,12 @@ export async function fulfilCourse(sessionId: string, onlyUser?: string) {
   const s = await stripe<Session>('/checkout/sessions/' + encodeURIComponent(sessionId));
   const userId = s.metadata?.userId ?? '';
   if (s.metadata?.kind !== 'course' || s.metadata?.course !== COURSE.slug || !userId || s.client_reference_id !== userId || (onlyUser && onlyUser !== userId)) throw new InputError('Unknown checkout.', 404);
-  if (s.status !== 'complete' || s.payment_status !== 'paid' || s.currency !== 'usd' || s.amount_total !== COURSE.cents) throw new InputError('Payment is still pending.', 409);
+  // Honor checkouts issued at the previous $97 price; all new checkouts use COURSE.cents.
+  if (s.status !== 'complete' || s.payment_status !== 'paid' || s.currency !== 'usd' || (s.amount_total !== COURSE.cents && s.amount_total !== 9700)) throw new InputError('Payment is still pending.', 409);
   const pay = typeof s.payment_intent === 'string' ? s.payment_intent : s.payment_intent?.id ?? null;
   await db.$executeRaw`INSERT INTO course_access (course, user_id, checkout_id, payment_id, paid_at) VALUES (${COURSE.slug}, ${userId}, ${sessionId}, ${pay}, now())
     ON CONFLICT (course, user_id) DO UPDATE SET checkout_id = EXCLUDED.checkout_id, payment_id = EXCLUDED.payment_id, paid_at = coalesce(course_access.paid_at, now())`;
-  return { open: true, cents: COURSE.cents };
+  return { open: true, cents: s.amount_total };
 }
 
 /** The buyer is back from Stripe: only their own checkout counts. */

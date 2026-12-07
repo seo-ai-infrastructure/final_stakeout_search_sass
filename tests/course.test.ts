@@ -76,7 +76,7 @@ function courseHarness(options: {
     },
   };
   const validSession = {
-    id: 'cs_test_0123456789', status: 'complete', payment_status: 'paid', currency: 'usd', amount_total: 9700,
+    id: 'cs_test_0123456789', status: 'complete', payment_status: 'paid', currency: 'usd', amount_total: 29700,
     client_reference_id: student.id, metadata: { kind: 'course', course: COURSE.slug, userId: student.id },
     payment_intent: 'pi_paid', ...options.session,
   };
@@ -84,7 +84,7 @@ function courseHarness(options: {
     '@stakeout/db': { db },
     '@stakeout/core/grid': { InputError },
     '@/lib/auth': { async getSignedInUser() { if (options.authError) throw options.authError; if (options.user === null) throw new Error('UNAUTHORIZED'); return options.user ?? student; } },
-    '@/lib/stripe': { stripeConfigured: () => true, async stripe(...args: unknown[]) { payments.push(args); return args[1] === 'POST' ? { id: 'cs_test_0123456789', url: 'https://checkout.example/97' } : validSession; } },
+    '@/lib/stripe': { stripeConfigured: () => true, async stripe(...args: unknown[]) { payments.push(args); return args[1] === 'POST' ? { id: 'cs_test_0123456789', url: 'https://checkout.example/297' } : validSession; } },
     '@/lib/webinar': { youtubeIdOf(value: unknown) { if (typeof value !== 'string') return null; return /^[A-Za-z0-9_-]{11}$/.test(value) ? value : /^https:\/\/youtu\.be\/([A-Za-z0-9_-]{11})$/.exec(value)?.[1] ?? null; } },
     '@/lib/courseOffer': { COURSE, LESSONS },
     '@/lib/courseValidation': validation,
@@ -97,7 +97,7 @@ test('course: signed-out outline never exposes videos, saved descriptions or res
   const h = courseHarness({ user: null, oldVideos: ['ABCDEFGHIJK'], saved: { 1: { revision: revisionId, youtubeId: 'ABCDEFGHIJK', description: 'Paid material', resources: [{ id: resourceId, kind: 'link', title: 'Private', url: 'https://example.com/private' }] } } });
   const view = await h.course.courseView();
   assert.equal(view.state, 'signin');
-  assert.equal(view.price, 97);
+  assert.equal(view.price, 297);
   assert.equal(view.admin, false);
   assert.equal(h.queries.length, 0);
   assert.ok(view.lessons.every((l: any) => l.youtubeId === null && l.resources.length === 0 && l.revision === null));
@@ -105,7 +105,7 @@ test('course: signed-out outline never exposes videos, saved descriptions or res
   await assert.rejects(h.course.requireCourseAccess(), isStatus(401));
 });
 
-test('course: eligible webinar email opens all lessons free and bypasses checkout', async () => {
+test('course: every registered webinar email opens all lessons free without a date cutoff and bypasses checkout', async () => {
   const h = courseHarness({ free: true, oldVideos: ['ABCDEFGHIJK'] });
   const view = await h.course.courseView();
   assert.equal(view.access, 'free');
@@ -115,15 +115,14 @@ test('course: eligible webinar email opens all lessons free and bypasses checkou
   const entitlement = h.queries.find((q) => q.sql.includes('FROM webinar_signups'))!;
   assert.equal(entitlement.values[0], COURSE.webinar);
   assert.equal(entitlement.values[1], 'student@example.com');
-  assert.equal((entitlement.values[2] as Date).getTime(), Date.parse(COURSE.freeUntil));
-  assert.match(entitlement.sql, /s\.created_at <=/);
+  assert.doesNotMatch(entitlement.sql, /s\.created_at/);
   assert.match(entitlement.sql, /a\.paid_at IS NOT NULL/);
   assert.deepEqual(await h.course.courseCheckout('https://www.stakeoutsearch.com'), { open: true });
   assert.equal(h.payments.length, 0);
   assert.equal(h.writes.length, 0);
 });
 
-test('course: paid and admin users have access; nonregistrants are locked at $97', async () => {
+test('course: paid and admin users have access; nonregistrants are locked at $297', async () => {
   const paid = courseHarness({ paid: true });
   assert.equal((await paid.course.courseView()).access, 'paid');
   assert.deepEqual(await paid.course.courseCheckout('https://www.stakeoutsearch.com'), { open: true });
@@ -134,7 +133,7 @@ test('course: paid and admin users have access; nonregistrants are locked at $97
   const locked = courseHarness();
   const view = await locked.course.courseView();
   assert.equal(view.state, 'pay');
-  assert.equal(view.price, 97);
+  assert.equal(view.price, 297);
   assert.ok(view.lessons.every((l: any) => !l.youtubeId && l.resources.length === 0));
   await assert.rejects(locked.course.requireCourseAccess(), isStatus(403));
 });
@@ -151,15 +150,15 @@ test('course: eligibility and authentication outages cannot turn into a new char
   assert.equal(auth.payments.length, 0);
 });
 
-test('course: checkout is a server-priced one-time USD $97 payment for the signed-in account', async () => {
+test('course: checkout is a server-priced one-time USD $297 payment for the signed-in account', async () => {
   const h = courseHarness();
-  assert.deepEqual(await h.course.courseCheckout('https://www.stakeoutsearch.com'), { url: 'https://checkout.example/97' });
+  assert.deepEqual(await h.course.courseCheckout('https://www.stakeoutsearch.com'), { url: 'https://checkout.example/297' });
   const [path, method, body] = h.payments[0] as [string, string, any];
   assert.equal(path, '/checkout/sessions');
   assert.equal(method, 'POST');
   assert.equal(body.mode, 'payment');
   assert.equal(body.line_items[0].quantity, 1);
-  assert.equal(body.line_items[0].price_data.unit_amount, 9700);
+  assert.equal(body.line_items[0].price_data.unit_amount, 29700);
   assert.equal(body.line_items[0].price_data.currency, 'usd');
   assert.equal(body.client_reference_id, student.id);
   assert.equal(body.metadata.course, COURSE.slug);
@@ -171,7 +170,7 @@ test('course: checkout is a server-priced one-time USD $97 payment for the signe
 
 test('course: fulfillment requires exact amount, currency, paid state and account identity', async () => {
   for (const session of [
-    { amount_total: 9600 }, { amount_total: 9800 }, { currency: 'eur' }, { payment_status: 'unpaid' }, { status: 'open' },
+    { amount_total: 9600 }, { amount_total: 9800 }, { amount_total: 29600 }, { amount_total: 29800 }, { currency: 'eur' }, { payment_status: 'unpaid' }, { status: 'open' },
   ]) {
     const h = courseHarness({ session });
     await assert.rejects(h.course.confirmCourse('cs_test_0123456789'), isStatus(409));
@@ -187,9 +186,20 @@ test('course: fulfillment requires exact amount, currency, paid state and accoun
     assert.equal(h.writes.length, 0);
   }
   const h = courseHarness();
-  assert.deepEqual(await h.course.confirmCourse('cs_test_0123456789'), { open: true, cents: 9700 });
+  assert.deepEqual(await h.course.confirmCourse('cs_test_0123456789'), { open: true, cents: 29700 });
   assert.equal(h.writes.length, 1);
   assert.match(h.writes[0].sql, /coalesce\(course_access\.paid_at, now\(\)\)/);
+});
+
+test('course: a previously issued $97 checkout still grants access and reports the amount actually paid', async () => {
+  const h = courseHarness({ session: { amount_total: 9700 } });
+  assert.deepEqual(await h.course.confirmCourse('cs_test_0123456789'), { open: true, cents: 9700 });
+  assert.equal(h.writes.length, 1);
+  for (const session of [{ amount_total: 9700, payment_status: 'unpaid' }, { amount_total: 9700, currency: 'eur' }]) {
+    const invalid = courseHarness({ session });
+    await assert.rejects(invalid.course.confirmCourse('cs_test_0123456789'), isStatus(409));
+    assert.equal(invalid.writes.length, 0);
+  }
 });
 
 test('course: anonymous and student users cannot save lesson content', async () => {

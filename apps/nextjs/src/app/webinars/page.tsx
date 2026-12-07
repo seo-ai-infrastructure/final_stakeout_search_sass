@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import '@/components/marketing/fonts';
 import { SiteHeader, SiteFooter } from '@/components/marketing/SiteChrome';
+import { COURSE } from '@/lib/courseOffer';
 import '@/components/marketing/marketing.css';
 
 /**
@@ -23,7 +24,7 @@ const PAST = [
     href: '/webinars/green-grids-dead-phones',
     date: 'December 3, 2026',
     title: 'Green Grids, Dead Phones: How to Generate Calls with AI Search',
-    blurb: 'The stream fell apart, so it became a nine-video makeup course: Green Grids, Dead Webinar. Free if you registered, $97 otherwise.',
+    blurb: `The stream fell apart, so it became a nine-video makeup course: Green Grids, Dead Webinar. Free if you registered, $${COURSE.cents / 100} otherwise.`,
     has: ['9 videos', 'Slides', 'Chrome extension', 'Research list'],
   },
 ];

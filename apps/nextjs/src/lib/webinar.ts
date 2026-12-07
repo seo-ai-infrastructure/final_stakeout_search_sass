@@ -6,6 +6,7 @@ import { redis } from '@stakeout/core/redis';
 import { getAuthenticatedUser } from '@/lib/auth';
 import { appUrl, mailerConfigured, sendNoticeEmail } from '@/lib/mailer';
 import { stripe, stripeConfigured } from '@/lib/stripe';
+import { COURSE } from '@/lib/courseOffer';
 
 /**
  * Webinars: a public page per session (public/webinars/<slug>/index.html) with sign-up, the YouTube
@@ -290,7 +291,7 @@ const MAILS = {
   live: { col: 'live_sent_at', subject: () => 'We’re live now', lines: () => ['The stream has started. Join on the page and ask your question beside the video.'], label: 'Watch live' },
   inspector: { col: 'inspector_sent_at', subject: () => 'Your AI Inspector download', lines: () => ['Here is the Chrome extension from the webinar: the Stakeout AI Inspector.', 'Run a Google search, capture the AI answer, and it lists the URLs inside that answer that never show up in the citation list.', 'It takes about two minutes to install. The page has the four steps.', 'It works in Chrome on a desktop or laptop. Your captures stay on your computer.'], label: 'Download the extension', url: SITE_INSPECTOR },
   meet: { col: 'meet_sent_at', subject: () => 'New link: we moved to Google Meet', lines: () => ['The YouTube stream was cancelled, so the session is on Google Meet instead. We are live now.', 'Use the link below to join. The slides and the free Chrome extension are on the webinar page: https://www.stakeoutsearch.com/webinars/green-grids-dead-phones'], label: 'Join on Google Meet', url: '' },
-  course: { col: 'course_sent_at', subject: () => 'Sorry about the webinar. Here’s a free course to make up for it.', lines: () => ['Today’s webinar was a mess. The stream died, we moved rooms halfway through, and I never got to show you what I planned to.', 'So I am recording it properly instead: nine videos on getting a local business named in Google’s AI Overview and other AI answers, from the listing and a tappable phone number to follow-up questions, Google Ads and checking it on a real phone.', 'It’s called Green Grids, Dead Webinar. It’s $97 for everyone else and free for you.', 'Sign in with this email address and it opens. Videos appear on the page as they are recorded. The slides and the free Chrome extension from the session are there too.', 'Brock Misner, Stakeout Search'], label: 'Watch the course', url: SITE_COURSE },
+  course: { col: 'course_sent_at', subject: () => 'Sorry about the webinar. Here’s a free course to make up for it.', lines: () => ['Today’s webinar was a mess. The stream died, we moved rooms halfway through, and I never got to show you what I planned to.', 'So I am recording it properly instead: nine videos on getting a local business named in Google’s AI Overview and other AI answers, from the listing and a tappable phone number to follow-up questions, Google Ads and checking it on a real phone.', `It’s called Green Grids, Dead Webinar. It’s $${COURSE.cents / 100} for everyone else and free for you.`, 'Sign in with this email address and it opens. Videos appear on the page as they are recorded. The slides and the free Chrome extension from the session are there too.', 'Brock Misner, Stakeout Search'], label: 'Watch the course', url: SITE_COURSE },
   replay: { col: 'replay_sent_at', subject: (w: { short: string }) => `The replay: ${w.short}`, lines: () => ['Here is the full session, plus every question we answered.', 'It is free for you because you registered. Sign in to Stakeout Search with this email address to watch it (a free account is enough; make one with this address if you have none).'], label: 'Watch the replay' },
 } as const;
 export type MailKind = keyof typeof MAILS;
@@ -308,7 +309,7 @@ export async function sendBatch(slug: string, kind: unknown) {
     : kind === 'live'
       ? await db.$queryRaw<{ id: bigint; email: string; name: string | null }[]>`SELECT id, email, name FROM webinar_signups WHERE slug = ${slug} AND live_sent_at IS NULL ORDER BY id LIMIT 60`
       : kind === 'course'
-        ? await db.$queryRaw<{ id: bigint; email: string; name: string | null }[]>`SELECT id, email, name FROM webinar_signups WHERE slug = ${slug} AND course_sent_at IS NULL AND created_at <= ${new Date('2026-12-03T20:00:00Z')} ORDER BY id LIMIT 60`
+        ? await db.$queryRaw<{ id: bigint; email: string; name: string | null }[]>`SELECT id, email, name FROM webinar_signups WHERE slug = ${slug} AND course_sent_at IS NULL ORDER BY id LIMIT 60`
       : kind === 'meet'
         ? await db.$queryRaw<{ id: bigint; email: string; name: string | null }[]>`SELECT id, email, name FROM webinar_signups WHERE slug = ${slug} AND meet_sent_at IS NULL ORDER BY id LIMIT 60`
       : kind === 'inspector'
@@ -336,7 +337,7 @@ export async function sendBatch(slug: string, kind: unknown) {
     : kind === 'live'
       ? await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM webinar_signups WHERE slug = ${slug} AND live_sent_at IS NULL`
       : kind === 'course'
-        ? await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM webinar_signups WHERE slug = ${slug} AND course_sent_at IS NULL AND created_at <= ${new Date('2026-12-03T20:00:00Z')}`
+        ? await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM webinar_signups WHERE slug = ${slug} AND course_sent_at IS NULL`
       : kind === 'meet'
         ? await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM webinar_signups WHERE slug = ${slug} AND meet_sent_at IS NULL`
       : kind === 'inspector'

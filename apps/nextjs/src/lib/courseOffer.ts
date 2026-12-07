@@ -4,10 +4,9 @@ export const COURSE = {
   path: '/webinars/green-grids-dead-phones',
   title: 'Green Grids, Dead Webinar',
   subtitle: 'The 72-Hour Autonomous Local Monopoly Playbook',
-  cents: 9700,
-  /** The webinar whose registrants get the course free, and the moment that list closed. */
+  cents: 29700,
+  /** Everyone registered for this webinar gets the course free. */
   webinar: 'green-grids-dead-phones',
-  freeUntil: '2026-12-03T20:00:00Z',
 } as const;
 
 export const LESSONS: { title: string; blurb: string }[] = [
