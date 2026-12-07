@@ -98,6 +98,71 @@ test('rate limits do not retry inside adapter; quota failure never triggers prov
     assert.equal(calls,1);assert.equal(reply.outcome,code==='insufficient_quota'?'blocked':'retry');assert.ok(!JSON.stringify(reply).includes('never-leak'));
   }
 });
+test('Claude billing and spend-limit rejections are actionable, non-retryable and never echo provider data',async()=>{
+  const{context}=fixture(),s=selection('anthropic'),secret='sk-ant-private-error-echo',email='private@example.invalid';
+  const cases=[
+    {status:400,type:'invalid_request_error',message:'Your credit balance is too low to access the Anthropic API.',category:'CREDIT_REQUIRED'},
+    {status:402,type:'billing_error',message:'Billing must be configured.',category:'CREDIT_REQUIRED'},
+    {status:400,type:'invalid_request_error',message:'This request would exceed your organization or workspace monthly spend limit.',category:'SPEND_LIMIT'},
+    {status:429,type:'invalid_request_error',message:'Your workspace has reached its spending limit.',category:'SPEND_LIMIT'},
+  ];
+  for(const c of cases){
+    let calls=0;
+    const reply=await requestOfficeInterpretation({selection:s,key:secret,body:officeRequestBody(s,context)},(async()=>{
+      calls++;return new Response(JSON.stringify({type:'error',error:{type:c.type,code:secret,message:`${c.message} ${secret} ${email} <script>untrusted</script>`},extra:secret}),{status:c.status,headers:{'request-id':'req_safe-123'}});
+    })as typeof fetch);
+    assert.equal(calls,1);assert.equal(reply.outcome,'blocked');assert.deepEqual(reply.providerError,{httpStatus:c.status,category:c.category});
+    assert.equal(reply.requestId,'req_safe-123');assert.equal(reply.inputTokens,undefined);assert.equal(reply.outputTokens,undefined);assert.equal(reply.costMicros,undefined);
+    assert.match(reply.reason!,/billing/i);
+    for(const raw of [secret,email,'<script>',c.type,c.message])assert.ok(!JSON.stringify(reply).includes(raw));
+  }
+});
+test('Claude missing-model and schema rejections retain only fixed diagnostics and cannot retry',async()=>{
+  const{context}=fixture(),s=selection('anthropic');
+  for(const c of [
+    {status:404,type:'not_found_error',message:'model: private-model-name',category:'MODEL_UNAVAILABLE',outcome:'blocked'},
+    {status:400,type:'invalid_request_error',message:'output_config.format.schema: unsupported keyword private-keyword',category:'SCHEMA_INVALID',outcome:'failed'},
+    {status:400,type:'invalid_request_error',message:'Invalid request argument private-argument',category:'REQUEST_INVALID',outcome:'failed'},
+    {status:413,type:'request_too_large',message:'Request exceeds private-limit',category:'REQUEST_TOO_LARGE',outcome:'failed'},
+  ]){
+    let calls=0;const reply=await requestOfficeInterpretation({selection:s,key:'never-leak',body:officeRequestBody(s,context)},(async()=>{
+      calls++;return new Response(JSON.stringify({error:{type:c.type,message:c.message}}),{status:c.status});
+    })as typeof fetch);
+    assert.equal(calls,1);assert.equal(reply.outcome,c.outcome);assert.deepEqual(reply.providerError,{httpStatus:c.status,category:c.category});
+    assert.ok(!JSON.stringify(reply).includes(c.message));assert.equal(reply.costMicros,undefined);
+  }
+});
+test('authentication and uncertain HTTP statuses override misleading billing error bodies',async()=>{
+  const{context}=fixture(),s=selection('anthropic');
+  for(const c of [
+    {status:401,outcome:'blocked',category:'AUTHENTICATION'},
+    {status:403,outcome:'blocked',category:'PERMISSION_DENIED'},
+    {status:408,outcome:'unknown',category:'PROVIDER_UNCERTAIN'},
+    {status:500,outcome:'unknown',category:'PROVIDER_UNCERTAIN'},
+    {status:529,outcome:'unknown',category:'PROVIDER_UNCERTAIN'},
+  ]){
+    const reply=await requestOfficeInterpretation({selection:s,key:'never-leak',body:officeRequestBody(s,context)},(async()=>new Response(JSON.stringify({error:{type:'billing_error',code:'insufficient_quota',message:'Your credit balance is too low. never-leak'}}),{status:c.status}))as typeof fetch);
+    assert.equal(reply.outcome,c.outcome);assert.deepEqual(reply.providerError,{httpStatus:c.status,category:c.category});assert.ok(!JSON.stringify(reply).includes('never-leak'));
+    if(c.outcome==='unknown')assert.match(reply.reason!,/allowance remains reserved/);
+  }
+});
+test('Claude token-rate limits stay retryable and malformed errors preserve authoritative HTTP status',async()=>{
+  const{context}=fixture(),s=selection('anthropic');
+  for(const body of [JSON.stringify({error:{type:'rate_limit_error',message:'This request would exceed the input tokens per minute limit.'}}),'non-JSON private error']){
+    let calls=0;const reply=await requestOfficeInterpretation({selection:s,key:'never-leak',body:officeRequestBody(s,context)},(async()=>{calls++;return new Response(body,{status:429});})as typeof fetch);
+    assert.equal(calls,1);assert.equal(reply.outcome,'retry');assert.deepEqual(reply.providerError,{httpStatus:429,category:'RATE_LIMIT'});assert.ok(!JSON.stringify(reply).includes(body));
+  }
+});
+test('provider request IDs are bounded safe ASCII on both success and rejection',async()=>{
+  const{context}=fixture(),s=selection('anthropic');
+  for(const id of ['req_safe-123','a'.repeat(200),'a'.repeat(201),'req_private@example.invalid','req_é','req_unsafe\tdata'])for(const status of [200,400]){
+    const body=status===200?{stop_reason:'end_turn',usage:{input_tokens:5,output_tokens:5},content:[{type:'text',text:JSON.stringify(output(context))}]}:{error:{type:'invalid_request_error',message:'Private error'}};
+    const reply=await requestOfficeInterpretation({selection:s,key:'never-leak',body:officeRequestBody(s,context)},(async()=>new Response(JSON.stringify(body),{status,headers:{'request-id':id}}))as typeof fetch);
+    const expected=/^[A-Za-z0-9_-]{1,200}$/.test(id)?id:null;
+    assert.equal(reply.requestId,expected);
+    if(expected===null)assert.ok(!JSON.stringify(reply).includes(id));
+  }
+});
 test('uncertain transport and server errors retain unknown outcomes; malformed usage is not free',async()=>{
   const{context}=fixture();const args={selection:selection(),key:'never-leak',body:officeRequestBody(selection(),context)};
   for(const fetcher of [async()=>{throw new Error('url contains never-leak');},async()=>new Response('never-leak',{status:502}),async()=>new Response(JSON.stringify({status:'completed',usage:{input_tokens:-3,output_tokens:2}}),{status:200})]){

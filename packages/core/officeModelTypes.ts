@@ -13,11 +13,18 @@ export type OfficeModelInterpretation = {
   findings: { title: string; interpretation: string; recommendedAction: string; evidencePinIds: string[]; observationIds: string[] }[];
   limitations: string[]; inspectedPinIds: string[];
 };
+/** Safe diagnostics only: never persist a provider's free-form error payload. */
+export type OfficeProviderError = {
+  httpStatus: number;
+  category: 'CREDIT_REQUIRED' | 'SPEND_LIMIT' | 'AUTHENTICATION' | 'PERMISSION_DENIED' | 'MODEL_UNAVAILABLE' |
+    'SCHEMA_INVALID' | 'REQUEST_INVALID' | 'REQUEST_TOO_LARGE' | 'RATE_LIMIT' | 'PROVIDER_UNCERTAIN' | 'HTTP_REJECTED';
+};
 export type OfficeModelEnrichment = {
   status: 'succeeded' | 'blocked' | 'failed' | 'unknown';
   interpretation?: OfficeModelInterpretation;
   usage: { inputTokens: number; outputTokens: number; costMicros: number; reservedMicros: number };
   reason?: string; retryable: boolean;
+  providerError?: OfficeProviderError;
   provider: OfficeModelProvider; model: string; fundingMode: OfficeFundingMode;
 };
 export type OfficeModelSettings = {
