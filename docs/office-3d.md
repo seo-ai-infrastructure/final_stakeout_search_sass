@@ -1,6 +1,8 @@
 # Stakeout Office 3D
 
-The authenticated Office UI adds an original, selectable three-desk room above the existing saved-scan workflow. `StakeoutOffice.tsx` continues to own account-scoped data and work actions. This change does not introduce employee chat, additional active specialists, new worker behavior, or a different authorization path.
+The authenticated Office UI provides an original, selectable three-desk room above the saved-work interface. All three desks are active: Visibility Analyst, GBP Specialist, and Reporting Specialist. `StakeoutOffice.tsx` owns account-scoped source inventory, client selection, assignments, and saved results. `OfficeSpecialistWorkspace.tsx` supplies the GBP/reporting source forms, report view, downloads, and separate GBP approval controls. The room is presentation; account authorization and worker execution remain server responsibilities.
+
+The specialist workflows are `gbp_specialist.v1` and `reporting_specialist.v1`. They freeze selected source reads and compute deterministic saved reports without new phone sessions or model inference. A connected listing can anchor work without a scan, so UI routes and saved-order views must handle `scanId: null`. See [Stakeout Office](stakeout-office.md) for the source, execution, approval, and deployment contracts.
 
 ## Ownership and asset provenance
 
@@ -25,17 +27,30 @@ The camera has no free orbit. Responsive framing widens the orthographic extent 
 
 ## Data and interaction contract
 
-`officePresentation.ts` derives presentation from the authorized, client-scoped recent assignment list. Counts describe loaded unique records, not lifetime totals. An initial load or failed refresh hides current counts. A recorded running order is shown as working only while the worker reports available with a heartbeat fresher than 90 seconds. The worker heartbeat does not claim that an individual job has its own heartbeat.
+`officePresentation.ts` derives presentation from the authorized, client-scoped recent assignment list. Each desk receives only its own workflow's orders; overview counts cover the loaded scoped team. Counts describe loaded unique records, not lifetime totals. An initial load or failed refresh hides current counts. A recorded running order is shown as working only while the worker reports available with a heartbeat fresher than 90 seconds. GBP and Reporting additionally require their specialist capability. The worker heartbeat does not claim that an individual job has its own heartbeat.
 
 | Scene cue | Meaning |
 | --- | --- |
-| Visibility desk status | Loading, ready, queued, working, needs attention, unavailable, or access required, as derived from existing records and worker health. |
-| Visibility beacon pulse | A recorded running assignment with a fresh available worker, while motion is permitted and the scene is visible. |
+| Desk status | Loading, ready, queued, working, needs attention, unavailable, or access required, derived from that desk's actual records, account access, and worker capability. |
+| Desk beacon pulse | A recorded running assignment for that specialist with a fresh available worker, while motion is permitted and the scene is visible. |
 | Red floor outline | The user selected a desk; a weaker outline indicates pointer hover. It is not a ranking or success metric. |
-| GBP and Reporting desks | Coming soon. Their figures and furniture do not imply an active worker. |
+| Connecting specialist | The specialized worker capability is unavailable. Saved work remains readable, while new specialist assignments are disabled. |
+| Specialist needs attention | A failed assignment or a completed report with source gaps requires inspection; the saved report can still be available. |
 | Screens, room lighting, and figures | Scenery only. No invented live analytics or simulated employee activity. |
 
-Selecting any desk opens details and changes the camera. It never starts an assignment. Existing DOM actions still handle assignments, saved briefs, evidence, model settings, and future-review controls. The scene has no fetch, socket, scan launch, model request, credential handling, or external message action. Browser storage contains only optional theme and view preferences.
+Selecting any desk opens details and changes the camera. It never starts an assignment. Separate DOM actions handle source loading, assignment submission, saved briefs, evidence, model settings, future-review controls, report downloads, and explicitly approved GBP changes. The scene itself has no fetch, socket, scan launch, model request, credential handling, or publication action. Browser storage contains only optional theme and view preferences.
+
+### Source selection and saved reports
+
+The client selector is a view filter. A listing choice is keyed by its exact connected profile/location pair; canonical client IDs preserve distinct businesses with the same displayed name. Legacy scan-name URL filters remain presentation conveniences and do not authorize a listing or property. All submissions carry exact source IDs and are checked again on the server.
+
+The GBP form requires an eligible connected listing. The Reporting form requires one saved scan or connected listing plus an inclusive date range. Optional Search Console and GA4 properties come from the account's actual Google inventory. Adding them requires an initially unchecked confirmation that the chosen properties and whole-property or page scope belong to the selected client. Editing the anchor, dates, property, or page clears that confirmation. No property is selected by a business-name substring.
+
+The saved report view shows the frozen period, source-backed metrics, findings, supporting tables, source citations, collection times, scopes, and coverage limitations. Missing values display as unavailable. A missing source, a source's zero observations, and incomplete daily coverage are distinct states. Download controls retrieve the account-owned saved report as HTML or Markdown; they do not email a client or create a public share link. Existing provider/scan links can show current data that has changed since the saved snapshot.
+
+GBP drafts remain editable until a publication action is claimed. Each draft shows its exact profile, listing, and review destination when applicable. The approval checkbox starts unchecked and editing clears it. The user reviews the text, checks approval, and then presses the explicit publish/update button. No selection, camera action, report assignment, or report download grants publication approval.
+
+The durable action ledger permits one provider submission per saved draft. `UNKNOWN` outcomes require manual inspection of the Google destination; pending `RUNNING` actions also block another submission. Refreshing the status does not retry publication. `SUCCEEDED` records provider-confirmed submission, while Google remains the authority on moderation and current publication. Failed claims remain recorded, and a new assignment is required for a later action after the outcome has been reviewed. The text shown in a completed draft is the prepared draft, not a claim that the current provider text exactly matches it after edits or later changes.
 
 ## Fallback and accessibility
 
@@ -49,7 +64,7 @@ List view uses the same presentation and action callbacks and unmounts the rende
 - The renderer requests low-power graphics, caps device pixel ratio at 1.5, and does not preserve its drawing buffer.
 - A single 2048 × 2048 directional shadow map is updated on initialization/theme change rather than continuously. Glass uses low-opacity materials without a transmission render pass.
 - Static geometry is merged by material, shadow behavior, and render order. Picking meshes, selection outlines, and future supplied characters retain independent identity. Geometry buffers are not rebuilt per frame.
-- The scene normally renders on demand. Camera transitions use the `requestAnimationFrame` clock with a bounded delta; an active visibility beacon requests another frame after 50 ms. These are scheduling limits, not a measured device frame-rate guarantee.
+- The scene normally renders on demand. Camera transitions use the `requestAnimationFrame` clock with a bounded delta; any active specialist beacon requests another frame after 50 ms. These are scheduling limits, not a measured device frame-rate guarantee.
 - Reduced motion applies camera states immediately and disables the beacon pulse. Hidden documents and offscreen scenes stop pending frames and timers and resume on visibility changes.
 - Unmount cancels clocks, removes listeners, disconnects observers, disposes geometry/materials/textures, environment and shadow targets, and releases the renderer/context. List/3D switching must not accumulate GPU contexts.
 
@@ -57,6 +72,14 @@ The canvas exposes first-frame draw-call and triangle counts through `data-offic
 
 ## Verification status
 
-The implementation has passed 23 focused Office tests, 33 rendered Chromium checks using isolated synthetic fixtures, the web TypeScript check, Prisma client generation, the production web build, and `git diff --check`. Unit and interaction tests cover presentation truthfulness, worker freshness, scoped selection/navigation, and existing Office access behavior. Rendered checks cover desktop, 390px and 320px portrait widths, day/night, the 3D hit target, drag-vs-click, zoom/reset, keyboard focus and restoration, List/3D switching, model-settings and evidence drawers, reduced motion, context loss/retry, a device with WebGL disabled, and explicit assignment/cancellation. Selecting desks, changing themes, and using camera/view controls produced no work-order POST. No real scans, model calls, or customer messages were executed for UI validation. The sample first frame used 65 draw calls and 293,296 triangles at DPR 1; this is not a cross-device performance guarantee.
+The original three-desk visual release passed 23 focused Office tests, 33 rendered Chromium checks using isolated synthetic fixtures, the web TypeScript check, Prisma client generation, the production web build, and `git diff --check`. Those rendered checks covered desktop, 390px and 320px portrait widths, day/night, the 3D hit target, drag-vs-click, zoom/reset, keyboard focus and restoration, List/3D switching, model-settings and evidence drawers, reduced motion, context loss/retry, a device with WebGL disabled, and explicit assignment/cancellation. Selecting desks, changing themes, and using camera/view controls produced no work-order POST. The sample first frame used 65 draw calls and 293,296 triangles at DPR 1; this is not a cross-device performance guarantee or a substitute for checking the specialist release.
+
+The specialist release adds tests in `tests/officeSpecialistUi.test.ts`, `tests/officeGbp.test.ts`, and `tests/officeReporting.test.ts`, with updated selection/presentation tests. The important UI contracts are exact listing/client separation, role-specific order counts, capability/freshness gating, GBP-only null-scan navigation, explicit property-scope confirmation, source gaps, escaped exports, and an initially unchecked, single-submission approval path. Run the Office suite and web build for the reviewed release; fixture checks do not establish live provider access or successful publication. UI validation must not create real phone scans, model requests, or customer/Google publications as a side effect.
+
+## Specialist release configuration
+
+Apply `docs/office-specialists.sql` to the shared database before activating the new worker workflows or deploying specialist routes that use the action ledger. First deploy the upgraded worker with `OFFICE_SPECIALISTS_ENABLED` absent or `false`; verify its release and retire all older consumers of the Office queue. Only then set `OFFICE_SPECIALISTS_ENABLED=true` on the upgraded worker. It advertises `worker-specialists-v1` only while that flag is enabled.
+
+The web application requires both a fresh generic worker heartbeat and the specialized capability heartbeat before admitting GBP or Reporting assignments. Deploying the new room alone does not make those workflows available. With unavailable capability, desks show a connecting state and saved work remains accessible. Use the full rollout and rollback procedure in [Stakeout Office](stakeout-office.md#activating-gbp-and-reporting).
 
 The existing `/office` authentication and `/office-demo` invitation boundary remain unchanged. Release through the existing application repository and Vercel project. Verify that the deployment is ready and identifies the reviewed commit before reporting the production release as complete.

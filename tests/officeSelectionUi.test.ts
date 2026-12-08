@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import ts from 'typescript';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { OFFICE_MODEL_VALIDATION_LABELS, sanitizeOfficeModelValidation } from '../packages/core/officeModelTypes';
+import { officeOrderRole } from '../apps/nextjs/src/components/office3d/officePresentation';
 
 // Exercise the shipped callbacks with deferred requests, without a DOM package or live network.
 const source = ts.createSourceFile('StakeoutOffice.tsx', readFileSync(
@@ -39,7 +40,7 @@ const flush = () => new Promise<void>(resolve => setImmediate(resolve));
 
 function harness() {
   const requests: Request[] = [];
-  const state = { inventory: inventory(), activeId: oldOrder.id, refreshing: false, loadError: '', actionError: '', submitting: false };
+  const state = { inventory: inventory(), activeId: oldOrder.id, refreshing: false, loadError: '', actionError: '', submitting: false, orderRole: 'all', assignmentRole: 'visibility' };
   const context: Record<string, any> = {
     inventoryRequest: { current: null }, pendingCreatedOrders: { current: new Map() }, createdSelection: { current: null },
     mounted: { current: true }, clientScope: { current: { key: 'client a', revision: 0 } },
@@ -47,6 +48,8 @@ function harness() {
     submitting: false, canAnalyze: true, addAi: false, canUseAi: false, modelSettings: null,
     crypto: { randomUUID }, searchParams: new URLSearchParams('client=client+a'), router: { replace() {} },
     setScanId() {}, setBaselineId() {}, setDetailRevision() {},
+    assignmentRole: 'visibility', orderRole: 'all', specialistSources: {}, loadSpecialistSources() {}, officeOrderRole,
+    setOrderRole(value: string) { state.orderRole = value; }, setAssignmentRole(value: string) { state.assignmentRole = value; },
     setRefreshing(value: boolean) { state.refreshing = value; },
     setLoadError(value: string) { state.loadError = value; },
     setActionError(value: string) { state.actionError = value; },
@@ -62,8 +65,10 @@ function harness() {
   context.loadInventory = callback(inventoryLoader, context);
   const assign = callback(insideFunction('assign'), context);
   const changeClient = callback(insideFunction('changeClient'), context);
-  const select = (orders = state.inventory.orders) => callback(selectionEffect, { ...context, inventory: state.inventory, orders });
-  return { context, state, requests, assign, changeClient, select };
+  const assignSpecialist = callback(insideFunction('assignSpecialist'), context);
+  const changeRole = callback(insideFunction('changeRole'), context);
+  const select = (orders = state.inventory.orders) => callback(selectionEffect, { ...context, inventory: state.inventory, orders, visibleOrders: orders });
+  return { context, state, requests, assign, assignSpecialist, changeRole, changeClient, select };
 }
 
 test('new assignment survives an older poll and a temporarily lagging refresh, then adopts fresh status', async () => {
@@ -127,6 +132,38 @@ test('a POST from the previous client cannot steal selection after a client chan
   h.select([otherOrder])();
   assert.equal(h.state.activeId, otherOrder.id);
   assert.equal(h.context.createdSelection.current, null);
+});
+
+test('a specialist POST uses exact source IDs and remains selected through a lagging inventory', async () => {
+  const h = harness();
+  const body = { specialist: 'gbp', profileId: 'profile-a', locationId: 'location-a', requestKey: randomUUID() };
+  const saved = { ...newOrder, id: 'gbp-a', specialist: 'gbp', workflowVersion: 'gbp_specialist.v1', scanId: null };
+  const pending = h.assignSpecialist(body);
+  assert.equal(h.requests[0].url, '/api/office/specialists');
+  assert.deepEqual(JSON.parse(String(h.requests[0].init.body)), body);
+  h.requests[0].reply({ order: saved });
+  await flush();
+  assert.equal(h.state.activeId, saved.id);
+  assert.equal(h.state.orderRole, 'gbp');
+  h.requests[1].reply(inventory());
+  assert.equal(await pending, true);
+  h.select()();
+  assert.equal(h.state.activeId, saved.id);
+  assert.ok(h.state.inventory.orders.some(order => order.id === saved.id));
+});
+
+test('a specialist response from the previous role cannot take over the next role selection', async () => {
+  const h = harness();
+  const pending = h.assignSpecialist({ specialist: 'gbp', profileId: 'profile-a', locationId: 'location-a', requestKey: randomUUID() });
+  h.changeRole('reporting');
+  h.state.activeId = 'reporting-current';
+  h.requests[0].reply({ order: { ...newOrder, id: 'gbp-a', specialist: 'gbp', workflowVersion: 'gbp_specialist.v1', scanId: null } });
+  await flush();
+  assert.equal(h.state.activeId, 'reporting-current');
+  assert.equal(h.state.orderRole, 'reporting');
+  assert.equal(h.context.createdSelection.current, null);
+  h.requests[1].reply(inventory());
+  assert.equal(await pending, true);
 });
 
 test('validation rejection shows safe human guidance and aggregate usage without reconnect or resubmit controls', () => {

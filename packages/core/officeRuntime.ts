@@ -9,6 +9,8 @@ import { InputError } from './grid';
 import { buildOfficeScanSnapshot, analyzeOfficeSnapshot, validateOfficeSnapshot, validateOfficeAnalysis, type OfficeScanSnapshot, type OfficeAnalysisReport, type OfficeEvidence, type OfficeArtifactLocator } from './officeAnalysis';
 import type { OfficeModelSelection, OfficeModelEnrichment } from './officeModelTypes';
 import { validOfficeModelSelection, normalizeOfficeGoogleConnection, normalizeOfficeAnthropicConnection } from './officeModelStore';
+import { OFFICE_GBP_WORKFLOW_VERSION, OFFICE_REPORTING_WORKFLOW_VERSION, officeSpecialistForWorkflow, officeSpecialistLabel, type OfficeSpecialist, type OfficeSpecialistReport } from './officeSpecialistTypes';
+import { OFFICE_SPECIALISTS_SCHEMA_SQL, isOfficeSpecialistInput, validateOfficeSpecialistInput, buildOfficeSpecialistReport, validOfficeSpecialistReport, officeSpecialistStepLabel, specialistWorkflow, type OfficeSpecialistInput } from './officeSpecialists';
 import {
   OFFICE_WORKFLOW_VERSION, OFFICE_AI_WORKFLOW_VERSION, OFFICE_STEP_KEYS, OFFICE_AI_STEP_KEYS, OFFICE_STEP_LABELS,
   type OfficeStepKey, type OfficeStepStatus, type OfficeWorkStatus,
@@ -86,6 +88,7 @@ export async function bootstrapOfficeRuntime(): Promise<void> {
     await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext('stakeout-office-schema-v1'))`;
     for (const sql of OFFICE_SCHEMA_SQL) await tx.$executeRawUnsafe(sql);
     for (const sql of OFFICE_AI_UPGRADE_SQL) await tx.$executeRawUnsafe(sql);
+    for (const sql of OFFICE_SPECIALISTS_SCHEMA_SQL) await tx.$executeRawUnsafe(sql);
   }, { timeout: 30_000 });
 }
 
@@ -98,13 +101,18 @@ export type OfficeFrozenInput = {
   modelDeadlineAt?: string | null;
   automation?: { ruleId: string; eventId: string; ruleVersion: number; revision: number };
 };
+export type OfficeWorkInput = OfficeFrozenInput | OfficeSpecialistInput;
 export function officeWorkflow(mode: OfficeAnalysisMode) {
   return mode === 'ai-assisted'
     ? { version: OFFICE_AI_WORKFLOW_VERSION, steps: OFFICE_AI_STEP_KEYS }
     : { version: OFFICE_WORKFLOW_VERSION, steps: OFFICE_STEP_KEYS };
 }
 export function officeWorkflowSupported(version: string): boolean {
-  return version === OFFICE_WORKFLOW_VERSION || version === OFFICE_AI_WORKFLOW_VERSION;
+  return [OFFICE_WORKFLOW_VERSION, OFFICE_AI_WORKFLOW_VERSION, OFFICE_GBP_WORKFLOW_VERSION, OFFICE_REPORTING_WORKFLOW_VERSION].includes(version as typeof OFFICE_WORKFLOW_VERSION);
+}
+function stepLabel(key: OfficeStepKey, version: string): string {
+  const role = officeSpecialistForWorkflow(version);
+  return role === 'visibility' ? OFFICE_STEP_LABELS[key] : officeSpecialistStepLabel(key, role);
 }
 /** Freeze only reviewed model fields; connection scope is part of the idempotent job input. */
 export function freezeOfficeModelSelection(selected: OfficeModelSelection | null | undefined): OfficeModelSelection {
@@ -141,10 +149,11 @@ const boundedId = (v: string, name: string) => {
 const jsonSize = (value: unknown) => Buffer.byteLength(JSON.stringify(value), 'utf8');
 
 type OrderRow = {
-  id: string; userId: string; clientId: string | null; locationId: string | null; scanId: string; baselineScanId: string | null;
+  id: string; userId: string; clientId: string | null; locationId: string | null; scanId: string | null; baselineScanId: string | null;
   workflowVersion: string; status: OfficeWorkStatus; targetBusiness: string; keyword: string; city: string; stateCode: string;
   createdAt: Date; updatedAt: Date; completedAt: Date | null; cancelledAt: Date | null; errorCode: string | null; errorMessage: string | null;
-  currentStep?: OfficeStepKey | null; inputJson: OfficeFrozenInput; inputHash: string; reportJson: OfficeAnalysisReport | null;
+  currentStep?: OfficeStepKey | null; inputJson: OfficeWorkInput; inputHash: string; reportJson: OfficeAnalysisReport | OfficeSpecialistReport | null;
+  specialistProfileId?: string | null; specialistLocationId?: string | null;
   modelStatus: OfficeModelStatus; modelJson: OfficeModelEnrichment | null;
 };
 type StepRow = {
@@ -156,10 +165,13 @@ type StepRow = {
 type OfficeUsage = OfficeModelEnrichment['usage'];
 const zeroModelUsage = (): OfficeUsage => ({ inputTokens: 0, outputTokens: 0, costMicros: 0, reservedMicros: 0 });
 function orderDto(row: OrderRow, usage: OfficeUsage = row.modelJson?.usage ?? zeroModelUsage()): OfficeWorkOrder {
+  const specialist = officeSpecialistForWorkflow(row.workflowVersion);
   return {
     id: row.id, userId: row.userId, clientId: row.clientId, locationId: row.locationId, scanId: row.scanId, baselineScanId: row.baselineScanId,
     workflowVersion: row.workflowVersion as OfficeWorkOrder['workflowVersion'], status: row.status, currentStep: row.currentStep ?? null,
-    title: `Visibility brief · ${row.targetBusiness}`, targetBusiness: row.targetBusiness, keyword: row.keyword, city: row.city, stateCode: row.stateCode,
+    specialist,
+    ...(specialist !== 'visibility' && row.specialistProfileId && row.specialistLocationId ? { specialistSource: { profileId: row.specialistProfileId, locationId: row.specialistLocationId } } : {}),
+    title: `${specialist === 'visibility' ? 'Visibility brief' : specialist === 'gbp' ? 'GBP audit' : 'Client performance report'} · ${row.targetBusiness}`, targetBusiness: row.targetBusiness, keyword: row.keyword, city: row.city, stateCode: row.stateCode,
     createdAt: iso(row.createdAt)!, updatedAt: iso(row.updatedAt)!, completedAt: iso(row.completedAt), cancelledAt: iso(row.cancelledAt),
     errorCode: row.errorCode, errorMessage: row.errorMessage, phoneSessions: 0,
     modelTokens: usage.inputTokens + usage.outputTokens, modelCostMicros: usage.costMicros, modelReservedMicros: usage.reservedMicros,
@@ -195,7 +207,7 @@ async function cancelForAccess(tx: Tx, orderId: string, rulePaused = false): Pro
   await event(tx, orderId, null, 'CANCELLED', message + ' Its saved evidence remains available.');
 }
 
-async function officeStandingRuleAllowed(tx: Tx,userId: string,input: OfficeFrozenInput): Promise<boolean> {
+async function officeStandingRuleAllowed(tx: Tx,userId: string,input: OfficeWorkInput): Promise<boolean> {
   if (!input.automation) return true;
   const rule = input.automation;
   const rows = await tx.$queryRaw<{id:string}[]>`SELECT id FROM "OfficeAssignment" WHERE id=${rule.ruleId} AND "userId"=${userId} AND active=TRUE AND version=${rule.ruleVersion}`;
@@ -295,12 +307,79 @@ export async function createOfficeWorkOrder(input: {
   return detail;
 }
 
+/** Check retries and capacity before collecting connected-provider data. */
+export async function existingOfficeSpecialistRequest(userId: string, requestKey: string, selectionHash: string): Promise<OfficeWorkOrderDetail | null> {
+  boundedId(userId, 'account'); boundedId(requestKey, 'request key');
+  const db = await database();
+  const row = (await db.$queryRaw<{id:string; selectionHash:string|null}[]>`
+    SELECT id,"inputJson"->>'selectionHash' AS "selectionHash" FROM "OfficeWorkOrder" WHERE "userId"=${userId} AND "requestKey"=${requestKey}`)[0];
+  if (row) {
+    if (row.selectionHash !== selectionHash) throw new OfficeRuntimeError('REQUEST_CONFLICT', 'This request key belongs to a different assignment.', 409);
+    return getOfficeWorkOrder(userId, row.id);
+  }
+  if (!(await officeAccountAllowed(db as unknown as Tx, userId))) throw new OfficeRuntimeError('ACCESS_PAUSED', 'Office access is not active for this account.', 403);
+  const count = (await db.$queryRaw<{n:bigint}[]>`SELECT COUNT(*) AS n FROM "OfficeWorkOrder" WHERE "userId"=${userId} AND status IN ('QUEUED','RUNNING')`)[0]?.n ?? 0n;
+  if (Number(count) >= MAX_ACCOUNT_ACTIVE) throw new OfficeRuntimeError('ACTIVE_LIMIT', 'Two Office assignments are already in progress. Let one finish before adding another.', 409);
+  return null;
+}
+
+export async function createOfficeSpecialistWorkOrder(input: {userId:string;actorId?:string;requestKey:string;frozen:OfficeSpecialistInput}): Promise<OfficeWorkOrderDetail> {
+  const userId=boundedId(input.userId,'account'), requestKey=boundedId(input.requestKey,'request key');
+  const frozen=JSON.parse(JSON.stringify(input.frozen)) as OfficeSpecialistInput;
+  const version=specialistWorkflow(frozen.specialist);
+  if (!validateOfficeSpecialistInput(frozen,userId,version)) throw new OfficeRuntimeError('EVIDENCE_SCOPE','The selected source snapshot could not be verified.');
+  if (jsonSize(frozen)>MAX_INPUT_BYTES) throw new OfficeRuntimeError('INPUT_LIMIT','The connected source data exceeds the saved assignment limit.');
+  const db=await database();
+  const id=await db.$transaction(async tx=>{
+    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext('stakeout-office-admission'),hashtext(${userId}))`;
+    if (!(await officeAccountAllowed(tx,userId))) throw new OfficeRuntimeError('ACCESS_PAUSED','Office access is not active for this account.',403);
+    const duplicate=(await tx.$queryRaw<{id:string;selectionHash:string|null}[]>`SELECT id,"inputJson"->>'selectionHash' AS "selectionHash" FROM "OfficeWorkOrder" WHERE "userId"=${userId} AND "requestKey"=${requestKey}`)[0];
+    if (duplicate) {
+      if (duplicate.selectionHash!==frozen.selectionHash) throw new OfficeRuntimeError('REQUEST_CONFLICT','This request key belongs to a different assignment.',409);
+      return duplicate.id;
+    }
+    const count=(await tx.$queryRaw<{n:bigint}[]>`SELECT COUNT(*) AS n FROM "OfficeWorkOrder" WHERE "userId"=${userId} AND status IN ('QUEUED','RUNNING')`)[0]?.n??0n;
+    if (Number(count)>=MAX_ACCOUNT_ACTIVE) throw new OfficeRuntimeError('ACTIVE_LIMIT','Two Office assignments are already in progress. Let one finish before adding another.',409);
+    const binding=(await tx.$queryRaw<{id:string}[]>`SELECT id FROM platform_clients WHERE user_id=${userId} AND id=${frozen.clientId}`)[0];
+    if (!binding) throw new OfficeRuntimeError('INVALID_SCOPE','The selected client does not belong to this account.',403);
+    if (frozen.locationId) {
+      const owned=(await tx.$queryRaw<{id:string}[]>`SELECT id FROM platform_locations WHERE user_id=${userId} AND client_id=${frozen.clientId} AND id=${frozen.locationId}`)[0];
+      if (!owned) throw new OfficeRuntimeError('INVALID_SCOPE','The selected location does not belong to this client.',403);
+    }
+    const source=frozen.snapshot as {scanId?:string|null;profileId?:string|null;locationId?:string|null;subject:string};
+    const scanId=source.scanId||null;
+    if (scanId) {
+      const mapped=(await tx.$queryRaw<{id:string}[]>`SELECT s.id FROM "GridScan" s JOIN platform_resource_bindings b ON b.user_id=s."userId" AND b.source_type='scan' AND b.source_id=s.id WHERE s.id=${scanId} AND s."userId"=${userId} AND b.client_id=${frozen.clientId}`)[0];
+      if (!mapped) throw new OfficeRuntimeError('INVALID_SCOPE','The selected scan does not belong to this client mapping.',403);
+    }
+    if (source.profileId && source.locationId) {
+      const mapped=(await tx.$queryRaw<{source_id:string}[]>`SELECT source_id FROM platform_resource_bindings WHERE user_id=${userId} AND source_type='gbp' AND source_id=${source.profileId+'|'+source.locationId} AND client_id=${frozen.clientId}`)[0];
+      if (!mapped) throw new OfficeRuntimeError('INVALID_SCOPE','The selected Google listing does not belong to this client mapping.',403);
+    }
+    if (!scanId && !(source.profileId && source.locationId)) throw new OfficeRuntimeError('INVALID_SCOPE','Choose a verified scan or connected Google listing.');
+    const orderId=randomUUID();
+    await tx.$executeRaw`INSERT INTO "OfficeWorkOrder" (id,"userId","actorId","clientId","locationId","scanId","baselineScanId","workflowVersion","requestKey",status,"inputJson","inputHash","targetBusiness",keyword,city,"stateCode","modelStatus")
+      VALUES (${orderId},${userId},${input.actorId??userId},${frozen.clientId},${frozen.locationId},${scanId},NULL,${version},${requestKey},'QUEUED',${JSON.stringify(frozen)}::jsonb,${officeInputHash(frozen)},${source.subject},${frozen.specialist==='gbp'?'Profile audit and reviewable drafts':'Client performance report'},'','','not_requested')`;
+    for (const [position,key] of OFFICE_STEP_KEYS.entries()) {
+      const stepId=randomUUID();
+      await tx.$executeRaw`INSERT INTO "OfficeWorkOrderStep" (id,"workOrderId",key,position,status) VALUES (${stepId},${orderId},${key},${position},${position===0?'READY':'WAITING'})`;
+      if(position===0) await dispatchIntent(tx,stepId,0);
+    }
+    await event(tx,orderId,null,'QUEUED',`${officeSpecialistLabel(frozen.specialist)} assignment saved with its selected source snapshots. Drafts require a separate review and approval.`);
+    return orderId;
+  },{timeout:20_000});
+  const detail=await getOfficeWorkOrder(userId,id);
+  if(!detail) throw new OfficeRuntimeError('ASSIGNMENT_NOT_FOUND','The saved assignment could not be loaded.',500);
+  return detail;
+}
+
 export async function listOfficeWorkOrders(userId: string, options: { limit?: number; clientId?: string | null } = {}): Promise<OfficeWorkOrder[]> {
   boundedId(userId, 'account');
   const limit = Math.max(1, Math.min(50, Math.floor(options.limit ?? 30)));
   const clientId = options.clientId ?? null;
   const rows = await (await database()).$queryRaw<OrderRow[]>`
     SELECT w."id",w."userId",w."clientId",w."locationId",w."scanId",w."baselineScanId",w."workflowVersion",w."status",w."targetBusiness",w."keyword",w."city",w."stateCode",w."createdAt",w."updatedAt",w."completedAt",w."cancelledAt",w."errorCode",w."errorMessage",w."modelStatus",w."modelJson",
+      w."inputJson"->'snapshot'->>'profileId' AS "specialistProfileId",w."inputJson"->'snapshot'->>'locationId' AS "specialistLocationId",
       (SELECT s."key" FROM "OfficeWorkOrderStep" s WHERE s."workOrderId"=w."id" AND s."status" IN ('READY','RUNNING','RETRY_WAIT') ORDER BY s."position" LIMIT 1) AS "currentStep"
     FROM "OfficeWorkOrder" w WHERE w."userId"=${userId} AND (${clientId}::text IS NULL OR w."clientId"=${clientId}) ORDER BY w."createdAt" DESC LIMIT ${limit}`;
   const modelIds = rows.filter((r) => r.workflowVersion === OFFICE_AI_WORKFLOW_VERSION).map((r) => r.id);
@@ -311,7 +390,9 @@ export async function listOfficeWorkOrders(userId: string, options: { limit?: nu
 export async function getOfficeWorkOrder(userId: string, id: string): Promise<OfficeWorkOrderDetail | null> {
   boundedId(userId, 'account'); boundedId(id, 'assignment');
   const db = await database();
-  const row = (await db.$queryRaw<OrderRow[]>`SELECT "id","userId","clientId","locationId","scanId","baselineScanId","workflowVersion","status","targetBusiness","keyword","city","stateCode","createdAt","updatedAt","completedAt","cancelledAt","errorCode","errorMessage","inputHash","reportJson","modelStatus","modelJson" FROM "OfficeWorkOrder" WHERE "id"=${id} AND "userId"=${userId}`)[0];
+  const row = (await db.$queryRaw<OrderRow[]>`SELECT "id","userId","clientId","locationId","scanId","baselineScanId","workflowVersion","status","targetBusiness","keyword","city","stateCode","createdAt","updatedAt","completedAt","cancelledAt","errorCode","errorMessage","inputHash","reportJson","modelStatus","modelJson",
+    "inputJson"->'snapshot'->>'profileId' AS "specialistProfileId", "inputJson"->'snapshot'->>'locationId' AS "specialistLocationId"
+    FROM "OfficeWorkOrder" WHERE "id"=${id} AND "userId"=${userId}`)[0];
   if (!row) return null;
   const [steps, progress] = await Promise.all([
     db.$queryRaw<StepRow[]>`SELECT s."id",s."key",s."position",s."status",s."attempts",s."startedAt",s."completedAt",s."heartbeatAt",s."lastError"
@@ -323,10 +404,12 @@ export async function getOfficeWorkOrder(userId: string, id: string): Promise<Of
   const usage = row.workflowVersion === OFFICE_AI_WORKFLOW_VERSION ? (await (await import('./officeModelStore')).readOfficeModelUsage(userId, [id]))[id] : zeroModelUsage();
   return {
     ...orderDto(row, usage), snapshotHash: row.inputHash,
-    steps: steps.map((s) => ({ id: s.id, key: s.key, label: OFFICE_STEP_LABELS[s.key], status: s.status, attempts: s.attempts,
+    steps: steps.map((s) => ({ id: s.id, key: s.key, label: stepLabel(s.key, row.workflowVersion), status: s.status, attempts: s.attempts,
       startedAt: iso(s.startedAt), completedAt: iso(s.completedAt), heartbeatAt: iso(s.heartbeatAt), lastError: s.lastError })),
     progress: progress.reverse().map((p) => ({ ...p, id: p.id.toString(), createdAt: iso(p.createdAt)! })),
-    report: row.reportJson,
+    report: officeSpecialistForWorkflow(row.workflowVersion) === 'visibility' ? row.reportJson as OfficeAnalysisReport | null : null,
+    specialistReport: officeSpecialistForWorkflow(row.workflowVersion) !== 'visibility' ? row.reportJson as OfficeSpecialistReport | null : null,
+    actions: officeSpecialistForWorkflow(row.workflowVersion) !== 'visibility' ? await (await import('./officeActions')).listOfficeActions(userId,id) : [],
     enrichment: row.modelJson,
   };
 }
@@ -335,7 +418,7 @@ export async function getOfficeWorkOrder(userId: string, id: string): Promise<Of
 export async function getOfficeWorkOrderSnapshot(userId: string, id: string): Promise<OfficeFrozenInput | null> {
   const row = (await (await database()).$queryRaw<{ inputJson: OfficeFrozenInput; inputHash: string }[]>`
     SELECT "inputJson","inputHash" FROM "OfficeWorkOrder" WHERE "id"=${id} AND "userId"=${userId}`)[0];
-  if (!row) return null;
+  if (!row || isOfficeSpecialistInput(row.inputJson)) return null;
   if (!officeInputIsIntact(row.inputJson, row.inputHash)) throw new OfficeRuntimeError('EVIDENCE_INTEGRITY', 'The saved evidence could not be verified.', 409);
   return row.inputJson;
 }
@@ -376,23 +459,26 @@ export function officeWorkerHealthFromHeartbeats(rows: readonly { name: string; 
     state: fresh('worker') ? 'available' : 'unavailable', heartbeatAt: iso(row?.updatedAt),
     supportsModelInterpretation: fresh('worker-ai-v1'), supportsAutomation: fresh('worker-automation-v1'), supportsGoogleCloud: fresh('worker-google-v1'),
     supportsClaudeWorkspace: fresh('worker') && fresh('worker-ai-v1') && fresh('worker-claude-workspace-v1'),
+    supportsGbpSpecialist: fresh('worker') && fresh('worker-specialists-v1'),
+    supportsReportingSpecialist: fresh('worker') && fresh('worker-specialists-v1'),
   };
 }
 export async function getOfficeWorkerHealth(): Promise<OfficeWorkerHealth> {
-  const rows = await (await database()).$queryRaw<{ name: string; updatedAt: Date }[]>`SELECT "name","updatedAt" FROM "OfficeRuntimeHeartbeat" WHERE "name" IN ('worker','worker-ai-v1','worker-automation-v1','worker-google-v1','worker-claude-workspace-v1')`;
+  const rows = await (await database()).$queryRaw<{ name: string; updatedAt: Date }[]>`SELECT "name","updatedAt" FROM "OfficeRuntimeHeartbeat" WHERE "name" IN ('worker','worker-ai-v1','worker-automation-v1','worker-google-v1','worker-claude-workspace-v1','worker-specialists-v1')`;
   return officeWorkerHealthFromHeartbeats(rows);
 }
 export async function officeWorkerHeartbeat(): Promise<void> {
   await (await database()).$executeRaw`INSERT INTO "OfficeRuntimeHeartbeat" ("name","updatedAt") VALUES ('worker',NOW()),('worker-ai-v1',NOW()),('worker-google-v1',NOW()) ON CONFLICT ("name") DO UPDATE SET "updatedAt"=NOW()`;
   if (process.env.OFFICE_MODEL_ENABLED === 'true') await (await database()).$executeRaw`INSERT INTO "OfficeRuntimeHeartbeat" ("name","updatedAt") VALUES ('worker-claude-workspace-v1',NOW()) ON CONFLICT ("name") DO UPDATE SET "updatedAt"=NOW()`;
   if (process.env.OFFICE_AUTOMATION_ENABLED === 'true') await (await database()).$executeRaw`INSERT INTO "OfficeRuntimeHeartbeat" ("name","updatedAt") VALUES ('worker-automation-v1',NOW()) ON CONFLICT ("name") DO UPDATE SET "updatedAt"=NOW()`;
+  if (process.env.OFFICE_SPECIALISTS_ENABLED === 'true') await (await database()).$executeRaw`INSERT INTO "OfficeRuntimeHeartbeat" ("name","updatedAt") VALUES ('worker-specialists-v1',NOW()) ON CONFLICT ("name") DO UPDATE SET "updatedAt"=NOW()`;
 }
 
-export type OfficeStepClaim = { stepId: string; workOrderId: string; userId: string; key: OfficeStepKey; fence: number; attempts: number; leaseUntil: Date; input: OfficeFrozenInput; inputHash: string; workflowVersion: string };
+export type OfficeStepClaim = { stepId: string; workOrderId: string; userId: string; key: OfficeStepKey; fence: number; attempts: number; leaseUntil: Date; input: OfficeWorkInput; inputHash: string; workflowVersion: string };
 export async function claimOfficeStep(stepId: string, generation: number): Promise<OfficeStepClaim | null> {
   const db = await database();
   return db.$transaction(async (tx) => {
-    const joined = (await tx.$queryRaw<(StepRow & { userId: string; workStatus: OfficeWorkStatus; inputJson: OfficeFrozenInput; inputHash: string; workflowVersion: string })[]>`
+    const joined = (await tx.$queryRaw<(StepRow & { userId: string; workStatus: OfficeWorkStatus; inputJson: OfficeWorkInput; inputHash: string; workflowVersion: string })[]>`
       SELECT s.*,w."userId",w."status" AS "workStatus",w."inputJson",w."inputHash",w."workflowVersion" FROM "OfficeWorkOrderStep" s JOIN "OfficeWorkOrder" w ON w."id"=s."workOrderId"
       WHERE s."id"=${stepId} FOR UPDATE OF w,s`)[0];
     if (!joined || !officeWorkflowSupported(joined.workflowVersion) || officeTerminal(joined.workStatus) || joined.dispatchGeneration !== generation || !['READY','RETRY_WAIT'].includes(joined.status) || joined.attempts >= OFFICE_MAX_ATTEMPTS) return null;
@@ -405,7 +491,7 @@ export async function claimOfficeStep(stepId: string, generation: number): Promi
     if (!claimed) return null;
     await tx.$executeRaw`UPDATE "OfficeWorkOrder" SET "status"='RUNNING',"updatedAt"=NOW(),"errorCode"=NULL,"errorMessage"=NULL WHERE "id"=${joined.workOrderId}`;
     if (joined.key === 'ENRICH') await tx.$executeRaw`UPDATE "OfficeWorkOrder" SET "modelStatus"='running' WHERE "id"=${joined.workOrderId}`;
-    await event(tx, joined.workOrderId, joined.key, 'STARTED', OFFICE_STEP_LABELS[joined.key]);
+    await event(tx, joined.workOrderId, joined.key, 'STARTED', stepLabel(joined.key, joined.workflowVersion));
     return { stepId, workOrderId: joined.workOrderId, userId: joined.userId, key: joined.key, fence: claimed.fence, attempts: claimed.attempts,
       leaseUntil: claimed.leaseUntil!, input: joined.inputJson, inputHash: joined.inputHash, workflowVersion: joined.workflowVersion };
   });
@@ -421,6 +507,7 @@ class OfficeEnrichmentRetry extends Error {
 type OfficePublishOutput = { report: OfficeAnalysisReport; enrichment: OfficeModelEnrichment };
 
 async function validateEnrichmentCheckpoint(claim: OfficeStepClaim, enrichment: OfficeModelEnrichment, report: OfficeAnalysisReport): Promise<OfficeModelEnrichment> {
+  if (isOfficeSpecialistInput(claim.input)) throw new OfficeRuntimeError('MODEL_INPUT_INVALID', 'This workflow does not request model interpretation.');
   const selection = claim.input.modelSelection;
   if (!selection) throw new OfficeRuntimeError('MODEL_INPUT_INVALID', 'The frozen model configuration is missing.');
   if (enrichment.status !== 'succeeded') return enrichment;
@@ -446,6 +533,7 @@ export async function officeClaimMayCall(claim: OfficeStepClaim): Promise<boolea
 }
 
 async function runOfficeEnrichment(claim: OfficeStepClaim, report: OfficeAnalysisReport): Promise<OfficeModelEnrichment> {
+  if (isOfficeSpecialistInput(claim.input)) throw new OfficeRuntimeError('MODEL_INPUT_INVALID', 'This workflow does not request model interpretation.');
   const selection = claim.input.modelSelection;
   if (!selection) throw new OfficeRuntimeError('MODEL_INPUT_INVALID', 'The frozen model configuration is missing.');
   if (claim.input.modelDeadlineAt && Date.now() >= Date.parse(claim.input.modelDeadlineAt))
@@ -478,7 +566,17 @@ async function runOfficeEnrichment(claim: OfficeStepClaim, report: OfficeAnalysi
 /** Only the current, unexpired claim can checkpoint or expose a report. */
 export async function completeOfficeStep(claim: OfficeStepClaim, output: unknown): Promise<boolean> {
   if (jsonSize(output) > MAX_OUTPUT_BYTES) throw new OfficeRuntimeError('OUTPUT_LIMIT', 'The analysis exceeded the Office output limit.');
-  if (claim.key === 'ENRICH' || claim.key === 'PUBLISH') {
+  const specialistInput = isOfficeSpecialistInput(claim.input) ? claim.input : null;
+  if (specialistInput) {
+    if (!officeInputIsIntact(specialistInput, claim.inputHash) || !validateOfficeSpecialistInput(specialistInput, claim.userId, claim.workflowVersion))
+      throw new OfficeRuntimeError('EVIDENCE_INTEGRITY', 'The saved specialist evidence could not be verified.');
+    if (claim.key === 'ENRICH') throw new OfficeRuntimeError('WORKFLOW_UNSUPPORTED', 'This specialist workflow has no model step.');
+    if (claim.key === 'COMPUTE' || claim.key === 'PUBLISH') {
+      const expected = buildOfficeSpecialistReport(specialistInput);
+      if (!validOfficeSpecialistReport(output, specialistInput.specialist) || officeInputHash(output) !== officeInputHash(expected))
+        throw new OfficeRuntimeError('REPORT_INTEGRITY', 'The specialist report changed before publication.');
+    }
+  } else if (!isOfficeSpecialistInput(claim.input) && (claim.key === 'ENRICH' || claim.key === 'PUBLISH')) {
     if (!officeInputIsIntact(claim.input, claim.inputHash)) throw new OfficeRuntimeError('EVIDENCE_INTEGRITY', 'The saved evidence changed before checkpointing.');
     const expected = analyzeOfficeSnapshot(claim.input.current, claim.input.baseline);
     if (claim.key === 'ENRICH') output = await validateEnrichmentCheckpoint(claim, output as OfficeModelEnrichment, expected);
@@ -504,13 +602,13 @@ export async function completeOfficeStep(claim: OfficeStepClaim, output: unknown
     const modelOutcome = claim.key === 'ENRICH' ? output as OfficeModelEnrichment : null;
     await event(tx, claim.workOrderId, claim.key, 'COMPLETED', modelOutcome
       ? modelOutcome.status === 'succeeded' ? 'AI interpretation saved with supporting evidence.' : modelOutcome.reason ?? 'AI interpretation was unavailable. The verified brief will still be saved.'
-      : `${OFFICE_STEP_LABELS[claim.key]} — complete.`);
+      : `${stepLabel(claim.key, claim.workflowVersion)} — complete.`);
     if (modelOutcome) await tx.$executeRaw`UPDATE "OfficeWorkOrder" SET "modelStatus"=${modelOutcome.status},"modelJson"=${JSON.stringify(modelOutcome)}::jsonb WHERE id=${claim.workOrderId}`;
     if (claim.key === 'PUBLISH') {
       const assisted = claim.workflowVersion === OFFICE_AI_WORKFLOW_VERSION;
-      const report = assisted ? (output as OfficePublishOutput).report : output as OfficeAnalysisReport;
+      const report = assisted ? (output as OfficePublishOutput).report : output as OfficeAnalysisReport | OfficeSpecialistReport;
       const enrichment = assisted ? (output as OfficePublishOutput).enrichment : null;
-      const hasGaps = report.status === 'completed_with_gaps' || Boolean(assisted && enrichment?.status !== 'succeeded');
+      const hasGaps = ('hasGaps' in report ? report.hasGaps : report.status === 'completed_with_gaps') || Boolean(assisted && enrichment?.status !== 'succeeded');
       await tx.$executeRaw`UPDATE "OfficeWorkOrder" SET "status"=${hasGaps ? 'COMPLETED_WITH_GAPS' : 'COMPLETED'},"reportJson"=${JSON.stringify(report)}::jsonb,"completedAt"=NOW(),"updatedAt"=NOW() WHERE "id"=${claim.workOrderId}`;
       if (enrichment) await tx.$executeRaw`UPDATE "OfficeWorkOrder" SET "modelStatus"=${enrichment.status},"modelJson"=${JSON.stringify(enrichment)}::jsonb WHERE id=${claim.workOrderId}`;
       await event(tx, claim.workOrderId, null, 'COMPLETED', assisted
@@ -562,6 +660,7 @@ export async function failOfficeStep(claim: OfficeStepClaim, error: unknown): Pr
 export async function runOfficeStep(claim: OfficeStepClaim): Promise<unknown> {
   if (!officeWorkflowSupported(claim.workflowVersion)) throw new OfficeRuntimeError('WORKFLOW_UNSUPPORTED', 'This worker does not support the saved workflow version.');
   if (!officeInputIsIntact(claim.input, claim.inputHash)) throw new OfficeRuntimeError('EVIDENCE_INTEGRITY', 'The saved evidence fingerprint could not be verified.');
+  if (isOfficeSpecialistInput(claim.input)) return runOfficeSpecialistStep(claim, claim.input);
   if (claim.input.current.userId !== claim.userId || (claim.input.baseline && claim.input.baseline.userId !== claim.userId)) throw new OfficeRuntimeError('EVIDENCE_SCOPE', 'This evidence does not belong to the assignment account.');
   if (!validateOfficeSnapshot(claim.input.current) || (claim.input.baseline && !validateOfficeSnapshot(claim.input.baseline))) throw new OfficeRuntimeError('EVIDENCE_INTEGRITY', 'The scan evidence manifest could not be verified.');
   if (Date.now() >= claim.leaseUntil.getTime()) throw new OfficeRuntimeError('LEASE_EXPIRED', 'This attempt expired before the analysis started.');
@@ -590,11 +689,24 @@ export async function runOfficeStep(claim: OfficeStepClaim): Promise<unknown> {
   return saved.outputJson;
 }
 
+async function runOfficeSpecialistStep(claim: OfficeStepClaim,input: OfficeSpecialistInput): Promise<unknown> {
+  if (!validateOfficeSpecialistInput(input,claim.userId,claim.workflowVersion)) throw new OfficeRuntimeError('EVIDENCE_SCOPE','The specialist source snapshot does not match this assignment.');
+  if (Date.now()>=claim.leaseUntil.getTime()) throw new OfficeRuntimeError('LEASE_EXPIRED','This attempt expired before the analysis started.');
+  if (claim.key==='SNAPSHOT') return {verified:true,snapshotHash:claim.inputHash,workflowVersion:claim.workflowVersion};
+  if (claim.key!=='COMPUTE' && claim.key!=='PUBLISH') throw new OfficeRuntimeError('WORKFLOW_UNSUPPORTED','This specialist workflow does not support that step.');
+  const expected=buildOfficeSpecialistReport(input);
+  if (!validOfficeSpecialistReport(expected,input.specialist)) throw new OfficeRuntimeError('REPORT_INTEGRITY','The specialist result failed its source-reference check.');
+  if (claim.key==='COMPUTE') return expected;
+  const saved=(await (await database()).$queryRaw<{outputJson:OfficeSpecialistReport}[]>`SELECT s."outputJson" FROM "OfficeWorkOrderStep" s JOIN "OfficeWorkOrder" w ON w.id=s."workOrderId" WHERE s."workOrderId"=${claim.workOrderId} AND w."userId"=${claim.userId} AND s.key='COMPUTE' AND s.status='SUCCEEDED'`)[0];
+  if (!saved?.outputJson || officeInputHash(saved.outputJson)!==officeInputHash(expected) || !validOfficeSpecialistReport(saved.outputJson,input.specialist)) throw new OfficeRuntimeError('REPORT_INTEGRITY','The saved specialist result failed its publication check.');
+  return saved.outputJson;
+}
+
 /** Ready steps are durable dispatch intents; this repairs queue loss and expired claims. */
 export async function recoverOfficeWork(): Promise<number> {
   const db = await database();
   return db.$transaction(async (tx) => {
-    const rows = await tx.$queryRaw<(StepRow & { workStatus: OfficeWorkStatus; workflowVersion: string; inputJson: OfficeFrozenInput })[]>`
+    const rows = await tx.$queryRaw<(StepRow & { workStatus: OfficeWorkStatus; workflowVersion: string; inputJson: OfficeWorkInput })[]>`
       SELECT s.*,w."status" AS "workStatus",w."workflowVersion",w."inputJson" FROM "OfficeWorkOrderStep" s JOIN "OfficeWorkOrder" w ON w."id"=s."workOrderId"
       WHERE w."status" IN ('QUEUED','RUNNING') AND (
         (s."status"='RUNNING' AND s."leaseUntil"<NOW()) OR
@@ -641,7 +753,7 @@ export async function dispatchOfficeWork(publish: (id: string, message: OfficeDi
       JOIN "OfficeWorkOrderStep" s ON s."id"=d."stepId" JOIN "OfficeWorkOrder" w ON w."id"=s."workOrderId"
       WHERE d."publishedAt" IS NULL AND (d."leaseUntil" IS NULL OR d."leaseUntil"<NOW())
         AND d."generation"=s."dispatchGeneration" AND s."status" IN ('READY','RETRY_WAIT') AND s."nextAttemptAt"<=NOW()
-        AND w."status" IN ('QUEUED','RUNNING') AND w."workflowVersion" IN (${OFFICE_WORKFLOW_VERSION},${OFFICE_AI_WORKFLOW_VERSION})
+        AND w."status" IN ('QUEUED','RUNNING') AND w."workflowVersion" IN (${OFFICE_WORKFLOW_VERSION},${OFFICE_AI_WORKFLOW_VERSION},${OFFICE_GBP_WORKFLOW_VERSION},${OFFICE_REPORTING_WORKFLOW_VERSION})
         AND (${workOrderId ?? null}::text IS NULL OR w."id"=${workOrderId ?? null})
       ORDER BY d."createdAt" LIMIT 20 FOR UPDATE OF d SKIP LOCKED`;
     for (const p of pending) await tx.$executeRaw`UPDATE "OfficeDispatch" SET "leaseToken"=${token},"leaseUntil"=NOW()+(${DISPATCH_LEASE_MS}*INTERVAL '1 millisecond') WHERE "id"=${p.id}`;

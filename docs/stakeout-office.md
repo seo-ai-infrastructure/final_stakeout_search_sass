@@ -1,18 +1,82 @@
-# Stakeout Office: verified briefs, optional AI, and future scan assignments
+# Stakeout Office: visibility briefs, GBP work, and client reporting
 
-Office is an authenticated product at `/office` inside the existing Stakeout Search account. It reuses account ownership, the shared client selector, scan evidence and session rules. The Visibility Analyst produces a deterministic **verified evidence brief**, with explicitly optional model interpretation and opt-in automatic reviews of future scans.
+Office is an authenticated product at `/office` inside the existing Stakeout Search account. It reuses account ownership, shared client/location bindings, connected source permissions, and session rules. The Visibility Analyst produces a deterministic **verified evidence brief**, with explicitly optional model interpretation and opt-in automatic reviews of future scans. The GBP Specialist prepares listing audits and editable drafts. The Reporting Specialist assembles saved client performance reports from explicitly selected sources.
+
+All three desks have working assignment and saved-result views. Selecting a desk only opens its controls. Assignment buttons, downloads, and approved external changes remain separate actions.
 
 ## Available
 
 - Choose an existing completed or partial scan, optionally with an earlier comparison scan.
+- Assign an authorized connected Google listing to the GBP Specialist for a sourced audit, recent activity, and editable review-reply, description, and post drafts.
+- Assign a saved scan or connected listing to the Reporting Specialist, choose a reporting period, and optionally add explicitly selected Search Console and GA4 properties.
 - Save a bounded, account-scoped work order with frozen input hashes and capture-specific artifact paths.
 - Execute SNAPSHOT → COMPUTE → PUBLISH on the independent `stakeout-office-steps` BullMQ queue. PostgreSQL owns state, checkpoints, dispatch intent, claims and recovery.
 - View real progress, coverage, supported observations, recommendations, comparisons and saved evidence. Cancel outstanding work.
 - Open original recording links only when the frozen capture-specific path and metadata match. Legacy or unavailable recordings have an explicit gap; current scan links are labelled as current.
-- Reuse platform client/location/resource-binding IDs from the Search API. Source identity is a Google Place/entity ID or explicit campaign relationship, never a display-name authorization join. A sampling center is a search area, not a verified business address.
+- Reuse platform client/location/resource-binding IDs from the Search API. Source identity is a Google Place/entity ID, an exact connected profile/location pair, or an explicit campaign relationship, never a display-name authorization join. A sampling center is a search area, not a verified business address.
 - Enable analysis for admins, explicit Office grants, and verified accounts with paid Test Lab enrollment. Entitlement and account status are checked again by the worker.
 
-One phone session remains one phone session. Verified briefs and automatic reviews read existing records and use **zero new phone sessions and zero model tokens**. Optional model interpretation records provider usage separately. These workflows do not create public sharing links, send messages, edit listings, or launch scans.
+One phone session remains one phone session. Verified briefs, automatic reviews, GBP audits, and client reports use **zero new phone sessions and zero model tokens**. Specialist admission reads the selected connected sources and freezes the result before queuing deterministic work. Optional Visibility Analyst interpretation records provider usage separately. Creating a report or audit does not publish drafts, send messages, create public sharing links, or launch scans. GBP publication uses the distinct approval flow below.
+
+## Specialist workflows and source scope
+
+| Specialist | Workflow | Required anchor | Saved result |
+| --- | --- | --- | --- |
+| GBP Specialist | `gbp_specialist.v1` | Authorized Google profile ID and exact provider location path | Listing audit, source ledger, bounded activity tables, and editable drafts |
+| Reporting Specialist | `reporting_specialist.v1` | An account-owned completed/partial scan with completed points, or an authorized connected listing | Period scorecard, supporting tables, findings, source ledger, and coverage notes |
+
+Both specialists use SNAPSHOT → COMPUTE → PUBLISH. Their snapshots contain sanitized source values, source identifiers, collection times, selected periods, and limitations. No credential or raw provider response is included. The worker verifies account scope and the saved input hash, computes the report without network/model inference, and verifies the deterministic report again before publication. `PUBLISH` here saves a private Office result; it does not publish a Google change or deliver a client message.
+
+`OfficeWorkOrder.scanId` is nullable for these workflows. A GBP-backed assignment binds the exact `profileId|locationId` resource even when no scan exists. A verified Google place ID can reuse an existing account-owned location binding; a missing place ID does not authorize a name-based join. When an API request supplies both a scan and a listing, their known place IDs and saved client mappings must agree. The assignment UI asks for one client anchor.
+
+Listing selection reuses existing GBP access and management-plan rules. Each read verifies the selected profile, exact location path, and returned listing identity. A client-view label filters presentation; it does not authorize source reads or mutations. GSC and GA4 selections are checked against properties accessible through the requesting account's Google connection. Selecting a property also requires the user's confirmation that its exact scope belongs in this client's report. A saved scan or matching business name never silently selects an Analytics property.
+
+### GBP Specialist
+
+The audit reads listing fields, returned attributes, listed services and category suggestions, action links, recent reviews, Google post records, existing open watchdog changes, and daily performance. Each section reports its own failures and collection limits. Category suggestions require business confirmation. An unanswered attribute is not a false attribute, an empty watchdog list is not a new Google comparison, and post status is not post engagement data.
+
+The audit includes at most 100 recent reviews and inspects at most 300 recent connected-account posts, retaining the selected listing's Google records. These are bounded source reads, not lifetime totals. Performance uses 28 days ending three UTC days before collection and the preceding 28 days. Missing metrics and missing days remain unknown. Call-button clicks, website clicks, and direction requests do not establish answered calls, unique customers, leads, or sales.
+
+Up to five review-reply drafts prioritize unanswered low-rated or unrated reviews. Description and informational-post drafts use captured listing facts and currently listed services. Drafts do not invent availability, discounts, credentials, customer relationships, or promised results. The user reviews the text before choosing a publication action.
+
+### Reporting Specialist
+
+The default report covers 28 days ending three UTC days before collection. A custom inclusive period may contain 1–92 days; the equal-length preceding period must also fit within the supported 480-day selection window. Every source receives the same requested dates, while source-specific timezone, freshness, and coverage limits remain visible.
+
+| Source | Scope and comparison rules |
+| --- | --- |
+| GBP performance | Exact connected listing. Current totals sum supplied daily values; a previous-period comparison is withheld unless both periods contain every expected day for that metric. |
+| Reviews | Exact listing and review posting dates, collected from up to 200 recent reviews. Incomplete coverage produces observed lower-bound counts and withholds prior comparisons. Reply status is observed when collected, not reconstructed at the historical period end. |
+| Search Console | Explicit accessible property, using Web Search aggregates. Optional page scope preserves the page restriction across aggregate, query, and page requests. Query privacy omissions and bounded breakdowns are disclosed; rows are not substituted for aggregate totals. |
+| GA4 | Explicit accessible `properties/...` ID. Optional page scope combines the selected hostname with the landing-page path. Whole-property reports may include other locations; the confirmation names that scope. Key events use the property's configuration and are not independently verified lead outcomes. |
+| Saved scans | Account-owned captures matched by verified place/entity identity or the selected scan's campaign. The latest current/prior captures are chosen within each exact keyword/entity/grid/surface/network series. Comparisons use eligible points present on both sides. |
+
+Page scope ignores tracking query strings and fragments and treats HTTP/HTTPS, optional `www`, and a trailing slash as page variants where the source permits them. The report records that scope; it is not a cross-client domain-name guess. GA4 adds an explicit hostname restriction so a shared property's identically named path does not select another site's traffic.
+
+The scan section considers at most 500 matching records and 20 current-period series, with explicit bounds and unreadable-source notes. Scan dates describe saved runs, not verified per-pin capture timestamps. Overall scan prior values are withheld because the mix of scanned keywords/points can differ; matched comparisons are in the supporting table. Scan rates are discrete saved observations, not continuous ranking averages.
+
+Each source is marked `available`, `partial`, `not_connected`, `not_selected`, or `unavailable`. Missing sources are not converted to zero. Missing prior rows and zero baselines do not become invented percentage changes. Findings describe observed differences and next checks without claiming causes or predicting performance. GBP interactions, GSC clicks, GA4 sessions/key events, and scan rates remain distinct measurements.
+
+### Saved reports and exports
+
+Completed specialist reports remain private, account-scoped saved work. The report view includes metrics, supported findings, next steps, tables, source citations, collection times, selected scopes, and coverage limitations. Refreshing source inventory or opening a provider page does not rewrite the saved report; create a new assignment for new evidence.
+
+The authenticated export route `/api/office/[id]/export?format=html` or `?format=markdown` downloads the complete saved specialist report. HTML is a self-contained, print-friendly document with escaped source text and no scripts or remote assets. Markdown escapes untrusted source text. Both include the source ledger and limitations. Export does not create a public URL or send anything to a client. Source links open authorized current records and may reflect changes since the frozen report was collected.
+
+## GBP approval and execution
+
+The GBP report's drafts follow this sequence:
+
+1. Open a saved draft and inspect its exact Google profile, listing, and review destination when applicable.
+2. Edit and review the text. Editing clears any previous approval selection.
+3. Select the initially unchecked approval box for that exact text and destination.
+4. Press the explicit publish/update button. A desk selection, assignment, saved report, or download is not publication approval.
+
+The action API loads the saved draft from the account-owned completed report. It accepts edited text but never trusts a browser-supplied destination. Before execution it rechecks Office access, listing permission, listing identity, and the current description/review reply against the captured original. A stale destination or changed existing text requires review before a new assignment. Validated changes use the existing GBP update, review, or post routes, including their provider rules and history.
+
+`OfficeActionExecution` records an input hash and owns a durable, once-per-draft claim. Unique keys on `(userId, requestKey)` and `(workOrderId, draftId)` prevent concurrent or repeated submissions from creating another provider request. Action states are `RUNNING`, `SUCCEEDED`, `FAILED`, and `UNKNOWN`. A successful action means the provider route confirmed submission; the Google destination remains the authority on moderation and live publication.
+
+An ambiguous provider/network outcome is recorded as `UNKNOWN` when it can be saved. A process interruption can leave `RUNNING` pending. Check the saved action status and the actual Google listing, review, or post manually before taking another action. There is no automatic provider retry, and refreshing Office does not resend. The ledger also retains failed claims; resolving a problem does not reopen the same draft for publication. A later action requires a fresh, reviewed assignment after the provider outcome has been checked. These action semantics are separate from retries of read-only/deterministic Office workflow steps.
 
 ## Optional AI interpretation
 
@@ -41,7 +105,7 @@ The 3.8 Flash profile reserves usage at the undiscounted global list rates of $1
 
 ### Later scheduled reporting integration
 
-The current release keeps Neon/BullMQ as the authoritative workflow runtime and uses standard synchronous model calls. Google ADK graphs, managed agents, and deferred/batch execution are optional later integrations, not prerequisites for adding the Google connection.
+The current Reporting Specialist is an on-demand, deterministic workflow. Scheduling, deferred model interpretation, and client delivery are not enabled by assigning a report. Office keeps Neon/BullMQ as the authoritative workflow runtime; optional Visibility Analyst interpretation uses standard synchronous model calls. Google ADK graphs, managed agents, and deferred/batch execution are optional later integrations, not prerequisites for the specialist workflows.
 
 A scheduled Reporting Specialist can freeze its client, reporting window, source snapshots, and model profile; compute verified metrics; reserve its budget; submit an eligible deferred interpretation; checkpoint the external interaction ID; release the worker lease while waiting; retrieve and validate the result; then publish the brief and stage any delivery action. Recovery must retrieve a known submission instead of creating another paid request. Submission ambiguity keeps an unresolved reservation, cancellation reconciles any started usage, and no deferred job silently falls back to higher-priced standard service.
 
@@ -65,6 +129,7 @@ Apply the additive migrations in this order before deploying the web and worker 
 4. `docs/office-runtime-ai-upgrade.sql`
 5. `docs/office-automation.sql`
 6. `docs/office-google.sql`
+7. `docs/office-specialists.sql`
 
 The existing Railway worker starts the Office queue separately from its phone queues, within the same service. API reads and normal worker startup do not run schema migrations. A 15-second recovery tick admits saved events, drains durable dispatch intent, and records a heartbeat; the UI shows unavailable state after ninety seconds without a fresh heartbeat.
 
@@ -74,6 +139,22 @@ Deploy the upgraded worker with `OFFICE_MODEL_ENABLED` and `OFFICE_AUTOMATION_EN
 
 For the additive Google upgrade, preserve existing model/automation flags and vault keys. Apply `office-google.sql`, then deploy both applications with `OFFICE_GOOGLE_ENABLED` absent or false. Confirm the upgraded worker's `worker-google-v1` heartbeat and retirement of old workers before enabling `OFFICE_GOOGLE_ENABLED=true` on worker and web. Google admission checks the feature flag and fresh capability heartbeat; existing providers keep their previous operation.
 
+### Activating GBP and Reporting
+
+Apply `docs/office-specialists.sql` before deploying the specialist web routes or activating specialist work on the worker. The compatibility migration makes `OfficeWorkOrder.scanId` nullable and creates `OfficeActionExecution` with its two deduplication constraints. It does not rewrite existing work orders, scan evidence, model settings, or provider records. Neither an API read nor normal worker startup applies it automatically.
+
+Use this rollout order:
+
+1. Apply the migration to the database shared by web and worker. Verify the nullable column and action-ledger table/constraints.
+2. Deploy the upgraded worker with `OFFICE_SPECIALISTS_ENABLED` absent or `false`. Preserve existing model, automation, Google, database, Redis, and vault settings. Verify the upgraded release and normal worker heartbeat.
+3. Confirm that every older worker capable of consuming `stakeout-office-steps` has retired. The shared generic heartbeat alone does not establish that all queue consumers understand specialist inputs or nullable scan anchors.
+4. Set `OFFICE_SPECIALISTS_ENABLED=true` on the upgraded worker and redeploy it. This exact value enables publication of the `worker-specialists-v1` capability heartbeat. The disabled first deployment does not advertise that capability.
+5. Deploy/verify the upgraded web application against the same database and queue. Both specialist admission paths require a fresh generic `worker` heartbeat and a fresh `worker-specialists-v1` heartbeat, each less than 90 seconds old. Until both are present, new specialist assignments show a connecting/unavailable state while saved work remains readable.
+
+The specialist flag controls capability advertisement on the worker; the web gate reads that capability rather than assuming that its own deployed code makes the worker ready. Connected Google/Postproxy reads occur on the web side using the existing server-side integrations. The worker receives sanitized snapshots and needs no new provider credential for these deterministic workflows.
+
+Disabling the flag stops refreshing the specialist capability; an existing heartbeat can remain fresh for up to 90 seconds. It does not erase or resend saved work or reconcile a Google action. Before rolling back to an older worker, close new admission and finish or cancel specialist work that the older code cannot interpret. Do not activate specialist admission while an old queue consumer remains running.
+
 Admissions permit two active assignments per account. Inputs/outputs are capped at 2 MB, scans at 225 pins, and step attempts at three. Each step gets a two-minute lease and an increasing fencing token. BullMQ has no independent business retry loop.
 
 ## Verification
@@ -82,6 +163,8 @@ Admissions permit two active assignments per account. Inputs/outputs are capped 
 node --import tsx --test tests/office*.test.ts tests/navigation.test.ts
 npm run build
 ```
+
+The specialist-specific tests include `tests/officeGbp.test.ts`, `tests/officeReporting.test.ts`, and `tests/officeSpecialistUi.test.ts`, alongside the runtime, presentation, and client-selection suites. They cover deterministic source semantics, missing values, comparison coverage, export escaping, exact source selection, and explicit approval interactions. Fixture tests are not evidence that a live Google connection has permission or that a provider write succeeded. Release verification should also confirm capability gating, GBP-only assignments with a null scan ID, account isolation, saved exports, and action-ledger deduplication without making an unapproved Google change.
 
 The explicit release check at `scripts/verify-office.ts` requires an existing admin account in `OFFICE_VERIFY_ACCOUNT`, its completed scan in `OFFICE_VERIFY_SCAN`, and normal database configuration:
 
@@ -97,8 +180,8 @@ It creates one completed Office brief and one cancelled recovery-check assignmen
 
 ## Boundaries of this release
 
-GBP and Reporting Specialist desks are labelled upcoming. Connected GBP/GSC/GA4 snapshot reporting, approved client dossiers, external action approvals, model-assisted automatic sweeps, and additional device surfaces remain subsequent workflows. Existing provider connections remain intact. An MCP connection alone does not configure or fund hosted inference. Public sharing, email delivery, listing changes, and paid scans remain separate actions.
+Visibility, GBP, and Reporting desks have active workflows when their worker capability and account access are available. GBP publication is limited to the separately reviewed saved draft's reply, standard Google post, or description change. Listing attributes, services, hours, watchdog accept/revert actions, scheduled client reporting, public sharing, email delivery, model-assisted automatic sweeps, and additional device surfaces are not added by this release. Existing provider connections remain intact. An MCP connection alone does not configure or fund hosted inference. Paid scans remain separate actions.
 
-Shared client bindings are created from verified selected scans. Historical multi-location client consolidation and explicit provider-property mapping remain separate work; names alone are insufficient to infer them. No historical clients or provider properties are silently merged.
+Shared client bindings are created from verified selected scans or authorized connected profile/location pairs. Historical multi-location client consolidation remains separate work; names alone are insufficient to infer it. GSC/GA4 properties are explicit per-assignment selections, not permanent client mappings, and no historical clients or provider properties are silently merged.
 
 Snapshots preserve observations used in the brief. Capture timestamps not established by trusted capture metadata remain unknown. Capture-specific paths avoid following a rerun to a new artifact; this release does not claim storage-level object locking. An incompatible baseline is shown as non-comparable, without a verified gain/decline claim.

@@ -1,6 +1,8 @@
 /** Public Office DTOs. No credentials, raw device bundles or operational URLs belong here. */
 import type { OfficeAnalysisReport } from './officeAnalysis';
 import type { OfficeModelEnrichment } from './officeModelTypes';
+import type { OfficeRole, OfficeSpecialistReport, OfficeActionState } from './officeSpecialistTypes';
+import type { OFFICE_GBP_WORKFLOW_VERSION, OFFICE_REPORTING_WORKFLOW_VERSION } from './officeSpecialistTypes';
 
 export const OFFICE_WORKFLOW_VERSION = 'visibility_analyst.v1' as const;
 export const OFFICE_AI_WORKFLOW_VERSION = 'visibility_analyst.ai.v1' as const;
@@ -23,9 +25,11 @@ export type OfficeWorkOrder = {
   userId: string;
   clientId: string | null;
   locationId: string | null;
-  scanId: string;
+  scanId: string | null;
   baselineScanId: string | null;
-  workflowVersion: typeof OFFICE_WORKFLOW_VERSION | typeof OFFICE_AI_WORKFLOW_VERSION;
+  workflowVersion: typeof OFFICE_WORKFLOW_VERSION | typeof OFFICE_AI_WORKFLOW_VERSION | typeof OFFICE_GBP_WORKFLOW_VERSION | typeof OFFICE_REPORTING_WORKFLOW_VERSION;
+  specialist?: OfficeRole;
+  specialistSource?: { profileId: string; locationId: string };
   status: OfficeWorkStatus;
   currentStep: OfficeStepKey | null;
   title: string;
@@ -73,6 +77,8 @@ export type OfficeWorkOrderDetail = OfficeWorkOrder & {
   steps: OfficeWorkOrderStep[];
   progress: OfficeProgressEvent[];
   report: OfficeAnalysisReport | null;
+  specialistReport?: OfficeSpecialistReport | null;
+  actions?: OfficeActionState[];
   enrichment: OfficeModelEnrichment | null;
 };
 
@@ -83,4 +89,6 @@ export type OfficeWorkerHealth = {
   supportsAutomation: boolean;
   supportsGoogleCloud: boolean;
   supportsClaudeWorkspace: boolean;
+  supportsGbpSpecialist?: boolean;
+  supportsReportingSpecialist?: boolean;
 };

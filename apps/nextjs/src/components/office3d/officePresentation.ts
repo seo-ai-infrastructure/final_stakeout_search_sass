@@ -1,4 +1,6 @@
 import { OFFICE_STEP_LABELS, type OfficeWorkerHealth, type OfficeWorkOrder } from '@stakeout/core/officeTypes';
+import { clientKey } from '@stakeout/core/clientNames';
+import { officeSpecialistForWorkflow, type OfficeGbpSourceOption, type OfficeRole } from '@stakeout/core/officeSpecialistTypes';
 import type { OfficePresentation } from './types';
 
 /** Keep this aligned with officeWorkerHealthFromHeartbeats in the core runtime. */
@@ -13,7 +15,46 @@ export type OfficePresentationInput = {
   canAnalyze: boolean;
   loadError?: string | null;
   now?: number;
+  role?: OfficeRole;
 };
+
+export const officeOrderRole = (order: Pick<OfficeWorkOrder, 'workflowVersion' | 'specialist'>): OfficeRole =>
+  order.specialist ?? officeSpecialistForWorkflow(order.workflowVersion);
+export const officeOrderNeedsAttention = (order: OfficeWorkOrder) => order.status === 'FAILED' || NEEDS_ATTENTION.has(order.modelStatus)
+  || (officeOrderRole(order) !== 'visibility' && order.status === 'COMPLETED_WITH_GAPS');
+
+type ClientScan = { id: string; client?: string; targetBusiness: string; clientId?: string | null };
+const displayKey = clientKey;
+const CLIENT_PREFIX = 'office-client:';
+export const officeListingKey = (listing: Pick<OfficeGbpSourceOption, 'profileId' | 'locationId'>) =>
+  `office-listing:${encodeURIComponent(listing.profileId)}:${encodeURIComponent(listing.locationId)}`;
+export const officeSourceClientKey = (source: { clientId?: string | null; client?: string; targetBusiness?: string }) =>
+  source.clientId ? CLIENT_PREFIX + source.clientId : displayKey(source.client || source.targetBusiness || '');
+
+/** Client choices are a view filter. Mutations always submit exact source IDs to the API. */
+export function officeScanInClient(scan: ClientScan, selected: string, listings: readonly OfficeGbpSourceOption[] = []): boolean {
+  if (!selected) return true;
+  if (selected.startsWith(CLIENT_PREFIX)) return scan.clientId === selected.slice(CLIENT_PREFIX.length);
+  if (selected.startsWith('office-listing:')) {
+    const listing = listings.find(item => officeListingKey(item) === selected);
+    return Boolean(listing?.clientId && scan.clientId === listing.clientId);
+  }
+  return displayKey(scan.client || scan.targetBusiness) === selected;
+}
+export function officeListingInClient(listing: OfficeGbpSourceOption, selected: string, scans: readonly ClientScan[] = []): boolean {
+  if (!selected) return true;
+  if (selected.startsWith(CLIENT_PREFIX)) return listing.clientId === selected.slice(CLIENT_PREFIX.length);
+  if (selected.startsWith('office-listing:')) return officeListingKey(listing) === selected;
+  // A legacy display-name URL can include a listing only through an existing exact binding.
+  return Boolean(listing.clientId && scans.some(scan => scan.clientId === listing.clientId && officeScanInClient(scan, selected)));
+}
+export function officeOrderInClient(order: OfficeWorkOrder, selected: string, scans: readonly ClientScan[]): boolean {
+  if (!selected) return true;
+  if (selected.startsWith(CLIENT_PREFIX)) return order.clientId === selected.slice(CLIENT_PREFIX.length);
+  if (selected.startsWith('office-listing:')) return Boolean(order.specialistSource && officeListingKey(order.specialistSource) === selected);
+  const scan = scans.find(item => item.id === order.scanId);
+  return displayKey(scan?.client || order.targetBusiness) === selected;
+}
 
 const timestamp = (value: string | null): number | null => {
   const parsed = value ? Date.parse(value) : NaN;
@@ -28,14 +69,14 @@ const latest = (orders: readonly OfficeWorkOrder[]) => orders.slice().sort((a, b
  * step is heartbeating. The list DTO exposes only the worker heartbeat; opening
  * an assignment supplies its detailed execution record.
  */
-export function deriveOfficePresentation({ orders, worker, loaded, canAnalyze, loadError, now = Date.now() }: OfficePresentationInput): OfficePresentation {
+export function deriveOfficePresentation({ orders, worker, loaded, canAnalyze, loadError, role, now = Date.now() }: OfficePresentationInput): OfficePresentation {
   // Identity de-duplication also handles an optimistic POST record overlapping
   // its first inventory refresh. Counts describe only this loaded recent list.
-  const recent = loaded ? [...new Map(orders.map(order => [order.id, order])).values()] : [];
+  const recent = loaded ? [...new Map(orders.filter(order => !role || officeOrderRole(order) === role).map(order => [order.id, order])).values()] : [];
   const running = recent.filter(order => order.status === 'RUNNING');
   const queued = recent.filter(order => order.status === 'QUEUED');
   const ready = recent.filter(order => order.status === 'COMPLETED' || order.status === 'COMPLETED_WITH_GAPS');
-  const attention = recent.filter(order => order.status === 'FAILED' || NEEDS_ATTENTION.has(order.modelStatus));
+  const attention = recent.filter(officeOrderNeedsAttention);
   const failedRefresh = Boolean(loadError?.trim());
   const heartbeatTime = timestamp(worker?.heartbeatAt ?? null);
   const heartbeatAt = heartbeatTime === null ? null : worker!.heartbeatAt;
@@ -59,9 +100,13 @@ export function deriveOfficePresentation({ orders, worker, loaded, canAnalyze, l
   const result: OfficePresentation = {
     analystState: 'idle',
     analystLabel: 'Ready for an assignment',
-    analystDescription: 'Choose an existing scan to prepare an evidence brief.',
+    analystDescription: role === 'gbp' ? 'Choose a connected listing to review its profile, reviews and recent activity.'
+      : role === 'reporting' ? 'Choose a client source and reporting period to prepare a sourced client update.'
+      : 'Choose an existing scan to prepare an evidence brief.',
     currentOrderId: current?.id ?? null,
-    currentStepLabel: currentActive && current?.currentStep ? OFFICE_STEP_LABELS[current.currentStep] ?? null : null,
+    currentStepLabel: currentActive && current?.currentStep ? role && role !== 'visibility'
+      ? ({ SNAPSHOT: 'Verify the saved source snapshot', COMPUTE: role === 'gbp' ? 'Review listing evidence and prepare drafts' : 'Compare the reporting periods', ENRICH: 'Interpret verified evidence', PUBLISH: 'Save the specialist brief' })[current.currentStep]
+      : OFFICE_STEP_LABELS[current.currentStep] ?? null : null,
     currentClient: current?.targetBusiness.trim() || null,
     activeCount: running.length + queued.length,
     queuedCount: queued.length,
@@ -92,6 +137,10 @@ export function deriveOfficePresentation({ orders, worker, loaded, canAnalyze, l
       ? 'Assignments are recorded as active, but current execution cannot be confirmed until the worker reports again.'
       : 'Worker status is unavailable. Saved assignments and briefs remain available.',
   };
+  if ((role === 'gbp' && !worker?.supportsGbpSpecialist) || (role === 'reporting' && !worker?.supportsReportingSpecialist)) return {
+    ...result, analystState: 'offline', analystLabel: 'Connecting specialist',
+    analystDescription: 'The updated specialist worker is not available yet. Saved work remains available, and new assignments can be created when it connects.',
+  };
   if (running.length) return {
     ...result, analystState: 'working', analystLabel: 'Working on saved evidence',
     analystDescription: 'Showing the latest recorded step. Open the assignment to inspect its execution history.',
@@ -105,7 +154,7 @@ export function deriveOfficePresentation({ orders, worker, loaded, canAnalyze, l
     analystDescription: 'An assignment or its optional AI interpretation needs review. Open its recorded outcome for details.',
   };
   if (ready.length) return {
-    ...result, analystLabel: 'Brief ready',
+    ...result, analystLabel: role === 'reporting' ? 'Report ready' : role === 'gbp' ? 'GBP brief ready' : 'Brief ready',
     analystDescription: 'A saved evidence brief is ready to review. No assignment is currently recorded as active.',
   };
   return result;
