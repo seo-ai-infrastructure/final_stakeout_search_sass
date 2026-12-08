@@ -1,0 +1,46 @@
+.work { padding-bottom:24px; }
+.select,.input { min-height:34px;border:1px solid var(--report-line);border-radius:4px;background:var(--report-elevated);color:var(--report-text);padding:7px 9px;font:inherit;min-width:0; }
+.select { max-width:min(100%,360px); }
+.actions { max-width:none; }
+.controls { display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px; }
+.controls select { flex:1; }
+.statusline { color:var(--report-muted);font-size:11px; }
+.turns {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;background:var(--report-panel);border:1px solid var(--report-line);border-radius:5px;overflow:hidden;}
+.turns button {text-align:left;padding:12px 14px;min-width:0;min-height:96px;border-right:1px solid var(--report-line);border-bottom:3px solid transparent;}
+.turns button:last-child {border-right:0;}
+.turns button[aria-pressed=true]{background:var(--report-elevated);border-bottom-color:var(--report-accent);}
+.turns b{font-size:11px;letter-spacing:.08em;color:var(--report-muted);font-weight:600;}
+.turns strong{display:block;font-size:12px;font-weight:550;margin:6px 0;overflow-wrap:anywhere;}
+.turns small{display:block;font-size:10px;color:var(--report-muted);line-height:1.4;}
+.turns small[data-state=CANDIDATE_UNVERIFIED],.turns small[data-state=SUBMITTED]{color:#e4bc91;}
+.rail select{max-width:100%;margin:8px 0;}
+.mapPin{height:30px;width:30px;background:#414b50;border:1px solid #758188;border-radius:5px;font-size:12px;}
+.mapPin[data-state=SUBMITTED],.mapPin[data-state=CANDIDATE_UNVERIFIED]{background:#5e492c;border-color:#bba16d;}
+.legendCandidate{color:#e4bc91;}
+.note{font-size:11px;color:var(--report-muted);line-height:1.7;}
+.panel{background:var(--report-panel);border:1px solid var(--report-line);border-radius:5px;padding:16px;min-width:0;}
+.panel h3{font-size:13px;font-weight:600;margin-bottom:9px;}
+.panelGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+.table{width:100%;font-size:11px;border-collapse:collapse;text-align:left;}
+.table th,.table td{padding:9px 10px;border-bottom:1px solid var(--report-line);vertical-align:top;overflow-wrap:anywhere;}
+.table th{color:var(--report-muted);font-weight:500;text-align:left;}
+.table a,.link{color:var(--report-accent-ink);text-decoration:underline;text-underline-offset:3px;}
+.tableScroll{overflow:auto;}
+.previewImage{display:block;max-height:390px;width:100%;object-fit:contain;background:#0e1113;}
+.screenshotSelect{margin-top:8px;width:100%;}
+.candidate{font-family:'IBM Plex Sans',sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;font-size:12px;max-height:360px;overflow:auto;color:var(--report-text);}
+.warning{border:1px solid #66513e;background:#29241e;color:#e4bc91;padding:10px 12px;border-radius:4px;font-size:12px;overflow-wrap:anywhere;}
+.retestControls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px;}
+.retestControls select{flex:1;}
+.empty{min-height:150px;display:flex;flex-direction:column;justify-content:center;gap:8px;}
+.empty strong{font-size:17px;color:var(--report-text);font-weight:550;}
+.fieldGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+.fieldGrid label{display:grid;gap:5px;color:var(--report-muted);font-size:11px;}
+.fieldGrid input{width:100%;}
+.launchForm{display:grid;gap:12px;}
+.exec .rail{display:none;}
+.exec :global(.report-layout){grid-template-columns:minmax(0,1fr);}
+.exec :global(.report-content){padding-left:0;}
+@media(max-width:850px){.turns{grid-template-columns:repeat(2,minmax(0,1fr));}.turns button:nth-child(2){border-right:0;}.turns button:nth-child(-n+2){border-bottom:1px solid var(--report-line);}.turns button[aria-pressed=true]{box-shadow:inset 0 -3px var(--report-accent);}.panelGrid{grid-template-columns:1fr;}}
+@media(max-width:520px){.fieldGrid{grid-template-columns:1fr;}.turns button{padding:10px;}.actions{width:100%;justify-content:flex-start;}}
+@media print{.controls,.rail,.actions,.launchForm,.noPrint{display:none!important;}.work :global(.report-layout){display:block;}.work :global(.report-content){padding:0;}.work :global(.report-map-workspace){grid-template-columns:1fr;}.panel{break-inside:avoid;}}
