@@ -25,7 +25,7 @@ import { adminTestAttempts, isAdminResidentialTest, readResidentialReservation, 
 import { nextWebhookDue, sendDueWebhooks } from '@stakeout/core/webhooks';
 import { describeRpaTemplates, rpaTemplate, clearTemplateCache } from './rpa';
 import { getSettings } from '@stakeout/core/settings';
-import { CONVERSATION_SURFACE } from '@stakeout/core/conversationCapture';
+import { CONVERSATION_SURFACE, CONVERSATION_VERSION } from '@stakeout/core/conversationCapture';
 import { acquireDeviceLease, phoneFree, autoResumePhones, autoResumeSettings, recordDeviceOutcome, syncDuoPlusDevicePool, phonePowerStatus, ensureAdbWhitelist, readyPhoneCount, nightlyRestartTick, reopenAdb, restartStuckAtStart, restartStuckPhone, type LeasedDevice } from './duoplus';
 import { targetConcurrency } from '@stakeout/core/concurrency';
 import { measureDesktop } from './desktop';
@@ -283,7 +283,7 @@ async function execute(job: Job, token?: string) {
       throw new DelayedError();
     }
     // First time a phone picks this pin up: the end of its queue wait.
-    if (!residentialComparison) await db.gridPin.updateMany({
+    if (!residentialComparison && pin.scan.targetType !== CONVERSATION_SURFACE) await db.gridPin.updateMany({
       where: { id: pin.id, startedAt: null },
       data: { startedAt: new Date() },
     });
@@ -320,6 +320,10 @@ async function execute(job: Job, token?: string) {
       if (!closing) void Promise.resolve(phoneTails.get(d.imageId)).then(() => idleNow(d.imageId)).catch(() => {});
     };
     try {
+      if (pin.scan.targetType === CONVERSATION_SURFACE) {
+        const claimed = await db.gridPin.updateMany({ where: { id: pin.id, status: 'PENDING', startedAt: null }, data: { startedAt: new Date() } });
+        if (claimed.count !== 1) throw new Error('CONVERSATION_ATTEMPT_USED');
+      }
       if (comparisonReceipt) {
         // Persistent, atomic one-attempt claim also covers stalled jobs and manual re-runs.
         const claimed = await db.gridPin.updateMany({
@@ -347,7 +351,7 @@ async function execute(job: Job, token?: string) {
       await recordDeviceOutcome(d.imageId, null).catch(() => {});
     } catch (e) {
       pinError = e;
-      if (!/^ADMIN_RESIDENTIAL_/.test(failureCode(e)) && !appleStillFitting(pin.scan.targetType, failureCode(e)))
+      if (pin.scan.targetType !== CONVERSATION_SURFACE && !/^ADMIN_RESIDENTIAL_/.test(failureCode(e)) && !appleStillFitting(pin.scan.targetType, failureCode(e)))
         await recordDeviceOutcome(d.imageId, failureCode(e), failureKind(e)).catch(() => {});
       // Every search that ran and was rejected is listed for the admin page, with its video.
       if (searched(e) && !/^CANCELLED/.test(e instanceof Error ? e.message : '')) {
@@ -377,6 +381,10 @@ async function execute(job: Job, token?: string) {
     } finally {
       // Pace only real searches: setup failures (ADB, proxy, DuoPlus) don't need a rest.
       if (!released) {
+        if (pin.scan.targetType === CONVERSATION_SURFACE && pinError) {
+          const until = new Date(Date.now() + 30 * 60000);
+          await db.devicePool.updateMany({ where: { imageId: d.imageId, cooldownUntil: { lt: until } }, data: { cooldownUntil: until } }).catch(() => {});
+        }
         if (searched(pinError)) await restPhone(d.imageId).catch(() => {});
         held.delete(d.imageId);
         await d.release();
@@ -814,7 +822,7 @@ async function reportHealth() {
     }
   }
   await noteTrafficHour().catch((e) => console.warn('[traffic] hour not recorded:', (e as Error).message));
-  const template = async (surface: 'chrome' | 'maps' | 'google' | 'apple') => {
+  const template = async (surface: 'chrome' | 'maps' | 'google' | 'apple' | 'conversation') => {
     const t = await rpaTemplate(surface).catch(() => null);
     const v = t?.vars.find((x) => x.key === 'template_version')?.value;
     return t ? { id: t.id, name: t.name, version: v == null || v === '' ? null : String(v), variables: t.vars.map((x) => x.key), keywordKey: t.keywordKey } : null;
@@ -831,6 +839,8 @@ async function reportHealth() {
     applePhones.some((d) => phoneInScope(d.imageId) && transportFor(d) === 'adb'),
     appleTemplate,
   );
+  const conversationTemplate = process.env.DUOPLUS_RPA_TEMPLATE_CONVERSATION?.trim() ? await template('conversation') : null;
+  const conversationReady = conversationTemplate?.version === CONVERSATION_VERSION && applePhones.some(d => phoneInScope(d.imageId) && transportFor(d) === 'adb');
   const mobileLow = trafficLow(mobileTraffic, Number(process.env.MOBILE_TRAFFIC_WARN_GB ?? 2));
   if (mobileLow && mobileTraffic) {
     // Metered mobile data (the overflow for the unlimited line) is running low: one email every 12 hours at most.
@@ -873,6 +883,7 @@ async function reportHealth() {
     // Under MOBILE_TRAFFIC_WARN_GB (2 GB unless set), or less than a day at today's pace.
     mobileTrafficLow: mobileLow,
     templates: { chrome: await template('chrome'), maps: await template('maps'), google: await template('google'), apple: appleTemplate },
+    conversation: { ready: conversationReady, version: conversationTemplate?.version ?? null, scope: 'admin-single-point' },
     appleMaps: {
       ...appleMaps,
       captureMode: appleMode ?? 'unsupported',

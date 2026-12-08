@@ -363,9 +363,10 @@ export async function requestRerun(scanId: string, userId: string, pinIds?: stri
     async (tx) => {
       const scan = await tx.gridScan.findFirst({
         where: { id: scanId, userId },
-        select: { id: true, creditsCharged: true, totalPins: true, ispMode: true, isps: true, network: true, speed: true },
+        select: { id: true, targetType: true, creditsCharged: true, totalPins: true, ispMode: true, isps: true, network: true, speed: true },
       });
       if (!scan) throw new InputError('Scan unavailable.', 404);
+      if (scan.targetType === CONVERSATION_SURFACE) throw new InputError('Launch a new conversation canary instead.', 409);
       const points = await tx.gridPin.findMany({
         where: { scanId, status: 'FAILED', ...(pinIds?.length ? { id: { in: pinIds } } : {}) },
         select: { id: true, isRefunded: true, isp: true, lastError: true, rowIdx: true, colIdx: true },

@@ -8,7 +8,7 @@ export async function GET() {
   try {
     const user = await getAuthenticatedUser();
     const scans = await db.gridScan.findMany({
-      where: { userId: user.id },
+      where: { userId: user.id, targetType: { not: 'mobile_conversation' } },
       select: {
         id: true,
         keyword: true,

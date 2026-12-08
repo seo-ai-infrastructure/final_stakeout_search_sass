@@ -62,9 +62,12 @@ export async function runConversationCapture(p:Pin,d:LeasedDevice,run:RunContext
     run.marks.templateDone=Date.now();
     const result=await collector.finish(deadline-10000);
     const video=result.artifacts.find(a=>a.contentType==='video/mp4');
-    const complete=!taskFailed&&!collectorError&&result.safeToRelease&&result.sessionTerminal?.state==='ALL_CANDIDATES_SAVED_UNVERIFIED'&&result.turns.every(t=>t.state==='CANDIDATE_UNVERIFIED'&&t.exactPromptMatch===true&&result.artifacts.some(a=>a.name===t.turn+'.copy_candidate.txt'))&&!!video&&!result.errors.length;
+    const recording=result.recordingTerminal;
+    const videoCount=result.artifacts.filter(a=>a.contentType==='video/mp4').length;
+    const paired=(turn:string)=>result.artifacts.some(a=>a.name.startsWith(turn+'_')&&a.name.endsWith('.png')&&result.artifacts.some(x=>x.name===a.name.replace(/\.png$/,'.xml')));
+    const complete=recording?.reason==='STOPPED'&&recording.failed===0&&recording.completed===videoCount&&result.turns.every(t=>paired(t.turn))&&!taskFailed&&!collectorError&&result.safeToRelease&&result.sessionTerminal?.state==='ALL_CANDIDATES_SAVED_UNVERIFIED'&&result.turns.every(t=>t.state==='CANDIDATE_UNVERIFIED'&&t.exactPromptMatch===true&&result.artifacts.some(a=>a.name===t.turn+'.copy_candidate.txt'))&&!!video&&!result.errors.length;
     // Candidate evidence is useful even when the canary fails. No rank or conversion is assigned.
-    if(!complete)throw Error('CONVERSATION_CAPTURE_PARTIAL '+(taskFailed instanceof Error?taskFailed.message.split(' ')[0]:collectorError instanceof Error?collectorError.message.split(' ')[0]:'EVIDENCE_INCOMPLETE'));
+    if(!complete||!video)throw Error('CONVERSATION_CAPTURE_PARTIAL '+(taskFailed instanceof Error?taskFailed.message.split(' ')[0]:collectorError instanceof Error?collectorError.message.split(' ')[0]:'EVIDENCE_INCOMPLETE'));
     run.marks.bundle=Date.now();run.marks.stored=Date.now();run.marks.saved=Date.now();
     return {
       assignedDeviceId:d.imageId,rankFound:null,matchedDumpIdx:null,topCompetitors:[],
@@ -78,7 +81,8 @@ export async function runConversationCapture(p:Pin,d:LeasedDevice,run:RunContext
     // releases its lease at the point cap; prevent an uncertain task/recorder from
     // being immediately followed by another customer's scan on this device.
     if(taskFailed||collectorError||!collector.snapshot().safeToRelease){
-      await d.assertOwned().then(()=>db.devicePool.update({where:{imageId:d.imageId},data:{cooldownUntil:new Date(Date.now()+30*60000)}})).catch(()=>{});
+      const until = new Date(Date.now()+30*60000);
+      await d.assertOwned().then(()=>db.devicePool.updateMany({where:{imageId:d.imageId,cooldownUntil:{lt:until}},data:{cooldownUntil:until}})).catch(()=>{});
     }
   }
 }

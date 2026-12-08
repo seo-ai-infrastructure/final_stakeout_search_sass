@@ -30,7 +30,9 @@ const mb = (b: number) => Math.round(b / 1e5) / 10;
 async function r2DryRun() {
   const started = Date.now();
   // 1. What the database points at.
-  const scans = new Set((await db.gridScan.findMany({ select: { id: true } })).map((s) => s.id));
+  const records = await db.gridScan.findMany({ select: { id: true, targetType: true } });
+  const scans = new Set(records.map(s => s.id));
+  const conversations = new Set(records.filter(s => s.targetType === 'mobile_conversation').map(s => s.id));
   const pins = await db.$queryRaw<{ videoUrl: string | null; metaJsonUrl: string | null; dumpsTarUrl: string | null }[]>`
     SELECT "videoUrl", "metaJsonUrl", "dumpsTarUrl" FROM "GridPin"`;
   // The home page's recording is kept whatever happens to its scan.
@@ -71,7 +73,7 @@ async function r2DryRun() {
     const young = (o.LastModified?.getTime() ?? Date.now()) > settled;
     const cls = !m
       ? 'other'
-      : kept.has(key)
+      : kept.has(key) || (conversations.has(m[1]) && key.startsWith('scans/' + m[1] + '/conversation/'))
         ? 'kept'
         : young
           ? 'too new to judge (under 6 hours)'
