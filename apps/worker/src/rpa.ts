@@ -58,7 +58,7 @@ async function templateVars(id: string): Promise<TemplateVar[]> {
 /** The template for a surface (env id, else by name), with the variable that takes the keyword. */
 export async function rpaTemplate(surface: RpaSurface): Promise<Template> {
   const cached = templateCache.get(surface);
-  if (cached) return cached;
+  if (cached && surface !== 'conversation') return cached;
   const all = await listUserTemplates();
   const envId = process.env['DUOPLUS_RPA_TEMPLATE_' + surface.toUpperCase()]?.trim();
   const conversationId = process.env.DUOPLUS_RPA_TEMPLATE_CONVERSATION?.trim();

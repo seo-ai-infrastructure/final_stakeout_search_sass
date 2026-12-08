@@ -6,6 +6,7 @@ import { CONVERSATION_SURFACE, exactPrompts, conversationVars, CONVERSATION_VERS
 import { createConversationCollector } from './conversationCollector';
 import { runRpaSearch, rpaTemplate } from './rpa';
 import { shell, pull, transportFor } from './deviceShell';
+import { installConversationObserver, stopConversationObserver } from './conversationObserver';
 import type { LeasedDevice } from './duoplus';
 import type { Pin, RunContext } from './mobile';
 
@@ -42,6 +43,7 @@ export async function runConversationCapture(p:Pin,d:LeasedDevice,run:RunContext
     progress:save,
   });
   await collector.prepare();
+  await installConversationObserver(d,attemptId,prompts,actionDeadline);
   const task=runRpaSearch({
     imageId:d.imageId,surface:'conversation',keyword:prompts[0],pinId:attemptId,
     vars:conversationVars(attemptId,prompts),name:'stakeout-conversation-'+attemptId,
@@ -80,6 +82,7 @@ export async function runConversationCapture(p:Pin,d:LeasedDevice,run:RunContext
     // Fail closed if completion/cancellation cannot be confirmed. The existing worker
     // releases its lease at the point cap; prevent an uncertain task/recorder from
     // being immediately followed by another customer's scan on this device.
+    await stopConversationObserver(d,attemptId).catch(()=>{});
     if(taskFailed||collectorError||!collector.snapshot().safeToRelease){
       const until = new Date(Date.now()+30*60000);
       await d.assertOwned().then(()=>db.devicePool.updateMany({where:{imageId:d.imageId,cooldownUntil:{lt:until}},data:{cooldownUntil:until}})).catch(()=>{});

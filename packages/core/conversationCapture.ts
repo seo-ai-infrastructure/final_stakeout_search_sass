@@ -1,7 +1,7 @@
 import type { TemplateVar } from './rpaRules';
 
 export const CONVERSATION_SURFACE = 'mobile_conversation';
-export const CONVERSATION_VERSION = 'conversation-google-native-1.6-evidence-handoff';
+export const CONVERSATION_VERSION = 'conversation-google-native-1.7-worker-observer';
 export const TURN_IDS = ['t01', 't02', 't03', 't04'] as const;
 export type TurnId = typeof TURN_IDS[number];
 export const PROMPT_KEYS = ['turn_01_prompt', 'turn_02_prompt', 'turn_03_prompt', 'turn_04_prompt'] as const;
@@ -20,6 +20,7 @@ export function validateConversationTemplate(vars: TemplateVar[]) {
     const v = vars.find(v => v.key === key);
     if (!v || !/^(string|textarea)$/i.test(v.type)) throw new Error('CONVERSATION_TEMPLATE_VARIABLE_MISSING ' + key);
   }
+  if (vars.find(v => v.key === 'evidence_video_mode')?.value !== 'worker') throw new Error('CONVERSATION_WORKER_OBSERVER_REQUIRED');
   if (vars.find(v => v.key === 'template_version')?.value !== CONVERSATION_VERSION)
     throw new Error('CONVERSATION_TEMPLATE_VERSION_MISMATCH');
 }
@@ -28,7 +29,7 @@ export function conversationVars(attempt: string, prompts: unknown): Record<stri
   if (!SAFE_ID.test(attempt)) throw new Error('CONVERSATION_INVALID_ATTEMPT');
   return {
     ...Object.fromEntries(PROMPT_KEYS.map((key, i) => [key, exactPrompts(prompts)[i]])),
-    evidence_video_mode: 'device',
+    evidence_video_mode: 'worker',
     template_version: CONVERSATION_VERSION,
   };
 }
@@ -39,7 +40,7 @@ export function attemptDirectory(attempt: string, pointer: string, meta: string)
   const directory = pointer.trim();
   if (!directory.startsWith(base) || !/^run_\d+_\d+$/.test(directory.slice(base.length))) throw new Error('CONVERSATION_INVALID_DIRECTORY');
   const kv = Object.fromEntries(meta.split(/\r?\n/).filter(v => v.includes('=')).map(v => [v.slice(0, v.indexOf('=')), v.slice(v.indexOf('=') + 1)]));
-  if (kv.pin_id !== attempt || kv.schema !== 'stakeout.conversation.raw.v2' || kv.surface !== 'GOOGLE_APP' || kv.template_version !== CONVERSATION_VERSION || kv.video_mode !== 'device')
+  if (kv.pin_id !== attempt || kv.schema !== 'stakeout.conversation.raw.v2' || kv.surface !== 'GOOGLE_APP' || kv.template_version !== CONVERSATION_VERSION || kv.video_mode !== 'worker')
     throw new Error('CONVERSATION_META_MISMATCH');
   return directory;
 }
