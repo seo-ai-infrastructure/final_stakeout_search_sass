@@ -60,7 +60,7 @@
 .shapeChoice strong { display:block; font-size:12px; font-weight:750; }
 .shapeChoice small { display:block; margin-top:4px; color:#718096; font-size:9px; }
 .choiceCount { font-size:17px; font-weight:750; margin-left:auto; font-variant-numeric:tabular-nums; }
-.countChoices { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px; margin-top:10px; }
+.countChoices { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:6px; margin-top:10px; }
 .countChoices button { height:34px; border:1px solid #dce3eb; border-radius:8px; background:#f7f9fb; color:#2a3849; font-size:13px; font-weight:750; }
 .countChoices button[aria-pressed=true] { background:#fff3f1; border-color:var(--red); color:var(--red); }
 .radiusLabel { display:flex; align-items:center; justify-content:space-between; }

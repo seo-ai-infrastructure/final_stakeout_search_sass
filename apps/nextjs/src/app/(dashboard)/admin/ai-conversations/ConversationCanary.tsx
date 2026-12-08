@@ -133,7 +133,7 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
         <div className="report-query"><Search size={14}/><strong>{report?.keyword??'Four-turn conversation scan'}</strong>{p&&<><span className="report-divider"/>{p.city}, {p.stateCode}</>}<span className="report-divider"/>{total||1} {total===1?'point':'points'} · 4 turns per point</div>
       </div>
       <div className={'report-actions '+styles.actions}>
-        <Link className="report-button" href="/demo/ai-conversation?points=1"><MapPin size={14}/> New test point</Link>
+        <Link className="report-button" href="/demo/ai-conversation?points=9"><MapPin size={14}/> New map scan</Link>
         {report&&<button type="button" className="report-button" onClick={repeatGrid}><RotateCcw size={14}/> Repeat as 3 × 3</button>}
         <button type="button" className="report-button" aria-pressed={executive} onClick={()=>{setExecutive(v=>!v);setTab('overview')}}><FileText size={14}/>{executive?'Analyst view':'Executive view'}</button>
         <button type="button" className="report-button" onClick={()=>window.print()}><FileText size={14}/> Print report</button>

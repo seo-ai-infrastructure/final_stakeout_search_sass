@@ -21,9 +21,11 @@ async function admin() {
 async function readiness() {
   const h = await redis().get('stakeout:health').then(x => x ? JSON.parse(x) : null).catch(() => null);
   const age = Date.now() - Date.parse(h?.at ?? '');
-  return { ready: Number.isFinite(age) && age >= -30000 && age < 120000 &&
-      h?.conversation?.ready === true && h.conversation.version === CONVERSATION_VERSION &&
-      Boolean(h.mobileLanes || h.meteredForAll), version: h?.conversation?.version ?? null };
+  const reason=!(Number.isFinite(age)&&age>=-30000&&age<120000)?'Worker heartbeat unavailable or stale.':
+    h?.conversation?.version!==CONVERSATION_VERSION?'Conversation template version mismatch. Expected '+CONVERSATION_VERSION+'.':
+    h?.conversation?.ready!==true?'No eligible ADB conversation device or template unavailable.':
+    !Boolean(h.mobileLanes||h.meteredForAll)?'No mobile data lane available.':null;
+  return {ready:reason===null,reason,version:h?.conversation?.version??null};
 }
 export async function GET() {
   try {
@@ -52,8 +54,9 @@ export async function POST(req: Request) {
     const key=u.id+':conversation:'+requestKey+':'+digest;
     const prior=await db.gridScan.findUnique({where:{requestKey:key}});
     if(prior?.userId===u.id && prior.targetType===CONVERSATION_SURFACE) return Response.json({scanId:prior.id},{status:202});
-    if(!(await readiness()).ready) throw new InputError('The conversation worker and mobile data connection are not ready.',503);
-    // Throttle launches across concurrent requests. One free admin-owned point at a time.
+    const health=await readiness();
+    if(!health.ready)throw new InputError(health.reason??'Conversation worker unavailable.',503);
+    // Throttle launches across concurrent requests. One free admin-owned pilot at a time.
     if(!(await redis().set('stakeout:conversation-launch:'+u.id,'1','EX',120,'NX'))) throw new InputError('A canary launch is already being prepared.',409);
     const open=await db.gridScan.count({where:{userId:u.id,targetType:CONVERSATION_SURFACE,status:{in:['QUEUED','RUNNING','SCHEDULED']}}});
     if(open)throw new InputError('A conversation canary is already running.',409);
@@ -69,6 +72,7 @@ export async function POST(req: Request) {
       if(!proven)throw new InputError('A receipt-backed single-point test is required before starting a nine-point pilot.',409);
     }
     const pins=(pointCount===9?buildGrid(spec):adminTestPins(spec,1)).map(pin=>({...pin,insights:{conversation:{prompts}}}));
+    if(pins.some(p=>Math.abs(p.lat)>=85||Math.abs(p.lng)>180))throw new InputError('Move the grid center so all nine points are within supported map bounds.');
     if(listsEnabled()){
       const {market:m}=await prepareGridProxies(market(spec.centerLat,spec.centerLng),pins.map(({city,stateCode})=>({city,stateCode})),spec.isps);
       spec.proxyRegion=m.region;spec.proxyCity=m.city;
