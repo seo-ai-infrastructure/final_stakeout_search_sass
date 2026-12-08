@@ -29,7 +29,7 @@ export function isAdminResidentialTest(scan: ComparisonScan) {
     Boolean(scan.requestKey?.startsWith(prefix) && requestKeyValid(scan.requestKey.slice(prefix.length)));
 }
 
-export const adminTestAttempts = (scan: ComparisonScan, normalAttempts = 3) => isAdminResidentialTest(scan) ? 1 : normalAttempts;
+export const adminTestAttempts = (scan: ComparisonScan, normalAttempts = 3) => scan.targetType === 'mobile_conversation' || isAdminResidentialTest(scan) ? 1 : normalAttempts;
 
 export type ResidentialComparisonHealth = {
   at?: string;

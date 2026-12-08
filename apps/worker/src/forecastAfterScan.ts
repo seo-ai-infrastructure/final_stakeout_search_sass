@@ -2,9 +2,15 @@
 // Lightweight, receipt-backed forecast generation after a GridScan completes.
 // Writes one Forecast row per pin with feature snapshot + lineage so UI/MCP can deep-link to MP4s.
 
-import { prisma } from "@stakeout/db"; // adjust import to match monorepo
+import { db as prisma } from "@stakeout/db";
+
+// The separate Forecast model is not yet part of the generated schema or migrated.
+// Keep the placeholder predictor disabled until a real model and migration are ready.
+type ForecastWriter = { create(input: { data: Record<string, unknown> }): Promise<unknown> };
 
 export async function processForecastAfterScan(scanId: string) {
+  const forecasts = (prisma as unknown as { forecast?: ForecastWriter }).forecast;
+  if (!forecasts || process.env.FORECAST_ENABLED !== "true") return;
   const scan = await prisma.gridScan.findUnique({
     where: { id: scanId },
     include: { pins: true },
@@ -30,7 +36,7 @@ export async function processForecastAfterScan(scanId: string) {
     const prediction = lightweightPredict(features); // placeholder; replace with real model later
     const baseline = rollingMedian(history);
 
-    await prisma.forecast.create({
+    await forecasts.create({
       data: {
         userId: scan.userId,
         scanId: scan.id,

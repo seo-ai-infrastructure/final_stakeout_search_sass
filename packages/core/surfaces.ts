@@ -3,6 +3,7 @@ export const SURFACE_LABEL: Record<string, string> = {
   mobile_chrome: 'Mobile Search',
   mobile_maps: 'Google Maps app',
   mobile_google: 'Google app',
+  mobile_conversation: 'Google AI Conversation (canary)',
   mobile_apple: 'Apple Maps',
   desktop_aimode: 'Desktop AI Mode',
 };

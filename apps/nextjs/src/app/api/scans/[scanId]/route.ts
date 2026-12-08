@@ -80,6 +80,7 @@ export async function POST(req: Request, c: C) {
     }
     const s = await db.gridScan.findFirst({ where: { id, userId } });
     if (!s) throw new InputError('Scan unavailable.', 404);
+    if (s.targetType === 'mobile_conversation') throw new InputError('Use the admin conversation report.', 409);
     if (action === 'share') {
       // Chosen when the link is made: whether its visibility report carries Google's numbers.
       if (typeof google === 'boolean') await setShareGoogle(id, google);

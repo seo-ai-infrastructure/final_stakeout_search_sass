@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { CONVERSATION_SURFACE } from './conversationCapture';
 import { noLocalResults } from './localRank';
 import { db, Prisma } from '@stakeout/db';
 import {
@@ -192,6 +193,15 @@ export async function settlePin(
         });
       }
       if (scan.completedPins + scan.failedPins === scan.totalPins) {
+        if (scan.targetType === CONVERSATION_SURFACE) {
+          // These are receipt states, not local-rank/AI-citation measurements. No Office
+          // outcome or standard scan webhook is generated for the admin canary.
+          await tx.gridScan.update({ where: { id: scan.id }, data: {
+            completedAt: new Date(), status: scan.failedPins ? (scan.completedPins ? 'PARTIAL' : 'FAILED') : 'COMPLETED',
+            arp: null, atrp: null, solv: null, aioTriggerRate: null, aioCitationRate: null,
+          } });
+          return;
+        }
         const completed = await tx.gridPin.findMany({
           where: { scanId: scan.id, status: 'COMPLETED' },
           select: {
@@ -353,9 +363,10 @@ export async function requestRerun(scanId: string, userId: string, pinIds?: stri
     async (tx) => {
       const scan = await tx.gridScan.findFirst({
         where: { id: scanId, userId },
-        select: { id: true, creditsCharged: true, totalPins: true, ispMode: true, isps: true, network: true, speed: true },
+        select: { id: true, targetType: true, creditsCharged: true, totalPins: true, ispMode: true, isps: true, network: true, speed: true },
       });
       if (!scan) throw new InputError('Scan unavailable.', 404);
+      if (scan.targetType === CONVERSATION_SURFACE) throw new InputError('Launch a new conversation canary instead.', 409);
       const points = await tx.gridPin.findMany({
         where: { scanId, status: 'FAILED', ...(pinIds?.length ? { id: { in: pinIds } } : {}) },
         select: { id: true, isRefunded: true, isp: true, lastError: true, rowIdx: true, colIdx: true },

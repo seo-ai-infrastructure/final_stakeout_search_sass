@@ -1,0 +1,67 @@
+import { randomUUID, createHash } from 'node:crypto';
+import { db } from '@stakeout/db';
+import { redis } from '@stakeout/core/redis';
+import { wakeWorker } from '@stakeout/core/wake';
+import { createScan } from '@stakeout/core/scans';
+import { parseSpec, market, InputError } from '@stakeout/core/grid';
+import { adminTestPins } from '@stakeout/core/adminTest';
+import { requestKeyValid } from '@stakeout/core/requestKey';
+import { listsEnabled, prepareGridProxies } from '@stakeout/core/proxyLists';
+import { CONVERSATION_SURFACE, CONVERSATION_VERSION, exactPrompts } from '@stakeout/core/conversationCapture';
+import { getAuthenticatedUser } from '@/lib/auth';
+import { errorResponse } from '@/lib/api';
+export const maxDuration = 300;
+export const dynamic = 'force-dynamic';
+
+async function admin() {
+  const u = await getAuthenticatedUser();
+  if (u.role !== 'ADMIN') throw new InputError('Admins only.', 403);
+  return u;
+}
+async function readiness() {
+  const h = await redis().get('stakeout:health').then(x => x ? JSON.parse(x) : null).catch(() => null);
+  const age = Date.now() - Date.parse(h?.at ?? '');
+  return { ready: Number.isFinite(age) && age >= -30000 && age < 120000 &&
+      h?.conversation?.ready === true && h.conversation.version === CONVERSATION_VERSION &&
+      Boolean(h.mobileLanes || h.meteredForAll), version: h?.conversation?.version ?? null };
+}
+export async function GET() {
+  try {
+    const u = await admin();
+    const scans = await db.gridScan.findMany({where:{userId:u.id,targetType:CONVERSATION_SURFACE},
+      select:{id:true,keyword:true,status:true,createdAt:true},orderBy:{createdAt:'desc'},take:30});
+    return Response.json({scans,...await readiness()},{headers:{'Cache-Control':'no-store'}});
+  } catch(e) { return errorResponse(e); }
+}
+export async function POST(req: Request) {
+  try {
+    const u = await admin();
+    const b = await req.json();
+    let prompts: ReturnType<typeof exactPrompts>;
+    try { prompts = exactPrompts(b.prompts); } catch { throw new InputError('Enter four nonempty prompts of at most 200 characters.'); }
+    if (prompts.some(p=>p!==p.trim())) throw new InputError('Remove leading or trailing whitespace from prompts.');
+    const requestKey = req.headers.get('Idempotency-Key') || randomUUID();
+    if (!requestKeyValid(requestKey)) throw new InputError('Invalid request key.');
+    const s = parseSpec({targetType:'mobile_google', keyword:prompts[0],targetBusiness:b.targetBusiness,
+      centerLat:b.centerLat,centerLng:b.centerLng,gridSize:3,spacingKm:1.60934,ispMode:'any',isps:[],
+      trackAiOverviews:false,scheduleType:'once',network:'mobile'});
+    const spec = {...s,targetType:CONVERSATION_SURFACE,trackAiOverviews:false};
+    const digest=createHash('sha256').update(JSON.stringify([prompts,s.targetBusiness,s.centerLat,s.centerLng])).digest('hex');
+    const key=u.id+':conversation:'+requestKey+':'+digest;
+    const prior=await db.gridScan.findUnique({where:{requestKey:key}});
+    if(prior?.userId===u.id && prior.targetType===CONVERSATION_SURFACE) return Response.json({scanId:prior.id},{status:202});
+    if(!(await readiness()).ready) throw new InputError('The v1.6 conversation worker and mobile data connection are not ready.',503);
+    // Throttle launches across concurrent requests. One free admin-owned point at a time.
+    if(!(await redis().set('stakeout:conversation-launch:'+u.id,'1','EX',120,'NX'))) throw new InputError('A canary launch is already being prepared.',409);
+    const open=await db.gridScan.count({where:{userId:u.id,targetType:CONVERSATION_SURFACE,status:{in:['QUEUED','RUNNING','SCHEDULED']}}});
+    if(open)throw new InputError('A conversation canary is already running.',409);
+    const pins=adminTestPins(spec,1).map(pin=>({...pin,insights:{conversation:{prompts}}}));
+    if(listsEnabled()){
+      const {market:m}=await prepareGridProxies(market(spec.centerLat,spec.centerLng),pins.map(({city,stateCode})=>({city,stateCode})),spec.isps);
+      spec.proxyRegion=m.region;spec.proxyCity=m.city;
+    }
+    const result=await createScan(u.id,spec,key,undefined,pins,{free:true});
+    await wakeWorker('conversation evidence canary');
+    return Response.json({scanId:result.id},{status:202});
+  } catch(e) {return errorResponse(e);}
+}

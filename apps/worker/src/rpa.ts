@@ -13,6 +13,7 @@
  * learns that clock's offset from the first task's created_at.
  */
 import { duoplusPost } from '@stakeout/core/redis';
+import { conversationVars, validateConversationTemplate } from '@stakeout/core/conversationCapture';
 import { asTaskRow, createTaskWatcher, type TaskRow, type TaskWatch } from '@stakeout/core/taskWatcher';
 import {
   buildTaskConfig,
@@ -60,10 +61,12 @@ export async function rpaTemplate(surface: RpaSurface): Promise<Template> {
   if (cached) return cached;
   const all = await listUserTemplates();
   const envId = process.env['DUOPLUS_RPA_TEMPLATE_' + surface.toUpperCase()]?.trim();
-  const chosen = pickTemplate(all, surface, envId);
+  const conversationId = process.env.DUOPLUS_RPA_TEMPLATE_CONVERSATION?.trim();
+  const chosen = pickTemplate(surface === 'conversation' ? all : all.filter(t => t.id !== conversationId), surface, envId);
   if (!chosen) throw new Error('RPA_TEMPLATE_NOT_FOUND ' + surface + ' (templates: ' + all.map((t) => t.name).join(', ').slice(0, 160) + ')');
   const vars = await templateVars(chosen.id);
-  const keywordKey = process.env.DUOPLUS_RPA_KEYWORD_KEY?.trim() || pickKeywordKey(vars);
+  if (surface === 'conversation') validateConversationTemplate(vars);
+  const keywordKey = surface === 'conversation' ? 'turn_01_prompt' : process.env.DUOPLUS_RPA_KEYWORD_KEY?.trim() || pickKeywordKey(vars);
   const t = { ...chosen, vars, keywordKey };
   templateCache.set(surface, t);
   return t;
@@ -71,7 +74,9 @@ export async function rpaTemplate(surface: RpaSurface): Promise<Template> {
 
 /** Logged at startup so the template and its keyword variable can be confirmed. */
 export async function describeRpaTemplates() {
-  for (const surface of ['chrome', 'maps', 'google', 'apple'] as RpaSurface[]) {
+  const surfaces: RpaSurface[] = ['chrome', 'maps', 'google', 'apple'];
+  if (process.env.DUOPLUS_RPA_TEMPLATE_CONVERSATION?.trim()) surfaces.push('conversation');
+  for (const surface of surfaces) {
     try {
       const t = await rpaTemplate(surface);
       console.log(
@@ -197,6 +202,7 @@ export async function runRpaSearch(opts: {
   const version = t.vars.find((v) => v.key === 'template_version')?.value;
   const ran = (taskId: string | null) => ({ taskId, templateId: t.id, templateName: t.name, templateVersion: version == null || version === '' ? null : String(version) });
   if (!t.keywordKey) throw new Error('RPA_NO_KEYWORD_VARIABLE in template ' + t.name + ' (set DUOPLUS_RPA_KEYWORD_KEY)');
+  const extra = opts.surface === 'conversation' ? conversationVars(opts.pinId, [opts.keyword, opts.vars?.turn_02_prompt, opts.vars?.turn_03_prompt, opts.vars?.turn_04_prompt]) : opts.vars;
   await duoplusPost('/api/v1/automation/addTask', {
     template_id: t.id,
     template_type: 2,
@@ -206,7 +212,7 @@ export async function runRpaSearch(opts: {
       {
         image_id: opts.imageId,
         issue_at: formatServerTime(Date.now(), serverOffsetMin),
-        config: buildTaskConfig(t.vars, t.keywordKey, opts.keyword, opts.pinId, opts.businessName, opts.vars),
+        config: buildTaskConfig(t.vars, t.keywordKey, opts.keyword, opts.pinId, opts.businessName, extra),
       },
     ],
   });

@@ -1,4 +1,6 @@
 import { rpaTemplate } from './rpa';
+import { CONVERSATION_SURFACE } from '@stakeout/core/conversationCapture';
+import { runConversationCapture } from './conversationRunner';
 import type { ResidentialComparisonReceipt } from '@stakeout/core/adminResidentialTest';
 import { buildPinInsights, isGoogleSource, type PinInsights } from '@stakeout/core/pinInsights';
 import { searchLocationLine, isLocalFinder, readLocalFinder, readResultsPage, rankWithoutFinder, otherSearch, aiNamesFirst, cardsBeforeExpansion, uiLabels } from '@stakeout/core/serpEvidence';
@@ -1118,7 +1120,7 @@ const GOOGLE_SURFACE: Record<string, RpaSurface> = { mobile_maps: 'maps', mobile
 
 /** One Google search on a phone: Chrome, the Google app or the Google Maps app. */
 export async function measureMobile(p: Pin, d: LeasedDevice, run: RunContext) {
-  const surface = GOOGLE_SURFACE[p.scan.targetType];
+  const surface = p.scan.targetType === CONVERSATION_SURFACE ? 'conversation' : GOOGLE_SURFACE[p.scan.targetType];
   if (!surface) throw new Error('UNSUPPORTED_SURFACE');
   return capturePoint(p, d, run, { surface });
 }
@@ -1205,6 +1207,19 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
     await sleep(7000);
   }
   await d.assertOwned();
+
+  // Native conversation captures have a separate evidence pipeline and recorder.
+  if (runner.surface === 'conversation') {
+    const result = await runConversationCapture(p, d, run, proof);
+    const approved = proof as { ip?: string; gate?: unknown };
+    if (approved.gate && approved.ip) {
+      const token = process.env.IPINFO_TOKEN ? '?token=' + encodeURIComponent(process.env.IPINFO_TOKEN) : '';
+      const after = parseIpinfo(await deviceGet(d, (process.env.IP_CHECK_URL || 'https://ipinfo.io/json') + token));
+      if (!after || after.ip !== approved.ip) throw new Error('CONVERSATION_EXIT_NOT_VERIFIED');
+    }
+    await dataEnd('conversation');
+    return result;
+  }
 
   const args = [
     runner.surface,

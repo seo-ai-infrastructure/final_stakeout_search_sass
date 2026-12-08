@@ -97,7 +97,7 @@ const reportSelect = {
  * a search is carried out, so only an admin may download it. Everyone else gets `hasBundle`.
  */
 export async function report(where: Prisma.GridScanWhereInput, opts: { admin?: boolean; hydrateCensus?: boolean } = {}) {
-  const found = await db.gridScan.findFirst({ where, select: reportSelect });
+  const found = await db.gridScan.findFirst({ where: { AND: [where, { targetType: { not: 'mobile_conversation' } }] }, select: reportSelect });
   if (!found) throw new InputError('Report unavailable.', 404);
   // The AI Overview's four flags (featured, named, listing cited, website cited): admins always see
   // them; customers once an admin turns them on. Until then a customer's pages get the points
