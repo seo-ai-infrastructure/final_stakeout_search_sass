@@ -3,7 +3,7 @@ import { db } from '@stakeout/db';
 import { redis } from '@stakeout/core/redis';
 import { wakeWorker } from '@stakeout/core/wake';
 import { createScan } from '@stakeout/core/scans';
-import { parseSpec, market, InputError } from '@stakeout/core/grid';
+import { parseSpec, market, InputError, buildGrid } from '@stakeout/core/grid';
 import { adminTestPins } from '@stakeout/core/adminTest';
 import { requestKeyValid } from '@stakeout/core/requestKey';
 import { listsEnabled, prepareGridProxies } from '@stakeout/core/proxyLists';
@@ -40,28 +40,41 @@ export async function POST(req: Request) {
     let prompts: ReturnType<typeof exactPrompts>;
     try { prompts = exactPrompts(b.prompts); } catch { throw new InputError('Enter four nonempty prompts of at most 200 characters.'); }
     if (prompts.some(p=>p!==p.trim())) throw new InputError('Remove leading or trailing whitespace from prompts.');
+    const pointCount=b.pointCount??1;
+    if(pointCount!==1&&pointCount!==9)throw new InputError('Choose one point or the bounded 3 × 3 pilot.');
     const requestKey = req.headers.get('Idempotency-Key') || randomUUID();
     if (!requestKeyValid(requestKey)) throw new InputError('Invalid request key.');
     const s = parseSpec({targetType:'mobile_google', keyword:prompts[0],targetBusiness:b.targetBusiness,
       centerLat:b.centerLat,centerLng:b.centerLng,gridSize:3,spacingKm:1.60934,ispMode:'any',isps:[],
       trackAiOverviews:false,scheduleType:'once',network:'mobile'});
     const spec = {...s,targetType:CONVERSATION_SURFACE,trackAiOverviews:false};
-    const digest=createHash('sha256').update(JSON.stringify([prompts,s.targetBusiness,s.centerLat,s.centerLng])).digest('hex');
+    const digest=createHash('sha256').update(JSON.stringify([prompts,s.targetBusiness,s.centerLat,s.centerLng,pointCount])).digest('hex');
     const key=u.id+':conversation:'+requestKey+':'+digest;
     const prior=await db.gridScan.findUnique({where:{requestKey:key}});
     if(prior?.userId===u.id && prior.targetType===CONVERSATION_SURFACE) return Response.json({scanId:prior.id},{status:202});
-    if(!(await readiness()).ready) throw new InputError('The v1.6 conversation worker and mobile data connection are not ready.',503);
+    if(!(await readiness()).ready) throw new InputError('The conversation worker and mobile data connection are not ready.',503);
     // Throttle launches across concurrent requests. One free admin-owned point at a time.
     if(!(await redis().set('stakeout:conversation-launch:'+u.id,'1','EX',120,'NX'))) throw new InputError('A canary launch is already being prepared.',409);
     const open=await db.gridScan.count({where:{userId:u.id,targetType:CONVERSATION_SURFACE,status:{in:['QUEUED','RUNNING','SCHEDULED']}}});
     if(open)throw new InputError('A conversation canary is already running.',409);
-    const pins=adminTestPins(spec,1).map(pin=>({...pin,insights:{conversation:{prompts}}}));
+    // A larger pilot is only available after this administrator has captured a real
+    // T1 candidate, a matching prompt and at least one video segment on the new recorder.
+    if(pointCount===9){
+      const recent=await db.gridScan.findMany({where:{userId:u.id,targetType:CONVERSATION_SURFACE,totalPins:1,status:{in:['COMPLETED','PARTIAL','FAILED']}},orderBy:{createdAt:'desc'},take:20,select:{pins:{select:{insights:true}}}});
+      const proven=recent.some(r=>r.pins.some(p=>{
+        const progress=(p.insights as {conversation?:{progress?:{turns?:{turn:string;exactPromptMatch:boolean|null;state:string}[];artifacts?:{name:string;contentType:string}[];recordingTerminal?:{reason:string}}}}|null)?.conversation?.progress;
+        const files=progress?.artifacts??[];
+        return progress?.recordingTerminal?.reason==='STOPPED'&&progress.turns?.some(t=>t.turn==='t01'&&t.exactPromptMatch===true&&t.state==='CANDIDATE_UNVERIFIED')&&files.some(x=>x.name==='t01.copy_candidate.txt')&&files.some(x=>x.contentType==='video/mp4')&&files.some(x=>/^t01_.*\.xml$/.test(x.name));
+      }));
+      if(!proven)throw new InputError('A receipt-backed single-point test is required before starting a nine-point pilot.',409);
+    }
+    const pins=(pointCount===9?buildGrid(spec):adminTestPins(spec,1)).map(pin=>({...pin,insights:{conversation:{prompts}}}));
     if(listsEnabled()){
       const {market:m}=await prepareGridProxies(market(spec.centerLat,spec.centerLng),pins.map(({city,stateCode})=>({city,stateCode})),spec.isps);
       spec.proxyRegion=m.region;spec.proxyCity=m.city;
     }
     const result=await createScan(u.id,spec,key,undefined,pins,{free:true});
-    await wakeWorker('conversation evidence canary');
+    await wakeWorker('conversation evidence pilot');
     return Response.json({scanId:result.id},{status:202});
   } catch(e) {return errorResponse(e);}
 }

@@ -15,7 +15,9 @@ export async function GET(req:Request,c:{params:Promise<{scanId:string}>}){
     const name=new URL(req.url).searchParams.get('name')??'';
     if(!ARTIFACT_NAME.test(name))throw new InputError('Invalid artifact.',400);
     const scan=await db.gridScan.findFirst({where:{id:scanId,userId:u.id,targetType:CONVERSATION_SURFACE},select:{pins:{select:{id:true,insights:true}}}});
-    const pin=scan?.pins[0];
+    const pinId=new URL(req.url).searchParams.get('pinId');
+    if(pinId&&!SAFE_ID.test(pinId))throw new InputError('Invalid point.',400);
+    const pin=pinId?scan?.pins.find(p=>p.id===pinId):scan?.pins.length===1?scan.pins[0]:undefined;
     const progress=(pin?.insights as {conversation?:{progress?:{attemptId?:string;artifacts?:ConversationReceipt[]}}}|null)?.conversation?.progress;
     if(!pin||!progress?.attemptId||!SAFE_ID.test(progress.attemptId))throw new InputError('Artifact unavailable.',404);
     const key='scans/'+scanId+'/conversation/'+pin.id+'/'+progress.attemptId+'/artifacts/'+name;
