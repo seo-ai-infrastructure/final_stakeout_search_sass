@@ -5,6 +5,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import './forecast-charts.css';
 
 type ChartPoint = {
   date: string;
@@ -39,7 +40,6 @@ export function ForecastCharts({ scanId }: { scanId: string }) {
       <div className="report-forecast-chart">
         <h3>Cumulative Convergence</h3>
         <p className="report-forecast-chart-sub">Forecast vs. Actual Convergence to Local Top 3</p>
-        {/* Placeholder for chart library — replace with your preferred chart component */}
         <div className="report-forecast-chart-placeholder">
           Cumulative Convergence chart ({points.length} points)
         </div>
