@@ -15,6 +15,46 @@ export type OfficeModelInterpretation = {
   findings: { title: string; interpretation: string; recommendedAction: string; evidencePinIds: string[]; observationIds: string[] }[];
   limitations: string[]; inspectedPinIds: string[];
 };
+/** Fixed diagnostics only: rejected model prose and unknown property names are never retained. */
+export const OFFICE_MODEL_VALIDATION_LABELS = {
+  OUTPUT_OBJECT_REQUIRED: 'The answer must be a JSON object.',
+  EXTRA_FIELDS: 'The answer contains fields outside the required format.',
+  FINDINGS_COUNT: 'The answer must contain one to four findings.',
+  FINDING_OBJECT_REQUIRED: 'Each finding must be a JSON object.',
+  TEXT_REQUIRED: 'A required prose field is missing or empty.',
+  TEXT_TOO_LONG: 'A prose field exceeds its length limit.',
+  CONTROL_CHARACTER: 'A prose field contains unsupported control characters.',
+  NUMERIC_PROSE: 'A prose field contains a number; verified numbers belong in the metric table.',
+  URL_EMAIL_OR_CREDENTIAL: 'A prose field contains a URL, email address, or credential pattern.',
+  QUALIFIER_REQUIRED: 'The interpretation must be qualified as a hypothesis.',
+  UNSUPPORTED_CERTAINTY: 'The answer claims an unsupported certainty or guarantee.',
+  EXECUTED_ACTION_CLAIM: 'The answer describes an action as already executed.',
+  PIN_REFERENCES_INVALID: 'Pin citations must use one to four inspected pin IDs.',
+  OBSERVATION_REFERENCES_INVALID: 'Observation citations must use one to six loaded observation IDs.',
+  PIN_NOT_LINKED_TO_OBSERVATION: 'A cited pin is not supported by a cited observation.',
+  OBSERVATION_NOT_LINKED_TO_PIN: 'A cited observation is not linked to a cited pin.',
+  OUTPUT_NOT_JSON: 'The provider answer is not valid JSON.',
+  OUTPUT_INCOMPLETE: 'The provider did not finish a complete answer.',
+  OUTPUT_FORMAT_INVALID: 'The provider returned an unsupported answer format.',
+} as const;
+export type OfficeModelValidationCode = keyof typeof OFFICE_MODEL_VALIDATION_LABELS;
+type OfficeModelFindingPath = `findings[${0 | 1 | 2 | 3}]`;
+export type OfficeModelValidationPath = '$' | 'findings' | OfficeModelFindingPath |
+  `${OfficeModelFindingPath}.${'title' | 'interpretation' | 'recommendedAction' | 'evidencePinIds' | 'observationIds'}`;
+export type OfficeModelValidation = { issues: { code: OfficeModelValidationCode; path: OfficeModelValidationPath }[] };
+/** Re-read saved feedback through the same allowlist before placing it in a repair request. */
+export function sanitizeOfficeModelValidation(value: unknown): OfficeModelValidation | undefined {
+  if (!value || typeof value !== 'object' || !Array.isArray((value as { issues?: unknown }).issues)) return undefined;
+  const issues: OfficeModelValidation['issues'] = [];
+  for (const item of (value as { issues: unknown[] }).issues.slice(0,8)) {
+    if (!item || typeof item !== 'object') continue;
+    const { code, path } = item as { code?: unknown; path?: unknown };
+    if (typeof code !== 'string' || !Object.hasOwn(OFFICE_MODEL_VALIDATION_LABELS,code) || typeof path !== 'string' ||
+      !/^(?:\$|findings|findings\[[0-3]\](?:\.(?:title|interpretation|recommendedAction|evidencePinIds|observationIds))?)$/.test(path)) continue;
+    if (!issues.some(i => i.code === code && i.path === path)) issues.push({code:code as OfficeModelValidationCode,path:path as OfficeModelValidationPath});
+  }
+  return issues.length ? {issues} : undefined;
+}
 /** Safe diagnostics only: never persist a provider's free-form error payload. */
 export type OfficeProviderError = {
   httpStatus: number;
@@ -38,6 +78,7 @@ export type OfficeModelEnrichment = {
   usage: { inputTokens: number; outputTokens: number; costMicros: number; reservedMicros: number };
   reason?: string; retryable: boolean;
   providerError?: OfficeProviderError;
+  validation?: OfficeModelValidation;
   provider: OfficeModelProvider; model: string; fundingMode: OfficeFundingMode;
 };
 export type OfficeModelSettings = {

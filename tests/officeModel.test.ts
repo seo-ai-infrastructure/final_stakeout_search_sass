@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { analyzeOfficeSnapshot, buildOfficeScanSnapshot, type OfficeScanInput } from '../packages/core/officeAnalysis';
-import { buildOfficeModelContext, validateOfficeModelOutput, validateOfficeModelInterpretation, selectOfficeModelPins, officeRequestBody, officeAttemptReservationMicros, officeModelCostMicros, requestOfficeInterpretation } from '../packages/core/officeModel';
+import { buildOfficeModelContext, validateOfficeModelOutput, validateOfficeModelOutputDetailed, validateOfficeModelInterpretation, selectOfficeModelPins, officeRequestBody, officeAttemptReservationMicros, officeModelCostMicros, requestOfficeInterpretation, officeModelRepairContext, officeModelOutputCanRetry } from '../packages/core/officeModel';
 import { sealOfficeKey, openOfficeKey, validOfficeApiKey, officeBudgetAllows, validOfficeModelSelection } from '../packages/core/officeModelStore';
-import { OFFICE_MODEL_PROFILES, OFFICE_MODEL_LIMITS, type OfficeModelSelection } from '../packages/core/officeModelTypes';
+import { OFFICE_MODEL_PROFILES, OFFICE_MODEL_LIMITS, sanitizeOfficeModelValidation, type OfficeModelSelection } from '../packages/core/officeModelTypes';
 
 function fixture(count=6) {
   const source:OfficeScanInput={id:'scan-model',userId:'account',keyword:'plumber near me',targetBusiness:'Example Plumbing',targetType:'mobile_chrome',status:'COMPLETED',totalPins:count,gridSize:3,spacingKm:1.6,centerLat:28,centerLng:-82,
@@ -61,6 +61,81 @@ test('model findings require inspected pins and loaded observations, qualified h
     {recommendedAction:'We published the listing changes.'},
   ])assert.equal(validateOfficeModelOutput({findings:[{...valid.findings[0],...change}]},context),null,JSON.stringify(change));
   assert.equal(validateOfficeModelOutput({...valid,tool_call:'launch_scan'},context),null);
+});
+test('output diagnostics identify exact failed checks without retaining rejected prose or unknown fields',()=>{
+  const{context}=fixture(),valid=output(context);
+  for(const [change,code,path] of [
+    [{title:'Review top 3 visibility'},'NUMERIC_PROSE','findings[0].title'],
+    [{title:'x'.repeat(101)},'TEXT_TOO_LONG','findings[0].title'],
+    [{interpretation:'may '+'x'.repeat(697)},'TEXT_TOO_LONG','findings[0].interpretation'],
+    [{recommendedAction:'x'.repeat(501)},'TEXT_TOO_LONG','findings[0].recommendedAction'],
+    [{recommendedAction:''},'TEXT_REQUIRED','findings[0].recommendedAction'],
+    [{interpretation:'The captured answer reveals a cause.'},'QUALIFIER_REQUIRED','findings[0].interpretation'],
+    [{interpretation:'This may be a proven cause.'},'UNSUPPORTED_CERTAINTY','findings[0].interpretation'],
+    [{recommendedAction:'We published the changes.'},'EXECUTED_ACTION_CLAIM','findings[0].recommendedAction'],
+    [{recommendedAction:'Read private@example.invalid'},'URL_EMAIL_OR_CREDENTIAL','findings[0].recommendedAction'],
+    [{recommendedAction:'Read\u0000private'},'CONTROL_CHARACTER','findings[0].recommendedAction'],
+    [{evidencePinIds:['private-foreign-pin']},'PIN_REFERENCES_INVALID','findings[0].evidencePinIds'],
+    [{observationIds:['private-foreign-observation']},'OBSERVATION_REFERENCES_INVALID','findings[0].observationIds'],
+  ] as const){
+    const checked=validateOfficeModelOutputDetailed({findings:[{...valid.findings[0],...change}]},context);
+    assert.equal(checked.interpretation,null);assert.ok(checked.validation?.issues.some(i=>i.code===code&&i.path===path),code);
+    assert.ok(!JSON.stringify(checked.validation).includes('private'));
+  }
+  const rejected=validateOfficeModelOutputDetailed({...valid,'sk-ant-private-extra-property':'private-body'},context);
+  assert.deepEqual(rejected.validation,{issues:[{code:'EXTRA_FIELDS',path:'$'}]});
+  assert.ok(!JSON.stringify(rejected).includes('sk-ant-'));
+  for(const [value,code,path] of [[null,'OUTPUT_OBJECT_REQUIRED','$'],[{findings:[]},'FINDINGS_COUNT','findings'],[{findings:[null]},'FINDING_OBJECT_REQUIRED','findings[0]']] as const)
+    assert.deepEqual(validateOfficeModelOutputDetailed(value,context).validation,{issues:[{code,path}]});
+});
+test('prose boundaries and cross-field action checks retain the original acceptance rules',()=>{
+  const{context}=fixture(),valid=output(context);
+  const boundary={...valid.findings[0],title:'x'.repeat(100),interpretation:'may '+'x'.repeat(696),recommendedAction:'x'.repeat(500)};
+  assert.ok(validateOfficeModelOutput({findings:[boundary]},context));
+  for(const title of ['top ３','top Ⅲ','top ²'])assert.equal(validateOfficeModelOutput({findings:[{...boundary,title}]},context),null);
+  const crossed=validateOfficeModelOutputDetailed({findings:[{...valid.findings[0],interpretation:'This may be worth reviewing; we',recommendedAction:'published the changes.'}]},context);
+  assert.equal(crossed.interpretation,null);assert.ok(crossed.validation?.issues.some(i=>i.code==='EXECUTED_ACTION_CLAIM'));
+});
+test('loaded citation IDs alone are insufficient: each finding must link pins and observations in both directions',()=>{
+  const{context}=fixture();const pins=context.pins.slice(0,2),base=context.observations[0];
+  const scoped={...context,observations:[{...base,id:'observation-a',evidencePinIds:[pins[0].pinId]},{...base,id:'observation-b',evidencePinIds:[pins[1].pinId]}]};
+  const valid=output(scoped);
+  const extraPin=validateOfficeModelOutputDetailed({findings:[{...valid.findings[0],evidencePinIds:pins.map(p=>p.pinId),observationIds:['observation-a']}]},scoped);
+  assert.deepEqual(extraPin.validation,{issues:[{code:'PIN_NOT_LINKED_TO_OBSERVATION',path:'findings[0].evidencePinIds'}]});
+  const extraObservation=validateOfficeModelOutputDetailed({findings:[{...valid.findings[0],evidencePinIds:[pins[0].pinId],observationIds:['observation-a','observation-b']}]},scoped);
+  assert.deepEqual(extraObservation.validation,{issues:[{code:'OBSERVATION_NOT_LINKED_TO_PIN',path:'findings[0].observationIds'}]});
+  assert.ok(validateOfficeModelOutput({findings:[{...valid.findings[0],evidencePinIds:pins.map(p=>p.pinId),observationIds:['observation-a','observation-b']}]},scoped));
+});
+test('validation feedback is capped, allowlisted and safe to put in a repair prompt',()=>{
+  const{context,report}=fixture(),valid=output(context),frozen=JSON.stringify(report);
+  const checked=validateOfficeModelOutputDetailed({findings:Array.from({length:4},()=>({...valid.findings[0],title:'sk-ant-private-key 9',interpretation:'Definitely 9',recommendedAction:'https://private.invalid 9'}))},context);
+  assert.equal(checked.validation?.issues.length,8);assert.equal(checked.interpretation,null);
+  const raw={issues:[{code:'NUMERIC_PROSE',path:'findings[0].title',text:'sk-ant-private-key'},
+    {code:'TEXT_TOO_LONG',path:'findings[0].interpretation',secret:'private'},
+    {code:'sk-ant-private-code',path:'$'},{code:'TEXT_REQUIRED',path:'findings[99].private'},
+    {code:'__proto__',path:'$'}],invalidOutput:'private'};
+  const safe=sanitizeOfficeModelValidation(raw);
+  assert.deepEqual(safe,{issues:[{code:'NUMERIC_PROSE',path:'findings[0].title'},{code:'TEXT_TOO_LONG',path:'findings[0].interpretation'}]});
+  const repaired=officeModelRepairContext(context,raw);
+  assert.match(repaired.instructions,/single output-repair attempt/);assert.match(repaired.instructions,/findings\[0\]\.title: NUMERIC_PROSE/);
+  assert.ok(!repaired.instructions.includes('private'));assert.ok(!repaired.instructions.includes('sk-ant-private-key'));
+  assert.equal(repaired.evidenceJson,context.evidenceJson);assert.deepEqual(repaired.schema,context.schema);assert.equal(JSON.stringify(report),frozen);
+  assert.ok(validateOfficeModelOutput(valid,repaired));
+  assert.equal(validateOfficeModelOutput({findings:[{...valid.findings[0],title:'Still top 3'}]},repaired),null);
+  const originalBody=officeRequestBody(selection('anthropic'),context),repairBody=officeRequestBody(selection('anthropic'),repaired);
+  assert.notEqual(repairBody.system,originalBody.system);assert.deepEqual(repairBody.messages,originalBody.messages);
+  assert.ok(officeAttemptReservationMicros(selection('anthropic'),repairBody)>officeAttemptReservationMicros(selection('anthropic'),originalBody));
+  assert.match(context.instructions,/at most 100 characters/);assert.match(context.instructions,/at most 700 characters/);assert.match(context.instructions,/at most 500 characters/);
+});
+test('a second invalid output finishes without a third request while rate-limit ordering preserves the same total ceiling',()=>{
+  assert.equal(officeModelOutputCanRetry(1,0,0),true);
+  assert.equal(officeModelOutputCanRetry(2,0,1),true); // Rate limit, then first invalid response.
+  assert.equal(officeModelOutputCanRetry(2,1,1),false); // Invalid answer, then invalid repair.
+  assert.equal(officeModelOutputCanRetry(3,1,2),false); // Invalid, rate limit, then repair.
+  assert.equal(officeModelOutputCanRetry(3,0,2),false); // Final physical request cannot trigger a repair.
+  assert.equal(officeModelOutputCanRetry(1,0,2),false);
+  assert.equal(officeModelOutputCanRetry(2,2,2),false);
+  assert.equal(officeModelOutputCanRetry(2,Number.NaN,1),false);
 });
 test('micros are millionths of dollars and reservations cover full UTF-8 body plus output cap',()=>{
   assert.equal(officeModelCostMicros('openai',1_000_000,0),750_000);

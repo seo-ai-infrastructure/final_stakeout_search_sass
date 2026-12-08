@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Prisma } from '@stakeout/db';
 import { InputError } from './grid';
-import { OFFICE_MODEL_PROFILES, OFFICE_MODEL_LIMITS, OFFICE_MODEL_CATALOG, officeModelProfile, type OfficeModelProvider, type OfficeFundingMode, type OfficeModelSelection, type OfficeModelSettings, type OfficeModelEnrichment, type OfficeGoogleConnection, type OfficeAnthropicConnection } from './officeModelTypes';
+import { OFFICE_MODEL_PROFILES, OFFICE_MODEL_LIMITS, OFFICE_MODEL_CATALOG, officeModelProfile, sanitizeOfficeModelValidation, type OfficeModelProvider, type OfficeFundingMode, type OfficeModelSelection, type OfficeModelSettings, type OfficeModelEnrichment, type OfficeGoogleConnection, type OfficeAnthropicConnection, type OfficeModelValidation } from './officeModelTypes';
 
 const database = async () => (await import('@stakeout/db')).db;
 type Tx = Prisma.TransactionClient;
@@ -332,7 +332,17 @@ export async function readOfficeModelUsage(userId: string, workOrderIds: string[
   return Object.fromEntries(rows.map(r => [r.workOrderId,{ inputTokens:Number(r.input),outputTokens:Number(r.output),costMicros:Number(r.cost),reservedMicros:Number(r.reserved) }]));
 }
 export type ModelReservationInput = { userId: string; workOrderId: string; stepId: string; fence: number; attempt: number; selection: OfficeModelSelection; reservedMicros: number };
-export type ModelReservation = { kind: 'reserved'; id: string } | { kind: 'cached'; result: OfficeModelEnrichment } | { kind: 'blocked'; reason: string; unknown?: boolean };
+export type ModelReservation = { kind: 'reserved'; id: string; priorInvalidOutputCount: number; priorRequestCount: number } | { kind: 'cached'; result: OfficeModelEnrichment } | { kind: 'blocked'; reason: string; unknown?: boolean };
+export type OfficeModelRepairState = { invalidOutputCount: number; validation?: OfficeModelValidation };
+/** Only bounded, allowlisted feedback from this exact account, assignment and step can enter a repair. */
+export async function readOfficeModelRepairState(input: Pick<ModelReservationInput,'userId'|'workOrderId'|'stepId'|'attempt'>):Promise<OfficeModelRepairState> {
+  if(!Number.isInteger(input.attempt)||input.attempt<1||input.attempt>OFFICE_MODEL_LIMITS.maxRequests)throw new OfficeModelError('REPAIR_SCOPE','The model repair scope is invalid.');
+  const rows=await (await database()).$queryRaw<{validation:unknown}[]>`
+    SELECT "resultJson"->'validation' AS validation FROM "OfficeModelUsage"
+    WHERE "userId"=${input.userId} AND "workOrderId"=${input.workOrderId} AND "stepId"=${input.stepId}
+      AND "attempt"<${input.attempt} AND "outcome"='INVALID_OUTPUT' ORDER BY "attempt" DESC LIMIT 2`;
+  return {invalidOutputCount:rows.length,...(rows.length?{validation:sanitizeOfficeModelValidation(rows[0].validation)}:{})};
+}
 export function officeBudgetAllows(spent: number, reserved: number, next: number, cap: number): boolean {
   return [spent,reserved,next,cap].every(n => Number.isSafeInteger(n) && n >= 0) && next > 0 && spent + reserved + next <= cap;
 }
@@ -350,7 +360,8 @@ export async function reserveOfficeModelUsage(input: ModelReservationInput): Pro
     const cached = prior.find(p => p.state === 'SETTLED' && p.outcome === 'SUCCEEDED' && p.resultJson?.status === 'succeeded');
     if (cached?.resultJson) return {kind:'cached',result:cached.resultJson};
     if (prior.some(p => p.state === 'RESERVED' || p.state === 'HELD_UNCERTAIN')) return {kind:'blocked',unknown:true,reason:'An earlier model request has an unresolved outcome. Its allowance remains reserved; it will not be sent again.'};
-    if (prior.length >= 3 || prior.filter(p => p.outcome === 'INVALID_OUTPUT').length >= 2) return {kind:'blocked',reason:'This assignment reached its model request or output-repair limit.'};
+    const priorInvalidOutputCount=prior.filter(p => p.outcome === 'INVALID_OUTPUT').length;
+    if (prior.length >= 3 || priorInvalidOutputCount >= 2) return {kind:'blocked',reason:'This assignment reached its model request or output-repair limit.'};
     const duplicate = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "OfficeModelUsage" WHERE "stepId"=${input.stepId} AND "attempt"=${input.attempt}`;
     if (duplicate.length) return {kind:'blocked',reason:'This model attempt has already been recorded.'};
     const totals = (await tx.$queryRaw<{ spent: bigint; reserved: bigint; dailySpent: bigint; dailyReserved: bigint }[]>`
@@ -365,7 +376,7 @@ export async function reserveOfficeModelUsage(input: ModelReservationInput): Pro
     const id = randomUUID();
     await tx.$executeRaw`INSERT INTO "OfficeModelUsage" ("id","userId","workOrderId","stepId","attempt","fence","provider","model","fundingMode","credentialId","credentialVersion","profileVersion","state","reservedMicros")
       VALUES (${id},${input.userId},${input.workOrderId},${input.stepId},${input.attempt},${input.fence},${input.selection.provider},${input.selection.model},${input.selection.fundingMode},${input.selection.credentialId},${input.selection.credentialVersion},${input.selection.profileVersion},'RESERVED',${input.reservedMicros})`;
-    return {kind:'reserved',id};
+    return {kind:'reserved',id,priorInvalidOutputCount,priorRequestCount:prior.length};
   }, {timeout:15_000});
 }
 export async function settleOfficeModelUsage(id: string, userId: string, outcome: {

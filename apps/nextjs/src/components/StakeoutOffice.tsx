@@ -12,6 +12,7 @@ import {
 import { clientKey } from '@stakeout/core/clientNames';
 import type { OfficeWorkOrder, OfficeWorkOrderDetail, OfficeWorkerHealth } from '@stakeout/core/officeTypes';
 import type { OfficeAnalysisReport, OfficeEvidence } from '@stakeout/core/officeAnalysis';
+import { OFFICE_MODEL_VALIDATION_LABELS, sanitizeOfficeModelValidation, type OfficeModelValidationPath } from '@stakeout/core/officeModelTypes';
 import OfficeModelSettings, { officeModelMoney, type OfficeModelSettingsValue } from './OfficeModelSettings';
 import OfficeAutomationPanel from './OfficeAutomationPanel';
 import styles from './StakeoutOffice.module.css';
@@ -48,6 +49,13 @@ const when = (value: string | null | undefined) => value && Number.isFinite(new 
   ? new Date(value).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Time unavailable';
 const known = (value: boolean | null) => value === true ? 'Yes' : value === false ? 'No' : 'Not established';
 const statusTone = (status: string) => FINISHED.has(status) ? 'good' : status === 'FAILED' ? 'bad' : RUNNING.has(status) ? 'active' : 'neutral';
+const validationField = (path: OfficeModelValidationPath) => {
+  if (path === '$') return 'Answer';
+  if (path === 'findings') return 'Findings';
+  const match = /^findings\[([0-3])\](?:\.(\w+))?$/.exec(path);
+  const fields: Record<string, string> = { title: 'Title', interpretation: 'Interpretation', recommendedAction: 'Proposed next step', evidencePinIds: 'Pin citations', observationIds: 'Observation citations' };
+  return match ? `Finding ${Number(match[1]) + 1}${match[2] ? ' · ' + fields[match[2]] : ''}` : 'Answer';
+};
 
 async function readJson<T>(response: Response): Promise<T> {
   const body = await response.json().catch(() => ({}));
@@ -79,26 +87,39 @@ export default function StakeoutOffice() {
   const [modelLoading, setModelLoading] = useState(false);
   const [modelError, setModelError] = useState('');
   const inventoryRequest = useRef<AbortController | null>(null);
+  const pendingCreatedOrders = useRef(new Map<string, OfficeWorkOrder>());
+  const createdSelection = useRef<{ id: string; scope: number } | null>(null);
+  const mounted = useRef(true);
+  const clientScope = useRef({ key: selectedClient, revision: 0 });
+  if (clientScope.current.key !== selectedClient) {
+    clientScope.current = { key: selectedClient, revision: clientScope.current.revision + 1 };
+  }
   const modelRequest = useRef<AbortController | null>(null);
   const requestKey = useRef<{ input: string; key: string } | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
-  const loadInventory = useCallback(async () => {
-    if (inventoryRequest.current) return;
+  const loadInventory = useCallback(async (force = false) => {
+    if (!mounted.current || (inventoryRequest.current && !force)) return;
+    inventoryRequest.current?.abort();
     const controller = new AbortController();
     inventoryRequest.current = controller;
+    const isCurrent = () => mounted.current && !controller.signal.aborted && inventoryRequest.current === controller;
     setRefreshing(true);
     try {
       const data = await readJson<OfficeInventory>(await fetch('/api/office', { cache: 'no-store', signal: controller.signal }));
+      if (!isCurrent()) return;
       if (!Array.isArray(data.scans) || !Array.isArray(data.orders) || !data.worker || !data.capabilities) throw new Error('Office returned an incomplete workspace. Please try again.');
-      setInventory(data);
+      // A newly admitted assignment stays visible until a fresh inventory acknowledges it.
+      for (const order of data.orders) pendingCreatedOrders.current.delete(order.id);
+      setInventory({ ...data, orders: [...pendingCreatedOrders.current.values(), ...data.orders] });
       setLoadError('');
-      setActiveId((current) => current || data.orders[0]?.id || '');
     } catch (error) {
-      if (!controller.signal.aborted) setLoadError(error instanceof Error ? error.message : 'Office could not be loaded.');
+      if (isCurrent()) setLoadError(error instanceof Error ? error.message : 'Office could not be loaded.');
     } finally {
-      if (inventoryRequest.current === controller) inventoryRequest.current = null;
-      if (!controller.signal.aborted) setRefreshing(false);
+      if (inventoryRequest.current === controller) {
+        inventoryRequest.current = null;
+        if (mounted.current && !controller.signal.aborted) setRefreshing(false);
+      }
     }
   }, []);
 
@@ -120,11 +141,12 @@ export default function StakeoutOffice() {
   useEffect(() => () => { modelRequest.current?.abort(); }, []);
 
   useEffect(() => {
+    mounted.current = true;
     void loadInventory();
     const refresh = () => { if (!document.hidden) void loadInventory(); };
     const timer = setInterval(refresh, 10_000);
     document.addEventListener('visibilitychange', refresh);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', refresh); inventoryRequest.current?.abort(); inventoryRequest.current = null; };
+    return () => { mounted.current = false; clearInterval(timer); document.removeEventListener('visibilitychange', refresh); inventoryRequest.current?.abort(); inventoryRequest.current = null; };
   }, [loadInventory]);
 
   useEffect(() => {
@@ -173,7 +195,8 @@ export default function StakeoutOffice() {
     const scan = inventory?.scans.find((item) => item.id === order.scanId);
     return !selectedClient || clientKey(scan?.client || order.targetBusiness) === selectedClient;
   }), [inventory?.orders, inventory?.scans, selectedClient]);
-  const activeOrder = detail?.id === activeId ? detail : orders.find((order) => order.id === activeId) ?? null;
+  const listedOrder = orders.find((order) => order.id === activeId);
+  const activeOrder = listedOrder ? detail?.id === activeId ? detail : listedOrder : null;
   const runningOrders = orders.filter((order) => RUNNING.has(order.status));
   const finishedOrders = orders.filter((order) => FINISHED.has(order.status));
   const attentionOrders = orders.filter((order) => order.status === 'FAILED' || ['blocked', 'failed', 'unknown'].includes(order.modelStatus));
@@ -186,7 +209,10 @@ export default function StakeoutOffice() {
   const busyOrder = runningOrders[0];
 
   useEffect(() => {
-    if (inventory) setActiveId((current) => orders.some((order) => order.id === current) ? current : orders[0]?.id ?? '');
+    const created = createdSelection.current?.scope === clientScope.current.revision ? createdSelection.current : null;
+    // A previous render's selection effect must not undo a just-completed POST.
+    if (created && !pendingCreatedOrders.current.has(created.id) && orders.some((order) => order.id === created.id)) createdSelection.current = null;
+    if (inventory) setActiveId((current) => current === created?.id || orders.some((order) => order.id === current) ? current : orders[0]?.id ?? '');
     // The client selector changes which saved assignments are visible, never their ownership.
   }, [selectedClient, inventory, orders]);
 
@@ -195,6 +221,7 @@ export default function StakeoutOffice() {
   }, [detail?.id, detail?.modelStatus, detail?.executionMode, loadModelSettings]);
 
   function changeClient(value: string) {
+    if (value !== selectedClient) { clientScope.current.revision++; createdSelection.current = null; }
     const params = new URLSearchParams(searchParams.toString());
     value ? params.set('client', value) : params.delete('client');
     setScanId(''); setBaselineId(''); setActionError('');
@@ -205,6 +232,7 @@ export default function StakeoutOffice() {
     event.preventDefault();
     if (!actualScanId || submitting || !canAnalyze || (addAi && !canUseAi)) return;
     setSubmitting(true); setActionError('');
+    const submittedScope = clientScope.current.revision;
     const analysisMode = addAi ? 'ai-assisted' : 'verified';
     const input = JSON.stringify([actualScanId, actualBaselineId, analysisMode, addAi ? {
       provider: modelSettings?.provider, fundingMode: modelSettings?.fundingMode, model: modelSettings?.model,
@@ -217,13 +245,20 @@ export default function StakeoutOffice() {
         body: JSON.stringify({ scanId: actualScanId, ...(actualBaselineId ? { baselineScanId: actualBaselineId } : {}), analysisMode, requestKey: requestKey.current.key }),
       }));
       if (!order?.id) throw new Error('Office did not return an assignment. Retry to check the same request.');
+      if (!mounted.current) return;
       requestKey.current = null;
-      setActiveId(order.id);
-      setDetailRevision((value) => value + 1);
-      await loadInventory();
+      pendingCreatedOrders.current.set(order.id, order);
+      setInventory((current) => current ? { ...current, orders: [order, ...current.orders.filter((item) => item.id !== order.id)] } : current);
+      // Finishing a request from an earlier client view must not steal the new selection.
+      if (clientScope.current.revision === submittedScope) {
+        createdSelection.current = { id: order.id, scope: submittedScope };
+        setActiveId(order.id);
+        setDetailRevision((value) => value + 1);
+      }
+      await loadInventory(true);
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'The assignment could not be created.');
-    } finally { setSubmitting(false); }
+      if (mounted.current && clientScope.current.revision === submittedScope) setActionError(error instanceof Error ? error.message : 'The assignment could not be created.');
+    } finally { if (mounted.current) setSubmitting(false); }
   }
 
   async function cancel() {
@@ -232,7 +267,7 @@ export default function StakeoutOffice() {
     try {
       await readJson(await fetch(`/api/office/${encodeURIComponent(activeOrder.id)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'cancel' }) }));
       setDetailRevision((value) => value + 1);
-      await loadInventory();
+      await loadInventory(true);
     } catch (error) { setActionError(error instanceof Error ? error.message : 'The assignment could not be cancelled.'); }
     finally { setCancelling(false); }
   }
@@ -382,7 +417,9 @@ function ModelInterpretation({ order, onEvidence, onSettings }: { order: OfficeW
   const status = order.modelStatus;
   const pending = status === 'pending' || status === 'running';
   const unavailable = status === 'blocked' || status === 'failed' || status === 'unknown';
-  const label = status === 'succeeded' ? 'Interpretation ready' : status === 'running' ? 'Reviewing evidence' : status === 'pending' ? 'Queued' : status === 'unknown' ? 'Outcome unresolved' : status === 'cancelled' ? 'Cancelled' : status === 'blocked' ? 'Needs connection or budget' : 'Interpretation unavailable';
+  const validation = enrichment?.status === 'failed' ? sanitizeOfficeModelValidation(enrichment.validation) : undefined;
+  const outputNeedsReview = status === 'failed' && Boolean(validation?.issues.length);
+  const label = outputNeedsReview ? 'Output needs review' : status === 'succeeded' ? 'Interpretation ready' : status === 'running' ? 'Reviewing evidence' : status === 'pending' ? 'Queued' : status === 'unknown' ? 'Outcome unresolved' : status === 'cancelled' ? 'Cancelled' : status === 'blocked' ? 'Needs connection or budget' : 'Interpretation unavailable';
   // Durable order totals include every request and any late settlements after a timeout/cancel.
   const tokens = order.modelTokens;
   const cost = order.modelCostMicros;
@@ -398,7 +435,8 @@ function ModelInterpretation({ order, onEvidence, onSettings }: { order: OfficeW
       {interpretation.limitations.length > 0 && <ul className={styles.modelLimits}>{interpretation.limitations.map((limitation, index) => <li key={index}>{limitation}</li>)}</ul>}
       <p className={styles.helper} style={{ marginTop: 12 }}>The verified measurements above remain the source for every count. Proposed actions require a separate decision.</p>
     </> : <p className={styles.modelSummary}>{order.modelReason || enrichment?.reason || (pending ? 'The bounded model step will interpret selected receipts and attach its evidence references here.' : status === 'cancelled' ? 'AI interpretation was cancelled.' : status === 'succeeded' ? 'The interpretation is saved. Its linked brief is being finalized.' : 'The AI interpretation is unavailable for this assignment.')}{unavailable && order.report ? ' Your verified scan brief and its receipts remain available above.' : ''}</p>}
-    {unavailable && <button type="button" className={styles.modelSettingsLink} onClick={onSettings}>Review model settings <ArrowUpRight size={11} /></button>}
+    {outputNeedsReview && <ul className={styles.modelLimits} aria-label="Output validation issues">{validation!.issues.map((issue) => <li key={`${issue.code}:${issue.path}`}><strong>{validationField(issue.path)}</strong> · {OFFICE_MODEL_VALIDATION_LABELS[issue.code]}</li>)}</ul>}
+    {unavailable && !outputNeedsReview && <button type="button" className={styles.modelSettingsLink} onClick={onSettings}>Review model settings <ArrowUpRight size={11} /></button>}
     <div className={styles.modelUsage}><span><strong>{Number.isFinite(tokens) ? tokens.toLocaleString() : 'Unavailable'}</strong> recorded model tokens</span><span><strong>{officeModelMoney(cost)}</strong> estimated provider cost</span><span><strong>0</strong> phone sessions</span></div>
     {reserved > 0 && <p className={styles.modelReservation}>{officeModelMoney(reserved)} reserved{status === 'unknown' ? ' while the provider outcome is unresolved' : ' for pending provider usage'}. Reserved usage has not been released as free capacity.</p>}
   </section>;
