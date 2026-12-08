@@ -75,6 +75,16 @@ test('reports preserve independent source failures and do not invent zero for un
   assert.equal(report.sources.find(source => source.id === 'ga4')!.status, 'not_selected');
 });
 
+test('usable source summaries count observed zero but exclude empty partial sections', () => {
+  const s = snapshot(); s.metrics[0].value = 0;
+  s.sources.push({ id: 'gbp', label: 'GBP', kind: 'gbp', status: 'partial', capturedAt: s.capturedAt, note: 'No daily values returned.' });
+  s.metrics.push({ id: 'gbp.calls', label: 'Call interactions', value: null, previous: null, unit: 'count', sourceIds: ['gbp'], note: 'No observed values.' });
+  const report = buildOfficeReportingReport(s);
+  assert.match(report.summary, /1 of 2 source sections returned usable data/);
+  s.metrics[1].value = 0;
+  assert.match(buildOfficeReportingReport(s).summary, /2 of 2 source sections returned usable data/);
+});
+
 test('comparative findings require comparable numeric values and do not claim causes', () => {
   const report = buildOfficeReportingReport(snapshot());
   const finding = report.findings.find(f => f.id === 'change-gsc.clicks')!;

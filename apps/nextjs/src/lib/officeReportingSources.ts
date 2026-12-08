@@ -15,11 +15,34 @@ type Section = { source: OfficeSpecialistSource; metrics: OfficeSpecialistMetric
 type GscRow = { keys?: string[]; clicks?: number; impressions?: number; ctr?: number; position?: number };
 type GscReport = { rows?: GscRow[] };
 type GaRow = { dimensionValues?: { value?: string }[]; metricValues?: { value?: string }[] };
-type GaReport = { rows?: GaRow[]; rowCount?: number; metadata?: { subjectToThresholding?: boolean; dataLossFromOtherRow?: boolean; samplingMetadatas?: unknown[] } };
+type GaReport = { rows?: GaRow[]; rowCount?: number; metadata?: {
+  subjectToThresholding?: boolean; dataLossFromOtherRow?: boolean; samplingMetadatas?: unknown[];
+  dataTruncationReasons?: unknown[]; schemaRestrictionResponse?: { activeMetricRestrictions?: unknown[] };
+  emptyReason?: string; timeZone?: string;
+} };
 export type OfficeReportingCollectionOptions = { daily?: boolean; conversionRates?: boolean };
 const clean = (value: unknown, max = 300) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const n = (value: unknown): number | null => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value * 100) / 100 : null;
-const gaValue = (row: GaRow | undefined, index: number) => !row ? 0 : row.metricValues?.[index]?.value === undefined ? null : n(Number(row.metricValues[index].value));
+const gaValue = (row: GaRow | undefined, index: number) => {
+  const raw = row?.metricValues?.[index]?.value;
+  return typeof raw === 'string' && raw.trim() ? n(Number(raw)) : null;
+};
+const gaRestricted = (report: GaReport | undefined) => Boolean(report?.metadata?.subjectToThresholding || report?.metadata?.dataLossFromOtherRow
+  || report?.metadata?.samplingMetadatas?.length || report?.metadata?.dataTruncationReasons?.length
+  || report?.metadata?.schemaRestrictionResponse?.activeMetricRestrictions?.length || clean(report?.metadata?.emptyReason));
+const gaTimezone = (report: GaReport | undefined) => clean(report?.metadata?.timeZone, 100);
+const gaTimezoneConflict = (first: GaReport | undefined, second: GaReport | undefined) => Boolean(gaTimezone(first) && gaTimezone(second) && gaTimezone(first) !== gaTimezone(second));
+// An unrestricted empty aggregate can represent zero. A suppressed or explicitly unavailable report cannot.
+const gaTotal = (report: GaReport, index: number) => report.rows?.length ? gaValue(report.rows[0], index) : gaRestricted(report) ? null : 0;
+const gaMetadataNotes = (report: GaReport, label: string): string[] => {
+  const metadata = report.metadata;
+  const reasons = [metadata?.subjectToThresholding ? 'thresholding' : '', metadata?.dataLossFromOtherRow ? 'an aggregated other row' : '',
+    metadata?.samplingMetadatas?.length ? 'sampling' : '', metadata?.dataTruncationReasons?.length ? 'data truncation' : '',
+    metadata?.schemaRestrictionResponse?.activeMetricRestrictions?.length ? 'restricted metrics' : ''].filter(Boolean);
+  const emptyReason = clean(metadata?.emptyReason, 160);
+  return [...(reasons.length ? [`Google flagged ${reasons.join(', ')} in ${label}; empty readings remain unavailable and comparisons may be withheld.`] : []),
+    ...(emptyReason ? [`Google marked ${label} empty: ${emptyReason}. This is unavailable evidence, not an observed zero.`] : [])];
+};
 const failure = (id: string, label: string, kind: OfficeSpecialistSource['kind'], at: string, note: string, status: OfficeSpecialistSource['status'] = 'unavailable'): Section => ({
   source: { id, label, kind, capturedAt: at, status, note }, metrics: [], tables: [], limitations: [label + ': ' + note],
 });
@@ -32,7 +55,7 @@ const periodDates = (period: OfficeReportingPeriod) => Array.from({ length: peri
 const gaDay = (value: string | undefined) => value && /^\d{8}$/.test(value) ? `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}` : '';
 const gaRate = (row: GaRow | undefined, index: number) => {
   const raw = row?.metricValues?.[index]?.value;
-  const value = raw === undefined ? NaN : Number(raw);
+  const value = typeof raw === 'string' && raw.trim() ? Number(raw) : NaN;
   return Number.isFinite(value) && value >= 0 && value <= 1 ? n(value * 100) : null;
 };
 
@@ -100,24 +123,28 @@ async function searchConsole(token: string, property: string, page: string | nul
         rows: periodDates(p).map(({ date, previousDate }) => ({ date, previousDate, clicks: n(rows.get(date)?.clicks), previousClicks: n(prior.get(previousDate)?.clicks), impressions: n(rows.get(date)?.impressions), previousImpressions: n(prior.get(previousDate)?.impressions), position: n(rows.get(date)?.position), previousPosition: n(prior.get(previousDate)?.position) })) });
     } catch { dailyLimitations.push('Search Console daily observations could not be read. The independent aggregate totals and bounded query/page breakdowns remain available.'); }
   }
-  const total = (report: GscReport, field: 'clicks' | 'impressions') => report.rows?.length ? n(report.rows[0][field]) : 0;
+  const total = (report: GscReport, field: 'clicks' | 'impressions') => report.rows?.length ? n(report.rows[0][field]) : null;
   const clicks = total(now, 'clicks'), impressions = total(now, 'impressions'), oldClicks = total(was, 'clicks'), oldImpressions = total(was, 'impressions');
+  const aggregateLimitations = [now.rows?.length ? '' : 'current', was.rows?.length ? '' : 'prior'].filter(Boolean)
+    .map(label => `Search Console returned no aggregate observations for the ${label} period. Missing totals remain unavailable; an empty finalized-data response does not establish zero.`);
   const ctr = (a: number | null, b: number | null) => a !== null && b !== null && b > 0 ? n(a / b * 100) : null;
-  const scope = page ? 'Exact landing page: ' + page : 'Whole Search Console property: ' + property;
-  const note = 'Google Web Search totals for the selected scope. Query rows omit anonymized searches and are not a substitute for property totals.';
+  const scope = page ? 'Normalized page URL scope: ' + page : 'Whole Search Console property: ' + property;
+  const pageScopeNote = 'The selected URL is normalized without its query string or fragment. Search Console matches HTTP/HTTPS, www, and trailing-slash variants of that page; returned page URLs containing query strings are excluded.';
+  const note = 'Google Web Search totals for the selected scope. Query rows omit anonymized searches and are not a substitute for property totals.' + (page ? ' ' + pageScopeNote : '');
   const table = (id: string, title: string, data: GscReport, prior: GscReport, key: string): OfficeSpecialistTable => {
     const old = new Map((prior.rows ?? []).map(row => [row.keys?.[0], row]));
     return { id, title, sourceIds: ['gsc'], note: 'Top 10 of up to 250 returned rows. A missing previous row is unknown; it is not treated as zero.',
       columns: [{ key, label: key === 'query' ? 'Search' : 'Page' }, { key: 'clicks', label: 'Clicks' }, { key: 'previous', label: 'Previous clicks' }, { key: 'impressions', label: 'Impressions' }, { key: 'position', label: 'Avg. position' }],
       rows: (data.rows ?? []).filter(row => row.keys?.[0]).slice(0, 10).map(row => ({ [key]: clean(row.keys![0], 2000), clicks: n(row.clicks), previous: old.has(row.keys![0]) ? n(old.get(row.keys![0])!.clicks) : null, impressions: n(row.impressions), position: n(row.position) })) };
   };
-  return { source: { id: 'gsc', label: 'Google Search Console', kind: 'gsc', status: dailyLimitations.length ? 'partial' : 'available', capturedAt: at, scope, note: note + (dailyLimitations.length ? ' Daily observations are unavailable.' : ''),
+  return { source: { id: 'gsc', label: 'Google Search Console', kind: 'gsc', status: aggregateLimitations.length || dailyLimitations.length ? 'partial' : 'available', capturedAt: at, scope,
+    note: note + (aggregateLimitations.length ? ' One or both periods returned no aggregate observations; missing totals are unavailable, not zero.' : '') + (dailyLimitations.length ? ' Daily observations are unavailable.' : ''),
     href: 'https://search.google.com/search-console/performance/search-analytics?resource_id=' + encodeURIComponent(property) },
     metrics: [metric('gsc.clicks', 'Organic search clicks', clicks, oldClicks, 'gsc', scope), metric('gsc.impressions', 'Organic search impressions', impressions, oldImpressions, 'gsc', scope),
       metric('gsc.ctr', 'Organic click-through rate', ctr(clicks, impressions), ctr(oldClicks, oldImpressions), 'gsc', 'Aggregate clicks divided by aggregate impressions. A zero impression denominator is unavailable.', 'percent'),
       metric('gsc.position', 'Average search position', n(now.rows?.[0]?.position), n(was.rows?.[0]?.position), 'gsc', 'Google’s aggregate average position; lower is better. Query and device mix can change it.', 'position')],
     tables: [table('gsc-queries', 'Searches driving clicks', queries, queriesWas, 'query'), table('gsc-pages', 'Pages receiving organic clicks', pages, pagesWas, 'page'), ...daily],
-    limitations: ['Search Console omits some low-volume query rows for privacy. Queries and pages are bounded breakdowns; the scorecard uses independent aggregate totals.', ...dailyLimitations] };
+    limitations: ['Search Console omits some low-volume query rows for privacy. Queries and pages are bounded breakdowns; the scorecard uses independent aggregate totals.', ...(page ? [pageScopeNote] : []), ...aggregateLimitations, ...dailyLimitations] };
 }
 
 async function analytics(token: string, property: string, page: string | null, p: OfficeReportingPeriod, at: string, options: OfficeReportingCollectionOptions): Promise<Section> {
@@ -125,18 +152,63 @@ async function analytics(token: string, property: string, page: string | null, p
   const filters = page ? { website: page, scope: 'page' } : {};
   const requests = [gaRequest(current, filters, null), gaRequest(previous, filters, null), gaRequest(current, filters, 'sessionDefaultChannelGroup', 30), gaRequest(previous, filters, 'sessionDefaultChannelGroup', 100),
     gaRequest(current, filters, 'landingPagePlusQueryString', 30), gaRequest(previous, filters, 'landingPagePlusQueryString', 100), gaEventsRequest(current, filters, 100), gaEventsRequest(previous, filters, 100)];
-  if (options.conversionRates) for (const request of requests.slice(0, 6)) request.metrics.push({ name: 'sessionKeyEventRate' });
-  const batches = [requests.slice(0, 5), requests.slice(5)].map(batch => batch.map(request => officeReportingGaScope(request, page)));
-  const got = (await Promise.all(batches.map(async items => {
+  const scoped = requests.map(request => officeReportingGaScope(request, page));
+  const readReports = async (items: typeof scoped): Promise<GaReport[]> => {
     const r = await google<{ reports?: GaReport[] }>(token, 'https://analyticsdata.googleapis.com/v1beta/' + property + ':batchRunReports', { requests: items });
-    if (r.reports?.length !== items.length) throw new Error('Analytics returned an incomplete batch.');
+    if (r.reports?.length !== items.length || r.reports.some(report => !report || typeof report !== 'object')) throw new Error('Analytics returned an incomplete batch.');
     return r.reports;
-  }))).flat();
+  };
+  const got = (await Promise.all([readReports(scoped.slice(0, 5)), readReports(scoped.slice(5))])).flat();
   const [now, was, channels, channelsWas, pages, pagesWas, events, eventsWas] = got;
-  const restricted = got.some(report => report.metadata?.subjectToThresholding || report.metadata?.dataLossFromOtherRow || report.metadata?.samplingMetadatas?.length);
+  const reportLabels = ['current aggregate', 'prior aggregate', 'current channels', 'prior channels', 'current landing pages', 'prior landing pages', 'current events', 'prior events'];
+  const metadataNotes = got.flatMap((report, index) => gaMetadataNotes(report, reportLabels[index]));
+  const timezones = [...new Set(got.map(gaTimezone).filter(Boolean))];
+  const missingBaseTimezone = got.some(report => !gaTimezone(report));
+  const timezoneNote = timezones.length === 1 ? `Google reports timezone ${timezones[0]} for the base Analytics reports.` : timezones.length > 1
+    ? 'Google returned conflicting timezones across the base Analytics reports; their prior-period comparisons are withheld.' : 'Google did not return a timezone for the base Analytics reports.';
+  if (missingBaseTimezone) metadataNotes.push('Some base Analytics report timezones were not returned. Matching calendar boundaries cannot be fully verified; missing timezone metadata alone does not discard the returned measurements.');
+  const restricted = got.some(gaRestricted) || timezones.length > 1;
+  const missingAggregate = [now, was].some(report => [0, 1, 2].some(index => gaTotal(report, index) === null));
+  if (missingAggregate) metadataNotes.push('Some aggregate Analytics measurements were missing or explicitly unavailable; they remain null rather than observed zero.');
+
+  // Optional rates never share a batch with the base metrics. Each cohort gets one bounded current/prior read, with no retries or scope fallback.
+  const rates: (GaReport | undefined)[] = Array(6).fill(undefined);
+  const rateLimitations: string[] = [];
+  if (options.conversionRates) {
+    const optional = scoped.slice(0, 6).map(request => ({ ...request, metrics: [{ name: 'sessions' }, { name: 'sessionKeyEventRate' }] }));
+    const labels = ['aggregate', 'channel', 'landing-page'];
+    const batches = await Promise.allSettled(labels.map((_, index) => readReports(optional.slice(index * 2, index * 2 + 2))));
+    for (const [index, result] of batches.entries()) {
+      if (result.status === 'rejected') {
+        rateLimitations.push(`Optional ${labels[index]} native session key-event rates could not be read. Base Analytics measurements remain available; no substitute rate is calculated.`);
+      } else {
+        rates[index * 2] = result.value[0]; rates[index * 2 + 1] = result.value[1];
+        rateLimitations.push(...result.value.flatMap((report, offset) => gaMetadataNotes(report, `optional ${offset ? 'prior' : 'current'} ${labels[index]} rates`)));
+      }
+    }
+    const conflicts = rates.flatMap((report, index) => report && gaTimezoneConflict(got[index], report)
+      ? [`${reportLabels[index]} (base ${gaTimezone(got[index])}, rate ${gaTimezone(report)})`] : []);
+    const unknown = rates.flatMap((report, index) => report && (!gaTimezone(got[index]) || !gaTimezone(report)) ? [reportLabels[index]] : []);
+    if (conflicts.length) rateLimitations.push(`Google returned conflicting timezones for optional native rates: ${conflicts.join('; ')}. Only the affected rates are withheld; base measurements remain available.`);
+    if (unknown.length) rateLimitations.push(`Timezone metadata was not returned for one or both reads of these optional native rates: ${unknown.join(', ')}. Their timezone alignment cannot be verified; missing metadata alone does not discard an otherwise matching rate.`);
+  }
+  const rateFor = (base: GaReport, report: GaReport | undefined, row: GaRow | undefined): number | null => {
+    const sessions = gaValue(row, 0);
+    if (!report || gaRestricted(base) || gaRestricted(report) || gaTimezoneConflict(base, report) || sessions === null || sessions <= 0) return null;
+    const key = row?.dimensionValues?.[0]?.value;
+    const match = key === undefined ? report.rows?.[0] : report.rows?.find(item => item.dimensionValues?.[0]?.value === key);
+    // Reads are separate. If processing changed the denominator between them, do not attach a rate to a different base observation.
+    return gaValue(match, 0) === sessions ? gaRate(match, 1) : null;
+  };
+  const currentRate = rateFor(now, rates[0], now.rows?.[0]);
+  const previousRate = restricted ? null : rateFor(was, rates[1], was.rows?.[0]);
+  const missingRate = options.conversionRates && (currentRate === null || previousRate === null
+    || got.slice(2, 6).some((report, index) => (report.rows ?? []).slice(0, 10).some(row => rateFor(report, rates[index + 2], row) === null)));
+  if (missingRate) rateLimitations.push('One or more native session key-event rates are unavailable because a rate, matching row, or positive matching session denominator was not returned, Google restricted the report, or the returned timezones conflict. Missing rates remain null; key-event occurrences per session and user-based rates are not substitutes.');
   const daily: OfficeSpecialistTable[] = [];
   const dailyLimitations: string[] = [];
   let dailyRestricted = false;
+  let dailyTimezoneNote = '';
   if (options.daily) {
     try {
       const response = await google<{ reports?: GaReport[] }>(token, 'https://analyticsdata.googleapis.com/v1beta/' + property + ':batchRunReports', {
@@ -144,46 +216,62 @@ async function analytics(token: string, property: string, page: string | null, p
       });
       if (response.reports?.length !== 2) throw new Error('Incomplete daily Analytics batch.');
       const [days, priorDays] = response.reports;
-      const limited = restricted || response.reports.some(report => report.metadata?.subjectToThresholding || report.metadata?.dataLossFromOtherRow || report.metadata?.samplingMetadatas?.length);
+      dailyTimezoneNote = `Daily report timezones: current ${gaTimezone(days) || 'not returned'}; prior ${gaTimezone(priorDays) || 'not returned'}.`;
+      const dailyTimezoneConflicts = [
+        gaTimezoneConflict(days, priorDays) ? `current daily ${gaTimezone(days)} versus prior daily ${gaTimezone(priorDays)}` : '',
+        gaTimezoneConflict(now, days) ? `current aggregate ${gaTimezone(now)} versus current daily ${gaTimezone(days)}` : '',
+        gaTimezoneConflict(was, priorDays) ? `prior aggregate ${gaTimezone(was)} versus prior daily ${gaTimezone(priorDays)}` : '',
+      ].filter(Boolean);
+      if (dailyTimezoneConflicts.length) dailyLimitations.push(`Google returned conflicting daily timezones: ${dailyTimezoneConflicts.join('; ')}. Current daily readings are retained as returned, but daily prior-period values are withheld; the base aggregate measurements are unchanged.`);
+      if ([now, was, days, priorDays].some(report => !gaTimezone(report))) dailyLimitations.push('A timezone was not returned for one or more daily or corresponding aggregate reports. Daily calendar alignment cannot be fully verified; missing timezone metadata alone does not discard the returned readings or prior values.');
+      const limited = restricted || response.reports.some(gaRestricted) || dailyTimezoneConflicts.length > 0;
       dailyRestricted = limited;
+      dailyLimitations.push(...response.reports.flatMap((report, index) => gaMetadataNotes(report, index ? 'prior daily observations' : 'current daily observations')));
       const rows = new Map((days.rows ?? []).map(row => [gaDay(row.dimensionValues?.[0]?.value), row]));
       const prior = new Map((priorDays.rows ?? []).map(row => [gaDay(row.dimensionValues?.[0]?.value), row]));
       const value = (row: GaRow | undefined, index: number) => row ? gaValue(row, index) : null;
-      daily.push({ id: 'ga4-daily', title: 'Daily website observations', sourceIds: ['ga4'],
-        note: 'Dates use the selected Analytics property timezone. Missing returned dates are unknown, not zero. Prior dates are paired by day offset, not assumed to be the same weekday.' + (limited ? ' Google reported data restrictions; daily prior values are withheld.' : ''),
+      daily.push({ id: 'ga4-daily', title: page ? 'Daily landing-page observations' : 'Daily selected-property observations', sourceIds: ['ga4'],
+        note: 'Dates are used as returned by Google without timezone conversion. ' + dailyTimezoneNote + ' Missing returned dates are unknown, not zero. Prior dates are paired by day offset, not assumed to be the same weekday.' + (limited ? ' Google reported data restrictions or conflicting timezones; daily prior values are withheld.' : ''),
         columns: [{ key: 'date', label: 'Date' }, { key: 'previousDate', label: 'Prior date' }, { key: 'sessions', label: 'Sessions' }, { key: 'previousSessions', label: 'Prior sessions' }, { key: 'engaged', label: 'Engaged sessions' }, { key: 'previousEngaged', label: 'Prior engaged sessions' }, { key: 'keyEvents', label: 'Key events' }, { key: 'previousKeyEvents', label: 'Prior key events' }],
         rows: periodDates(p).map(({ date, previousDate }) => ({ date, previousDate, sessions: value(rows.get(date), 0), previousSessions: limited ? null : value(prior.get(previousDate), 0), engaged: value(rows.get(date), 1), previousEngaged: limited ? null : value(prior.get(previousDate), 1), keyEvents: value(rows.get(date), 2), previousKeyEvents: limited ? null : value(prior.get(previousDate), 2) })) });
     } catch { dailyLimitations.push('Analytics daily observations could not be read. Independent aggregate totals and bounded page/channel breakdowns remain available.'); }
   }
-  const scope = property + (page ? ' · Selected hostname and exact landing page: ' + page : ' · All website traffic');
-  const table = (id: string, title: string, data: GaReport, prior: GaReport, label: string): OfficeSpecialistTable => {
+  const scope = property + (page ? ' · Selected hostname and landing-page path: ' + page : ' · All traffic in the selected property, including web and app streams where present');
+  const table = (id: string, title: string, data: GaReport, prior: GaReport, label: string, currentRates: GaReport | undefined, priorRates: GaReport | undefined): OfficeSpecialistTable => {
     const old = new Map((prior.rows ?? []).map(row => [row.dimensionValues?.[0]?.value, row]));
     return { id, title, sourceIds: ['ga4'], note: 'Top 10 returned rows. A missing previous row is unknown, not zero. Key events follow the property’s configuration.'
         + (options.conversionRates ? ' Session key-event rate is Google’s native fraction of sessions containing at least one configured key event, displayed as a percentage; it is not key-event occurrences divided by sessions or verified leads.' : '')
+        + (missingRate || rateLimitations.length ? ' Unavailable native rates remain blank. Optional reads retain the same landing-session scope; a positive matching session denominator is required.' : '')
         + (restricted ? ' Google reported data restrictions; prior-period values are withheld.' : ''),
       columns: [{ key: 'name', label }, { key: 'sessions', label: 'Sessions' }, { key: 'previous', label: 'Previous sessions' }, { key: 'engaged', label: 'Engaged sessions' }, { key: 'keyEvents', label: 'Key events' },
         ...(options.conversionRates ? [{ key: 'previousEngaged', label: 'Prior engaged sessions' }, { key: 'previousKeyEvents', label: 'Prior key events' }, { key: 'sessionKeyEventRate', label: 'Session key-event rate %' }, { key: 'previousSessionKeyEventRate', label: 'Prior session key-event rate %' }] : [])],
       rows: (data.rows ?? []).slice(0, 10).map(row => {
         const previous = restricted ? undefined : old.get(row.dimensionValues?.[0]?.value);
         return { name: clean(row.dimensionValues?.[0]?.value || '(not set)', 2000), sessions: gaValue(row, 0), previous: previous ? gaValue(previous, 0) : null, engaged: gaValue(row, 1), keyEvents: gaValue(row, 2),
-          ...(options.conversionRates ? { previousEngaged: previous ? gaValue(previous, 1) : null, previousKeyEvents: previous ? gaValue(previous, 2) : null, sessionKeyEventRate: gaValue(row, 0) ? gaRate(row, 3) : null, previousSessionKeyEventRate: previous && gaValue(previous, 0) ? gaRate(previous, 3) : null } : {}) };
+          ...(options.conversionRates ? { previousEngaged: previous ? gaValue(previous, 1) : null, previousKeyEvents: previous ? gaValue(previous, 2) : null,
+            sessionKeyEventRate: rateFor(data, currentRates, row), previousSessionKeyEventRate: restricted ? null : rateFor(prior, priorRates, previous) } : {}) };
       }) };
   };
   const oldEvents = new Map((eventsWas.rows ?? []).map(row => [row.dimensionValues?.[0]?.value, row]));
-  return { source: { id: 'ga4', label: 'Google Analytics 4', kind: 'ga4', status: restricted || dailyRestricted || dailyLimitations.length ? 'partial' : 'available', capturedAt: at, scope,
-    note: 'The property was explicitly selected from this account’s Google connection.' + (restricted || dailyRestricted ? ' Google flagged thresholding, sampling, or an aggregated other row; treat comparisons cautiously.' : '') + (dailyLimitations.length ? ' Daily observations are unavailable.' : ''),
+  return { source: { id: 'ga4', label: 'Google Analytics 4', kind: 'ga4', status: restricted || missingAggregate || missingBaseTimezone || dailyRestricted || dailyLimitations.length || rateLimitations.length ? 'partial' : 'available', capturedAt: at, scope,
+    note: 'The property was explicitly selected from this account’s Google connection. ' + timezoneNote + (dailyTimezoneNote ? ' ' + dailyTimezoneNote : '') + ' Collection time is not a verified provider refresh time.'
+      + (restricted || dailyRestricted ? ' Google reported restrictions, unavailable observations, or conflicting timezones; prior-period comparisons are withheld where affected.' : '')
+      + (missingAggregate ? ' Missing aggregate measurements remain unavailable, not zero.' : '')
+      + (dailyLimitations.length ? ' Daily observations contain gaps or restrictions.' : '')
+      + (rateLimitations.length ? ' Optional native session key-event rates contain gaps; base measurements are retained and no substitute rate is calculated.' : ''),
     href: 'https://analytics.google.com/analytics/web/#/p' + property.split('/')[1] },
-    metrics: [metric('ga4.sessions', 'Website sessions', gaValue(now.rows?.[0], 0), restricted ? null : gaValue(was.rows?.[0], 0), 'ga4', scope),
-      metric('ga4.engagedSessions', 'Engaged website sessions', gaValue(now.rows?.[0], 1), restricted ? null : gaValue(was.rows?.[0], 1), 'ga4', scope),
-      metric('ga4.keyEvents', 'Recorded website key events', gaValue(now.rows?.[0], 2), restricted ? null : gaValue(was.rows?.[0], 2), 'ga4', 'Key events are configured events, not independently verified leads or sales. ' + scope),
-      ...(options.conversionRates ? [metric('ga4.sessionKeyEventRate', 'Sessions with a recorded key event', gaValue(now.rows?.[0], 0) ? gaRate(now.rows?.[0], 3) : null, restricted || !gaValue(was.rows?.[0], 0) ? null : gaRate(was.rows?.[0], 3), 'ga4', 'Google’s native sessionKeyEventRate multiplied by 100: the percentage of sessions containing at least one configured key event. This does not verify a lead or sale, and a zero-session denominator is unavailable. ' + scope, 'percent')] : [])],
-    tables: [table('ga4-channels', 'Website traffic by channel', channels, channelsWas, 'Channel'), table('ga4-pages', 'Website landing pages', pages, pagesWas, 'Landing page'),
+    metrics: [metric('ga4.sessions', page ? 'Landing-page sessions' : 'Selected-property sessions', gaTotal(now, 0), restricted ? null : gaTotal(was, 0), 'ga4', scope),
+      metric('ga4.engagedSessions', 'Engaged sessions', gaTotal(now, 1), restricted ? null : gaTotal(was, 1), 'ga4', scope),
+      metric('ga4.keyEvents', 'Recorded key events', gaTotal(now, 2), restricted ? null : gaTotal(was, 2), 'ga4', 'Key events are configured events, not independently verified leads or sales. ' + scope),
+      ...(options.conversionRates ? [metric('ga4.sessionKeyEventRate', 'Sessions with a recorded key event', currentRate, previousRate, 'ga4', 'Google’s native sessionKeyEventRate multiplied by 100: the percentage of sessions containing at least one configured key event. This does not verify a lead or sale. Missing, restricted, zero-session, changed-denominator, or conflicting-timezone reads are unavailable; no substitute rate is calculated. ' + scope, 'percent')] : [])],
+    tables: [table('ga4-channels', 'Analytics traffic by channel', channels, channelsWas, 'Channel', rates[2], rates[3]), table('ga4-pages', 'Landing pages', pages, pagesWas, 'Landing page', rates[4], rates[5]),
       { id: 'ga4-events', title: 'Recorded event names', sourceIds: ['ga4'], note: 'Top 10 returned event names. These counts are not deduplicated people or verified lead outcomes.',
         columns: [{ key: 'name', label: 'Event' }, { key: 'count', label: 'Occurrences' }, { key: 'previous', label: 'Previous occurrences' }, { key: 'keyEvents', label: 'Key events' }],
         rows: (events.rows ?? []).slice(0, 10).map(row => ({ name: clean(row.dimensionValues?.[0]?.value, 200), count: gaValue(row, 0), previous: !restricted && oldEvents.has(row.dimensionValues?.[0]?.value) ? gaValue(oldEvents.get(row.dimensionValues?.[0]?.value), 0) : null, keyEvents: gaValue(row, 1) })) }, ...daily],
     limitations: ['Analytics dates use the selected property’s reporting timezone. GSC dates and GBP dates can use different reporting conventions; the sections are not added together.',
+      timezoneNote,
       ...(page ? ['Analytics page scope matches the selected hostname (with or without www) and exact landing-page path in the selected property.'] : []),
-      ...(restricted ? ['Google Analytics reported data restrictions; prior-period changes are withheld.'] : []), ...dailyLimitations] };
+      ...(restricted ? ['Google Analytics reported data restrictions or unavailable observations; prior-period changes are withheld.'] : []), ...metadataNotes, ...dailyLimitations, ...rateLimitations] };
 }
 
 async function listingPerformance(profile: string, location: string, p: OfficeReportingPeriod, at: string): Promise<Section> {

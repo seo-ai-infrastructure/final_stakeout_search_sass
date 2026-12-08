@@ -1,6 +1,6 @@
 import type { OfficeAdvancedSnapshot } from './officeAdvancedSpecialists';
 import { advancedMetric, advancedReportBase, advancedScanAnalysis, cellText, finishAdvancedReport, nonnegative, numeric, proportion, rounded, show, unique } from './officeAdvancedReport';
-import { officeReportingChange } from './officeReporting';
+import { officeReportingChange, officeReportingSourceHasReadings } from './officeReporting';
 import type { OfficeSpecialistMetric, OfficeSpecialistReport, OfficeSpecialistTable } from './officeSpecialistTypes';
 
 const sourceMetric = (snapshot: OfficeAdvancedSnapshot, id: string): OfficeSpecialistMetric | undefined => snapshot.performance?.metrics.find(metric => metric.id === id);
@@ -25,9 +25,9 @@ export function buildOfficeDataScienceReport(snapshot: OfficeAdvancedSnapshot): 
   const report = advancedReportBase(snapshot, 'Measurement quality and performance analysis');
   const metrics = performance.metrics.filter(metric => allowedMetric(snapshot, metric));
   const comparable = metrics.filter(metric => metric.value !== null && metric.previous !== null);
-  const usable = performance.sources.filter(source => ['available', 'partial'].includes(source.status));
+  const usable = performance.sources.filter(source => officeReportingSourceHasReadings(performance, source));
   report.metrics = [
-    advancedMetric('data.usableSources', 'Source sections with usable readings', usable.length, null, 'count', `${usable.length}/${performance.sources.length} selected source sections returned available or partial readings. Partial sources retain their warnings.`, performance.sources.map(source => source.id)),
+    advancedMetric('data.usableSources', 'Source sections with usable readings', usable.length, null, 'count', `${usable.length}/${performance.sources.length} source sections returned at least one non-null current measurement. Observed zeros count; empty partial sections do not. Partial sources retain their warnings.`, performance.sources.map(source => source.id)),
     advancedMetric('data.comparableMetrics', 'Metrics with a recorded prior value', comparable.length, null, 'count', 'Each metric is compared only with its own recorded prior value. Different sources are never pooled into leads or a single conversion total.', performance.sources.map(source => source.id)),
     ...metrics.filter(metric => ['gsc.clicks', 'gsc.impressions', 'gsc.ctr', 'ga4.sessions', 'ga4.engagedSessions', 'ga4.keyEvents', 'gbp.calls', 'gbp.websiteClicks'].includes(metric.id)).slice(0, 8),
   ];
@@ -52,7 +52,7 @@ export function buildOfficeDataScienceReport(snapshot: OfficeAdvancedSnapshot): 
   const driverSources: string[] = [];
   for (const [tableId, dimension, key, metricId] of [
     ['gsc-queries', 'Search query', 'query', 'gsc.clicks'], ['gsc-pages', 'Search landing page', 'page', 'gsc.clicks'],
-    ['ga4-channels', 'Traffic channel', 'name', 'ga4.sessions'], ['ga4-pages', 'Website landing page', 'name', 'ga4.sessions'],
+    ['ga4-channels', 'Traffic channel', 'name', 'ga4.sessions'], ['ga4-pages', 'Analytics landing page', 'name', 'ga4.sessions'],
   ]) {
     const table = sourceTable(snapshot, tableId);
     if (!table) continue;

@@ -152,6 +152,17 @@ test('duplicate or incorrectly paired daily rows cannot become authoritative tim
   assert.throws(() => advanced('data-science', { performance: outside }), /invalid/);
 });
 
+test('Data Scientist usable-source counts exclude empty partial sections and retain observed zero', () => {
+  const performance = reporting();
+  performance.sources.push({ id: 'gbp', label: 'GBP', kind: 'gbp', status: 'partial', capturedAt, note: 'No daily values returned.' });
+  performance.metrics.push({ id: 'gbp.calls', label: 'Call interactions', value: null, previous: null, unit: 'count', sourceIds: ['gbp'], note: 'No observed values.' });
+  const report = buildOfficeAdvancedReport(advanced('data-science', { performance }));
+  assert.equal(metric(report, 'data.usableSources').value, 2, 'GSC observed zero counts, empty GBP does not');
+  assert.match(report.summary, /2\/3 source sections returned usable readings/);
+  performance.metrics.find(item => item.id === 'gbp.calls')!.value = 0;
+  assert.equal(metric(buildOfficeAdvancedReport(advanced('data-science', { performance })), 'data.usableSources').value, 3);
+});
+
 test('CRO separates native session outcomes from repeat event intensity and proposes measurable experiments', () => {
   const report = buildOfficeAdvancedReport(advanced('conversion'));
   const page = table(report, 'conversion-pages').rows[0];

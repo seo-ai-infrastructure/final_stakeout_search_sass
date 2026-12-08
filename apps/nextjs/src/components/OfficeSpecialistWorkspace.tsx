@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowRight, Check, Download, ExternalLink, FileText, Loader2, RefreshCw, ShieldCheck, TriangleAlert } from 'lucide-react';
 import type { OfficeWorkOrderDetail, OfficeWorkerHealth } from '@stakeout/core/officeTypes';
 import type { OfficeEvidence } from '@stakeout/core/officeAnalysis';
+import { pageKey, pageOf } from '@stakeout/core/googleExplore';
 import { officeSpecialistLabel, type OfficeGbpSourceOption, type OfficeGoogleSourceOptions, type OfficeReportingSelection, type OfficeSpecialist, type OfficeSpecialistDraft, type OfficeSpecialistReport } from '@stakeout/core/officeSpecialistTypes';
 import { officeListingKey } from './office3d/officePresentation';
 import styles from './OfficeSpecialistWorkspace.module.css';
@@ -59,10 +60,20 @@ export function officeReportingSelectionError(selection: OfficeReportingSelectio
   if (selection.pageUrl) {
     try {
       const url = new URL(selection.pageUrl);
-      if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.hash) return 'Enter a full HTTP or HTTPS page URL without a fragment or login information.';
+      if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return 'Enter a full HTTP or HTTPS page URL without login information.';
     } catch { return 'Enter the full page URL, including https://.'; }
   }
   return null;
+}
+
+/** Show the same hostname/path grouping used by the collectors without exposing input credentials. */
+export function officeReportingPageScope(value: string): string | null {
+  try {
+    const url = new URL(value);
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return null;
+    const key = pageKey(pageOf(value));
+    return key ? key.includes('/') ? key : key + '/' : null;
+  } catch { return null; }
 }
 
 export function officeSpecialistScanEligible(scan: OfficeSpecialistScanChoice, specialist: OfficeSpecialist): boolean {
@@ -75,10 +86,14 @@ export function officeSpecialistScanEligible(scan: OfficeSpecialistScanChoice, s
 /** Only exact available metadata is used to offer a baseline; the server verifies frozen point anchors too. */
 export function officeSpecialistBaselineCompatible(current: OfficeSpecialistScanChoice, previous: OfficeSpecialistScanChoice): boolean {
   const normal = (value: string) => value.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+  // Match the bounded, trimmed, distinct and sorted ISP set frozen by buildOfficeScanSnapshot.
+  const isps = (value: unknown) => Array.isArray(value)
+    ? [...new Set(value.filter((item): item is string => typeof item === 'string').map(item => item.trim().slice(0, 240)).filter(Boolean))].slice(0, 25).sort()
+    : [];
   if (current.id === previous.id || normal(current.targetBusiness) !== normal(previous.targetBusiness) || normal(current.keyword) !== normal(previous.keyword)
     || !current.completedAt || !previous.completedAt || !(Date.parse(previous.completedAt) < Date.parse(current.completedAt))) return false;
   const exact: (keyof OfficeSpecialistScanChoice)[] = ['targetType', 'targetPlaceId', 'targetKgmid', 'targetDomain', 'network', 'phoneModel', 'ispMode', 'trackAiOverviews', 'centerLat', 'centerLng', 'gridSize', 'spacingKm', 'totalPins'];
-  return exact.every(key => current[key] !== undefined && current[key] === previous[key]) && JSON.stringify(current.isps) === JSON.stringify(previous.isps);
+  return exact.every(key => current[key] !== undefined && current[key] === previous[key]) && JSON.stringify(isps(current.isps)) === JSON.stringify(isps(previous.isps));
 }
 
 const INTRO: Record<OfficeSpecialist, string> = {
@@ -112,6 +127,7 @@ export default function OfficeSpecialistWorkspace({ specialist, scans, listings,
   const actualBaselineId = baselines.some(scan => scan.id === baselineId) ? baselineId : '';
   const selectedName = anchorType === 'listing' ? selectedListing?.name : selectedScan?.targetBusiness;
   const providersSelected = Boolean(gscSiteUrl || gaPropertyId);
+  const pageScope = officeReportingPageScope(pageUrl);
   const sourceReady = anchorType === 'listing' ? Boolean(selectedListing?.eligible) : Boolean(selectedScan);
   const available = scanSpecialist || (sources !== null && !loading && !error);
 
@@ -169,9 +185,16 @@ export default function OfficeSpecialistWorkspace({ specialist, scans, listings,
         <label className={styles.field}><span>GA4 property {specialist === 'conversion' && <small>(required)</small>}</span><select value={gaPropertyId} onChange={event => { setGaPropertyId(event.target.value); resetConfirmation(); }} disabled={!sources?.google.connected} required={specialist === 'conversion'}><option value="">{specialist === 'conversion' ? 'Choose an Analytics property' : 'Do not include Analytics'}</option>{sources?.google.properties.map(property => <option key={property.id} value={property.id}>{property.label} · {property.id}</option>)}</select></label>
         {specialist === 'conversion' && <p className={styles.helper}>Configured key events are recorded actions, not verified leads or sales. Any session key-event rate comes directly from Analytics; missing rates remain unavailable.</p>}
         {providersSelected && <>
-          <label className={styles.field}><span>Exact page URL <small>(optional)</small></span><input type="url" placeholder="https://example.com/location" value={pageUrl} onChange={event => { setPageUrl(event.target.value); resetConfirmation(); }} maxLength={2000} aria-describedby={`${instance}-scope`} /></label>
-          <p className={styles.scopeNote} id={`${instance}-scope`}>{pageUrl.trim() ? `Page scope: ${pageUrl.trim()}. The report will note any source that cannot provide this exact scope.` : 'Whole-property scope: all pages in each selected Google property will be included. A shared property can contain data for other locations or clients.'}</p>
-          <label className={styles.checkbox}><input type="checkbox" checked={confirmed} onChange={event => { setConfirmed(event.target.checked); setValidation(''); }} required /><span>I confirm that these exact Google properties belong to <strong>{selectedName || 'the client source selected above'}</strong> and that the {pageUrl.trim() ? 'exact page' : 'whole-property'} scope is appropriate.</span></label>
+          <label className={styles.field}><span>Landing-page URL <small>(optional)</small></span><input type="url" placeholder="https://example.com/location" value={pageUrl} onChange={event => { setPageUrl(event.target.value); resetConfirmation(); }} maxLength={2000} aria-describedby={`${instance}-scope`} /></label>
+          <p className={styles.scopeNote} id={`${instance}-scope`}>{pageUrl.trim() ? pageScope ? <>
+            <strong>Normalized page scope: {pageScope}.</strong> Query strings and fragments are ignored. URLs with and without www or a trailing slash are grouped.{' '}
+            {gaPropertyId && 'GA4 includes query-string variants for this landing-page path and hostname; path matching is case-sensitive. '}
+            {gscSiteUrl && 'Search Console matches HTTP and HTTPS page URLs without query strings.'}
+          </> : 'Enter a full HTTP or HTTPS page URL without login information to preview the scope.' : <>
+            Whole-property scope: all traffic available to this report in each selected Google property.{' '}
+            {gaPropertyId && 'GA4 can include both website and app traffic. '}A shared property can contain data for other locations or clients.
+          </>}</p>
+          <label className={styles.checkbox}><input type="checkbox" checked={confirmed} disabled={Boolean(pageUrl.trim() && !pageScope)} onChange={event => { setConfirmed(event.target.checked); setValidation(''); }} required /><span>I confirm that these exact Google properties belong to <strong>{selectedName || 'the client source selected above'}</strong> and that the {pageUrl.trim() ? 'normalized page' : 'whole-property'} scope is appropriate.</span></label>
         </>}
       </>}
     </fieldset>
