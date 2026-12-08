@@ -7,6 +7,7 @@ import {
   adminTestAttempts, adminTestNetwork, isAdminResidentialTest, readResidentialReservation,
   residentialComparisonReceipt, residentialReservationKey, reserveResidentialComparison,
 } from '../packages/core/adminResidentialTest';
+import { CONVERSATION_SURFACE } from '../packages/core/conversationCapture';
 import { assertAdminTestReplay } from '../packages/core/adminTest';
 import { homeHasRoom } from '../packages/core/networkChoice';
 
@@ -92,9 +93,9 @@ const parsed = ts.createSourceFile('index.ts', workerSource, ts.ScriptTarget.Lat
 const executeSource = parsed.statements.find((n) => ts.isFunctionDeclaration(n) && n.name?.text === 'execute')!.getText(parsed);
 const executable = ts.transpileModule(executeSource + '\nmodule.exports = execute;', { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
 
-function workerHarness(options: { role?: string; comparison?: boolean; started?: boolean } = {}) {
+function workerHarness(options: { role?: string; comparison?: boolean; started?: boolean; conversation?: boolean } = {}) {
   const point = { id: 'pin', scanId: 'scan', status: 'PENDING', rowIdx: 1, colIdx: 1, startedAt: options.started ? new Date() : null,
-    scan: { ...scan, ...(options.comparison === false ? { requestKey: 'ordinary-scan' } : {}) } };
+    scan: { ...scan, ...(options.comparison === false ? { requestKey: 'ordinary-scan' } : {}), ...(options.conversation ? { targetType: CONVERSATION_SURFACE, network: 'mobile', requestKey: 'conversation-canary' } : {}) } };
   const h = { ...health, at: new Date().toISOString(), traffic: { ...health.traffic, at: new Date().toISOString(), expires: '22.12.2099 23:59:59' } };
   const receipt = { ...residentialComparisonReceipt(h), budgetBefore: 388_723_829, budgetAfter: 328_723_829 };
   let roleReads = 0, captures = 0, releases = 0;
@@ -118,7 +119,7 @@ function workerHarness(options: { role?: string; comparison?: boolean; started?:
   const module = { exports: null as any };
   const context = {
     module, console: { log() {}, warn() {} }, setTimeout, clearTimeout, Date, Promise, Error,
-    db, isAdminResidentialTest, residentialComparisonReceipt, residentialReservationKey, readResidentialReservation,
+    db, CONVERSATION_SURFACE, isAdminResidentialTest, residentialComparisonReceipt, residentialReservationKey, readResidentialReservation,
     redis: () => ({ get: async (key: string) => JSON.stringify(key === 'stakeout:health' ? h : receipt), set: noop }),
     listsEnabled: () => true, pinOutageKey: (p: any) => { routed.push(p.scan.network); if (options.comparison === false) throw new Error('TEST_ROUTE_ONLY'); return null; },
     listsForPin: async () => [], proxyPlace: () => ({ city: 'Huntington', stateCode: 'NY' }),
@@ -157,4 +158,11 @@ test('worker makes one persistent comparison claim and terminally settles even a
   assert.ok(h.point.startedAt);
   await assert.rejects(h.execute(), /ADMIN_RESIDENTIAL_ATTEMPT_USED/);
   assert.equal(h.counts().captures, 1, 'stalled or manually reopened jobs cannot make a second capture');
+});
+
+test('conversation capture requires an admin before any device action', async () => {
+  const h = workerHarness({ conversation: true, role: 'CUSTOMER' });
+  await assert.rejects(h.execute(), /CONVERSATION_CANARY_ONLY/);
+  assert.deepEqual(h.counts(), { roleReads: 1, captures: 0, releases: 0 });
+  assert.equal(h.settlements.length, 1);
 });
