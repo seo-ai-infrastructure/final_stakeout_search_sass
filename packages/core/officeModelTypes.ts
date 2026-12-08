@@ -41,17 +41,32 @@ export type OfficeModelValidationCode = keyof typeof OFFICE_MODEL_VALIDATION_LAB
 type OfficeModelFindingPath = `findings[${0 | 1 | 2 | 3}]`;
 export type OfficeModelValidationPath = '$' | 'findings' | OfficeModelFindingPath |
   `${OfficeModelFindingPath}.${'title' | 'interpretation' | 'recommendedAction' | 'evidencePinIds' | 'observationIds'}`;
-export type OfficeModelValidation = { issues: { code: OfficeModelValidationCode; path: OfficeModelValidationPath }[] };
+export const OFFICE_MODEL_NUMERIC_GUIDANCE = {
+  digit: 'Use qualitative wording instead of numeric characters. Leave measurements in the verified metric table.',
+  cardinal: 'Avoid count words and counting phrases. Say "A possible explanation" rather than "one possible explanation", or "another" rather than "one another".',
+  ordinal: 'Avoid ordered steps and rank positions. Use "leading local results" and "additional review"; the source categories first-party and third-party remain allowed.',
+  fraction: 'Do not state fractions, ratios, or multipliers. Describe the supported difference qualitatively.',
+  percent: 'Do not state or spell out percentages or percent units. Refer to the observed presence or absence instead.',
+} as const;
+export type OfficeModelNumericKind = keyof typeof OFFICE_MODEL_NUMERIC_GUIDANCE;
+export type OfficeModelValidationIssue =
+  | { code: 'NUMERIC_PROSE'; path: OfficeModelValidationPath; numericKind?: OfficeModelNumericKind }
+  | { code: Exclude<OfficeModelValidationCode,'NUMERIC_PROSE'>; path: OfficeModelValidationPath; numericKind?: never };
+export type OfficeModelValidation = { issues: OfficeModelValidationIssue[] };
 /** Re-read saved feedback through the same allowlist before placing it in a repair request. */
 export function sanitizeOfficeModelValidation(value: unknown): OfficeModelValidation | undefined {
   if (!value || typeof value !== 'object' || !Array.isArray((value as { issues?: unknown }).issues)) return undefined;
   const issues: OfficeModelValidation['issues'] = [];
   for (const item of (value as { issues: unknown[] }).issues.slice(0,8)) {
     if (!item || typeof item !== 'object') continue;
-    const { code, path } = item as { code?: unknown; path?: unknown };
+    const { code, path, numericKind } = item as { code?: unknown; path?: unknown; numericKind?: unknown };
     if (typeof code !== 'string' || !Object.hasOwn(OFFICE_MODEL_VALIDATION_LABELS,code) || typeof path !== 'string' ||
       !/^(?:\$|findings|findings\[[0-3]\](?:\.(?:title|interpretation|recommendedAction|evidencePinIds|observationIds))?)$/.test(path)) continue;
-    if (!issues.some(i => i.code === code && i.path === path)) issues.push({code:code as OfficeModelValidationCode,path:path as OfficeModelValidationPath});
+    if (!issues.some(i => i.code === code && i.path === path)) {
+      const safePath=path as OfficeModelValidationPath;
+      if(code==='NUMERIC_PROSE')issues.push({code,path:safePath,...(typeof numericKind==='string'&&Object.hasOwn(OFFICE_MODEL_NUMERIC_GUIDANCE,numericKind)?{numericKind:numericKind as OfficeModelNumericKind}:{})});
+      else issues.push({code:code as Exclude<OfficeModelValidationCode,'NUMERIC_PROSE'>,path:safePath});
+    }
   }
   return issues.length ? {issues} : undefined;
 }
