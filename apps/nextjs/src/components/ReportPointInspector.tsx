@@ -9,6 +9,7 @@ import { tidyAiText } from '@/lib/aiText';
 import { usePinEvidence } from './EvidencePanel';
 import type { GridPinData, GridScanData } from './GeoGridDashboard';
 import styles from './ReportPointInspector.module.css';
+import { ForecastPanel } from './ForecastPanel';
 
 export type ReportPointInspectorProps = {
   scan: GridScanData;
@@ -123,6 +124,10 @@ export function ReportPointInspector({ scan, pin, onSelect, onOpenEvidence, shar
             <div><dt>AI position</dt><dd className={triggered && (validPosition || ai?.visible) ? styles.aiRank : undefined} data-compact={aiValue.length > 5}><span>{aiValue}</span><small>{aiNote}</small></dd></div>
             <div><dt>AIO triggered</dt><dd><span>{!complete || !trackedAi ? '—' : triggered ? 'Yes' : 'No'}</span><small>{!complete ? 'Not available' : !trackedAi ? 'Not tracked' : 'At this point'}</small></dd></div>
           </dl>
+
+          {complete && (
+            <ForecastPanel scanId={scan.id} rowIdx={pin.rowIdx} colIdx={pin.colIdx} />
+          )}
 
           <div className={styles.recording}>
             {pin.videoUrl ? loadedVideo === pin.id ? (
