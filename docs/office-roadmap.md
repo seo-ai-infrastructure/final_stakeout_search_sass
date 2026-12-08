@@ -1,12 +1,12 @@
 # Office roadmap
 
-## Release candidate — seven-specialist office
+## Live in Production (7-Specialist Office)
 
 The current milestone completes seven operational desks in one architectural workspace: Visibility Analyst, GBP Specialist, Reporting Specialist, Data Scientist, Conversion Optimization Specialist, AI Visibility Strategist, and Map & OneBox Specialist. All seven use live workflow labels and actual scoped status. The exact workflow versions and evidence limits are documented in [Seven-specialist architecture](office-seven-specialists-architecture.md).
 
 The room has six workstations and a seventh map briefing station, with seven people, keyboard-accessible projected labels, a compact workflow strip and a docked assignment form. List view, reduced motion, evidence drawers, day/night themes and WebGL fallback remain available. Optional Visibility AI interpretation starts unchecked.
 
-## Implemented in this candidate
+## Implemented today
 
 | Area | Delivered scope |
 | --- | --- |
@@ -20,7 +20,15 @@ The room has six workstations and a seventh map briefing station, with seven peo
 | Observation foundation | `ScanObservationSnapshot` reads existing durable scan events and frozen assignment inputs. |
 | Outcome foundation | `ActionOutcomeRecord` retains recommendations, baseline hashes/metrics and GBP execution state; business outcomes remain `NOT_MEASURED`. |
 
-Before this milestone is called live, the release owner must confirm the reviewed worker and web deployments, schema/view prerequisites, fresh capability heartbeats and production smoke checks. Admission for the four new workflows stays behind `OFFICE_ADVANCED_SPECIALISTS_ENABLED` until the compatible worker is serving the queue.
+### Verification recorded December 7, 2026
+
+The date above uses America/New_York. [PR #25](https://github.com/seo-ai-infrastructure/final_stakeout_search_sass/pull/25) is merged as `8b0ab0cc8e3f6b4ea630353f4f15515a270ccc7c`, preserving reviewed application tree `cb0a83a263c7f781bf23cd1b680110a4ce9a5ea2`. The release passed **1,160 unit tests**, web and worker TypeScript checks, **77 rendered-browser checks with zero runtime errors** in an isolated synthetic component harness, and isolated database acceptance for all four additional roles. CI evidence includes [review run 47987349583](https://github.com/seo-ai-infrastructure/final_stakeout_search_sass/actions/runs/47987349583) and successful [merged-commit run 47988350826](https://github.com/seo-ai-infrastructure/final_stakeout_search_sass/actions/runs/47988350826). The production telemetry views were applied and independently verified.
+
+The production web deployment is verified: Vercel `dpl_49kEbt1uqvpq8myM9MojHW4x9FWK` is `READY` at the exact merged commit and serves `www.stakeoutsearch.com` and `stakeoutsearch.com`. Read-only unauthenticated production checks confirmed `/` 200, `/office` 307 to `/login`, and `/api/office` 401 JSON.
+
+The worker activation is verified. Railway `6c6ed6f4-8aba-4031-bece-8fc4eaaebe2d` reached `SUCCESS` at the exact merged commit and was the verified active deployment at **11:51 p.m. EST on December 7, 2026**. The 23:51:50 EST check found `worker-specialists-v2` approximately eight seconds old and the generic worker, original specialist, automation, AI, Google and Claude Workspace heartbeats approximately one second old. The older incompatible queue consumer was removed before `OFFICE_ADVANCED_SPECIALISTS_ENABLED=true` was applied.
+
+All seven implemented specialist workflows are live in production. This release record confirms deployment and capability readiness at that time; the synthetic harness and isolated database acceptance remain separate from customer source access or attributed outcomes. The full evidence and ordered handover record are in [Release verification](office-seven-specialists-architecture.md#release-verification).
 
 ## Next milestones
 

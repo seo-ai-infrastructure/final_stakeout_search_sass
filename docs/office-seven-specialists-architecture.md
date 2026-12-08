@@ -1,8 +1,8 @@
-# Release candidate — seven-specialist office
+# Live in Production (7-Specialist Office)
 
 The Office has seven functional specialist roles sharing one authenticated workspace, one durable assignment runtime, and one source-backed report contract. The 3D room is a selectable presentation of those roles. It does not authorize a source, start work, run a model, or publish a change.
 
-This document describes the release candidate in the repository. Production readiness additionally requires the compatible worker, its capability gates, the reviewed web deployment, and release verification. The operational runbook is [Stakeout Office](stakeout-office.md); the rendering contract is [Office 3D](office-3d.md).
+This document describes the production release verified on **December 7, 2026 (America/New_York)**. The reviewed web deployment, compatible activated worker, specialist capability heartbeats and telemetry views are verified. The operational runbook is [Stakeout Office](stakeout-office.md); the rendering contract is [Office 3D](office-3d.md). The implemented capabilities below are distinct from the future work in [Office roadmap](office-roadmap.md#next-milestones).
 
 ## Workflow registry
 
@@ -20,7 +20,7 @@ The role IDs are shared by the frontend roster and core `OfficeRole`. Workflow v
 
 Visibility also supports the separately selected `visibility_analyst.ai.v1` workflow. **Add AI interpretation** starts unchecked. Selecting another specialist does not silently enable model inference. The six specialist report workflows are deterministic and use no new phone sessions.
 
-## What each role computes
+## Implemented today
 
 | Specialist | Selected evidence | Implemented result | Evidence boundary |
 | --- | --- | --- | --- |
@@ -91,6 +91,22 @@ An action's provider-confirmed submission does not prove moderation, current pub
 
 ## Release verification
 
-The release candidate must pass deterministic report/source tests, exact-ID authorization tests, worker and web typechecks, the production build and browser workflows. UI checks cover seven role selections, actual state labels, empty and partial sources, unchecked AI interpretation, account-scoped evidence, downloads and separate GBP approval. The 3D tests cover mobile packing, projection and resource cleanup. Fixture tests must not create customer scans or provider writes.
+Verification recorded **December 7, 2026 (America/New_York)**. [PR #25](https://github.com/seo-ai-infrastructure/final_stakeout_search_sass/pull/25) merged as `8b0ab0cc8e3f6b4ea630353f4f15515a270ccc7c`. Its application tree, `cb0a83a263c7f781bf23cd1b680110a4ce9a5ea2`, matches the reviewed tree. CI evidence includes [review run 47987349583](https://github.com/seo-ai-infrastructure/final_stakeout_search_sass/actions/runs/47987349583) and the completed, successful [merged-commit run 47988350826](https://github.com/seo-ai-infrastructure/final_stakeout_search_sass/actions/runs/47988350826).
 
-Production completion is recorded only after the reviewed worker and web commits, enabled capability heartbeats, required migrations and smoke checks are confirmed. Longer-term product work is tracked in [Office roadmap](office-roadmap.md).
+| Verification | Recorded result | Scope |
+| --- | --- | --- |
+| Unit tests | 1,160 passed | Automated repository suite for the reviewed application tree. |
+| Static checks | Web and worker TypeScript checks passed | Both application targets. |
+| Rendered browser workflows | 77 checks passed; zero runtime errors | Isolated synthetic component harness, including the seven-role UI and assignment/report flows. This is not a signed-in production customer session. |
+| New workflow acceptance | All four additional roles passed | Isolated database acceptance for Data Scientist, Conversion Optimization, AI Visibility and Map & OneBox. |
+| Production telemetry views | Applied and independently verified | `ScanObservationSnapshot` and `ActionOutcomeRecord` over the existing durable records. Outcomes remain `NOT_MEASURED`. |
+| Production web deployment | Vercel `dpl_49kEbt1uqvpq8myM9MojHW4x9FWK` is `READY` at the exact merged commit | Production aliases `www.stakeoutsearch.com` and `stakeoutsearch.com` point to this deployment. |
+| Production worker handover | Railway `be7f04fb-cb2f-45c6-a179-5b6cc76e6cf0` is `SUCCESS` at the exact merged commit | The older incompatible deployment `2a5353f5-c306-4875-8889-7dd9acd95945` was `REMOVED` before advanced admission was enabled. |
+| Advanced activation order | Old consumer removed at 23:45:50.626 EST; `OFFICE_ADVANCED_SPECIALISTS_ENABLED=true` applied at 23:46:04 EST on December 7, 2026 | The incompatible consumer was removed before the four new workflows were enabled. |
+| Verified worker activation | Railway `6c6ed6f4-8aba-4031-bece-8fc4eaaebe2d` reached `SUCCESS` at 23:51:43.615 EST at exact commit `8b0ab0cc8e3f6b4ea630353f4f15515a270ccc7c` | This was the verified active deployment at 11:51 p.m. EST on December 7, 2026. |
+| Production capability heartbeats | At 23:51:50 EST, `worker-specialists-v2` was updated at 23:51:41.932 EST, approximately eight seconds earlier | Generic worker, original specialist, automation, AI, Google and Claude Workspace heartbeats were also fresh, approximately one second old. |
+| Read-only production HTTP smoke | `/` returned 200; `/office` returned 307 to `/login`; `/api/office` returned 401 JSON | Unauthenticated requests confirmed the expected public and protected route boundaries. |
+
+The browser and database checks establish behavior with controlled fixtures. They do not establish access to a customer's live Google properties, provider publication success, attributed business outcomes or production worker availability. The 3D checks additionally cover mobile label packing, projection and resource cleanup; their construction measurements are documented in [Office 3D](office-3d.md#verification-status).
+
+The seven-specialist Office is live in production. The release evidence above is a point-in-time verification at 11:51 p.m. EST on December 7, 2026; runtime status continues to use fresh scoped records and capability heartbeats. It does not certify customer Google access, external publication or business outcomes. Longer-term product work is tracked separately in [Office roadmap](office-roadmap.md).
