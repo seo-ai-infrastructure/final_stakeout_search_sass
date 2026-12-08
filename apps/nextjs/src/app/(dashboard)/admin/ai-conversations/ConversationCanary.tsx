@@ -7,9 +7,9 @@ type Progress = {session:string;turns:ConversationTurn[];artifacts:ConversationR
 type Report=Scan&{targetBusiness:string;pins:{status:string;city:string;stateCode:string;lastError:string|null;insights?:{conversation?:{prompts?:string[];progress?:Progress}}}[]};
 const api='/api/admin/conversations';
 const states:Record<string,string>={NOT_OBSERVED:'Not observed',SUBMITTED:'Submitted',CANDIDATE_UNVERIFIED:'Captured · unverified',CAPTURE_NOT_CONFIRMED:'Incomplete',UNKNOWN:'Unknown'};
-export default function ConversationCanary(){
+export default function ConversationCanary({initialId=''}:{initialId?:string}){
  const [prompts,setPrompts]=useState(['','','','']),[business,setBusiness]=useState(''),[lat,setLat]=useState(''),[lng,setLng]=useState('');
- const [ready,setReady]=useState(false),[scans,setScans]=useState<Scan[]>([]),[id,setId]=useState(''),[report,setReport]=useState<Report|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const [ready,setReady]=useState(false),[scans,setScans]=useState<Scan[]>([]),[id,setId]=useState(initialId),[report,setReport]=useState<Report|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  useEffect(()=>{let alive=true;const tick=async()=>{try{const r=await fetch(api,{cache:'no-store'});const x=await r.json();if(r.ok&&alive){setReady(x.ready);setScans(x.scans);}}catch{if(alive)setReady(false)}};void tick();const timer=setInterval(tick,8000);return()=>{alive=false;clearInterval(timer)}},[]);
  useEffect(()=>{setReport(null);if(!id)return;let alive=true;const tick=async()=>{try{const r=await fetch(api+'/'+encodeURIComponent(id),{cache:'no-store'});const x=await r.json();if(alive&&r.ok)setReport(x);}catch{}};void tick();const timer=setInterval(tick,3000);return()=>{alive=false;clearInterval(timer)}},[id]);
  async function launch(){

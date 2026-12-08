@@ -32,7 +32,7 @@ test('every shape returns the promised number of unique geographic locations at 
           assert.equal(new Set(points.map((p) => `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`)).size, count);
           assert.deepEqual(points.map((p) => p.number), Array.from({ length: count }, (_, i) => i + 1));
           assert.equal(points.filter((p) => p.role === 'reference').length, 1);
-          assert.equal(points.filter((p) => p.role === 'gap').length, 3);
+          assert.equal(points.filter((p) => p.role === 'gap').length, count === 1 ? 0 : 3);
           assert.equal(points[0].lat, center.lat);
           assert.equal(points[0].lng, center.lng);
           assert.equal(points[0].distanceMiles, 0);
@@ -62,7 +62,7 @@ test('geometry is deterministic and changing the radius scales distance without 
 });
 
 test('spokes preserve equal-radius comparisons across four directions and retain the original radii', () => {
-  for (const count of CONVERSATION_COUNTS) {
+  for (const count of CONVERSATION_COUNTS.filter(n => n !== 1)) {
     const points = conversationDemoPoints('spokes', count, markets[3], 8);
     const radii = new Map<number, number>();
     for (const point of points.filter((p) => p.role === 'sample')) {
@@ -80,7 +80,7 @@ test('preview points do not claim Census income classifications and keep four hu
     const balance = conversationDemoPoints('balance', count, markets[0], 6);
     assert.ok(balance.every((point) => !/income|census|lower third|upper third/i.test(point.label)));
     const multi = conversationDemoPoints('multi', count, markets[0], 6);
-    assert.equal(multi.filter((point) => point.role === 'hub').length, 4);
+    assert.equal(multi.filter((point) => point.role === 'hub').length, count === 1 ? 0 : 4);
   }
 });
 
@@ -92,5 +92,19 @@ test('invalid settings fail explicitly instead of quietly changing the promised 
   }
   for (const center of [{ lat: NaN, lng: 0 }, { lat: 0, lng: Infinity }, { lat: 86, lng: 0 }, { lat: 0, lng: -181 }]) {
     assert.throws(() => conversationDemoPoints('balance', 16, center, 6), RangeError);
+  }
+});
+
+test('single point always preserves the chosen map center, independent of the sampling layout and radius', () => {
+  for (const shape of CONVERSATION_SHAPES) {
+    for (const center of markets) {
+      const [point] = conversationDemoPoints(shape.id, 1, center, 0.5);
+      assert.equal(point.id, 'location-01');
+      assert.equal(point.role, 'reference');
+      assert.equal(point.lat, center.lat);
+      assert.equal(point.lng, center.lng);
+      assert.equal(point.distanceMiles, 0);
+      assert.deepEqual(conversationDemoPoints(shape.id, 1, center, 20), [point]);
+    }
   }
 });

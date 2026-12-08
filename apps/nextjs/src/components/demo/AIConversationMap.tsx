@@ -311,7 +311,7 @@ export default function AIConversationMap(props: Props) {
     const instance = map.current;
     if (!ready || !instance || fallback) return;
     const now = current.current;
-    (instance.getSource('conversation-frame') as GeoJSONSource).setData(frame(now.center, now.radiusMiles, now.shape));
+    (instance.getSource('conversation-frame') as GeoJSONSource).setData(now.points.length === 1 ? { type: 'FeatureCollection', features: [] } : frame(now.center, now.radiusMiles, now.shape));
     const corners = [0, 90, 180, 270].map(bearing => destination(now.center, now.radiusMiles, bearing));
     const west = Math.min(...corners.map(point => point[0])), east = Math.max(...corners.map(point => point[0]));
     const south = Math.min(...corners.map(point => point[1])), north = Math.max(...corners.map(point => point[1]));
@@ -389,7 +389,7 @@ function LeafletPreview(props: Props & { geometry: CensusCollection | null; cont
         return { fillColor: color, fillOpacity: .32, color: '#ab9773', weight: .6, opacity: value === null ? 0 : .35 };
       } }).addTo(group);
     }
-    L.geoJSON(frame(props.center, props.radiusMiles, props.shape), { interactive: false, style: feature => ({ color: '#8b7560', weight: feature?.properties?.kind === 'boundary' ? 1.3 : 1, opacity: .45, dashArray: '4 5', fillColor: '#de2529', fillOpacity: .018 }) }).addTo(group);
+    if (props.points.length > 1) L.geoJSON(frame(props.center, props.radiusMiles, props.shape), { interactive: false, style: feature => ({ color: '#8b7560', weight: feature?.properties?.kind === 'boundary' ? 1.3 : 1, opacity: .45, dashArray: '4 5', fillColor: '#de2529', fillOpacity: .018 }) }).addTo(group);
     for (const point of props.points) {
       const button = pinButton(point, point.id === props.selectedId, id => current.current.onSelect(id));
       if (point.role !== 'reference') L.DomEvent.disableClickPropagation(button);
