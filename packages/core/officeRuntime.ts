@@ -737,9 +737,12 @@ async function runOfficeSpecialistStep(claim: OfficeStepClaim,input: OfficeSpeci
 export async function recoverOfficeWork(): Promise<number> {
   const db = await database();
   return db.$transaction(async (tx) => {
+    // Unsupported rows must be excluded before LIMIT so they cannot fill every recovery batch.
     const rows = await tx.$queryRaw<(StepRow & { workStatus: OfficeWorkStatus; workflowVersion: string; inputJson: OfficeWorkInput })[]>`
       SELECT s.*,w."status" AS "workStatus",w."workflowVersion",w."inputJson" FROM "OfficeWorkOrderStep" s JOIN "OfficeWorkOrder" w ON w."id"=s."workOrderId"
-      WHERE w."status" IN ('QUEUED','RUNNING') AND (
+      WHERE w."status" IN ('QUEUED','RUNNING')
+        AND w."workflowVersion" IN (${OFFICE_WORKFLOW_VERSION},${OFFICE_AI_WORKFLOW_VERSION},${OFFICE_GBP_WORKFLOW_VERSION},${OFFICE_REPORTING_WORKFLOW_VERSION},${OFFICE_DATA_SCIENTIST_WORKFLOW_VERSION},${OFFICE_CONVERSION_WORKFLOW_VERSION},${OFFICE_AI_VISIBILITY_WORKFLOW_VERSION},${OFFICE_MAP_ONEBOX_WORKFLOW_VERSION})
+        AND (
         (s."status"='RUNNING' AND s."leaseUntil"<NOW()) OR
         (s."status" IN ('READY','RETRY_WAIT') AND s."nextAttemptAt"<=NOW() AND s."updatedAt"<NOW()-(${RECOVERY_AGE_MS}*INTERVAL '1 millisecond')))
       ORDER BY s."updatedAt" LIMIT 40 FOR UPDATE OF w,s SKIP LOCKED`;

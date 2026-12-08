@@ -6,9 +6,11 @@ import { randomUUID } from 'node:crypto';
 import { createElement, useEffect, useId, useRef, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
+import { analyzeOfficeSnapshot, buildOfficeScanSnapshot, type OfficeScanInput } from '../packages/core/officeAnalysis';
+import { pageKey, pageOf } from '../packages/core/googleExplore';
 import { deriveOfficePresentation, officeListingInClient, officeListingKey, officeOrderInClient, officeOrderRole, officeScanInClient } from '../apps/nextjs/src/components/office3d/officePresentation';
 import type { OfficeWorkOrder, OfficeWorkerHealth } from '../packages/core/officeTypes';
-import type { OfficeGbpSourceOption, OfficeSpecialistDraft, OfficeSpecialistReport } from '../packages/core/officeSpecialistTypes';
+import { officeSpecialistLabel, type OfficeGbpSourceOption, type OfficeSpecialistDraft, type OfficeSpecialistReport } from '../packages/core/officeSpecialistTypes';
 
 const NOW = Date.parse('2026-12-08T02:00:00Z');
 const time = (offset = 0) => new Date(NOW + offset).toISOString();
@@ -70,12 +72,13 @@ const topFunction = (name: string) => source.statements.find((node): node is ts.
 const draftFunction = topFunction('DraftReview');
 const publishCode = draftFunction.body!.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === 'publish')!.getText(source);
 function callback(code: string, context: Record<string, unknown>) {
-  const js = ts.transpileModule(`export default ${code.replace(/^export\s+/, '')}`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+  const js = ts.transpileModule(`export default ${code.replace(/^export\s+(?:default\s+)?/, '')}`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
   const module = { exports: {} as { default: (...args: any[]) => any } };
   new Function(...Object.keys(context), 'module', 'exports', 'require', js)(...Object.values(context), module, module.exports, requireModule);
   return module.exports.default;
 }
 const selectionError = callback(topFunction('officeReportingSelectionError').getText(source), {});
+const pageScope = callback(topFunction('officeReportingPageScope').getText(source), { pageKey, pageOf });
 const scanEligible = callback(topFunction('officeSpecialistScanEligible').getText(source), {});
 const baselineCompatible = callback(topFunction('officeSpecialistBaselineCompatible').getText(source), {});
 
@@ -90,7 +93,7 @@ test('advanced scan controls offer only the relevant Google surfaces and AI capt
   assert.equal(scanEligible({ targetType: 'desktop_aimode' }, 'maps-onebox'), false);
 });
 
-test('advanced baseline picker never joins same-named clients across different identity or capture settings', () => {
+test('advanced baseline picker checks identity and capture metadata before offering a prior scan', () => {
   const current = { id: 'new', targetBusiness: 'Example', keyword: 'plumber', completedAt: time(), targetType: 'mobile_chrome',
     targetPlaceId: 'place-a', targetKgmid: null, targetDomain: 'example.test', network: 'residential', phoneModel: 'pixel', ispMode: 'auto', isps: [], trackAiOverviews: true,
     centerLat: 20, centerLng: 10, gridSize: 1, spacingKm: 1, totalPins: 1 };
@@ -98,6 +101,30 @@ test('advanced baseline picker never joins same-named clients across different i
   assert.equal(baselineCompatible(current, prior), true);
   for (const patch of [{ id: 'new' }, { targetPlaceId: 'place-b' }, { network: 'mobile' }, { trackAiOverviews: false }, { centerLat: 20.01 }, { completedAt: time(100) }, { targetDomain: undefined }]) {
     assert.equal(baselineCompatible(current, { ...prior, ...patch }), false, JSON.stringify(patch));
+  }
+});
+
+test('advanced baseline ISP choices agree with frozen comparison semantics without requiring raw array order', () => {
+  const scan = (id: string, isps: unknown, completedAt: string): OfficeScanInput => ({
+    id, userId: 'owner', targetBusiness: 'Example', keyword: 'plumber', targetType: 'mobile_chrome', status: 'COMPLETED',
+    targetPlaceId: null, targetKgmid: null, targetDomain: 'example.test', network: 'residential', phoneModel: 'pixel', ispMode: 'selected', isps,
+    trackAiOverviews: false, centerLat: 20, centerLng: 10, gridSize: 1, spacingKm: 1, totalPins: 1, createdAt: completedAt, completedAt,
+    pins: [{ id: id + '-pin', scanId: id, rowIdx: 0, colIdx: 0, lat: 20, lng: 10, status: 'COMPLETED', rankFound: 1 }],
+  });
+  const first25 = Array.from({ length: 25 }, (_, i) => 'ISP ' + i);
+  const cases: [unknown, unknown, boolean][] = [
+    [['ISP A', 'ISP B'], ['ISP B', 'ISP A'], true],
+    [[' ISP A ', 'ISP B', 'ISP A', '', null, 1], ['ISP B', 'ISP A'], true],
+    [undefined, [], true], [null, [], true],
+    [['x'.repeat(240) + 'current'], ['x'.repeat(240) + 'prior'], true],
+    [[...first25, 'current overflow'], [...first25, 'prior overflow'], true],
+    [['ISP A'], ['isp a'], false], [['ISP A'], ['ISP B'], false],
+  ];
+  for (const [currentIsps, priorIsps, expected] of cases) {
+    const current = scan('new', currentIsps, time()), prior = scan('old', priorIsps, time(-50000));
+    const report = analyzeOfficeSnapshot(buildOfficeScanSnapshot(current, time()), buildOfficeScanSnapshot(prior, time()));
+    assert.equal(report.comparison?.compatible, expected, 'fixture must establish the server comparison outcome');
+    assert.equal(baselineCompatible(current, prior), expected, JSON.stringify([currentIsps, priorIsps]));
   }
 });
 
@@ -121,6 +148,16 @@ test('report selection requires one explicit client anchor and confirmation for 
   assert.equal(selectionError({ ...base, gscSiteUrl: 'sc-domain:client.example', confirmSources: true }), null);
   assert.match(selectionError({ ...base, pageUrl: 'javascript:alert(1)' }), /HTTP or HTTPS/);
   assert.match(selectionError({ ...base, pageUrl: 'https://user:secret@example.com/' }), /login information/);
+  assert.equal(selectionError({ ...base, pageUrl: 'https://example.com/contact?utm_source=google#team' }), null, 'the collector ignores query strings and fragments');
+});
+
+test('page scope preview uses collector hostname and path normalization while preserving meaningful path case', () => {
+  assert.equal(pageScope('https://WWW.Example.com/Contact/?utm_source=google#team'), 'example.com/Contact');
+  assert.equal(pageScope('http://example.com/Contact'), 'example.com/Contact');
+  assert.equal(pageScope('https://example.com/?tracking=1#top'), 'example.com/');
+  assert.equal(pageScope('https://blog.example.com/contact'), 'blog.example.com/contact');
+  assert.notEqual(pageScope('https://example.com/Contact'), pageScope('https://example.com/contact'));
+  for (const value of ['', 'example.com/contact', 'javascript:alert(1)', 'https://user:secret@example.com/contact']) assert.equal(pageScope(value), null);
 });
 
 const draft: OfficeSpecialistDraft = { id: 'draft-a', kind: 'review_reply', title: 'Reply to a review', text: 'Thank you for your review.', note: 'Please check the wording.', sourceIds: ['reviews'],
@@ -174,6 +211,50 @@ const safeHrefNode = source.statements.flatMap(node => ts.isVariableStatement(no
 const safeHref = callback(safeHrefNode.initializer!.getText(source), {});
 const Icon = () => null;
 const DraftReview = callback(draftFunction.getText(source), { useEffect, useId, useRef, useState, safeHref, styles: styleNames, ShieldCheck: Icon, Loader2: Icon, ExternalLink: Icon, Check: Icon });
+
+function reportingForm(pageUrl: string, providers = { gsc: true, ga: true }) {
+  const values = ['scan', 'scan-a', '2026-11-01', '2026-11-30', providers.gsc ? 'sc-domain:example.com' : '', providers.ga ? 'properties/123' : '', pageUrl, false, '', ''];
+  let next = 0;
+  const Workspace = callback(topFunction('OfficeSpecialistWorkspace').getText(source), {
+    useEffect, useId, useRef, useState: (initial: unknown) => useState(values[next++] ?? initial),
+    officeListingKey, officeSpecialistLabel, officeSpecialistScanEligible: scanEligible, officeSpecialistBaselineCompatible: baselineCompatible,
+    officeReportingSelectionError: selectionError, officeReportingPageScope: pageScope, styles: styleNames,
+    INTRO: { reporting: 'Build a client update.' }, dateOnly: (value: string) => value,
+    RefreshCw: Icon, ShieldCheck: Icon, Loader2: Icon, ArrowRight: Icon,
+  });
+  return renderToStaticMarkup(createElement(Workspace, {
+    specialist: 'reporting', scans: [{ id: 'scan-a', targetBusiness: 'Example', keyword: 'plumber', createdAt: time() }], listings: [],
+    sources: { google: { connected: true, sites: [{ id: 'sc-domain:example.com', label: 'Example Search' }], properties: [{ id: 'properties/123', label: 'Example Analytics' }] }, defaultPeriod: { from: '2026-11-01', to: '2026-11-30' } },
+    loading: false, error: '', actionError: '', canAnalyze: true, workerReady: true, submitting: false, onRefresh() {}, async onAssign() { return true; },
+  }));
+}
+
+test('reporting form explains the normalized source scope before an unchecked account confirmation', () => {
+  const html = reportingForm('https://www.example.com/Contact/?utm_source=google#team');
+  const note = html.match(/<p class="scopeNote"[^>]*>([\s\S]*?)<\/p>/)![1];
+  assert.match(html, /Landing-page URL/); assert.doesNotMatch(html, /Exact page URL/);
+  assert.match(note, /Normalized page scope: example\.com\/Contact/);
+  assert.doesNotMatch(note, /utm_source|#team/);
+  assert.match(note, /Query strings and fragments are ignored/);
+  assert.match(note, /GA4 includes query-string variants/);
+  assert.match(note, /path matching is case-sensitive/);
+  assert.match(note, /Search Console matches HTTP and HTTPS page URLs without query strings/);
+  assert.ok(html.indexOf('Normalized page scope:') < html.indexOf('I confirm'));
+  assert.doesNotMatch(html.match(/<input[^>]*type="checkbox"[^>]*>/)![0], /checked|disabled/);
+  assert.match(html, /type="submit"[^>]*disabled=""/);
+});
+
+test('whole-property confirmation identifies web/app scope and invalid URLs cannot be confirmed', () => {
+  const whole = reportingForm('');
+  assert.match(whole, /Whole-property scope: all traffic/); assert.match(whole, /GA4 can include both website and app traffic/);
+  assert.doesNotMatch(whole, /all pages in each/);
+  const onlyGsc = reportingForm('https://example.com/contact', { gsc: true, ga: false });
+  assert.match(onlyGsc, /Search Console matches/); assert.doesNotMatch(onlyGsc, /GA4 includes query-string/);
+  const invalid = reportingForm('javascript:alert(1)');
+  assert.match(invalid, /without login information to preview the scope/);
+  assert.match(invalid.match(/<input[^>]*type="checkbox"[^>]*>/)![0], /disabled=""/);
+  assert.doesNotMatch(invalid, /Normalized page scope:/);
+});
 
 test('draft review displays the exact destination and starts with a disabled publish control', () => {
   const html = renderToStaticMarkup(createElement(DraftReview, { order: { id: 'order-a' }, draft, canApprove: true, onActionChanged() {} }));

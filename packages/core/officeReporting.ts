@@ -181,6 +181,11 @@ function changeText(metric: OfficeSpecialistMetric): string {
   return signed + (delta.percent === null ? '; zero baseline' : ` (${delta.percent > 0 ? '+' : ''}${delta.percent}%)`);
 }
 
+export function officeReportingSourceHasReadings(snapshot: Pick<OfficeReportingSnapshot, 'metrics'>, source: Pick<OfficeSpecialistSource, 'id' | 'status'>): boolean {
+  return (source.status === 'available' || source.status === 'partial')
+    && snapshot.metrics.some(metric => metric.sourceIds.includes(source.id) && finite(metric.value));
+}
+
 export function buildOfficeReportingReport(snapshot: OfficeReportingSnapshot): OfficeSpecialistReport {
   if (!validateOfficeReportingSnapshot(snapshot)) throw new Error('The reporting snapshot is invalid or incomplete.');
   const frozen = JSON.parse(JSON.stringify(snapshot)) as OfficeReportingSnapshot;
@@ -189,7 +194,7 @@ export function buildOfficeReportingReport(snapshot: OfficeReportingSnapshot): O
     'gbp.calls': { title: 'Listing call interactions', step: 'Review the listing’s call path, business hours, and recent listing changes alongside the saved GBP figures.' },
     'gbp.websiteClicks': { title: 'Listing website activity', step: 'Inspect the listing’s website link and the matching landing page before choosing a change.' },
     'gsc.clicks': { title: 'Organic search traffic', step: 'Inspect the searches and pages in this report to see which recorded changes explain the aggregate movement.' },
-    'ga4.sessions': { title: 'Website visits', step: 'Compare the recorded channels and landing pages; check campaign or measurement changes before assigning a cause.' },
+    'ga4.sessions': { title: 'Analytics sessions', step: 'Compare the recorded channels and landing pages; check campaign or measurement changes before assigning a cause.' },
     'ga4.keyEvents': { title: 'Recorded key events', step: 'Review the event names and tracking configuration, then inspect the relevant landing-page conversion path.' },
   };
   const changes = frozen.metrics.filter(m => actions[m.id] && m.value !== null && m.previous !== null && m.value !== m.previous)
@@ -212,7 +217,7 @@ export function buildOfficeReportingReport(snapshot: OfficeReportingSnapshot): O
   if (!findings.length) findings.push({ id: 'baseline', title: 'Use this report as the saved baseline', priority: 'info',
     text: 'The available source readings show no comparable change in the headline metrics, or do not yet have a complete previous period.',
     nextStep: 'Review the scorecard and supporting tables, then use the same source selections and period length in the next report.', sourceIds: frozen.sources.map(s => s.id) });
-  const available = frozen.sources.filter(s => s.status === 'available' || s.status === 'partial').length;
+  const available = frozen.sources.filter(source => officeReportingSourceHasReadings(frozen, source)).length;
   const headline = ['gbp.calls', 'gsc.clicks', 'ga4.sessions'].map(id => frozen.metrics.find(m => m.id === id)).filter((m): m is OfficeSpecialistMetric => Boolean(m && m.value !== null));
   const summary = `${frozen.subject}: ${frozen.period.from} through ${frozen.period.to}, compared with ${frozen.period.previousFrom} through ${frozen.period.previousTo}. `
     + `${available} of ${frozen.sources.length} source sections returned usable data. `

@@ -17,7 +17,7 @@ export async function collectOfficeAdvancedSnapshot(user: User, specialist: Offi
     const performance = await collectOfficeReportingSnapshot(user, performanceSelection, { daily: specialist === 'data-science', conversionRates: specialist === 'conversion' });
     const usable = new Set(performance.sources.filter(source => source.status === 'available' || source.status === 'partial').map(source => source.id));
     if (specialist === 'conversion' && (!usable.has('ga4') || !performance.metrics.some(metric => metric.id === 'ga4.sessions' && metric.value !== null))) {
-      throw new InputError('The selected Analytics property could not provide website sessions. Check access and the selected scope, then refresh its sources.', 409);
+      throw new InputError('The selected Analytics property could not provide sessions for the selected scope. Check access and the selected scope, then refresh its sources.', 409);
     }
     if (!performance.metrics.some(metric => metric.value !== null && metric.sourceIds.some(id => usable.has(id)))) {
       throw new InputError('No selected source returned usable measurements for this period. Check its dates and access before assigning an analysis.', 409);
@@ -40,8 +40,12 @@ export async function collectOfficeAdvancedSnapshot(user: User, specialist: Offi
     : 'Choose a completed Google Maps or Google Search scan available in this account.', 404);
   if (scanSelection.baselineScanId && !baselineScan) throw new InputError('The earlier Google scan is not available in this account or is not eligible for this specialist.', 404);
   const capturedAt = new Date().toISOString();
-  const current = buildOfficeScanSnapshot(scan, capturedAt);
-  const baseline = baselineScan ? buildOfficeScanSnapshot(baselineScan, capturedAt) : undefined;
+  const freeze = (candidate: Parameters<typeof buildOfficeScanSnapshot>[0], label: string) => {
+    try { return buildOfficeScanSnapshot(candidate, capturedAt); }
+    catch { throw new InputError(`The ${label} scan has incomplete or invalid saved evidence for Office. Inspect its receipts or choose another completed scan.`, 400); }
+  };
+  const current = freeze(scan, 'current');
+  const baseline = baselineScan ? freeze(baselineScan, 'baseline') : undefined;
   if (specialist === 'ai-visibility' && !current.configuration.trackAiOverviews && current.surface !== 'desktop_aimode'
     && !current.pins.some(pin => pin.aiState === 'parsed' || pin.aiState === 'legacy' || pin.aiOverview === true)) {
     throw new InputError('Choose a Google scan with AI capture enabled or saved AI answer evidence. A local-ranking-only scan cannot measure AI visibility.');
