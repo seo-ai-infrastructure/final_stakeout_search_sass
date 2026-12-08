@@ -16,6 +16,7 @@ type GscRow = { keys?: string[]; clicks?: number; impressions?: number; ctr?: nu
 type GscReport = { rows?: GscRow[] };
 type GaRow = { dimensionValues?: { value?: string }[]; metricValues?: { value?: string }[] };
 type GaReport = { rows?: GaRow[]; rowCount?: number; metadata?: { subjectToThresholding?: boolean; dataLossFromOtherRow?: boolean; samplingMetadatas?: unknown[] } };
+export type OfficeReportingCollectionOptions = { daily?: boolean; conversionRates?: boolean };
 const clean = (value: unknown, max = 300) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const n = (value: unknown): number | null => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value * 100) / 100 : null;
 const gaValue = (row: GaRow | undefined, index: number) => !row ? 0 : row.metricValues?.[index]?.value === undefined ? null : n(Number(row.metricValues[index].value));
@@ -24,6 +25,16 @@ const failure = (id: string, label: string, kind: OfficeSpecialistSource['kind']
 });
 const metric = (id: string, label: string, value: number | null, previous: number | null, source: string, note: string, unit: OfficeSpecialistMetric['unit'] = 'count'): OfficeSpecialistMetric => ({ id, label, value, previous, unit, note, sourceIds: [source] });
 const hrefForListing = (profile: string, location: string) => '/profiles?profile=' + encodeURIComponent(profile) + '&location=' + encodeURIComponent(location);
+const periodDates = (period: OfficeReportingPeriod) => Array.from({ length: period.days }, (_, index) => ({
+  date: new Date(Date.parse(period.from + 'T00:00:00Z') + index * 86_400_000).toISOString().slice(0, 10),
+  previousDate: new Date(Date.parse(period.previousFrom + 'T00:00:00Z') + index * 86_400_000).toISOString().slice(0, 10),
+}));
+const gaDay = (value: string | undefined) => value && /^\d{8}$/.test(value) ? `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}` : '';
+const gaRate = (row: GaRow | undefined, index: number) => {
+  const raw = row?.metricValues?.[index]?.value;
+  const value = raw === undefined ? NaN : Number(raw);
+  return Number.isFinite(value) && value >= 0 && value <= 1 ? n(value * 100) : null;
+};
 
 async function googleInventory(user: User): Promise<{ token: string | null; options: OfficeGoogleSourceOptions; sitesReadable: boolean; propertiesReadable: boolean }> {
   const connection = await db.googleConnection.findUnique({ where: { userId: user.id }, select: { userId: true } });
@@ -69,11 +80,26 @@ function pageCoveredByProperty(page: string, property: string): boolean {
   return selected.origin === scope.origin && selected.pathname.startsWith(scope.pathname);
 }
 
-async function searchConsole(token: string, property: string, page: string | null, p: OfficeReportingPeriod, at: string): Promise<Section> {
+async function searchConsole(token: string, property: string, page: string | null, p: OfficeReportingPeriod, at: string, options: OfficeReportingCollectionOptions): Promise<Section> {
   const current = { from: p.from, to: p.to }, previous = { from: p.previousFrom, to: p.previousTo };
   const ask = (range: typeof current, dimension: 'query' | 'page' | null) => google<GscReport>(token,
     'https://www.googleapis.com/webmasters/v3/sites/' + encodeURIComponent(property) + '/searchAnalytics/query', officeReportingGscRequest(range, page, dimension));
   const [now, was, queries, queriesWas, pages, pagesWas] = await Promise.all([ask(current, null), ask(previous, null), ask(current, 'query'), ask(previous, 'query'), ask(current, 'page'), ask(previous, 'page')]);
+  const daily: OfficeSpecialistTable[] = [];
+  const dailyLimitations: string[] = [];
+  if (options.daily) {
+    try {
+      const dailyRequest = (range: typeof current) => google<GscReport>(token, 'https://www.googleapis.com/webmasters/v3/sites/' + encodeURIComponent(property) + '/searchAnalytics/query',
+        { ...officeReportingGscRequest(range, page, null), dimensions: ['date'], rowLimit: 100 });
+      const [days, priorDays] = await Promise.all([dailyRequest(current), dailyRequest(previous)]);
+      const rows = new Map((days.rows ?? []).map(row => [row.keys?.[0], row]));
+      const prior = new Map((priorDays.rows ?? []).map(row => [row.keys?.[0], row]));
+      daily.push({ id: 'gsc-daily', title: 'Daily organic search observations', sourceIds: ['gsc'],
+        note: 'One row per current date, paired by day offset with the preceding equal-length window. A date omitted by Google is unknown, not zero. Period lengths other than multiples of seven can pair different weekdays.',
+        columns: [{ key: 'date', label: 'Date' }, { key: 'previousDate', label: 'Prior date' }, { key: 'clicks', label: 'Clicks' }, { key: 'previousClicks', label: 'Prior clicks' }, { key: 'impressions', label: 'Impressions' }, { key: 'previousImpressions', label: 'Prior impressions' }, { key: 'position', label: 'Avg. position' }, { key: 'previousPosition', label: 'Prior avg. position' }],
+        rows: periodDates(p).map(({ date, previousDate }) => ({ date, previousDate, clicks: n(rows.get(date)?.clicks), previousClicks: n(prior.get(previousDate)?.clicks), impressions: n(rows.get(date)?.impressions), previousImpressions: n(prior.get(previousDate)?.impressions), position: n(rows.get(date)?.position), previousPosition: n(prior.get(previousDate)?.position) })) });
+    } catch { dailyLimitations.push('Search Console daily observations could not be read. The independent aggregate totals and bounded query/page breakdowns remain available.'); }
+  }
   const total = (report: GscReport, field: 'clicks' | 'impressions') => report.rows?.length ? n(report.rows[0][field]) : 0;
   const clicks = total(now, 'clicks'), impressions = total(now, 'impressions'), oldClicks = total(was, 'clicks'), oldImpressions = total(was, 'impressions');
   const ctr = (a: number | null, b: number | null) => a !== null && b !== null && b > 0 ? n(a / b * 100) : null;
@@ -85,20 +111,21 @@ async function searchConsole(token: string, property: string, page: string | nul
       columns: [{ key, label: key === 'query' ? 'Search' : 'Page' }, { key: 'clicks', label: 'Clicks' }, { key: 'previous', label: 'Previous clicks' }, { key: 'impressions', label: 'Impressions' }, { key: 'position', label: 'Avg. position' }],
       rows: (data.rows ?? []).filter(row => row.keys?.[0]).slice(0, 10).map(row => ({ [key]: clean(row.keys![0], 2000), clicks: n(row.clicks), previous: old.has(row.keys![0]) ? n(old.get(row.keys![0])!.clicks) : null, impressions: n(row.impressions), position: n(row.position) })) };
   };
-  return { source: { id: 'gsc', label: 'Google Search Console', kind: 'gsc', status: 'available', capturedAt: at, scope, note,
+  return { source: { id: 'gsc', label: 'Google Search Console', kind: 'gsc', status: dailyLimitations.length ? 'partial' : 'available', capturedAt: at, scope, note: note + (dailyLimitations.length ? ' Daily observations are unavailable.' : ''),
     href: 'https://search.google.com/search-console/performance/search-analytics?resource_id=' + encodeURIComponent(property) },
     metrics: [metric('gsc.clicks', 'Organic search clicks', clicks, oldClicks, 'gsc', scope), metric('gsc.impressions', 'Organic search impressions', impressions, oldImpressions, 'gsc', scope),
       metric('gsc.ctr', 'Organic click-through rate', ctr(clicks, impressions), ctr(oldClicks, oldImpressions), 'gsc', 'Aggregate clicks divided by aggregate impressions. A zero impression denominator is unavailable.', 'percent'),
       metric('gsc.position', 'Average search position', n(now.rows?.[0]?.position), n(was.rows?.[0]?.position), 'gsc', 'Google’s aggregate average position; lower is better. Query and device mix can change it.', 'position')],
-    tables: [table('gsc-queries', 'Searches driving clicks', queries, queriesWas, 'query'), table('gsc-pages', 'Pages receiving organic clicks', pages, pagesWas, 'page')],
-    limitations: ['Search Console omits some low-volume query rows for privacy. Queries and pages are bounded breakdowns; the scorecard uses independent aggregate totals.'] };
+    tables: [table('gsc-queries', 'Searches driving clicks', queries, queriesWas, 'query'), table('gsc-pages', 'Pages receiving organic clicks', pages, pagesWas, 'page'), ...daily],
+    limitations: ['Search Console omits some low-volume query rows for privacy. Queries and pages are bounded breakdowns; the scorecard uses independent aggregate totals.', ...dailyLimitations] };
 }
 
-async function analytics(token: string, property: string, page: string | null, p: OfficeReportingPeriod, at: string): Promise<Section> {
+async function analytics(token: string, property: string, page: string | null, p: OfficeReportingPeriod, at: string, options: OfficeReportingCollectionOptions): Promise<Section> {
   const current = { from: p.from, to: p.to }, previous = { from: p.previousFrom, to: p.previousTo };
   const filters = page ? { website: page, scope: 'page' } : {};
   const requests = [gaRequest(current, filters, null), gaRequest(previous, filters, null), gaRequest(current, filters, 'sessionDefaultChannelGroup', 30), gaRequest(previous, filters, 'sessionDefaultChannelGroup', 100),
     gaRequest(current, filters, 'landingPagePlusQueryString', 30), gaRequest(previous, filters, 'landingPagePlusQueryString', 100), gaEventsRequest(current, filters, 100), gaEventsRequest(previous, filters, 100)];
+  if (options.conversionRates) for (const request of requests.slice(0, 6)) request.metrics.push({ name: 'sessionKeyEventRate' });
   const batches = [requests.slice(0, 5), requests.slice(5)].map(batch => batch.map(request => officeReportingGaScope(request, page)));
   const got = (await Promise.all(batches.map(async items => {
     const r = await google<{ reports?: GaReport[] }>(token, 'https://analyticsdata.googleapis.com/v1beta/' + property + ':batchRunReports', { requests: items });
@@ -107,27 +134,56 @@ async function analytics(token: string, property: string, page: string | null, p
   }))).flat();
   const [now, was, channels, channelsWas, pages, pagesWas, events, eventsWas] = got;
   const restricted = got.some(report => report.metadata?.subjectToThresholding || report.metadata?.dataLossFromOtherRow || report.metadata?.samplingMetadatas?.length);
+  const daily: OfficeSpecialistTable[] = [];
+  const dailyLimitations: string[] = [];
+  let dailyRestricted = false;
+  if (options.daily) {
+    try {
+      const response = await google<{ reports?: GaReport[] }>(token, 'https://analyticsdata.googleapis.com/v1beta/' + property + ':batchRunReports', {
+        requests: [current, previous].map(range => officeReportingGaScope(gaRequest(range, filters, 'date', 100), page)),
+      });
+      if (response.reports?.length !== 2) throw new Error('Incomplete daily Analytics batch.');
+      const [days, priorDays] = response.reports;
+      const limited = restricted || response.reports.some(report => report.metadata?.subjectToThresholding || report.metadata?.dataLossFromOtherRow || report.metadata?.samplingMetadatas?.length);
+      dailyRestricted = limited;
+      const rows = new Map((days.rows ?? []).map(row => [gaDay(row.dimensionValues?.[0]?.value), row]));
+      const prior = new Map((priorDays.rows ?? []).map(row => [gaDay(row.dimensionValues?.[0]?.value), row]));
+      const value = (row: GaRow | undefined, index: number) => row ? gaValue(row, index) : null;
+      daily.push({ id: 'ga4-daily', title: 'Daily website observations', sourceIds: ['ga4'],
+        note: 'Dates use the selected Analytics property timezone. Missing returned dates are unknown, not zero. Prior dates are paired by day offset, not assumed to be the same weekday.' + (limited ? ' Google reported data restrictions; daily prior values are withheld.' : ''),
+        columns: [{ key: 'date', label: 'Date' }, { key: 'previousDate', label: 'Prior date' }, { key: 'sessions', label: 'Sessions' }, { key: 'previousSessions', label: 'Prior sessions' }, { key: 'engaged', label: 'Engaged sessions' }, { key: 'previousEngaged', label: 'Prior engaged sessions' }, { key: 'keyEvents', label: 'Key events' }, { key: 'previousKeyEvents', label: 'Prior key events' }],
+        rows: periodDates(p).map(({ date, previousDate }) => ({ date, previousDate, sessions: value(rows.get(date), 0), previousSessions: limited ? null : value(prior.get(previousDate), 0), engaged: value(rows.get(date), 1), previousEngaged: limited ? null : value(prior.get(previousDate), 1), keyEvents: value(rows.get(date), 2), previousKeyEvents: limited ? null : value(prior.get(previousDate), 2) })) });
+    } catch { dailyLimitations.push('Analytics daily observations could not be read. Independent aggregate totals and bounded page/channel breakdowns remain available.'); }
+  }
   const scope = property + (page ? ' · Selected hostname and exact landing page: ' + page : ' · All website traffic');
   const table = (id: string, title: string, data: GaReport, prior: GaReport, label: string): OfficeSpecialistTable => {
     const old = new Map((prior.rows ?? []).map(row => [row.dimensionValues?.[0]?.value, row]));
-    return { id, title, sourceIds: ['ga4'], note: 'Top 10 returned rows. A missing previous row is unknown, not zero. Key events follow the property’s configuration.',
-      columns: [{ key: 'name', label }, { key: 'sessions', label: 'Sessions' }, { key: 'previous', label: 'Previous sessions' }, { key: 'engaged', label: 'Engaged sessions' }, { key: 'keyEvents', label: 'Key events' }],
-      rows: (data.rows ?? []).slice(0, 10).map(row => ({ name: clean(row.dimensionValues?.[0]?.value || '(not set)', 2000), sessions: gaValue(row, 0), previous: old.has(row.dimensionValues?.[0]?.value) ? gaValue(old.get(row.dimensionValues?.[0]?.value), 0) : null, engaged: gaValue(row, 1), keyEvents: gaValue(row, 2) })) };
+    return { id, title, sourceIds: ['ga4'], note: 'Top 10 returned rows. A missing previous row is unknown, not zero. Key events follow the property’s configuration.'
+        + (options.conversionRates ? ' Session key-event rate is Google’s native fraction of sessions containing at least one configured key event, displayed as a percentage; it is not key-event occurrences divided by sessions or verified leads.' : '')
+        + (restricted ? ' Google reported data restrictions; prior-period values are withheld.' : ''),
+      columns: [{ key: 'name', label }, { key: 'sessions', label: 'Sessions' }, { key: 'previous', label: 'Previous sessions' }, { key: 'engaged', label: 'Engaged sessions' }, { key: 'keyEvents', label: 'Key events' },
+        ...(options.conversionRates ? [{ key: 'previousEngaged', label: 'Prior engaged sessions' }, { key: 'previousKeyEvents', label: 'Prior key events' }, { key: 'sessionKeyEventRate', label: 'Session key-event rate %' }, { key: 'previousSessionKeyEventRate', label: 'Prior session key-event rate %' }] : [])],
+      rows: (data.rows ?? []).slice(0, 10).map(row => {
+        const previous = restricted ? undefined : old.get(row.dimensionValues?.[0]?.value);
+        return { name: clean(row.dimensionValues?.[0]?.value || '(not set)', 2000), sessions: gaValue(row, 0), previous: previous ? gaValue(previous, 0) : null, engaged: gaValue(row, 1), keyEvents: gaValue(row, 2),
+          ...(options.conversionRates ? { previousEngaged: previous ? gaValue(previous, 1) : null, previousKeyEvents: previous ? gaValue(previous, 2) : null, sessionKeyEventRate: gaValue(row, 0) ? gaRate(row, 3) : null, previousSessionKeyEventRate: previous && gaValue(previous, 0) ? gaRate(previous, 3) : null } : {}) };
+      }) };
   };
   const oldEvents = new Map((eventsWas.rows ?? []).map(row => [row.dimensionValues?.[0]?.value, row]));
-  return { source: { id: 'ga4', label: 'Google Analytics 4', kind: 'ga4', status: restricted ? 'partial' : 'available', capturedAt: at, scope,
-    note: 'The property was explicitly selected from this account’s Google connection.' + (restricted ? ' Google flagged thresholding, sampling, or an aggregated other row; treat comparisons cautiously.' : ''),
+  return { source: { id: 'ga4', label: 'Google Analytics 4', kind: 'ga4', status: restricted || dailyRestricted || dailyLimitations.length ? 'partial' : 'available', capturedAt: at, scope,
+    note: 'The property was explicitly selected from this account’s Google connection.' + (restricted || dailyRestricted ? ' Google flagged thresholding, sampling, or an aggregated other row; treat comparisons cautiously.' : '') + (dailyLimitations.length ? ' Daily observations are unavailable.' : ''),
     href: 'https://analytics.google.com/analytics/web/#/p' + property.split('/')[1] },
     metrics: [metric('ga4.sessions', 'Website sessions', gaValue(now.rows?.[0], 0), restricted ? null : gaValue(was.rows?.[0], 0), 'ga4', scope),
       metric('ga4.engagedSessions', 'Engaged website sessions', gaValue(now.rows?.[0], 1), restricted ? null : gaValue(was.rows?.[0], 1), 'ga4', scope),
-      metric('ga4.keyEvents', 'Recorded website key events', gaValue(now.rows?.[0], 2), restricted ? null : gaValue(was.rows?.[0], 2), 'ga4', 'Key events are configured events, not independently verified leads or sales. ' + scope)],
+      metric('ga4.keyEvents', 'Recorded website key events', gaValue(now.rows?.[0], 2), restricted ? null : gaValue(was.rows?.[0], 2), 'ga4', 'Key events are configured events, not independently verified leads or sales. ' + scope),
+      ...(options.conversionRates ? [metric('ga4.sessionKeyEventRate', 'Sessions with a recorded key event', gaValue(now.rows?.[0], 0) ? gaRate(now.rows?.[0], 3) : null, restricted || !gaValue(was.rows?.[0], 0) ? null : gaRate(was.rows?.[0], 3), 'ga4', 'Google’s native sessionKeyEventRate multiplied by 100: the percentage of sessions containing at least one configured key event. This does not verify a lead or sale, and a zero-session denominator is unavailable. ' + scope, 'percent')] : [])],
     tables: [table('ga4-channels', 'Website traffic by channel', channels, channelsWas, 'Channel'), table('ga4-pages', 'Website landing pages', pages, pagesWas, 'Landing page'),
       { id: 'ga4-events', title: 'Recorded event names', sourceIds: ['ga4'], note: 'Top 10 returned event names. These counts are not deduplicated people or verified lead outcomes.',
         columns: [{ key: 'name', label: 'Event' }, { key: 'count', label: 'Occurrences' }, { key: 'previous', label: 'Previous occurrences' }, { key: 'keyEvents', label: 'Key events' }],
-        rows: (events.rows ?? []).slice(0, 10).map(row => ({ name: clean(row.dimensionValues?.[0]?.value, 200), count: gaValue(row, 0), previous: oldEvents.has(row.dimensionValues?.[0]?.value) ? gaValue(oldEvents.get(row.dimensionValues?.[0]?.value), 0) : null, keyEvents: gaValue(row, 1) })) }],
+        rows: (events.rows ?? []).slice(0, 10).map(row => ({ name: clean(row.dimensionValues?.[0]?.value, 200), count: gaValue(row, 0), previous: !restricted && oldEvents.has(row.dimensionValues?.[0]?.value) ? gaValue(oldEvents.get(row.dimensionValues?.[0]?.value), 0) : null, keyEvents: gaValue(row, 1) })) }, ...daily],
     limitations: ['Analytics dates use the selected property’s reporting timezone. GSC dates and GBP dates can use different reporting conventions; the sections are not added together.',
       ...(page ? ['Analytics page scope matches the selected hostname (with or without www) and exact landing-page path in the selected property.'] : []),
-      ...(restricted ? ['Google Analytics reported data restrictions; prior-period headline changes are withheld.'] : [])] };
+      ...(restricted ? ['Google Analytics reported data restrictions; prior-period changes are withheld.'] : []), ...dailyLimitations] };
 }
 
 async function listingPerformance(profile: string, location: string, p: OfficeReportingPeriod, at: string): Promise<Section> {
@@ -212,7 +268,7 @@ async function scanPerformance(user: User, anchor: AnchorScan | null, placeId: s
 }
 
 /** Collect only explicitly selected, authorized sources; freeze sanitized values rather than credentials or raw responses. */
-export async function collectOfficeReportingSnapshot(user: User, selection: OfficeReportingSelection): Promise<OfficeReportingSnapshot> {
+export async function collectOfficeReportingSnapshot(user: User, selection: OfficeReportingSelection, options: OfficeReportingCollectionOptions = {}): Promise<OfficeReportingSnapshot> {
   const capturedAt = new Date().toISOString(), period = officeReportingPeriod(selection, new Date(capturedAt));
   const scanId = clean(selection.scanId, 100), profileId = clean(selection.profileId, 80), locationId = clean(selection.locationId, 200);
   if (!scanId && !(profileId && locationId)) throw new InputError('Choose a saved scan or connected Google listing as the report’s client anchor.');
@@ -241,8 +297,8 @@ export async function collectOfficeReportingSnapshot(user: User, selection: Offi
   const sections = await Promise.all([
     listing ? attempt('gbp', 'Google Business Profile performance', 'gbp', () => listingPerformance(profileId, locationId, period, capturedAt)) : failure('gbp', 'Google Business Profile performance', 'gbp', capturedAt, noListing, 'not_selected'),
     listing ? attempt('reviews', 'Google reviews', 'reviews', () => listingReviews(profileId, locationId, period, capturedAt)) : failure('reviews', 'Google reviews', 'reviews', capturedAt, noListing, 'not_selected'),
-    gscSite ? inventory?.token && inventory.sitesReadable ? attempt('gsc', 'Google Search Console', 'gsc', () => searchConsole(inventory.token!, gscSite, page, period, capturedAt)) : failure('gsc', 'Google Search Console', 'gsc', capturedAt, noGoogle, inventory?.options.connected ? 'unavailable' : 'not_connected') : failure('gsc', 'Google Search Console', 'gsc', capturedAt, 'No Search Console property was selected.', 'not_selected'),
-    gaProperty ? inventory?.token && inventory.propertiesReadable ? attempt('ga4', 'Google Analytics 4', 'ga4', () => analytics(inventory.token!, gaProperty, page, period, capturedAt)) : failure('ga4', 'Google Analytics 4', 'ga4', capturedAt, noGoogle, inventory?.options.connected ? 'unavailable' : 'not_connected') : failure('ga4', 'Google Analytics 4', 'ga4', capturedAt, 'No Analytics property was selected.', 'not_selected'),
+    gscSite ? inventory?.token && inventory.sitesReadable ? attempt('gsc', 'Google Search Console', 'gsc', () => searchConsole(inventory.token!, gscSite, page, period, capturedAt, options)) : failure('gsc', 'Google Search Console', 'gsc', capturedAt, noGoogle, inventory?.options.connected ? 'unavailable' : 'not_connected') : failure('gsc', 'Google Search Console', 'gsc', capturedAt, 'No Search Console property was selected.', 'not_selected'),
+    gaProperty ? inventory?.token && inventory.propertiesReadable ? attempt('ga4', 'Google Analytics 4', 'ga4', () => analytics(inventory.token!, gaProperty, page, period, capturedAt, options)) : failure('ga4', 'Google Analytics 4', 'ga4', capturedAt, noGoogle, inventory?.options.connected ? 'unavailable' : 'not_connected') : failure('ga4', 'Google Analytics 4', 'ga4', capturedAt, 'No Analytics property was selected.', 'not_selected'),
     attempt('scans', 'Saved scan visibility', 'scans', () => scanPerformance(user, anchor, listing?.placeId ?? null, period, capturedAt)),
   ]);
   const snapshot: OfficeReportingSnapshot = { schemaVersion: 1, specialist: 'reporting', userId: user.id, capturedAt, subject, scanId: anchor?.id ?? null, profileId: listing?.profileId ?? null,

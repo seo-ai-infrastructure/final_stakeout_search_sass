@@ -2,7 +2,7 @@
 import type { OfficeAnalysisReport } from './officeAnalysis';
 import type { OfficeModelEnrichment } from './officeModelTypes';
 import type { OfficeRole, OfficeSpecialistReport, OfficeActionState } from './officeSpecialistTypes';
-import type { OFFICE_GBP_WORKFLOW_VERSION, OFFICE_REPORTING_WORKFLOW_VERSION } from './officeSpecialistTypes';
+import type { OfficeSpecialistWorkflowVersion } from './officeSpecialistTypes';
 
 export const OFFICE_WORKFLOW_VERSION = 'visibility_analyst.v1' as const;
 export const OFFICE_AI_WORKFLOW_VERSION = 'visibility_analyst.ai.v1' as const;
@@ -27,7 +27,7 @@ export type OfficeWorkOrder = {
   locationId: string | null;
   scanId: string | null;
   baselineScanId: string | null;
-  workflowVersion: typeof OFFICE_WORKFLOW_VERSION | typeof OFFICE_AI_WORKFLOW_VERSION | typeof OFFICE_GBP_WORKFLOW_VERSION | typeof OFFICE_REPORTING_WORKFLOW_VERSION;
+  workflowVersion: typeof OFFICE_WORKFLOW_VERSION | typeof OFFICE_AI_WORKFLOW_VERSION | OfficeSpecialistWorkflowVersion;
   specialist?: OfficeRole;
   specialistSource?: { profileId: string; locationId: string };
   status: OfficeWorkStatus;
@@ -91,4 +91,5 @@ export type OfficeWorkerHealth = {
   supportsClaudeWorkspace: boolean;
   supportsGbpSpecialist?: boolean;
   supportsReportingSpecialist?: boolean;
+  supportsAdvancedSpecialists?: boolean;
 };

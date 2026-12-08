@@ -9,7 +9,7 @@ import { InputError } from './grid';
 import { buildOfficeScanSnapshot, analyzeOfficeSnapshot, validateOfficeSnapshot, validateOfficeAnalysis, type OfficeScanSnapshot, type OfficeAnalysisReport, type OfficeEvidence, type OfficeArtifactLocator } from './officeAnalysis';
 import type { OfficeModelSelection, OfficeModelEnrichment } from './officeModelTypes';
 import { validOfficeModelSelection, normalizeOfficeGoogleConnection, normalizeOfficeAnthropicConnection } from './officeModelStore';
-import { OFFICE_GBP_WORKFLOW_VERSION, OFFICE_REPORTING_WORKFLOW_VERSION, officeSpecialistForWorkflow, officeSpecialistLabel, type OfficeSpecialist, type OfficeSpecialistReport } from './officeSpecialistTypes';
+import { OFFICE_GBP_WORKFLOW_VERSION, OFFICE_REPORTING_WORKFLOW_VERSION, OFFICE_DATA_SCIENTIST_WORKFLOW_VERSION, OFFICE_CONVERSION_WORKFLOW_VERSION, OFFICE_AI_VISIBILITY_WORKFLOW_VERSION, OFFICE_MAP_ONEBOX_WORKFLOW_VERSION, OFFICE_SPECIALIST_WORKFLOWS, officeSpecialistForWorkflow, officeSpecialistLabel, type OfficeRole, type OfficeSpecialist, type OfficeSpecialistReport } from './officeSpecialistTypes';
 import { OFFICE_SPECIALISTS_SCHEMA_SQL, isOfficeSpecialistInput, validateOfficeSpecialistInput, buildOfficeSpecialistReport, validOfficeSpecialistReport, officeSpecialistStepLabel, specialistWorkflow, type OfficeSpecialistInput } from './officeSpecialists';
 import {
   OFFICE_WORKFLOW_VERSION, OFFICE_AI_WORKFLOW_VERSION, OFFICE_STEP_KEYS, OFFICE_AI_STEP_KEYS, OFFICE_STEP_LABELS,
@@ -108,8 +108,13 @@ export function officeWorkflow(mode: OfficeAnalysisMode) {
     : { version: OFFICE_WORKFLOW_VERSION, steps: OFFICE_STEP_KEYS };
 }
 export function officeWorkflowSupported(version: string): boolean {
-  return [OFFICE_WORKFLOW_VERSION, OFFICE_AI_WORKFLOW_VERSION, OFFICE_GBP_WORKFLOW_VERSION, OFFICE_REPORTING_WORKFLOW_VERSION].includes(version as typeof OFFICE_WORKFLOW_VERSION);
+  return version === OFFICE_WORKFLOW_VERSION || version === OFFICE_AI_WORKFLOW_VERSION || Object.values(OFFICE_SPECIALIST_WORKFLOWS).some(value => value === version);
 }
+const OFFICE_BRIEF_TITLES: Record<OfficeRole, string> = {
+  visibility: 'Visibility brief', gbp: 'GBP audit', reporting: 'Client performance report',
+  'data-science': 'Data science brief', conversion: 'Conversion optimization brief',
+  'ai-visibility': 'AI visibility strategy', 'maps-onebox': 'Map & OneBox brief',
+};
 function stepLabel(key: OfficeStepKey, version: string): string {
   const role = officeSpecialistForWorkflow(version);
   return role === 'visibility' ? OFFICE_STEP_LABELS[key] : officeSpecialistStepLabel(key, role);
@@ -171,7 +176,7 @@ function orderDto(row: OrderRow, usage: OfficeUsage = row.modelJson?.usage ?? ze
     workflowVersion: row.workflowVersion as OfficeWorkOrder['workflowVersion'], status: row.status, currentStep: row.currentStep ?? null,
     specialist,
     ...(specialist !== 'visibility' && row.specialistProfileId && row.specialistLocationId ? { specialistSource: { profileId: row.specialistProfileId, locationId: row.specialistLocationId } } : {}),
-    title: `${specialist === 'visibility' ? 'Visibility brief' : specialist === 'gbp' ? 'GBP audit' : 'Client performance report'} · ${row.targetBusiness}`, targetBusiness: row.targetBusiness, keyword: row.keyword, city: row.city, stateCode: row.stateCode,
+    title: `${OFFICE_BRIEF_TITLES[specialist]} · ${row.targetBusiness}`, targetBusiness: row.targetBusiness, keyword: row.keyword, city: row.city, stateCode: row.stateCode,
     createdAt: iso(row.createdAt)!, updatedAt: iso(row.updatedAt)!, completedAt: iso(row.completedAt), cancelledAt: iso(row.cancelledAt),
     errorCode: row.errorCode, errorMessage: row.errorMessage, phoneSessions: 0,
     modelTokens: usage.inputTokens + usage.outputTokens, modelCostMicros: usage.costMicros, modelReservedMicros: usage.reservedMicros,
@@ -346,8 +351,9 @@ export async function createOfficeSpecialistWorkOrder(input: {userId:string;acto
       const owned=(await tx.$queryRaw<{id:string}[]>`SELECT id FROM platform_locations WHERE user_id=${userId} AND client_id=${frozen.clientId} AND id=${frozen.locationId}`)[0];
       if (!owned) throw new OfficeRuntimeError('INVALID_SCOPE','The selected location does not belong to this client.',403);
     }
-    const source=frozen.snapshot as {scanId?:string|null;profileId?:string|null;locationId?:string|null;subject:string};
+    const source=frozen.snapshot as {scanId?:string|null;profileId?:string|null;locationId?:string|null;subject:string;current?:OfficeScanSnapshot;baseline?:OfficeScanSnapshot};
     const scanId=source.scanId||null;
+    const baselineScanId=source.baseline?.scanId??null;
     if (scanId) {
       const mapped=(await tx.$queryRaw<{id:string}[]>`SELECT s.id FROM "GridScan" s JOIN platform_resource_bindings b ON b.user_id=s."userId" AND b.source_type='scan' AND b.source_id=s.id WHERE s.id=${scanId} AND s."userId"=${userId} AND b.client_id=${frozen.clientId}`)[0];
       if (!mapped) throw new OfficeRuntimeError('INVALID_SCOPE','The selected scan does not belong to this client mapping.',403);
@@ -356,16 +362,20 @@ export async function createOfficeSpecialistWorkOrder(input: {userId:string;acto
       const mapped=(await tx.$queryRaw<{source_id:string}[]>`SELECT source_id FROM platform_resource_bindings WHERE user_id=${userId} AND source_type='gbp' AND source_id=${source.profileId+'|'+source.locationId} AND client_id=${frozen.clientId}`)[0];
       if (!mapped) throw new OfficeRuntimeError('INVALID_SCOPE','The selected Google listing does not belong to this client mapping.',403);
     }
+    if (baselineScanId) {
+      const mapped=(await tx.$queryRaw<{id:string}[]>`SELECT s.id FROM "GridScan" s JOIN platform_resource_bindings b ON b.user_id=s."userId" AND b.source_type='scan' AND b.source_id=s.id WHERE s.id=${baselineScanId} AND s."userId"=${userId} AND b.client_id=${frozen.clientId}`)[0];
+      if (!mapped) throw new OfficeRuntimeError('INVALID_SCOPE','The baseline scan does not belong to this client mapping.',403);
+    }
     if (!scanId && !(source.profileId && source.locationId)) throw new OfficeRuntimeError('INVALID_SCOPE','Choose a verified scan or connected Google listing.');
     const orderId=randomUUID();
     await tx.$executeRaw`INSERT INTO "OfficeWorkOrder" (id,"userId","actorId","clientId","locationId","scanId","baselineScanId","workflowVersion","requestKey",status,"inputJson","inputHash","targetBusiness",keyword,city,"stateCode","modelStatus")
-      VALUES (${orderId},${userId},${input.actorId??userId},${frozen.clientId},${frozen.locationId},${scanId},NULL,${version},${requestKey},'QUEUED',${JSON.stringify(frozen)}::jsonb,${officeInputHash(frozen)},${source.subject},${frozen.specialist==='gbp'?'Profile audit and reviewable drafts':'Client performance report'},'','','not_requested')`;
+      VALUES (${orderId},${userId},${input.actorId??userId},${frozen.clientId},${frozen.locationId},${scanId},${baselineScanId},${version},${requestKey},'QUEUED',${JSON.stringify(frozen)}::jsonb,${officeInputHash(frozen)},${source.subject},${frozen.specialist==='gbp'?'Profile audit and reviewable drafts':OFFICE_BRIEF_TITLES[frozen.specialist]},'','','not_requested')`;
     for (const [position,key] of OFFICE_STEP_KEYS.entries()) {
       const stepId=randomUUID();
       await tx.$executeRaw`INSERT INTO "OfficeWorkOrderStep" (id,"workOrderId",key,position,status) VALUES (${stepId},${orderId},${key},${position},${position===0?'READY':'WAITING'})`;
       if(position===0) await dispatchIntent(tx,stepId,0);
     }
-    await event(tx,orderId,null,'QUEUED',`${officeSpecialistLabel(frozen.specialist)} assignment saved with its selected source snapshots. Drafts require a separate review and approval.`);
+    await event(tx,orderId,null,'QUEUED',`${officeSpecialistLabel(frozen.specialist)} assignment saved with its selected source snapshots.${frozen.specialist==='gbp'?' Drafts require a separate review and approval.':''}`);
     return orderId;
   },{timeout:20_000});
   const detail=await getOfficeWorkOrder(userId,id);
@@ -414,13 +424,30 @@ export async function getOfficeWorkOrder(userId: string, id: string): Promise<Of
   };
 }
 
+/** Only validated, account-owned saved scans can back the existing receipt drawer. */
+export function officeScanReceiptInput(input: OfficeWorkInput, userId: string, workflowVersion: string): OfficeFrozenInput | null {
+  if (isOfficeSpecialistInput(input)) {
+    if (!validateOfficeSpecialistInput(input,userId,workflowVersion)) throw new OfficeRuntimeError('EVIDENCE_INTEGRITY','The saved specialist evidence could not be verified.',409);
+    const snapshot=input.snapshot as {current?:OfficeScanSnapshot;baseline?:OfficeScanSnapshot};
+    return snapshot.current ? {current:snapshot.current,baseline:snapshot.baseline??null} : null;
+  }
+  if (!officeWorkflowSupported(workflowVersion) || officeSpecialistForWorkflow(workflowVersion)!=='visibility' ||
+    input.current.userId!==userId || !validateOfficeSnapshot(input.current) ||
+    (input.baseline && (input.baseline.userId!==userId || !validateOfficeSnapshot(input.baseline))))
+    throw new OfficeRuntimeError('EVIDENCE_INTEGRITY','The saved scan evidence could not be verified.',409);
+  return input;
+}
+async function readOfficeReceiptSource(userId:string,id:string):Promise<{frozen:OfficeFrozenInput;snapshotHash:string}|null> {
+  const row=(await (await database()).$queryRaw<{inputJson:OfficeWorkInput;inputHash:string;workflowVersion:string}[]>`
+    SELECT "inputJson","inputHash","workflowVersion" FROM "OfficeWorkOrder" WHERE "id"=${id} AND "userId"=${userId}`)[0];
+  if(!row)return null;
+  if(!officeInputIsIntact(row.inputJson,row.inputHash))throw new OfficeRuntimeError('EVIDENCE_INTEGRITY','The saved evidence could not be verified.',409);
+  const frozen=officeScanReceiptInput(row.inputJson,userId,row.workflowVersion);
+  return frozen ? {frozen,snapshotHash:row.inputHash} : null;
+}
 /** Server-only receipt access: ownership is checked again even if an order ID is already known. */
 export async function getOfficeWorkOrderSnapshot(userId: string, id: string): Promise<OfficeFrozenInput | null> {
-  const row = (await (await database()).$queryRaw<{ inputJson: OfficeFrozenInput; inputHash: string }[]>`
-    SELECT "inputJson","inputHash" FROM "OfficeWorkOrder" WHERE "id"=${id} AND "userId"=${userId}`)[0];
-  if (!row || isOfficeSpecialistInput(row.inputJson)) return null;
-  if (!officeInputIsIntact(row.inputJson, row.inputHash)) throw new OfficeRuntimeError('EVIDENCE_INTEGRITY', 'The saved evidence could not be verified.', 409);
-  return row.inputJson;
+  return (await readOfficeReceiptSource(userId,id))?.frozen??null;
 }
 
 export async function getOfficeEvidence(userId: string, id: string, pinId: string): Promise<{
@@ -429,12 +456,13 @@ export async function getOfficeEvidence(userId: string, id: string, pinId: strin
   snapshotHash: string;
 } | null> {
   boundedId(userId, 'account'); boundedId(id, 'assignment'); boundedId(pinId, 'point');
-  const frozen = await getOfficeWorkOrderSnapshot(userId, id);
-  if (!frozen) return null;
+  const sourceInput = await readOfficeReceiptSource(userId,id);
+  if (!sourceInput) return null;
+  const {frozen,snapshotHash}=sourceInput;
   const source = [frozen.current, ...(frozen.baseline ? [frozen.baseline] : [])].find((snapshot) => snapshot.pins.some((pin) => pin.pinId === pinId));
   const evidence = source?.pins.find((pin) => pin.pinId === pinId);
   if (!evidence) return null;
-  return { evidence, artifact: source!.artifacts[pinId] ?? { videoKey: null, metadataKey: null, rawEvidenceKey: null, recordingSha256: null, rawEvidenceSha256: null }, snapshotHash: officeInputHash(frozen) };
+  return { evidence, artifact: source!.artifacts[pinId] ?? { videoKey: null, metadataKey: null, rawEvidenceKey: null, recordingSha256: null, rawEvidenceSha256: null }, snapshotHash };
 }
 
 export async function cancelOfficeWorkOrder(userId: string, id: string): Promise<OfficeWorkOrderDetail | null> {
@@ -461,10 +489,11 @@ export function officeWorkerHealthFromHeartbeats(rows: readonly { name: string; 
     supportsClaudeWorkspace: fresh('worker') && fresh('worker-ai-v1') && fresh('worker-claude-workspace-v1'),
     supportsGbpSpecialist: fresh('worker') && fresh('worker-specialists-v1'),
     supportsReportingSpecialist: fresh('worker') && fresh('worker-specialists-v1'),
+    supportsAdvancedSpecialists: fresh('worker') && fresh('worker-specialists-v2'),
   };
 }
 export async function getOfficeWorkerHealth(): Promise<OfficeWorkerHealth> {
-  const rows = await (await database()).$queryRaw<{ name: string; updatedAt: Date }[]>`SELECT "name","updatedAt" FROM "OfficeRuntimeHeartbeat" WHERE "name" IN ('worker','worker-ai-v1','worker-automation-v1','worker-google-v1','worker-claude-workspace-v1','worker-specialists-v1')`;
+  const rows = await (await database()).$queryRaw<{ name: string; updatedAt: Date }[]>`SELECT "name","updatedAt" FROM "OfficeRuntimeHeartbeat" WHERE "name" IN ('worker','worker-ai-v1','worker-automation-v1','worker-google-v1','worker-claude-workspace-v1','worker-specialists-v1','worker-specialists-v2')`;
   return officeWorkerHealthFromHeartbeats(rows);
 }
 export async function officeWorkerHeartbeat(): Promise<void> {
@@ -472,6 +501,8 @@ export async function officeWorkerHeartbeat(): Promise<void> {
   if (process.env.OFFICE_MODEL_ENABLED === 'true') await (await database()).$executeRaw`INSERT INTO "OfficeRuntimeHeartbeat" ("name","updatedAt") VALUES ('worker-claude-workspace-v1',NOW()) ON CONFLICT ("name") DO UPDATE SET "updatedAt"=NOW()`;
   if (process.env.OFFICE_AUTOMATION_ENABLED === 'true') await (await database()).$executeRaw`INSERT INTO "OfficeRuntimeHeartbeat" ("name","updatedAt") VALUES ('worker-automation-v1',NOW()) ON CONFLICT ("name") DO UPDATE SET "updatedAt"=NOW()`;
   if (process.env.OFFICE_SPECIALISTS_ENABLED === 'true') await (await database()).$executeRaw`INSERT INTO "OfficeRuntimeHeartbeat" ("name","updatedAt") VALUES ('worker-specialists-v1',NOW()) ON CONFLICT ("name") DO UPDATE SET "updatedAt"=NOW()`;
+  // Admission remains closed until the compatible worker has replaced older consumers.
+  if (process.env.OFFICE_ADVANCED_SPECIALISTS_ENABLED === 'true') await (await database()).$executeRaw`INSERT INTO "OfficeRuntimeHeartbeat" ("name","updatedAt") VALUES ('worker-specialists-v2',NOW()) ON CONFLICT ("name") DO UPDATE SET "updatedAt"=NOW()`;
 }
 
 export type OfficeStepClaim = { stepId: string; workOrderId: string; userId: string; key: OfficeStepKey; fence: number; attempts: number; leaseUntil: Date; input: OfficeWorkInput; inputHash: string; workflowVersion: string };
@@ -753,7 +784,7 @@ export async function dispatchOfficeWork(publish: (id: string, message: OfficeDi
       JOIN "OfficeWorkOrderStep" s ON s."id"=d."stepId" JOIN "OfficeWorkOrder" w ON w."id"=s."workOrderId"
       WHERE d."publishedAt" IS NULL AND (d."leaseUntil" IS NULL OR d."leaseUntil"<NOW())
         AND d."generation"=s."dispatchGeneration" AND s."status" IN ('READY','RETRY_WAIT') AND s."nextAttemptAt"<=NOW()
-        AND w."status" IN ('QUEUED','RUNNING') AND w."workflowVersion" IN (${OFFICE_WORKFLOW_VERSION},${OFFICE_AI_WORKFLOW_VERSION},${OFFICE_GBP_WORKFLOW_VERSION},${OFFICE_REPORTING_WORKFLOW_VERSION})
+        AND w."status" IN ('QUEUED','RUNNING') AND w."workflowVersion" IN (${OFFICE_WORKFLOW_VERSION},${OFFICE_AI_WORKFLOW_VERSION},${OFFICE_GBP_WORKFLOW_VERSION},${OFFICE_REPORTING_WORKFLOW_VERSION},${OFFICE_DATA_SCIENTIST_WORKFLOW_VERSION},${OFFICE_CONVERSION_WORKFLOW_VERSION},${OFFICE_AI_VISIBILITY_WORKFLOW_VERSION},${OFFICE_MAP_ONEBOX_WORKFLOW_VERSION})
         AND (${workOrderId ?? null}::text IS NULL OR w."id"=${workOrderId ?? null})
       ORDER BY d."createdAt" LIMIT 20 FOR UPDATE OF d SKIP LOCKED`;
     for (const p of pending) await tx.$executeRaw`UPDATE "OfficeDispatch" SET "leaseToken"=${token},"leaseUntil"=NOW()+(${DISPATCH_LEASE_MS}*INTERVAL '1 millisecond') WHERE "id"=${p.id}`;

@@ -1,5 +1,7 @@
+import type { OfficeRole } from '@stakeout/core/officeSpecialistTypes';
+
 /** Presentation-only state. The Office API remains the authority for work and actions. */
-export type OfficeDeskId = 'visibility' | 'gbp' | 'reporting';
+export type OfficeDeskId = OfficeRole;
 export type OfficeSceneTheme = 'day' | 'night';
 export type OfficeAnalystState = 'loading' | 'idle' | 'queued' | 'working' | 'needs_attention' | 'offline' | 'locked';
 export type OfficeRenderState = 'loading' | 'ready' | 'unavailable';

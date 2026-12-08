@@ -1,4 +1,6 @@
 import { InputError } from './grid';
+import type { OfficeEvidence } from './officeAnalysis';
+import { officeSpecialistLabel } from './officeSpecialistTypes';
 import { gscRequest, pageRegex, type Range } from './googleExplore';
 import type { OfficeSpecialistFinding, OfficeSpecialistMetric, OfficeSpecialistReport, OfficeSpecialistSource, OfficeSpecialistTable } from './officeSpecialistTypes';
 
@@ -229,25 +231,82 @@ export function safeOfficeReportingHref(value: unknown): value is string {
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const md = (value: unknown) => String(value ?? '').replace(/\\/g, '\\\\').replace(/[\r\n]+/g, ' ').replace(/[`*_{}\[\]()#!|]/g, c => '\\' + c).replace(/[<>]/g, c => c === '<' ? '&lt;' : '&gt;');
 
-/** A complete offline report; all source text is escaped and it contains no script or remote assets. */
+const exportedHref = (value: unknown): string | null => safeOfficeReportingHref(value)
+  ? (value.startsWith('/') ? 'https://www.stakeoutsearch.com' + value : value) : null;
+const markdownLink = (label: string, value: unknown): string | null => {
+  const href = exportedHref(value);
+  return href ? `[${md(label)}](${href.replace(/[()[\]<>\s]/g, character => character === '(' ? '%28' : character === ')' ? '%29' : encodeURIComponent(character))})` : null;
+};
+const exportBoolean = (value: boolean | null): string => value === null ? 'Unknown' : value ? 'Yes' : 'No';
+function receiptScope(report: OfficeSpecialistReport, receipt: OfficeEvidence): string {
+  const current = report.sources.find(source => source.id === 'scan-current');
+  const baseline = report.sources.find(source => source.id === 'scan-baseline');
+  return current?.href === receipt.reportUrl ? 'Current' : baseline?.href === receipt.reportUrl ? 'Baseline' : 'Saved';
+}
+function receiptReadings(receipt: OfficeEvidence): [string, string | number | null][] {
+  return [
+    ['Point ID', receipt.pinId], ['Scan ID', receipt.scanId], ['Frozen evidence ID', receipt.id],
+    ['Grid row / column', `${receipt.row} / ${receipt.column}`], ['Latitude', receipt.lat], ['Longitude', receipt.lng],
+    ['Capture status', receipt.status], ['Verified capture time', receipt.capturedAt], ['Capture-time source', receipt.captureTimeSource],
+    ['Local rank', receipt.rank], ['Local rank state', receipt.localRankState], ['Explicit result format', receipt.resultFormat ?? 'Unknown'],
+    ['Explicit OneBox ownership', receipt.oneBox ?? 'Unknown / not an identified single-business panel'], ['AI evidence state', receipt.aiState],
+    ['AI Overview appeared', exportBoolean(receipt.aiOverview)], ['Business named', exportBoolean(receipt.named)],
+    ['Business featured', exportBoolean(receipt.featured)], ['Google listing cited', exportBoolean(receipt.listingCited)],
+    ['Verified website cited', exportBoolean(receipt.websiteCited)], ['Possible website match', receipt.possibleWebsiteCitation ? 'Unverified; excluded from verified citations' : 'None recorded'],
+    ['Recording available in frozen manifest', receipt.hasRecording ? 'Yes' : 'No'], ['Raw evidence available in frozen manifest', receipt.hasRawEvidence ? 'Yes' : 'No'],
+    ['Raw-evidence SHA-256', receipt.fingerprint], ['Recording SHA-256', receipt.recordingFingerprint],
+  ];
+}
+
+/** A complete offline report. Only public receipt projections are exported; capture locators stay private. */
 export function officeSpecialistReportHtml(report: OfficeSpecialistReport): string {
-  const sourceLink = (source: OfficeSpecialistSource) => source.href && safeOfficeReportingHref(source.href)
-    ? `<a href="${escape(source.href.startsWith('/') ? 'https://www.stakeoutsearch.com' + source.href : source.href)}" rel="noreferrer noopener">Open source</a>` : '';
-  const table = (columns: string[], rows: unknown[][]) => `<table><thead><tr>${columns.map(c => `<th>${escape(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr>${row.map(cell => `<td>${escape(cell === null ? 'Not available' : cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(report.subject)} — ${escape(report.title)}</title><style>body{font:15px/1.6 system-ui,sans-serif;color:#202522;background:#fff;margin:0}main{max-width:1060px;margin:44px auto;padding:0 28px}header{border-top:5px solid #de2529;padding-top:22px}h1{font-size:36px;line-height:1.15;margin:8px 0}h2{margin-top:36px}h3{margin-bottom:6px}p{margin:8px 0}.muted,small{color:#58625d}table{border-collapse:collapse;width:100%;margin:14px 0;font-size:13px}th,td{text-align:left;vertical-align:top;border-bottom:1px solid #dfe4df;padding:10px;overflow-wrap:anywhere}th{background:#f4f5f1}article{border-left:3px solid #de2529;padding:4px 18px;margin:18px 0}a{color:#a5191c}section{break-inside:auto}tr,article{break-inside:avoid}.draft{white-space:pre-wrap}@page{margin:18mm}@media print{main{margin:0;padding:0;max-width:none}body{font-size:11px}h1{font-size:25px}table{font-size:10px}a{color:inherit}}</style></head><body><main><header><p class="muted">STAKEOUT OFFICE · ${escape(report.specialist === 'reporting' ? 'REPORTING SPECIALIST' : 'GBP SPECIALIST')}</p><h1>${escape(report.subject)}</h1><h2>${escape(report.title)}</h2><p>${escape(report.summary)}</p><small>Saved ${escape(report.generatedAt)}${report.period ? ` · Current: ${escape(report.period.from)}–${escape(report.period.to)} · Previous: ${escape(report.period.previousFrom)}–${escape(report.period.previousTo)}` : ''}</small></header><section><h2>Performance scorecard</h2>${table(['Metric', 'Current', 'Previous', 'Change', 'Coverage and meaning'], report.metrics.map(m => [m.label, number(m.value, m.unit), number(m.previous, m.unit), changeText(m), m.note]))}</section><section><h2>Findings and next steps</h2>${report.findings.map(f => `<article><h3>${escape(f.title)}</h3><p>${escape(f.text)}</p>${f.nextStep ? `<p><strong>Next step:</strong> ${escape(f.nextStep)}</p>` : ''}<small>Sources: ${escape(f.sourceIds.join(', '))}</small></article>`).join('')}</section>${report.tables.map(t => `<section><h2>${escape(t.title)}</h2>${t.note ? `<p class="muted">${escape(t.note)}</p>` : ''}${table(t.columns.map(c => c.label), t.rows.map(row => t.columns.map(c => row[c.key] ?? null)))}</section>`).join('')}${report.drafts.length ? `<section><h2>Drafts for review</h2>${report.drafts.map(d => `<article><h3>${escape(d.title)}</h3><p class="draft">${escape(d.text)}</p><p class="muted">${escape(d.note)}</p></article>`).join('')}</section>` : ''}<section><h2>Source ledger</h2>${report.sources.map(s => `<article><h3>${escape(s.label)} · ${escape(s.status.replace(/_/g, ' '))}</h3><p>${escape(s.note)}</p>${s.scope ? `<p class="muted">Scope: ${escape(s.scope)}</p>` : ''}<small>Collected ${escape(s.capturedAt)} · ${sourceLink(s)}</small></article>`).join('')}</section><section><h2>Coverage and limitations</h2><ul>${report.limitations.map(note => `<li>${escape(note)}</li>`).join('')}</ul></section></main></body></html>`;
+  const link = (label: string, href: unknown) => {
+    const safe = exportedHref(href);
+    return safe ? `<a href="${escape(safe)}" rel="noreferrer noopener">${escape(label)}</a>` : '';
+  };
+  const table = (columns: string[], rows: unknown[][]) => `<table><thead><tr>${columns.map(column => `<th>${escape(column)}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr>${row.map(cell => `<td>${escape(cell === null ? 'Not available' : cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  const citations = (sourceIds: string[]) => `<p class="muted">Sources: ${escape(sourceIds.join(', '))}</p>`;
+  const receiptAnchors = new Map((report.evidence ?? []).map((receipt, index) => [receipt.id, 'receipt-' + index]));
+  const evidenceCitations = (ids?: string[]) => ids?.length ? `<p class="muted">Frozen pin receipts: ${ids.map(id => receiptAnchors.has(id)
+    ? `<a href="#${receiptAnchors.get(id)}">${escape(id)}</a>` : escape(id)).join(', ')}</p>` : '';
+  const style = 'body{font:15px/1.6 system-ui,sans-serif;color:#202522;background:#fff;margin:0}main{max-width:1060px;margin:44px auto;padding:0 28px}header{border-top:5px solid #de2529;padding-top:22px}h1{font-size:36px;line-height:1.15;margin:8px 0}h2{margin-top:36px}h3{margin-bottom:6px}p{margin:8px 0;overflow-wrap:anywhere}.muted,small{color:#58625d}table{border-collapse:collapse;width:100%;margin:14px 0;font-size:13px}th,td{text-align:left;vertical-align:top;border-bottom:1px solid #dfe4df;padding:10px;overflow-wrap:anywhere}th{background:#f4f5f1}article{border-left:3px solid #de2529;padding:4px 18px;margin:18px 0}a{color:#a5191c;overflow-wrap:anywhere}section{break-inside:auto}tr{break-inside:avoid}.draft{white-space:pre-wrap}@page{margin:18mm}@media print{main{margin:0;padding:0;max-width:none}body{font-size:11px}h1{font-size:25px}table{font-size:10px}a{color:inherit}}';
+  const sections = [
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(report.subject)} — ${escape(report.title)}</title><style>${style}</style></head><body><main>`,
+    `<header><p class="muted">STAKEOUT OFFICE · ${escape(officeSpecialistLabel(report.specialist).toUpperCase())}</p><h1>${escape(report.subject)}</h1><h2>${escape(report.title)}</h2><p>${escape(report.summary)}</p><small>Saved ${escape(report.generatedAt)}${report.period ? ` · Current: ${escape(report.period.from)}–${escape(report.period.to)} · Previous: ${escape(report.period.previousFrom)}–${escape(report.period.previousTo)}` : ''}</small></header>`,
+    `<section><h2>Performance scorecard</h2>${table(['Metric', 'Current', 'Previous', 'Change', 'Coverage and meaning', 'Sources'], report.metrics.map(metric => [metric.label, number(metric.value, metric.unit), number(metric.previous, metric.unit), changeText(metric), metric.note, metric.sourceIds.join(', ')]))}</section>`,
+    `<section><h2>Findings and next steps</h2>${report.findings.map(finding => `<article><h3>${escape(finding.title)}</h3><p>${escape(finding.text)}</p>${finding.nextStep ? `<p><strong>Next step:</strong> ${escape(finding.nextStep)}</p>` : ''}${citations(finding.sourceIds)}${evidenceCitations(finding.evidenceIds)}</article>`).join('')}</section>`,
+    ...report.tables.map(item => `<section><h2>${escape(item.title)}</h2>${item.note ? `<p class="muted">${escape(item.note)}</p>` : ''}${table(item.columns.map(column => column.label), item.rows.map(row => item.columns.map(column => row[column.key] ?? null)))}${citations(item.sourceIds)}</section>`),
+  ];
+  if (report.drafts.length) sections.push(`<section><h2>Drafts for review</h2>${report.drafts.map(draft => `<article><h3>${escape(draft.title)}</h3><p class="draft">${escape(draft.text)}</p><p class="muted">${escape(draft.note)}</p>${citations(draft.sourceIds)}</article>`).join('')}</section>`);
+  sections.push(`<section><h2>Source ledger</h2>${report.sources.map(source => `<article><h3>${escape(source.label)} · ${escape(source.status.replace(/_/g, ' '))}</h3><p class="muted">Source ID: ${escape(source.id)}</p><p>${escape(source.note)}</p>${source.scope ? `<p class="muted">Scope: ${escape(source.scope)}</p>` : ''}<small>Collected ${escape(source.capturedAt)} · ${link('Open source', source.href)}</small></article>`).join('')}</section>`);
+  if (report.evidence?.length) {
+    sections.push(`<section><h2>Frozen pin receipts</h2><p>${report.evidence.length} public frozen observations are included in full. Current and baseline scans retain their own scan IDs and evidence IDs. Original scan links open the current protected scan record; they do not replace these saved values. Artifact locators are excluded.</p>`);
+    for (const [index, receipt] of report.evidence.entries()) sections.push(`<article id="receipt-${index}"><h3>${escape(receiptScope(report, receipt))} · ${escape(receipt.label)}${receipt.city ? ' · ' + escape(receipt.city) : ''}</h3>${table(['Reading', 'Frozen value'], receiptReadings(receipt))}${receipt.aiExcerpt ? `<h4>Saved AI answer excerpt</h4><p class="draft">${escape(receipt.aiExcerpt)}</p>` : ''}<p><strong>Recorded cited sites:</strong> ${escape(receipt.citedSites.length ? receipt.citedSites.join(', ') : 'None recorded')}</p><p><strong>Recorded top results:</strong> ${escape(receipt.topResults.length ? receipt.topResults.join(', ') : 'None recorded')}</p>${link('Open original scan', receipt.reportUrl)}</article>`);
+    sections.push('</section>');
+  }
+  sections.push(`<section><h2>Coverage and limitations</h2><ul>${report.limitations.map(note => `<li>${escape(note)}</li>`).join('')}</ul></section></main></body></html>`);
+  return sections.join('');
 }
 
 export function officeSpecialistReportMarkdown(report: OfficeSpecialistReport): string {
-  const rows = [`# ${md(report.subject)}`, '', `## ${md(report.title)}`, '', md(report.summary), '', `Saved: ${md(report.generatedAt)}`,
+  const rows = [`# ${md(report.subject)}`, '', `## ${md(report.title)}`, '', `Specialist: ${md(officeSpecialistLabel(report.specialist))}`, '', md(report.summary), '', `Saved: ${md(report.generatedAt)}`,
     ...(report.period ? ['', `Current period: ${md(report.period.from)} through ${md(report.period.to)}. Previous period: ${md(report.period.previousFrom)} through ${md(report.period.previousTo)}.`] : []),
-    '', '## Performance scorecard', '', '| Metric | Current | Previous | Change | Coverage and meaning |', '| --- | ---: | ---: | --- | --- |'];
-  for (const metric of report.metrics) rows.push(`| ${md(metric.label)} | ${number(metric.value, metric.unit)} | ${number(metric.previous, metric.unit)} | ${md(changeText(metric))} | ${md(metric.note)} |`);
+    '', '## Performance scorecard', '', '| Metric | Current | Previous | Change | Coverage and meaning | Sources |', '| --- | ---: | ---: | --- | --- | --- |'];
+  for (const metric of report.metrics) rows.push(`| ${md(metric.label)} | ${number(metric.value, metric.unit)} | ${number(metric.previous, metric.unit)} | ${md(changeText(metric))} | ${md(metric.note)} | ${md(metric.sourceIds.join(', '))} |`);
   rows.push('', '## Findings and next steps');
-  for (const finding of report.findings) rows.push('', `### ${md(finding.title)}`, '', md(finding.text), ...(finding.nextStep ? ['', '**Next step:** ' + md(finding.nextStep)] : []), '', 'Sources: ' + md(finding.sourceIds.join(', ')));
-  for (const t of report.tables) rows.push('', `## ${md(t.title)}`, '', ...(t.note ? [md(t.note), ''] : []), '| ' + t.columns.map(c => md(c.label)).join(' | ') + ' |', '| ' + t.columns.map(() => '---').join(' | ') + ' |', ...t.rows.map(row => '| ' + t.columns.map(c => md(row[c.key] ?? 'Not available')).join(' | ') + ' |'));
-  if (report.drafts.length) { rows.push('', '## Drafts for review'); for (const draft of report.drafts) rows.push('', `### ${md(draft.title)}`, '', md(draft.text), '', md(draft.note)); }
+  for (const finding of report.findings) rows.push('', `### ${md(finding.title)}`, '', md(finding.text), ...(finding.nextStep ? ['', '**Next step:** ' + md(finding.nextStep)] : []), '', 'Sources: ' + md(finding.sourceIds.join(', ')),
+    ...(finding.evidenceIds?.length ? ['', 'Frozen pin receipts: ' + finding.evidenceIds.map(id => md(id)).join(', ')] : []));
+  for (const item of report.tables) rows.push('', `## ${md(item.title)}`, '', ...(item.note ? [md(item.note), ''] : []), '| ' + item.columns.map(column => md(column.label)).join(' | ') + ' |', '| ' + item.columns.map(() => '---').join(' | ') + ' |', ...item.rows.map(row => '| ' + item.columns.map(column => md(row[column.key] ?? 'Not available')).join(' | ') + ' |'), '', 'Sources: ' + md(item.sourceIds.join(', ')));
+  if (report.drafts.length) { rows.push('', '## Drafts for review'); for (const draft of report.drafts) rows.push('', `### ${md(draft.title)}`, '', md(draft.text), '', md(draft.note), '', 'Sources: ' + md(draft.sourceIds.join(', '))); }
   rows.push('', '## Source ledger');
-  for (const source of report.sources) rows.push('', `### ${md(source.label)} — ${source.status.replace(/_/g, ' ')}`, '', md(source.note), ...(source.scope ? ['', 'Scope: ' + md(source.scope)] : []), '', 'Collected: ' + md(source.capturedAt), ...(source.href && safeOfficeReportingHref(source.href) ? ['', 'Source: ' + md((source.href.startsWith('/') ? 'https://www.stakeoutsearch.com' : '') + source.href)] : []));
+  for (const source of report.sources) rows.push('', `### ${md(source.label)} — ${source.status.replace(/_/g, ' ')}`, '', 'Source ID: ' + md(source.id), '', md(source.note), ...(source.scope ? ['', 'Scope: ' + md(source.scope)] : []), '', 'Collected: ' + md(source.capturedAt), ...(markdownLink('Open source', source.href) ? ['', markdownLink('Open source', source.href)!] : []));
+  if (report.evidence?.length) {
+    rows.push('', '## Frozen pin receipts', '', `${report.evidence.length} public frozen observations are included in full. Current and baseline scans retain their own scan IDs and evidence IDs. Original scan links open the current protected scan record; they do not replace these saved values. Artifact locators are excluded.`);
+    for (const receipt of report.evidence) rows.push('', `### ${receiptScope(report, receipt)} · ${md(receipt.label)}${receipt.city ? ' · ' + md(receipt.city) : ''}`, '', '| Reading | Frozen value |', '| --- | --- |',
+      ...receiptReadings(receipt).map(([label, value]) => `| ${md(label)} | ${md(value ?? 'Not available')} |`),
+      ...(receipt.aiExcerpt ? ['', '**Saved AI answer excerpt**', '', md(receipt.aiExcerpt)] : []), '', 'Recorded cited sites: ' + md(receipt.citedSites.length ? receipt.citedSites.join(', ') : 'None recorded'),
+      '', 'Recorded top results: ' + md(receipt.topResults.length ? receipt.topResults.join(', ') : 'None recorded'), ...(markdownLink('Open original scan', receipt.reportUrl) ? ['', markdownLink('Open original scan', receipt.reportUrl)!] : []));
+  }
   rows.push('', '## Coverage and limitations', '', ...report.limitations.map(note => '- ' + md(note)), '');
   return rows.join('\n');
 }

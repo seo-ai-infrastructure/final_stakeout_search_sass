@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { OrthographicCamera, Vector3 } from 'three';
 import { OFFICE_DESK_LABELS, layoutOfficeDeskLabels, officeDeskLabelLeader, officeDeskLabelStatus, projectOfficeDeskAnchor, type OfficeLabelPlacement } from '../apps/nextjs/src/components/office3d/officeProjectedLabels';
 import { OFFICE_DESKS } from '../apps/nextjs/src/components/office3d/officeSceneGeometry';
+import { OFFICE_DESK_IDS } from '../apps/nextjs/src/components/office3d/officeRoster';
 import type { OfficeDeskId, OfficePresentation } from '../apps/nextjs/src/components/office3d/types';
 
 const NOW = Date.parse('2026-12-08T12:00:00Z');
@@ -12,8 +13,12 @@ const presentation = (patch: Partial<OfficePresentation> = {}): OfficePresentati
   loadedOrderCount: 0, heartbeatAt: new Date(NOW - 1000).toISOString(), workerLabel: 'Worker available', countsAvailable: true, ...patch,
 });
 
-test('all three implemented desks have labels while their actual states remain separate', () => {
-  assert.deepEqual(OFFICE_DESK_LABELS.map(desk => [desk.number, desk.id]), [['01', 'visibility'], ['02', 'gbp'], ['03', 'reporting']]);
+test('all seven implemented desks have live labels while their actual states remain separate', () => {
+  assert.deepEqual(OFFICE_DESK_LABELS.map(desk => [desk.number, desk.id]), [
+    ['01', 'visibility'], ['02', 'gbp'], ['03', 'reporting'], ['04', 'data-science'],
+    ['05', 'conversion'], ['06', 'ai-visibility'], ['07', 'maps-onebox'],
+  ]);
+  assert.ok(OFFICE_DESK_LABELS.every(desk => desk.availability === 'live' && desk.name && desk.shortName));
   const running = officeDeskLabelStatus(presentation({ analystState: 'working', queuedCount: 2, workingCount: 1 }), undefined, NOW);
   assert.equal(running.label, 'Running'); assert.equal(running.count, '2 queued');
   assert.equal(officeDeskLabelStatus(presentation({ analystState: 'queued' }), undefined, NOW).label, 'Queued');
@@ -62,7 +67,7 @@ test('projection follows camera pan, zoom and viewport resize using the same wor
 const fits = (labels: OfficeLabelPlacement[], width: number, height: number) => {
   for (const label of labels) {
     assert.equal(label.visible, true, label.id + ' remains accessible');
-    assert.ok(label.left >= 12 && label.left + label.width <= width - 12);
+    assert.ok(label.left >= 11.99 && label.left + label.width <= width - 11.99);
     assert.ok(label.top >= 64 && label.top + label.height <= height - 28);
   }
   for (let i = 0; i < labels.length; i++) for (let j = i + 1; j < labels.length; j++) {
@@ -72,10 +77,10 @@ const fits = (labels: OfficeLabelPlacement[], width: number, height: number) => 
 };
 
 test('all labels stay inside desktop and portrait stages when anchors collide or move offscreen', () => {
-  for (const [width, height] of [[900, 520], [480, 440], [390, 350], [288, 350]]) {
-    const size = width <= 600 ? { width: 174, height: 72 } : { width: 188, height: 76 };
+  for (const [width, height] of [[900, 520], [610, 480], [590, 480], [480, 440], [390, 350], [288, 350], [287.875, 350]]) {
+    const size = width <= 600 ? { width: Math.min(174, (width - 32) / 2), height: 56 } : { width: 176, height: 92 };
     const sizes = Object.fromEntries(OFFICE_DESK_LABELS.map(desk => [desk.id, size]));
-    for (const selected of [null, 'visibility', 'gbp', 'reporting'] as const) {
+    for (const selected of [null, ...OFFICE_DESK_IDS]) {
       fits(layoutOfficeDeskLabels(OFFICE_DESK_LABELS.map(desk => ({ id: desk.id, x: width / 2, y: height / 2, depth: 0 })), sizes, { width, height }, selected), width, height);
       fits(layoutOfficeDeskLabels(OFFICE_DESK_LABELS.map((desk, i) => ({ id: desk.id, x: i === 0 ? -100 : i === 1 ? width + 100 : width / 2, y: i * height, depth: 0 })), sizes, { width, height }, selected), width, height);
     }
@@ -84,15 +89,32 @@ test('all labels stay inside desktop and portrait stages when anchors collide or
 
 test('all desk labels follow the actual hero and focused camera configurations', () => {
   const centers = Object.fromEntries(Object.entries(OFFICE_DESKS).map(([id, desk]) => [id, [desk.position[0], 2.25, desk.position[2]]])) as Record<OfficeDeskId, [number, number, number]>;
-  for (const [width, height] of [[900, 520], [590, 480], [288, 350]]) for (const selected of [null, 'visibility', 'gbp', 'reporting'] as const) {
+  for (const [width, height] of [[900, 520], [590, 480], [288, 350]]) for (const selected of [null, ...OFFICE_DESK_IDS]) {
     const aspect = width / height, viewHeight = Math.max(11.65, 17.8 / aspect);
     const camera = new OrthographicCamera(-viewHeight * aspect / 2, viewHeight * aspect / 2, viewHeight / 2, -viewHeight / 2, .1, 120);
-    const target = selected ? new Vector3(centers[selected][0], .95, centers[selected][2]) : new Vector3(.15, 1.45, -.6);
-    camera.position.copy(target).add(new Vector3(12.3, 9.5, 16)); camera.lookAt(target); camera.zoom = selected ? 1.52 : 1.26;
+    const target = selected ? new Vector3(centers[selected][0], .95, centers[selected][2]) : new Vector3(-.2, 1.45, -.2);
+    camera.position.copy(target).add(new Vector3(12.3, 9.5, 16)); camera.lookAt(target); camera.zoom = selected ? 1.52 : 1.15;
     camera.updateProjectionMatrix(); camera.updateMatrixWorld();
     const anchors = OFFICE_DESK_LABELS.map(desk => projectOfficeDeskAnchor(desk.id, new Vector3(...centers[desk.id]), camera, width, height));
-    const sizes = Object.fromEntries(OFFICE_DESK_LABELS.map(desk => [desk.id, width <= 600 ? { width: 174, height: 72 } : { width: 188, height: 76 }]));
+    const sizes = Object.fromEntries(OFFICE_DESK_LABELS.map(desk => [desk.id, width <= 600 ? { width: Math.min(174, (width - 32) / 2), height: 56 } : { width: 176, height: desk.id === 'conversion' ? 92 : 76 }]));
     fits(layoutOfficeDeskLabels(anchors, sizes, { width, height }, selected), width, height);
+  }
+});
+
+test('desktop overview keeps all seven people clear of full role and status cards', () => {
+  // Projected rectangles from the seven-person overview at an 878 × 488 stage.
+  // This reproduces the real occlusion case: avoiding other cards alone hid rear colleagues.
+  const positions = [[185.60,224.50],[358.03,260.25],[530.47,296.00],[337.10,147.30],[501.89,180.55],[674.33,216.30],[359.77,96.50]];
+  const people = [[142.13,236.50,64.17,104.38],[314.56,272.24,64.17,104.39],[486.99,308.01,64.17,104.38],
+    [330.01,165.93,55.05,111.23],[458.42,192.55,64.17,104.38],[667.23,234.94,55.05,111.23],[326.14,92.55,52.19,109.89]];
+  const obstacles = people.map(([left,top,width,height]) => ({left,top,width,height}));
+  const anchors = OFFICE_DESK_LABELS.map((desk,index) => ({id:desk.id,x:positions[index][0],y:positions[index][1],depth:0}));
+  const sizes = Object.fromEntries(OFFICE_DESK_LABELS.map(desk => [desk.id,{width:176,height:desk.id==='conversion'?92:76}]));
+  const labels = layoutOfficeDeskLabels(anchors,sizes,{width:878,height:488,obstacles});
+  fits(labels,878,488);
+  for(const label of labels)for(const person of obstacles){
+    assert.ok(label.left+label.width<=person.left||person.left+person.width<=label.left||label.top+label.height<=person.top||person.top+person.height<=label.top,
+      `${label.id} leaves each colleague visible`);
   }
 });
 

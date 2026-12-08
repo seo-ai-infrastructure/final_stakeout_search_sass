@@ -1,8 +1,25 @@
+import type { OfficeEvidence } from './officeAnalysis';
+
 /** Public, credential-free contracts shared by the Office specialist workflows. */
 export const OFFICE_GBP_WORKFLOW_VERSION = 'gbp_specialist.v1' as const;
 export const OFFICE_REPORTING_WORKFLOW_VERSION = 'reporting_specialist.v1' as const;
-export type OfficeSpecialist = 'gbp' | 'reporting';
+export const OFFICE_DATA_SCIENTIST_WORKFLOW_VERSION = 'data_scientist.v1' as const;
+export const OFFICE_CONVERSION_WORKFLOW_VERSION = 'conversion_optimization.v1' as const;
+export const OFFICE_AI_VISIBILITY_WORKFLOW_VERSION = 'ai_visibility_strategist.v1' as const;
+export const OFFICE_MAP_ONEBOX_WORKFLOW_VERSION = 'map_onebox.v1' as const;
+export const OFFICE_ADVANCED_SPECIALISTS = ['data-science', 'conversion', 'ai-visibility', 'maps-onebox'] as const;
+export type OfficeAdvancedSpecialist = typeof OFFICE_ADVANCED_SPECIALISTS[number];
+export type OfficeSpecialist = 'gbp' | 'reporting' | OfficeAdvancedSpecialist;
 export type OfficeRole = 'visibility' | OfficeSpecialist;
+export const OFFICE_SPECIALIST_WORKFLOWS = {
+  gbp: OFFICE_GBP_WORKFLOW_VERSION,
+  reporting: OFFICE_REPORTING_WORKFLOW_VERSION,
+  'data-science': OFFICE_DATA_SCIENTIST_WORKFLOW_VERSION,
+  conversion: OFFICE_CONVERSION_WORKFLOW_VERSION,
+  'ai-visibility': OFFICE_AI_VISIBILITY_WORKFLOW_VERSION,
+  'maps-onebox': OFFICE_MAP_ONEBOX_WORKFLOW_VERSION,
+} as const satisfies Record<OfficeSpecialist, string>;
+export type OfficeSpecialistWorkflowVersion = typeof OFFICE_SPECIALIST_WORKFLOWS[OfficeSpecialist];
 export type OfficeSourceStatus = 'available' | 'partial' | 'not_connected' | 'not_selected' | 'unavailable';
 
 export type OfficeSpecialistSource = {
@@ -31,6 +48,8 @@ export type OfficeSpecialistFinding = {
   priority: 'high' | 'medium' | 'low' | 'info';
   nextStep?: string;
   sourceIds: string[];
+  /** Frozen pin references, when a finding is backed by a captured search result. */
+  evidenceIds?: string[];
 };
 export type OfficeSpecialistTable = {
   id: string;
@@ -67,6 +86,8 @@ export type OfficeSpecialistReport = {
   sources: OfficeSpecialistSource[];
   limitations: string[];
   hasGaps: boolean;
+  /** Public receipt projections only. Private artifact locators remain in the saved input. */
+  evidence?: OfficeEvidence[];
 };
 
 export type OfficeGbpSourceOption = {
@@ -107,8 +128,12 @@ export type OfficeActionState = {
 };
 
 export function officeSpecialistForWorkflow(version: string): OfficeRole {
-  return version === OFFICE_GBP_WORKFLOW_VERSION ? 'gbp' : version === OFFICE_REPORTING_WORKFLOW_VERSION ? 'reporting' : 'visibility';
+  return (Object.entries(OFFICE_SPECIALIST_WORKFLOWS).find(([, workflow]) => workflow === version)?.[0] as OfficeSpecialist | undefined) ?? 'visibility';
 }
 export function officeSpecialistLabel(role: OfficeRole): string {
-  return role === 'gbp' ? 'GBP Specialist' : role === 'reporting' ? 'Reporting Specialist' : 'Visibility Analyst';
+  return {
+    visibility: 'Visibility Analyst', gbp: 'GBP Specialist', reporting: 'Reporting Specialist',
+    'data-science': 'Data Scientist', conversion: 'Conversion Optimization Specialist',
+    'ai-visibility': 'AI Visibility Strategist', 'maps-onebox': 'Map & OneBox Specialist',
+  }[role];
 }

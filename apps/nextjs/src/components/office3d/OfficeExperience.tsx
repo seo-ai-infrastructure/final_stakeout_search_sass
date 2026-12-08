@@ -2,10 +2,11 @@
 
 import dynamic from 'next/dynamic';
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowRight, Building2, ChevronDown, FileText, List, MapPin, Minus, Moon, Plus, RotateCcw, Search, ShieldCheck, Sun, TriangleAlert, X } from 'lucide-react';
+import { ArrowRight, BarChart3, Building2, ChevronDown, FileText, List, MapPin, Minus, Moon, Plus, Radar, RotateCcw, Search, ShieldCheck, Sparkles, Sun, Target, TriangleAlert, X } from 'lucide-react';
 import '@fontsource/instrument-serif/latin-400.css';
 import '@fontsource/instrument-serif/latin-400-italic.css';
 import type { OfficeDeskId, OfficePresentation, OfficeRenderState, OfficeScene3DProps, OfficeSceneTheme } from './types';
+import { OFFICE_ROSTER } from './officeRoster';
 import styles from './OfficeExperience.module.css';
 
 const OfficeScene3D = dynamic<OfficeScene3DProps>(() => import('./OfficeScene3D'), {
@@ -13,11 +14,8 @@ const OfficeScene3D = dynamic<OfficeScene3DProps>(() => import('./OfficeScene3D'
   loading: () => null,
 });
 
-const ROLES = [
-  { id: 'visibility' as const, name: 'Visibility Analyst', number: '01', icon: Search, copy: 'Your search evidence, understood.' },
-  { id: 'gbp' as const, name: 'GBP Specialist', number: '02', icon: MapPin, copy: 'Listing care, with your approval.' },
-  { id: 'reporting' as const, name: 'Reporting Specialist', number: '03', icon: FileText, copy: 'Client updates, with proof attached.' },
-];
+const ROLE_ICONS = { visibility: Search, gbp: MapPin, reporting: FileText, 'data-science': BarChart3, conversion: Target, 'ai-visibility': Sparkles, 'maps-onebox': Radar };
+const ROLES = OFFICE_ROSTER.map(role => ({ ...role, icon: ROLE_ICONS[role.id], copy: role.description }));
 
 type OfficeExperienceProps = {
   presentation: OfficePresentation;
@@ -146,8 +144,9 @@ export default function OfficeExperience({ presentation, deskPresentations, clie
     ? new Date(presentation.heartbeatAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : null;
   const heartbeatTime = heartbeat && presentation.heartbeatAt ? new Date(presentation.heartbeatAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : null;
 
-  const workflowSource = assignmentRole === 'visibility' ? 'Assign Completed Scan' : assignmentRole === 'gbp' ? 'Assign Connected Listing' : 'Choose Reporting Sources';
-  const workflowReview = assignmentRole === 'visibility' ? 'Inspect Brief & Pin Receipts' : assignmentRole === 'gbp' ? 'Inspect Brief & Drafts' : 'Inspect Report & Sources';
+  const usesScanReceipts = ['visibility', 'ai-visibility', 'maps-onebox'].includes(assignmentRole);
+  const workflowSource = usesScanReceipts ? 'Assign Completed Scan' : assignmentRole === 'gbp' ? 'Assign Connected Listing' : assignmentRole === 'conversion' ? 'Choose Website Evidence' : assignmentRole === 'data-science' ? 'Choose Analysis Sources' : 'Choose Reporting Sources';
+  const workflowReview = usesScanReceipts ? 'Inspect Brief & Pin Receipts' : assignmentRole === 'gbp' ? 'Inspect Brief & Drafts' : 'Inspect Report & Sources';
   const focusTeam = () => {
     const trigger = roleTriggers.current[selectedDesk ?? assignmentRole];
     trigger?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'nearest' });
@@ -196,7 +195,7 @@ export default function OfficeExperience({ presentation, deskPresentations, clie
           </div>
           {showScene ? <>
             <OfficeSceneBoundary key={sceneVersion} onUnavailable={onSceneUnavailable}>
-              <OfficeScene3D theme={theme} selectedDesk={selectedDesk} analystState={deskPresentations.visibility.analystState} deskStates={{ visibility: deskPresentations.visibility.analystState, gbp: deskPresentations.gbp.analystState, reporting: deskPresentations.reporting.analystState }} deskPresentations={deskPresentations} onSelectDesk={selectDesk} onRenderStateChange={onRenderStateChange} resetViewKey={resetViewKey} zoomStep={zoomStep} reducedMotion={reducedMotion} className={styles.canvas} />
+              <OfficeScene3D theme={theme} selectedDesk={selectedDesk} analystState={deskPresentations.visibility.analystState} deskStates={Object.fromEntries(ROLES.map(role => [role.id, deskPresentations[role.id].analystState])) as Record<OfficeDeskId, OfficePresentation['analystState']>} deskPresentations={deskPresentations} onSelectDesk={selectDesk} onRenderStateChange={onRenderStateChange} resetViewKey={resetViewKey} zoomStep={zoomStep} reducedMotion={reducedMotion} className={styles.canvas} />
             </OfficeSceneBoundary>
             {renderState === 'loading' && <div className={styles.sceneLoading} role="status"><span className={styles.loadingFrame} aria-hidden="true"><Building2 size={30} /></span><span>Opening your office</span><small>Your assignment controls are ready beside the scene.</small></div>}
             {renderState === 'ready' && <p className={styles.sceneHint}>Select a desk · Drag to pan · Use + / − to zoom</p>}
@@ -220,6 +219,6 @@ export default function OfficeExperience({ presentation, deskPresentations, clie
       <div className={styles.actionDock} data-office-assignment-dock="true">{assignmentPanel}</div>
     </div>
 
-    <footer className={styles.footer}><span className={styles.evidenceNote}><ShieldCheck size={12} /> Saved evidence · 0 phone sessions</span><span>One account. Three live specialists. Work you can verify.</span></footer>
+    <footer className={styles.footer}><span className={styles.evidenceNote}><ShieldCheck size={12} /> Saved evidence · 0 phone sessions</span><span>One account. Seven live specialists. Work you can verify.</span></footer>
   </section>;
 }

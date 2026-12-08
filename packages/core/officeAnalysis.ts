@@ -45,11 +45,15 @@ export type OfficeScanInput = {
   createdAt?: string | Date; completedAt?: string | Date | null; pins: OfficePinInput[];
 };
 
+export type OfficeLocalResultFormat = 'local_finder' | 'map_pack' | 'single_business' | 'no_local_results' | 'ai_overview_list' | 'unknown';
 export type OfficeEvidence = {
   id: string; pinId: string; scanId: string; label: string; city: string;
   row: number; column: number; lat: number; lng: number; status: string;
   capturedAt: string | null; captureTimeSource: 'verified_metadata' | null;
   rank: number | null; localRankState: 'observed' | 'not_found' | 'no_local_results' | 'unavailable';
+  /** Optional for legacy manifests. Only explicit capture metadata identifies a result format. */
+  resultFormat?: OfficeLocalResultFormat;
+  oneBox?: 'won' | 'other' | null;
   aiState: 'parsed' | 'legacy' | 'unparsed' | 'none' | 'unavailable';
   aiOverview: boolean | null; named: boolean | null; featured: boolean | null;
   listingCited: boolean | null; websiteCited: boolean | null; possibleWebsiteCitation: boolean;
@@ -118,6 +122,23 @@ function artifactProjection(pin: OfficePinInput, scanId: string): OfficeArtifact
   return { videoKey: scopedKey(pin.videoUrl, scanId), metadataKey: scopedKey(pin.metaJsonUrl, scanId), rawEvidenceKey: scopedKey(pin.dumpsTarUrl, scanId), recordingSha256: sha256(pin.verifiedRecordingSha256), rawEvidenceSha256: sha256(pin.evidenceSha256) };
 }
 
+/** Rank one alone cannot establish a single-business panel. Preserve unknown legacy captures. */
+export function officeLocalResultObservation(meta: unknown, storedRank: number | null, status: string): { resultFormat: OfficeLocalResultFormat; oneBox: 'won' | 'other' | null } {
+  const result: { resultFormat: OfficeLocalResultFormat; oneBox: 'won' | 'other' | null } = { resultFormat: 'unknown', oneBox: null };
+  if (status !== 'COMPLETED') return result;
+  const value = object(meta);
+  if (value.finderShown === true) result.resultFormat = 'local_finder';
+  else if (value.finderShown === false) {
+    if (value.rankFrom === 'map_pack') result.resultFormat = 'map_pack';
+    else if (value.rankFrom === 'single_business') {
+      result.resultFormat = 'single_business';
+      result.oneBox = storedRank === 1 ? 'won' : storedRank === null ? 'other' : null;
+    } else if (value.rankFrom === 'ai_overview_list') result.resultFormat = 'ai_overview_list';
+    else if (value.rankFrom === 'none') result.resultFormat = 'no_local_results';
+  }
+  return result;
+}
+
 function pinProjection(pin: OfficePinInput, scan: OfficeScanInput): OfficeEvidence {
   const completed = pin.status === 'COMPLETED';
   const presence = object(object(object(pin.insights).ai).presence);
@@ -145,6 +166,7 @@ function pinProjection(pin: OfficePinInput, scan: OfficeScanInput): OfficeEviden
     capturedAt, captureTimeSource: capturedAt ? 'verified_metadata' : null,
     rank: completed && !noLocal && validRank ? pin.rankFound : null,
     localRankState: !completed ? 'unavailable' : noLocal ? 'no_local_results' : validRank ? 'observed' : pin.rankFound === null ? 'not_found' : 'unavailable',
+    ...officeLocalResultObservation(pin.proxyMeta, pin.rankFound, pin.status),
     aiState: !completed ? 'unavailable' : parsed ? 'parsed' : none ? 'none' : unparsed ? 'unparsed' : legacy ? 'legacy' : 'unavailable',
     aiOverview: parsed || legacy || (unparsed && pin.hasAiOverview === true) ? true : none ? false : null,
     named: parsed ? bool(presence.named) : null,

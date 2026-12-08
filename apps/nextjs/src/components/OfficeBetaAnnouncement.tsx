@@ -28,7 +28,7 @@ export function OfficeBetaAnnouncement() {
   return <aside className={styles.banner} aria-label="Stakeout Office beta offer">
     <div className={styles.inner}>
       <span className={styles.badge}>Final day</span>
-      <p className={styles.copy}><strong>Prepay 3 months and get Stakeout Office beta access.</strong><span>Limited beta opens this week. Closes {LAB.closesLabel}.</span></p>
+      <p className={styles.copy}><strong>Prepay 3 months and get Stakeout Office beta access.</strong><span>Seven specialist workflows for your saved evidence. Enrollment closes {LAB.closesLabel}.</span></p>
       <a href="/lab#options" className={styles.link}>See plans &amp; beta access<ArrowRight size={16} aria-hidden="true" /></a>
     </div>
   </aside>;
