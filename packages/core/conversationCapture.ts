@@ -1,7 +1,7 @@
 import type { TemplateVar } from './rpaRules';
 
 export const CONVERSATION_SURFACE = 'mobile_conversation';
-export const CONVERSATION_VERSION = 'conversation-google-native-1.7-worker-observer';
+export const CONVERSATION_VERSION = 'conversation-google-native-1.8-video-first';
 export const TURN_IDS = ['t01', 't02', 't03', 't04'] as const;
 export type TurnId = typeof TURN_IDS[number];
 export const PROMPT_KEYS = ['turn_01_prompt', 'turn_02_prompt', 'turn_03_prompt', 'turn_04_prompt'] as const;

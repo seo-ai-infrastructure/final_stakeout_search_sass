@@ -19,7 +19,7 @@ if [ "$action" = init ]; then
   mkdir "$D" || exit 1
   printf 'timestamp_utc\\tuptime_seconds\\tturn\\tphase\\tevent\\n' > "$D/events.tsv" || exit 1
   printf 'screenshot_utc\\tscreenshot_uptime\\txml_utc\\txml_uptime\\tturn\\tphase\\tstem\\tpng\\txml\\n' > "$D/captures.tsv" || exit 1
-  printf 'schema=stakeout.conversation.raw.v2\\npin_id=%s\\nsurface=GOOGLE_APP\\nprepared_utc=%s\\nvideo_mode=worker\\ntemplate_version=conversation-google-native-1.7-worker-observer\\n' "$P" "$(now)" > "$D/session.meta" || exit 1
+  printf 'schema=stakeout.conversation.raw.v2\\npin_id=%s\\nsurface=GOOGLE_APP\\nprepared_utc=%s\\nvideo_mode=worker\\ntemplate_version=conversation-google-native-1.8-video-first\\n' "$P" "$(now)" > "$D/session.meta" || exit 1
   { wm size; wm density; getprop ro.build.version.release; dumpsys package com.google.android.googlequicksearchbox | grep -m 1 'versionName='; } > "$D/device.meta" 2>/dev/null
   printf '%s\\n' "$D" > "$B/current.txt.tmp" && mv "$B/current.txt.tmp" "$B/current.txt" || exit 1
   echo REPORT_INIT_OK; exit 0
@@ -41,34 +41,43 @@ case "$action" in
   check) [ -f "$D/observer_armed" ] && [ -s "$D/session.meta" ] || exit 1; echo REPORT_INIT_OK; exit 0;;
   start) t=t01; phase=initial_keyword_submitted; [ ! -e "$D/t01.submitted" ] || exit 1
     mark t01.submitted "$phase" && beat && touch "/sdcard/stakeout/$P.rec" || exit 1
-    log SUBMITTED; echo REPORT_T1_SUBMITTED; exit 0;;
+    log SUBMITTED; sh "$0" "$P" prompt t01 || exit 1; echo REPORT_T1_SUBMITTED; exit 0;;
   stop) touch "$D/stop_recording"; exit $?;;
 esac
 case "$action" in finish) [ "$t" = session ] || exit 1;; *) case "$t" in t01|t02|t03|t04) ;; *) exit 1;; esac;; esac
 case "$phase" in *[!a-z0-9_]*) exit 1;; esac
 beat
 case "$action" in
-  submitted) mark "$t.submitted" "$phase" || exit 1; log SUBMITTED;;
+  submitted) mark "$t.submitted" "$phase" || exit 1; log SUBMITTED; sh "$0" "$P" prompt "$t" || exit 1;;
   prompt) [ -f "$D/$t.submitted" ] || exit 1
     if [ ! -e "$D/$t.prompt.txt.ready" ]; then
       cp "$S/$t.prompt.txt" "$D/$t.prompt.txt.tmp" && mv "$D/$t.prompt.txt.tmp" "$D/$t.prompt.txt" && publish "$t.prompt.txt" || exit 1
     fi; log PROMPT_CONFIG_SAVED;;
-  snapshot|snapshot_once)
-    if [ "$action" = snapshot_once ] && [ -f "$D/$t.$phase.seen" ]; then exit 0; fi
-    seq=$(cat "$D/sequence.txt" 2>/dev/null); case "$seq" in ''|*[!0-9]*) seq=0;; esac
-    seq=$((seq+1)); printf '%s\\n' "$seq" > "$D/sequence.txt.tmp" && mv "$D/sequence.txt.tmp" "$D/sequence.txt" || exit 1
-    stem=$(printf '%s_%04d_%s' "$t" "$seq" "$phase"); F="$D/$stem"
-    stamp=$(now); smono=$(mono); png=FAILED; xml=FAILED
-    if screencap -p "$F.png.tmp" >/dev/null 2>&1 && [ -s "$F.png.tmp" ]; then mv "$F.png.tmp" "$F.png" && publish "$stem.png" && png=OK; fi
-    rm -f "$F.png.tmp"
-    xstamp=$(now); xmono=$(mono)
-    if command -v timeout >/dev/null 2>&1; then timeout 8s uiautomator dump "$F.xml.tmp" >/dev/null 2>&1
-    elif command -v toybox >/dev/null 2>&1; then toybox timeout 8s uiautomator dump "$F.xml.tmp" >/dev/null 2>&1; fi
-    if [ -s "$F.xml.tmp" ] && grep -q '<hierarchy' "$F.xml.tmp" && grep -q '</hierarchy>' "$F.xml.tmp"; then mv "$F.xml.tmp" "$F.xml" && publish "$stem.xml" && xml=OK; fi
+  xml)
+    # A single bounded dump at the turn boundary, following the Chrome retry pattern.
+    stem="$t"_0001_"$phase"; F="$D/$stem"
+    if [ -f "$F.xml.ready" ]; then exit 0; fi
+    stamp=$(now); smono=$(mono); xml=FAILED
+    for i in 1 2 3; do
+      rm -f "$F.xml.tmp"
+      if command -v timeout >/dev/null 2>&1; then timeout 7s uiautomator dump "$F.xml.tmp" >/dev/null 2>&1
+      elif command -v toybox >/dev/null 2>&1; then toybox timeout 7s uiautomator dump "$F.xml.tmp" >/dev/null 2>&1
+      else break; fi
+      if [ -s "$F.xml.tmp" ] && grep -q '<hierarchy' "$F.xml.tmp" && grep -q '</hierarchy>' "$F.xml.tmp"; then
+        if mv "$F.xml.tmp" "$F.xml" && publish "$stem.xml"; then xml=OK; break; fi
+      fi
+      [ "$i" -eq 3 ] || sleep 1
+    done
     rm -f "$F.xml.tmp"
-    printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$stamp" "$smono" "$xstamp" "$xmono" "$t" "$phase" "$stem" "$png" "$xml" >> "$D/captures.tsv"
-    log "SNAPSHOT:$stem:$png:$xml"
-    if [ "$png" = OK ] && [ "$xml" = OK ] && [ "$action" = snapshot_once ]; then touch "$D/$t.$phase.seen"; fi;;
+    printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$stamp" "$smono" "$(now)" "$(mono)" "$t" "$phase" "$stem" NOT_REQUESTED "$xml" >> "$D/captures.tsv"
+    log "XML:$stem:$xml"
+    [ "$xml" = OK ] || exit 1;;
+  capture)
+    [ -f "$D/$t.submitted" ] || exit 1
+    sh "$0" "$P" candidate "$t" || exit 1
+    sh "$0" "$P" xml "$t" "$phase" || { sh "$0" "$P" gate "$t" capture_not_confirmed; exit 1; }
+    sh "$0" "$P" gate "$t" candidate_obtained || exit 1
+    grep -q 'CANDIDATE_SAVED_UNVERIFIED$' "$D/$t.turn_ready" || exit 1;;
   candidate)
     incoming="$B/$t.candidate.incoming"
     if [ ! -e "$D/$t.copy_candidate.txt.ready" ] && [ -s "$incoming" ] && grep -q '[^[:space:]]' "$incoming"; then
@@ -87,7 +96,7 @@ case "$action" in
     if [ "$action" = gate ] && [ "$phase" = candidate_obtained ] && [ -f "$D/$t.copy_candidate.txt.ready" ] && [ -f "$D/$t.candidate_ready" ]; then status=CANDIDATE_SAVED_UNVERIFIED; fi
     mark "$t.terminal" "$status" && mark "$t.turn_ready" "$status" || exit 1
     log "$status"
-    if [ "$action" = partial ]; then touch "$D/stop_recording"; mark session_terminal PARTIAL && mark conversation.done PARTIAL || exit 1; fi;;
+    if [ "$action" = partial ]; then sh "$0" "$P" xml "$t" missing_or_blocked || true; touch "$D/stop_recording"; touch "/sdcard/stakeout/$P.done"; mark session_terminal PARTIAL && mark conversation.done PARTIAL || exit 1; fi;;
   finish)
     status=PARTIAL
     if [ "$phase" = all_turns_reached ]; then
@@ -96,7 +105,7 @@ case "$action" in
         [ -f "$D/$tt.turn_ready" ] && grep -q 'CANDIDATE_SAVED_UNVERIFIED$' "$D/$tt.turn_ready" && [ -f "$D/$tt.copy_candidate.txt.ready" ] || status=PARTIAL
       done
     fi
-    touch "$D/stop_recording"; log "$status"; mark session_terminal "$status" && mark conversation.done "$status" || exit 1;;
+    touch "$D/stop_recording"; touch "/sdcard/stakeout/$P.done"; log "$status"; mark session_terminal "$status" && mark conversation.done "$status" || exit 1;;
   *) exit 1;;
 esac
 beat
@@ -114,7 +123,7 @@ now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 mono() { cut -d' ' -f1 /proc/uptime 2>/dev/null || printf unknown; }
 start=$(date +%s); deadline=$((start+max)); i=0; ok=0; bad=0; reason=LIMIT
 terminal() { printf '%s\\t%s\\t%s\\t%s\\n' "$(now)" "$reason" "$ok" "$bad" > "$D/recording_terminal.tmp" && mv "$D/recording_terminal.tmp" "$D/recording_terminal"; }
-stopwhy() { if [ -f "$D/stop_recording" ]; then reason=STOPPED; return 0; elif [ "$(date +%s)" -ge "$deadline" ]; then reason=LIMIT; return 0; fi; return 1; }
+stopwhy() { if [ -f "$D/stop_recording" ] || [ -f "/sdcard/stakeout/$P.done" ]; then reason=STOPPED; return 0; elif [ "$(date +%s)" -ge "$deadline" ]; then reason=LIMIT; return 0; fi; return 1; }
 printf 'start_utc\\tstart_uptime\\tend_utc\\tend_uptime\\tfile\\tstatus\\n' > "$D/video_segments.tsv"
 touch "$D/observer_armed" || exit 1
 while [ ! -f "/sdcard/stakeout/$P.rec" ]; do
@@ -124,7 +133,7 @@ done
 while [ "$i" -lt 12 ]; do
   stopwhy && break
   i=$((i+1)); stem=$(printf 'video_%03d' "$i"); at=$(now); am=$(mono)
-  screenrecord --size 720x1280 --bit-rate 1000000 --time-limit 150 "$D/$stem.partial.mp4" > "$D/$stem.log" 2>&1 &
+  screenrecord --size 720x1280 --bit-rate 1200000 --time-limit 180 "$D/$stem.partial.mp4" > "$D/$stem.log" 2>&1 &
   child=$!; interrupted=0
   while kill -0 "$child" 2>/dev/null; do
     if stopwhy; then kill -INT "$child" 2>/dev/null; interrupted=1; break; fi

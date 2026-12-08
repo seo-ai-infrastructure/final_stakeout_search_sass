@@ -66,8 +66,8 @@ export async function runConversationCapture(p:Pin,d:LeasedDevice,run:RunContext
     const video=result.artifacts.find(a=>a.contentType==='video/mp4');
     const recording=result.recordingTerminal;
     const videoCount=result.artifacts.filter(a=>a.contentType==='video/mp4').length;
-    const paired=(turn:string)=>result.artifacts.some(a=>a.name.startsWith(turn+'_')&&a.name.endsWith('.png')&&result.artifacts.some(x=>x.name===a.name.replace(/\.png$/,'.xml')));
-    const complete=recording?.reason==='STOPPED'&&recording.failed===0&&recording.completed===videoCount&&result.turns.every(t=>paired(t.turn))&&!taskFailed&&!collectorError&&result.safeToRelease&&result.sessionTerminal?.state==='ALL_CANDIDATES_SAVED_UNVERIFIED'&&result.turns.every(t=>t.state==='CANDIDATE_UNVERIFIED'&&t.exactPromptMatch===true&&result.artifacts.some(a=>a.name===t.turn+'.copy_candidate.txt'))&&!!video&&!result.errors.length;
+    const turnXml=(turn:string)=>result.artifacts.some(a=>a.name===turn+'_0001_turn_complete.xml');
+    const complete=recording?.reason==='STOPPED'&&recording.failed===0&&recording.completed===videoCount&&result.turns.every(t=>turnXml(t.turn))&&!taskFailed&&!collectorError&&result.safeToRelease&&result.sessionTerminal?.state==='ALL_CANDIDATES_SAVED_UNVERIFIED'&&result.turns.every(t=>t.state==='CANDIDATE_UNVERIFIED'&&t.exactPromptMatch===true&&result.artifacts.some(a=>a.name===t.turn+'.copy_candidate.txt'))&&!!video&&!result.errors.length;
     // Candidate evidence is useful even when the canary fails. No rank or conversion is assigned.
     if(!complete||!video)throw Error('CONVERSATION_CAPTURE_PARTIAL '+(taskFailed instanceof Error?taskFailed.message.split(' ')[0]:collectorError instanceof Error?collectorError.message.split(' ')[0]:'EVIDENCE_INCOMPLETE'));
     run.marks.bundle=Date.now();run.marks.stored=Date.now();run.marks.saved=Date.now();

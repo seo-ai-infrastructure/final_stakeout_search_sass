@@ -29,7 +29,7 @@ export async function POST(req:Request,c:{params:Promise<{scanId:string}>}){
       const missing=(reason:string):CandidateObservation=>({pinId:j.pinId,turn:j.turn,state:'UNAVAILABLE',reason,sha256:receipt?.sha256??null,mentions:null,openingMentions:null,links:null});
       if(!receipt||!turn?.submittedAt||turn.exactPromptMatch!==true||turn.state!=='CANDIDATE_UNVERIFIED')return missing('No matched submitted candidate');
       if(turn.candidateReview!=='UNVERIFIED_CLIPBOARD_CANDIDATE')return missing('Candidate needs review');
-      if(!files.some(x=>x.name.startsWith(t+'_')&&x.name.endsWith('.png')&&files.some(y=>y.name===x.name.replace(/\.png$/,'.xml'))))return missing('No paired screenshot and XML');
+      if(!files.some(x=>x.name.startsWith(t+'_')&&x.name.endsWith('_turn_complete.xml')))return missing('No turn-completion UI XML');
       if(!p?.attemptId||!SAFE_ID.test(p.attemptId)||!SAFE_ID.test(j.pinId)||!SAFE_ID.test(scanId))return missing('Invalid receipt scope');
       const key='scans/'+scanId+'/conversation/'+j.pinId+'/'+p.attemptId+'/artifacts/'+receipt.name;
       if(receipt.key!==key||!Number.isSafeInteger(receipt.bytes)||receipt.bytes<=0||receipt.bytes>262144)return missing('Receipt scope or size is invalid for analytics');

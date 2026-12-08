@@ -64,7 +64,7 @@ export async function POST(req: Request) {
       const proven=recent.some(r=>r.pins.some(p=>{
         const progress=(p.insights as {conversation?:{progress?:{turns?:{turn:string;exactPromptMatch:boolean|null;state:string}[];artifacts?:{name:string;contentType:string}[];recordingTerminal?:{reason:string}}}}|null)?.conversation?.progress;
         const files=progress?.artifacts??[];
-        return progress?.recordingTerminal?.reason==='STOPPED'&&progress.turns?.some(t=>t.turn==='t01'&&t.exactPromptMatch===true&&t.state==='CANDIDATE_UNVERIFIED')&&files.some(x=>x.name==='t01.copy_candidate.txt')&&files.some(x=>x.contentType==='video/mp4')&&files.some(x=>/^t01_.*\.png$/.test(x.name)&&files.some(y=>y.name===x.name.replace(/\.png$/,'.xml')));
+        return progress?.recordingTerminal?.reason==='STOPPED'&&progress.turns?.some(t=>t.turn==='t01'&&t.exactPromptMatch===true&&t.state==='CANDIDATE_UNVERIFIED')&&files.some(x=>x.name==='t01.copy_candidate.txt')&&files.some(x=>x.contentType==='video/mp4')&&files.some(x=>/^t01_.*\.xml$/.test(x.name));
       }));
       if(!proven)throw new InputError('A receipt-backed single-point test is required before starting a nine-point pilot.',409);
     }
