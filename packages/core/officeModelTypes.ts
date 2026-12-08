@@ -2,11 +2,13 @@
 export type OfficeModelProvider = 'openai' | 'anthropic' | 'google';
 export type OfficeFundingMode = 'managed' | 'byok';
 export type OfficeGoogleConnection = { mode: 'express' } | { mode: 'project'; projectId: string; location: 'global' };
+export type OfficeAnthropicConnection = { workspaceId: string };
 export type OfficeModelSelection = {
   profileVersion: 'office-model.v1'; fundingMode: OfficeFundingMode; provider: OfficeModelProvider;
   model: string; credentialId: string | null; credentialVersion: string;
   maxCostMicros: number; maxOutputTokens: number;
   google?: OfficeGoogleConnection;
+  anthropic?: OfficeAnthropicConnection;
 };
 export type OfficeModelInterpretation = {
   summary: string;
@@ -18,7 +20,7 @@ export type OfficeProviderError = {
   httpStatus: number;
   category: 'CREDIT_REQUIRED' | 'SPEND_LIMIT' | 'AUTHENTICATION' | 'PERMISSION_DENIED' | 'MODEL_UNAVAILABLE' |
     'SCHEMA_INVALID' | 'REQUEST_INVALID' | 'REQUEST_TOO_LARGE' | 'RATE_LIMIT' | 'PROVIDER_UNCERTAIN' | 'HTTP_REJECTED' |
-    'WORKSPACE_REQUIRED' | 'CREDENTIAL_UNSUPPORTED' | 'ORGANIZATION_BLOCKED';
+    'WORKSPACE_REQUIRED' | 'WORKSPACE_UNAVAILABLE' | 'CREDENTIAL_UNSUPPORTED' | 'ORGANIZATION_BLOCKED';
   contentType?: 'JSON' | 'HTML' | 'TEXT' | 'OTHER' | 'MISSING';
   responseState?: 'JSON' | 'NON_JSON' | 'EMPTY' | 'OVERSIZE' | 'READ_ERROR';
   errorType?: 'invalid_request_error' | 'authentication_error' | 'billing_error' | 'permission_error' | 'not_found_error' | 'request_too_large' | 'rate_limit_error' | 'api_error' | 'timeout_error' | 'overloaded_error' | 'OTHER';
@@ -42,7 +44,8 @@ export type OfficeModelSettings = {
   fundingMode: OfficeFundingMode; provider: OfficeModelProvider; model: string; ready: boolean; vaultReady: boolean;
   /** Selected Google scope: environment configuration for managed, credential metadata for BYOK. */
   google?: OfficeGoogleConnection;
-  providers: { id: OfficeModelProvider; label: string; model: string; models: { id: string; label: string; maxOutputTokens: number; googleModes?: ('express'|'project')[] }[]; managedAvailable: boolean; hasKey: boolean; keyLast4: string | null; google?: OfficeGoogleConnection }[];
+  anthropic?: OfficeAnthropicConnection;
+  providers: { id: OfficeModelProvider; label: string; model: string; models: { id: string; label: string; maxOutputTokens: number; googleModes?: ('express'|'project')[] }[]; managedAvailable: boolean; hasKey: boolean; keyLast4: string | null; google?: OfficeGoogleConnection; anthropic?: OfficeAnthropicConnection }[];
   limits: { maxCostMicros: number; dailyCostMicros: number; maxOutputTokens: number };
   usageToday: { costMicros: number; reservedMicros: number; inputTokens: number; outputTokens: number };
   note: string;

@@ -82,4 +82,5 @@ export type OfficeWorkerHealth = {
   supportsModelInterpretation: boolean;
   supportsAutomation: boolean;
   supportsGoogleCloud: boolean;
+  supportsClaudeWorkspace: boolean;
 };

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { officeInputHash, officeInputIsIntact, officeClaimIsCurrent, officeRetryDelayMs, officeTerminal, runOfficeStep, OfficeRuntimeError, officeWorkflow, officeWorkflowSupported, officeModelFallback, type OfficeStepClaim } from '../packages/core/officeRuntime';
+import { officeInputHash, officeInputIsIntact, officeClaimIsCurrent, officeRetryDelayMs, officeTerminal, runOfficeStep, OfficeRuntimeError, officeWorkflow, officeWorkflowSupported, officeModelFallback, freezeOfficeModelSelection, officeWorkerHealthFromHeartbeats, type OfficeStepClaim } from '../packages/core/officeRuntime';
 import { buildOfficeScanSnapshot, type OfficeAnalysisReport } from '../packages/core/officeAnalysis';
+import { OFFICE_MODEL_PROFILES, type OfficeModelSelection } from '../packages/core/officeModelTypes';
 
 test('frozen input survives JSONB object-key reordering but detects changed evidence', () => {
   const input = { current: { scanId: 'scan-a', pins: [{ pinId: 'one', rank: 3, named: true }, { pinId: 'two', rank: null, named: null }] }, baseline: null };
@@ -74,4 +75,56 @@ test('an unknown provider outcome has no invented interpretation and never autho
   assert.equal(outcome.interpretation, undefined);
   assert.equal(outcome.fundingMode, 'byok');
   assert.equal(JSON.stringify(outcome).includes('credential-reference'), false);
+});
+
+function savedModelSelection(provider: OfficeModelSelection['provider'] = 'anthropic'): OfficeModelSelection {
+  const profile = OFFICE_MODEL_PROFILES[provider];
+  return { profileVersion: 'office-model.v1', fundingMode: 'byok', provider, model: profile.model,
+    credentialId: 'saved-credential', credentialVersion: 'saved-credential-version', maxCostMicros: 100000, maxOutputTokens: profile.maxOutputTokens,
+    ...(provider === 'google' ? { google: { mode: 'express' as const } } : {}),
+  };
+}
+
+test('Claude workspace survives admission and is bound to frozen input integrity and idempotency', () => {
+  const selected = { ...savedModelSelection(), anthropic: { workspaceId: 'wrkspc_01WorkspaceA' } };
+  const frozen = freezeOfficeModelSelection(selected);
+  assert.deepEqual(frozen.anthropic, { workspaceId: 'wrkspc_01WorkspaceA' });
+  assert.notEqual(frozen.anthropic, selected.anthropic);
+  const hash = officeInputHash(frozen);
+  assert.equal(officeInputIsIntact({ anthropic: frozen.anthropic, ...savedModelSelection() }, hash), true);
+  assert.equal(officeInputIsIntact(savedModelSelection(), hash), false);
+  selected.anthropic.workspaceId = 'wrkspc_01WorkspaceB';
+  assert.equal(frozen.anthropic?.workspaceId, 'wrkspc_01WorkspaceA');
+  assert.notEqual(officeInputHash(freezeOfficeModelSelection(selected)), hash);
+});
+
+test('default model selections preserve historical hashes and do not acquire a workspace', () => {
+  for (const provider of ['anthropic', 'openai', 'google'] as const) {
+    const selected = savedModelSelection(provider);
+    const frozen = freezeOfficeModelSelection(selected);
+    assert.deepEqual(frozen, selected);
+    assert.equal(officeInputHash(frozen), officeInputHash(selected));
+    assert.equal(Object.hasOwn(frozen, 'anthropic'), false);
+  }
+});
+
+test('unsupported or cross-provider workspace selection is rejected before admission', () => {
+  for (const selected of [
+    null,
+    { ...savedModelSelection(), anthropic: { workspaceId: 'organization-id' } },
+    { ...savedModelSelection('openai'), anthropic: { workspaceId: 'wrkspc_01WorkspaceA' } },
+    { ...savedModelSelection('google'), anthropic: { workspaceId: 'wrkspc_01WorkspaceA' } },
+  ]) assert.throws(() => freezeOfficeModelSelection(selected), (error: unknown) => error instanceof OfficeRuntimeError && error.code === 'MODEL_NOT_CONFIGURED');
+});
+
+test('Claude workspace admission requires a fresh versioned worker capability', () => {
+  const now = Date.parse('2026-01-01T10:00:00.000Z');
+  const oldWorker = ['worker', 'worker-ai-v1', 'worker-google-v1'].map(name => ({ name, updatedAt: new Date(now) }));
+  assert.equal(officeWorkerHealthFromHeartbeats(oldWorker, now).supportsModelInterpretation, true);
+  assert.equal(officeWorkerHealthFromHeartbeats(oldWorker, now).supportsClaudeWorkspace, false);
+  assert.equal(officeWorkerHealthFromHeartbeats([], now).supportsClaudeWorkspace, false);
+  const capability = { name: 'worker-claude-workspace-v1', updatedAt: new Date(now) };
+  assert.equal(officeWorkerHealthFromHeartbeats([...oldWorker, capability], now).supportsClaudeWorkspace, true);
+  assert.equal(officeWorkerHealthFromHeartbeats([...oldWorker, { ...capability, updatedAt: new Date(now - 90_000) }], now).supportsClaudeWorkspace, false);
+  assert.equal(officeWorkerHealthFromHeartbeats([capability], now).supportsClaudeWorkspace, false);
 });

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Check, Cloud, KeyRound, Loader2, LockKeyhole, ShieldCheck, Sparkles, TriangleAlert, X } from 'lucide-react';
-import type { OfficeConnectionCheck, OfficeGoogleConnection, OfficeModelSettings as OfficeModelSettingsValue } from '@stakeout/core/officeModelTypes';
+import type { OfficeAnthropicConnection, OfficeConnectionCheck, OfficeGoogleConnection, OfficeModelSettings as OfficeModelSettingsValue } from '@stakeout/core/officeModelTypes';
 import styles from './OfficeModelSettings.module.css';
 
 export type { OfficeModelSettings as OfficeModelSettingsValue } from '@stakeout/core/officeModelTypes';
@@ -10,6 +10,11 @@ export type { OfficeModelSettings as OfficeModelSettingsValue } from '@stakeout/
 function savedGoogleConnection(settings: OfficeModelSettingsValue | null): OfficeGoogleConnection | undefined {
   return settings?.providers.find((item) => item.id === 'google')?.google
     ?? (settings?.provider === 'google' && settings.fundingMode === 'byok' ? settings.google : undefined);
+}
+
+function savedAnthropicConnection(settings: OfficeModelSettingsValue | null): OfficeAnthropicConnection | undefined {
+  return settings?.providers.find((item) => item.id === 'anthropic')?.anthropic
+    ?? (settings?.provider === 'anthropic' && settings.fundingMode === 'byok' ? settings.anthropic : undefined);
 }
 
 function availableModels(settings: OfficeModelSettingsValue | null, provider: OfficeModelSettingsValue['provider'], fundingMode: OfficeModelSettingsValue['fundingMode'], googleMode: OfficeGoogleConnection['mode']) {
@@ -48,6 +53,7 @@ export default function OfficeModelSettings({ settings, canManage, canSave, load
   const initialGoogle = savedGoogleConnection(settings);
   const [googleMode, setGoogleMode] = useState<OfficeGoogleConnection['mode']>(initialGoogle?.mode ?? 'express');
   const [googleProjectId, setGoogleProjectId] = useState(initialGoogle?.mode === 'project' ? initialGoogle.projectId : '');
+  const [anthropicWorkspaceId, setAnthropicWorkspaceId] = useState(savedAnthropicConnection(settings)?.workspaceId ?? '');
   const [busy, setBusy] = useState<'save' | 'revoke' | 'check' | null>(null);
   const [connectionCheck, setConnectionCheck] = useState<OfficeConnectionCheck | null>(null);
   const checkRequest = useRef<AbortController | null>(null);
@@ -66,11 +72,13 @@ export default function OfficeModelSettings({ settings, canManage, canSave, load
   const googleConnectionChanged = provider === 'google' && fundingMode === 'byok' && Boolean(selectedProvider?.hasKey)
     && (storedGoogle?.mode !== google.mode || (google.mode === 'project' && (storedGoogle?.mode !== 'project' || storedGoogle.projectId !== google.projectId)));
   const needsGoogleKey = googleConnectionChanged && !apiKey.trim();
+  const anthropicConnectionChanged = provider === 'anthropic' && fundingMode === 'byok'
+    && anthropicWorkspaceId.trim() !== (savedAnthropicConnection(settings)?.workspaceId ?? '');
   const savedClaudeSelected = provider === 'anthropic' && settings?.provider === 'anthropic'
-    && model === settings.model && fundingMode === settings.fundingMode && !apiKey.trim();
+    && model === settings.model && fundingMode === settings.fundingMode && !apiKey.trim() && !anthropicConnectionChanged;
   const canCheck = canManage && canSave && !busy && savedClaudeSelected && Boolean(settings?.ready);
 
-  useEffect(() => { setConnectionCheck(null); }, [provider, model, fundingMode, apiKey]);
+  useEffect(() => { setConnectionCheck(null); }, [provider, model, fundingMode, apiKey, anthropicWorkspaceId]);
   useEffect(() => () => { checkRequest.current?.abort(); }, []);
 
   function restoreGoogle(value: OfficeModelSettingsValue | null) {
@@ -80,7 +88,7 @@ export default function OfficeModelSettings({ settings, canManage, canSave, load
   }
 
   useEffect(() => {
-    if (settings && !hydrated.current) { setProvider(settings.provider); setModel(settings.model); setFundingMode(settings.fundingMode); restoreGoogle(settings); hydrated.current = true; }
+    if (settings && !hydrated.current) { setProvider(settings.provider); setModel(settings.model); setFundingMode(settings.fundingMode); restoreGoogle(settings); setAnthropicWorkspaceId(savedAnthropicConnection(settings)?.workspaceId ?? ''); hydrated.current = true; }
   }, [settings]);
 
   useEffect(() => {
@@ -107,6 +115,8 @@ export default function OfficeModelSettings({ settings, canManage, canSave, load
       if (google.mode === 'project' && !google.projectId) { setFormError('Enter the Google Cloud project ID that matches your API key.'); return; }
       if (needsGoogleKey) { setFormError('Paste a matching replacement API key when changing the Google connection type or project.'); return; }
     }
+    if (action === 'save' && provider === 'anthropic' && fundingMode === 'byok' && anthropicWorkspaceId.trim()
+      && !/^wrkspc_[A-Za-z0-9]+$/.test(anthropicWorkspaceId.trim())) { setFormError('Use the workspace ID beginning with wrkspc_ from Claude Console → Workspaces.'); return; }
     const suppliedKey = apiKey.trim();
     setApiKey(''); setBusy(action); setFormError(''); setNotice(''); setConnectionCheck(null);
     try {
@@ -114,6 +124,7 @@ export default function OfficeModelSettings({ settings, canManage, canSave, load
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(action === 'revoke' ? { action, provider } : { action, provider, model, fundingMode,
           ...(provider === 'google' && fundingMode === 'byok' ? { google } : {}),
+          ...(provider === 'anthropic' && fundingMode === 'byok' ? { anthropic: anthropicWorkspaceId.trim() ? { workspaceId: anthropicWorkspaceId.trim() } : null } : {}),
           ...(suppliedKey ? { apiKey: suppliedKey } : {}),
         }),
       });
@@ -122,8 +133,9 @@ export default function OfficeModelSettings({ settings, canManage, canSave, load
       const saved = body.settings as OfficeModelSettingsValue;
       setProvider(saved.provider); setModel(saved.model); setFundingMode(saved.fundingMode);
       restoreGoogle(saved);
+      setAnthropicWorkspaceId(savedAnthropicConnection(saved)?.workspaceId ?? '');
       onSaved(saved);
-      setNotice(action === 'revoke' ? 'Stored API key removed.' : 'Settings saved. Provider access is checked when an AI assignment runs.');
+      setNotice(action === 'revoke' ? 'Stored API key removed.' : saved.provider === 'anthropic' ? 'Settings saved. Check Claude model access before assigning AI work.' : 'Settings saved. Provider access is checked when an AI assignment runs.');
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'The settings could not be saved.';
       setFormError(message + (suppliedKey ? ' Re-enter the API key to try saving it again.' : ''));
@@ -169,6 +181,7 @@ export default function OfficeModelSettings({ settings, canManage, canSave, load
               const options = availableModels(settings, next, fundingMode, next === 'google' ? savedGoogleConnection(settings)?.mode ?? 'express' : googleMode);
               setProvider(next); setModel(options.some((item) => item.id === remembered) ? remembered! : options[0]?.id ?? '');
               if (next === 'google') restoreGoogle(settings);
+              if (next === 'anthropic') setAnthropicWorkspaceId(savedAnthropicConnection(settings)?.workspaceId ?? '');
               setApiKey(''); setFormError(''); setNotice('');
             }}>{settings.providers.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select><span className={styles.hint}>Choose a provider and a supported model.</span></label>
             <label className={styles.field}><span className={styles.label}>Model funding</span><select className={styles.input} value={fundingMode} disabled={!canManage || Boolean(busy)} onChange={(event) => {
@@ -195,6 +208,14 @@ export default function OfficeModelSettings({ settings, canManage, canSave, load
               </> : <p className={styles.hint}>Use the API key issued for your Express connection. For a key associated with a specific Google Cloud project, choose “Google Cloud project API key” and enter that project’s ID.</p>}
               {googleConnectionChanged && <p className={styles.connectionChange}><KeyRound size={12} />Changing the connection type or project requires a matching replacement API key. The saved key will be kept only when the connection details stay the same.</p>}
             </> : <p className={styles.hint}>The Office-managed Google connection is configured by Stakeout. Its project settings are separate from your agency key.</p>}
+          </div>}
+          {provider === 'anthropic' && <div className={styles.googleConnection}>
+            <h3><KeyRound size={14} /> Claude workspace</h3>
+            {fundingMode === 'byok' ? <>
+              <label className={styles.field}><span className={styles.label}>Claude workspace ID</span><input className={`${styles.input} ${styles.key}`} type="text" name="office-claude-workspace-id" value={anthropicWorkspaceId} onChange={(event) => { setAnthropicWorkspaceId(event.target.value); setFormError(''); setNotice(''); }} placeholder="wrkspc_…" maxLength={128} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} disabled={!canManage || !canSave || Boolean(busy)} /><span className={styles.hint}>Find this in Claude Console → Workspaces. Organization-scoped API keys require it. Leave blank only when the API key is already scoped to one workspace.</span></label>
+              <p className={styles.hint}>Claude uses this workspace’s permissions and billing. You can keep your saved API key when updating its workspace.</p>
+              {anthropicConnectionChanged && selectedProvider?.hasKey && <p className={styles.connectionChange}><KeyRound size={12} />Save to apply this workspace to new assignments. Queued work using the previous connection may need to be assigned again.</p>}
+            </> : <p className={styles.hint}>The Office-managed Claude workspace is configured by Stakeout.</p>}
           </div>}
           <label className={styles.field}><span className={styles.label}>Model</span><select className={styles.input} value={model} onChange={(event) => { setModel(event.target.value); setFormError(''); setNotice(''); }} disabled={!canManage || !canSave || Boolean(busy) || !supportedModels.length}>{!supportedModels.length && <option value="">No supported models available</option>}{supportedModels.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select><span className={styles.hint}>{provider === 'google' ? 'The list shows models Office supports for this connection type. Other Model Garden partner models and deployed models need additional connection support and enablement.' : 'This model is used for the optional interpretation step. Verified scan measurements stay the same.'}</span></label>
           {fundingMode === 'byok' && <>

@@ -31,6 +31,16 @@ test('documented missing-workspace response identifies scope without echoing pro
   assert.equal(calls,1);assert.equal(result.status,'blocked');assert.equal(result.providerError?.category,'WORKSPACE_REQUIRED');assert.equal(result.providerError?.httpStatus,400);assert.equal(result.inferenceTested,false);
   assert.match(result.reason,/workspace/);for(const secret of [key,'private@example.invalid',message])assert.ok(!JSON.stringify(result).includes(secret));
 });
+test('Claude metadata check sends only the validated saved workspace and distinguishes inaccessible workspace',async()=>{
+  const s={...selection(),anthropic:{workspaceId:'wrkspc_011CZkZaBF1tNoB5wlCeusgy'}};let calls=0;
+  const result=await requestOfficeModelConnection({selection:s,key},(async(_url,init)=>{
+    calls++;assert.equal(new Headers(init?.headers).get('anthropic-workspace-id'),s.anthropic.workspaceId);
+    return json({error:{type:'not_found_error',message:'Workspace private-uuid not found.'}},404);
+  })as typeof fetch);
+  assert.equal(calls,1);assert.equal(result.status,'blocked');assert.equal(result.providerError?.category,'WORKSPACE_UNAVAILABLE');assert.ok(!JSON.stringify(result).includes('private-uuid'));
+  const blocked=await requestOfficeModelConnection({selection:{...s,anthropic:{workspaceId:'wrkspc_x\r\nInjected: yes'}},key},(async()=>{calls++;throw new Error('must not run');})as typeof fetch);
+  assert.equal(blocked.status,'blocked');assert.equal(calls,1);
+});
 
 test('known OAuth and admin credentials are rejected before fetch without asserting subscription type',async()=>{
   let calls=0;const fetcher=(async()=>{calls++;throw new Error('must not run');})as typeof fetch;

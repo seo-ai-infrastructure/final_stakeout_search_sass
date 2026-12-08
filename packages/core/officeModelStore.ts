@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Prisma } from '@stakeout/db';
 import { InputError } from './grid';
-import { OFFICE_MODEL_PROFILES, OFFICE_MODEL_LIMITS, OFFICE_MODEL_CATALOG, officeModelProfile, type OfficeModelProvider, type OfficeFundingMode, type OfficeModelSelection, type OfficeModelSettings, type OfficeModelEnrichment, type OfficeGoogleConnection } from './officeModelTypes';
+import { OFFICE_MODEL_PROFILES, OFFICE_MODEL_LIMITS, OFFICE_MODEL_CATALOG, officeModelProfile, type OfficeModelProvider, type OfficeFundingMode, type OfficeModelSelection, type OfficeModelSettings, type OfficeModelEnrichment, type OfficeGoogleConnection, type OfficeAnthropicConnection } from './officeModelTypes';
 
 const database = async () => (await import('@stakeout/db')).db;
 type Tx = Prisma.TransactionClient;
@@ -108,11 +108,37 @@ export function managedOfficeGoogleConnection(): OfficeGoogleConnection | undefi
   return optionalGoogleConnection(mode==='project'
     ? {mode,projectId:process.env.OFFICE_GOOGLE_PROJECT,location:'global'} : {mode});
 }
+export function normalizeOfficeAnthropicConnection(value:unknown):OfficeAnthropicConnection {
+  if(value&&typeof value==='object'&&!Array.isArray(value)){
+    const data=value as Record<string,unknown>;
+    if(Object.keys(data).length===1&&Object.keys(data)[0]==='workspaceId'&&typeof data.workspaceId==='string'&&/^wrkspc_[A-Za-z0-9]{1,121}$/.test(data.workspaceId))return{workspaceId:data.workspaceId};
+  }
+  throw new OfficeModelError('ANTHROPIC_CONNECTION_INVALID','Enter a valid Claude workspace ID beginning with wrkspc_.',400);
+}
+function optionalAnthropicConnection(value:unknown):OfficeAnthropicConnection|undefined {
+  try{return normalizeOfficeAnthropicConnection(value);}catch{return undefined;}
+}
+function validOptionalAnthropicConnection(value:unknown):boolean {return value===null||value===undefined||Boolean(optionalAnthropicConnection(value));}
+export function sameOfficeAnthropicConnection(a:unknown,b:unknown):boolean {
+  if(a==null&&b==null)return true;
+  const first=optionalAnthropicConnection(a),second=optionalAnthropicConnection(b);
+  return Boolean(first&&second&&first.workspaceId===second.workspaceId);
+}
+/** Omission preserves saved scope; null explicitly clears it. Invalid saved scope never silently disappears. */
+export function resolveOfficeAnthropicConnectionInput(current:unknown,requested:unknown):OfficeAnthropicConnection|undefined {
+  const value=requested===undefined?current:requested;
+  return value===null||value===undefined?undefined:normalizeOfficeAnthropicConnection(value);
+}
+export function managedOfficeAnthropicConnection():OfficeAnthropicConnection|undefined {
+  const workspaceId=process.env.OFFICE_ANTHROPIC_WORKSPACE_ID;
+  return !workspaceId?undefined:normalizeOfficeAnthropicConnection({workspaceId});
+}
+function managedAnthropicScopeValid():boolean {try{managedOfficeAnthropicConnection();return true;}catch{return false;}}
 function managedKey(provider: OfficeModelProvider): string | null {
   const value = process.env[OFFICE_MODEL_PROFILES[provider].env];
   return value && validOfficeApiKey(value, provider) ? value : null;
 }
-const fingerprint = (value: string,google?: OfficeGoogleConnection) => createHash('sha256').update('stakeout-office-managed:' + value + (google ? ':'+JSON.stringify(google) : '')).digest('hex');
+const fingerprint = (value: string,google?: OfficeGoogleConnection,anthropic?:OfficeAnthropicConnection) => createHash('sha256').update('stakeout-office-managed:' + value + (google ? ':'+JSON.stringify(google) : '') + (anthropic?':anthropic:'+JSON.stringify(anthropic):'')).digest('hex');
 function dailyLimit(): number {
   const value = Number(process.env.OFFICE_MODEL_DAILY_LIMIT_MICROS);
   return Number.isSafeInteger(value) && value >= 0 ? Math.min(value, OFFICE_MODEL_LIMITS.dailyCostMicros) : OFFICE_MODEL_LIMITS.dailyCostMicros;
@@ -124,10 +150,11 @@ function validSelection(selection: OfficeModelSelection): boolean {
     ['managed','byok'].includes(selection.fundingMode) && selection.maxCostMicros === OFFICE_MODEL_LIMITS.maxCostMicros &&
     selection.maxOutputTokens === p.maxOutputTokens && typeof selection.credentialVersion === 'string' && selection.credentialVersion.length >= 16 &&
     (selection.provider === 'google' ? Boolean(google&&p.googleModes?.includes(google.mode)) : selection.google === undefined) &&
+    (selection.provider === 'anthropic' ? selection.anthropic===undefined||Boolean(optionalAnthropicConnection(selection.anthropic)) : selection.anthropic===undefined) &&
     (selection.fundingMode === 'byok' ? typeof selection.credentialId === 'string' && selection.credentialId.length > 0 : selection.credentialId === null));
 }
 export { validSelection as validOfficeModelSelection };
-type Credential = { id: string; provider: OfficeModelProvider; sealedKey: string | null; last4: string; version: string; revokedAt: Date | null; connectionJson: OfficeGoogleConnection | null };
+type Credential = { id: string; provider: OfficeModelProvider; sealedKey: string | null; last4: string; version: string; revokedAt: Date | null; connectionJson: OfficeGoogleConnection | OfficeAnthropicConnection | null };
 type SavedSettings = { fundingMode:OfficeFundingMode;provider:OfficeModelProvider;model:string|null;modelChoicesJson:Record<string,unknown> };
 export function officeChosenModel(provider:OfficeModelProvider,requested:unknown):string {
   const profile=typeof requested==='string'?officeModelProfile(provider,requested):requested===undefined||requested===null?officeModelProfile(provider):null;
@@ -160,23 +187,30 @@ export async function getOfficeModelSettings(userId: string): Promise<OfficeMode
   const providers = (['openai','anthropic','google'] as const).map(id => {
     const credential=credentials.find(c=>c.provider===id);
     const google=id==='google'?optionalGoogleConnection(credential?.connectionJson):undefined;
+    const anthropic=id==='anthropic'?optionalAnthropicConnection(credential?.connectionJson):undefined;
     return { id, label: OFFICE_MODEL_PROFILES[id].label, model: rememberedModel(saved,id),models:OFFICE_MODEL_CATALOG.filter(profile=>profile.provider===id).map(profile=>({id:profile.model,label:profile.label,maxOutputTokens:profile.maxOutputTokens,...(profile.googleModes?{googleModes:[...profile.googleModes]}:{})})),
-      managedAvailable: Boolean(managedKey(id)) && (id!=='google'||Boolean(managedOfficeGoogleConnection())), hasKey: Boolean(credential), keyLast4: credential?.last4 ?? null,
-      ...(google?{google}:{}),
+      managedAvailable: Boolean(managedKey(id)) && (id!=='google'||Boolean(managedOfficeGoogleConnection())) && (id!=='anthropic'||managedAnthropicScopeValid()), hasKey: Boolean(credential), keyLast4: credential?.last4 ?? null,
+      ...(google?{google}:{}),...(anthropic?{anthropic}:{}),
     };
   });
   const provider = providers.find(p => p.id === selected.provider)!;
   const google=selected.provider==='google'?(selected.fundingMode==='managed'?managedOfficeGoogleConnection():provider.google):undefined;
+  const anthropicScopeValid=selected.provider!=='anthropic'||(selected.fundingMode==='managed'?managedAnthropicScopeValid():validOptionalAnthropicConnection(credentials.find(c=>c.provider==='anthropic')?.connectionJson));
+  const anthropic=selected.provider==='anthropic'&&anthropicScopeValid?(selected.fundingMode==='managed'?managedOfficeAnthropicConnection():provider.anthropic):undefined;
   const compatibleMode=selected.provider!=='google'||Boolean(google&&officeModelProfile(selected.provider,selectedModel)?.googleModes?.includes(google.mode));
   const enabled = process.env.OFFICE_MODEL_ENABLED === 'true' && (selected.provider!=='google'||process.env.OFFICE_GOOGLE_ENABLED==='true');
-  const ready = enabled && compatibleMode && (selected.fundingMode === 'managed' ? provider.managedAvailable : vaultReady && provider.hasKey);
-  return { ...selected, model:selectedModel,ready, vaultReady, providers,...(google?{google}:{}),
+  const ready = enabled && compatibleMode && anthropicScopeValid && (selected.fundingMode === 'managed' ? provider.managedAvailable : vaultReady && provider.hasKey);
+  return { ...selected, model:selectedModel,ready, vaultReady, providers,...(google?{google}:{}),...(anthropic?{anthropic}:{}),
     limits: { maxCostMicros: OFFICE_MODEL_LIMITS.maxCostMicros, dailyCostMicros: dailyLimit(), maxOutputTokens: officeModelProfile(selected.provider,selectedModel)!.maxOutputTokens },
     usageToday: { costMicros: Number(usage[0]?.cost ?? 0), reservedMicros: Number(usage[0]?.reserved ?? 0), inputTokens: Number(usage[0]?.input ?? 0), outputTokens: Number(usage[0]?.output ?? 0) },
-    note: !enabled ? `${selected.provider==='google'?'Google Cloud':'AI'} interpretation is being enabled. You can save a key now; verified scan briefs remain available.` : !compatibleMode&&google ? 'The selected model is not supported by this Google Cloud connection mode. Choose Gemini 3.8 Flash or connect a Google Cloud project.' : ready ? 'Ready to try. Provider access is checked when an assignment runs. API usage stays separate from phone sessions.' : 'Connect an API key to add optional AI interpretation. Verified scan briefs are available without a model connection.' };
+    note: !enabled ? `${selected.provider==='google'?'Google Cloud':'AI'} interpretation is being enabled. You can save a key now; verified scan briefs remain available.` : !anthropicScopeValid ? 'The saved Claude workspace configuration is invalid. Update it before checking the connection or running AI interpretation.' : !compatibleMode&&google ? 'The selected model is not supported by this Google Cloud connection mode. Choose Gemini 3.8 Flash or connect a Google Cloud project.' : ready ? 'Ready to try. Provider access is checked when an assignment runs. API usage stays separate from phone sessions.' : 'Connect an API key to add optional AI interpretation. Verified scan briefs are available without a model connection.' };
 }
-export async function saveOfficeModelSettings(userId: string, input: { fundingMode: unknown; provider: unknown; apiKey?: unknown; google?: unknown; model?: unknown }): Promise<OfficeModelSettings> {
+export async function saveOfficeModelSettings(userId: string, input: { fundingMode: unknown; provider: unknown; apiKey?: unknown; google?: unknown; anthropic?: unknown; model?: unknown }): Promise<OfficeModelSettings> {
   const provider = officeProvider(input.provider), fundingMode = funding(input.fundingMode);
+  if(input.anthropic!==undefined){
+    if(provider!=='anthropic'||fundingMode!=='byok')throw new OfficeModelError('ANTHROPIC_SCOPE_INPUT','Claude workspace settings may only be supplied for your own Claude API key.',400);
+    if(input.anthropic!==null)normalizeOfficeAnthropicConnection(input.anthropic);
+  }
   if (input.apiKey !== undefined && (typeof input.apiKey !== 'string' || (input.apiKey && !validOfficeApiKey(input.apiKey, provider)))) throw new OfficeModelError('KEY_INVALID', 'Enter a valid API key for the selected provider.', 400);
   if (input.apiKey && fundingMode !== 'byok') throw new OfficeModelError('KEY_MODE', 'Select your own API key funding before saving a key.', 400);
   if (fundingMode === 'managed' && !managedKey(provider)) throw new OfficeModelError('MANAGED_UNAVAILABLE', 'Managed usage is not enabled for this provider. Use your own API key.');
@@ -185,6 +219,7 @@ export async function saveOfficeModelSettings(userId: string, input: { fundingMo
   if(provider==='google'&&!google)throw new OfficeModelError('MANAGED_UNAVAILABLE','The managed Google Cloud connection is not configured. Use your own API key.');
   if(provider==='google'&&fundingMode==='managed'&&input.google!==undefined&&!sameOfficeGoogleConnection(input.google,google))
     throw new OfficeModelError('GOOGLE_MANAGED_SCOPE','Managed Google Cloud uses the platform connection. Choose your own API key to use a different project.',400);
+  if(provider==='anthropic'&&fundingMode==='managed')managedOfficeAnthropicConnection();
   if (fundingMode === 'byok') vaultKey();
   const db = await database();
   await db.$transaction(async tx => {
@@ -192,16 +227,29 @@ export async function saveOfficeModelSettings(userId: string, input: { fundingMo
     const existingSettings=(await tx.$queryRaw<SavedSettings[]>`SELECT "fundingMode","provider","model","modelChoicesJson" FROM "OfficeModelSettings" WHERE "userId"=${userId}`)[0];
     const model=input.model===undefined?rememberedModel(existingSettings,provider):officeChosenModel(provider,input.model);
     requireGoogleModelMode(provider,model,google);
+    let replacementKey=typeof input.apiKey==='string'&&input.apiKey?input.apiKey:undefined;
+    let anthropic:OfficeAnthropicConnection|undefined;
+    if(provider==='anthropic'&&fundingMode==='byok'){
+      const existing=(await tx.$queryRaw<Credential[]>`SELECT * FROM "OfficeModelCredential" WHERE "userId"=${userId} AND "provider"='anthropic' AND "revokedAt" IS NULL`)[0];
+      anthropic=resolveOfficeAnthropicConnectionInput(existing?.connectionJson,input.anthropic);
+      if(existing&&!replacementKey&&!sameOfficeAnthropicConnection(existing.connectionJson,anthropic)){
+        const savedKey=existing.sealedKey?openOfficeKey(existing.sealedKey,userId,'anthropic',existing.version):null;
+        if(!savedKey)throw new OfficeModelError('KEY_UNAVAILABLE','The saved Claude API key could not be read. Reconnect it before changing workspace.');
+        replacementKey=savedKey;
+      }
+    }
     if(provider==='google'&&fundingMode==='byok'&&!input.apiKey){
       const existing=(await tx.$queryRaw<Credential[]>`SELECT "id","connectionJson" FROM "OfficeModelCredential" WHERE "userId"=${userId} AND provider='google' AND "revokedAt" IS NULL`)[0];
       if(existing&&!sameOfficeGoogleConnection(existing.connectionJson,google))
         throw new OfficeModelError('GOOGLE_SCOPE_KEY_REQUIRED','Changing Google Cloud mode or project requires a replacement API key. Existing queued work keeps its original scope.',400);
     }
-    if (input.apiKey) {
+    if (replacementKey) {
       const id = randomUUID(), version = randomUUID();
-      const sealed = sealOfficeKey(input.apiKey as string, userId, provider, version);
+      const sealed = sealOfficeKey(replacementKey, userId, provider, version);
+      const connection=provider==='google'?google:provider==='anthropic'?anthropic:undefined;
       await tx.$executeRaw`UPDATE "OfficeModelCredential" SET "revokedAt"=NOW(),"sealedKey"=NULL WHERE "userId"=${userId} AND "provider"=${provider} AND "revokedAt" IS NULL`;
-      await tx.$executeRaw`INSERT INTO "OfficeModelCredential" ("id","userId","provider","sealedKey","last4","version","connectionJson") VALUES (${id},${userId},${provider},${sealed},${(input.apiKey as string).slice(-4)},${version},${google?JSON.stringify(google):null}::jsonb)`;
+      await tx.$executeRaw`INSERT INTO "OfficeModelCredential" ("id","userId","provider","sealedKey","last4","version","connectionJson") VALUES (${id},${userId},${provider},${sealed},${replacementKey.slice(-4)},${version},${connection?JSON.stringify(connection):null}::jsonb)`;
+      replacementKey=undefined;
     }
     if (fundingMode === 'byok') {
       const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "OfficeModelCredential" WHERE "userId"=${userId} AND "provider"=${provider} AND "revokedAt" IS NULL`;
@@ -215,7 +263,10 @@ export async function saveOfficeModelSettings(userId: string, input: { fundingMo
 }
 export async function revokeOfficeModelCredential(userId: string, providerInput: unknown): Promise<OfficeModelSettings> {
   const provider = officeProvider(providerInput);
-  await (await database()).$executeRaw`UPDATE "OfficeModelCredential" SET "revokedAt"=NOW(),"sealedKey"=NULL WHERE "userId"=${userId} AND "provider"=${provider} AND "revokedAt" IS NULL`;
+  await (await database()).$transaction(async tx=>{
+    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext('stakeout-office-model-settings'),hashtext(${userId}))`;
+    await tx.$executeRaw`UPDATE "OfficeModelCredential" SET "revokedAt"=NOW(),"sealedKey"=NULL WHERE "userId"=${userId} AND "provider"=${provider} AND "revokedAt" IS NULL`;
+  });
   return getOfficeModelSettings(userId);
 }
 export async function resolveOfficeModelSelection(userId: string): Promise<OfficeModelSelection> {
@@ -227,20 +278,23 @@ export async function resolveOfficeModelSelection(userId: string): Promise<Offic
   const model=rememberedModel(s,s.provider),profile=officeModelProfile(s.provider,model)!;
   let credentialId: string | null = null, credentialVersion: string;
   let google:OfficeGoogleConnection|undefined;
+  let anthropic:OfficeAnthropicConnection|undefined;
   if (s.fundingMode === 'managed') {
     const key = managedKey(s.provider); if (!key) throw new OfficeModelError('MANAGED_UNAVAILABLE', 'Managed usage is unavailable. Your saved scan brief can run without AI interpretation.');
     google=s.provider==='google'?managedOfficeGoogleConnection():undefined;
     if(s.provider==='google'&&!google)throw new OfficeModelError('GOOGLE_CONNECTION_INVALID','The managed Google Cloud connection is not configured.');
-    credentialVersion = fingerprint(key,google);
+    anthropic=s.provider==='anthropic'?managedOfficeAnthropicConnection():undefined;
+    credentialVersion = fingerprint(key,google,anthropic);
   } else {
     const c = (await db.$queryRaw<Credential[]>`SELECT * FROM "OfficeModelCredential" WHERE "userId"=${userId} AND "provider"=${s.provider} AND "revokedAt" IS NULL`)[0];
     if (!c?.sealedKey || !openOfficeKey(c.sealedKey,userId,s.provider,c.version)) throw new OfficeModelError('KEY_UNAVAILABLE', 'Reconnect your API key before adding AI interpretation.');
     google=s.provider==='google'?optionalGoogleConnection(c.connectionJson):undefined;
     if(s.provider==='google'&&!google)throw new OfficeModelError('GOOGLE_CONNECTION_INVALID','Reconnect Google Cloud with a valid connection mode and project.');
+    anthropic=s.provider==='anthropic'?resolveOfficeAnthropicConnectionInput(c.connectionJson,undefined):undefined;
     credentialId = c.id; credentialVersion = c.version;
   }
   requireGoogleModelMode(s.provider,model,google);
-  return { profileVersion: 'office-model.v1',fundingMode:s.fundingMode,provider:s.provider, model, credentialId, credentialVersion,...(google?{google}:{}),
+  return { profileVersion: 'office-model.v1',fundingMode:s.fundingMode,provider:s.provider, model, credentialId, credentialVersion,...(google?{google}:{}),...(anthropic?{anthropic}:{}),
     maxCostMicros: OFFICE_MODEL_LIMITS.maxCostMicros, maxOutputTokens: profile.maxOutputTokens };
 }
 /** Server-only secret resolution. A BYOK selection can never reach a managed key path. */
@@ -251,13 +305,17 @@ export async function loadOfficeModelKey(userId: string, selection: OfficeModelS
   if (selection.fundingMode === 'managed') {
     const key = managedKey(selection.provider);
     const google=selection.provider==='google'?managedOfficeGoogleConnection():undefined;
+    const anthropic=selection.provider==='anthropic'?managedOfficeAnthropicConnection():undefined;
     if (selection.provider==='google'&&!sameOfficeGoogleConnection(google,selection.google))throw new OfficeModelError('GOOGLE_SCOPE_CHANGED','The managed Google Cloud mode or project changed. Create a new assignment with the current connection.');
-    if (!key || fingerprint(key,google) !== selection.credentialVersion) throw new OfficeModelError('KEY_CHANGED', 'The managed connection changed. Create a new assignment after the connection is ready.');
+    if(selection.provider==='anthropic'&&!sameOfficeAnthropicConnection(anthropic,selection.anthropic))throw new OfficeModelError('ANTHROPIC_SCOPE_CHANGED','The managed Claude workspace changed. Create a new assignment with the current connection.');
+    if (!key || fingerprint(key,google,anthropic) !== selection.credentialVersion) throw new OfficeModelError('KEY_CHANGED', 'The managed connection changed. Create a new assignment after the connection is ready.');
     return key;
   }
   const row = (await (await database()).$queryRaw<Credential[]>`SELECT * FROM "OfficeModelCredential" WHERE "id"=${selection.credentialId} AND "userId"=${userId} AND "provider"=${selection.provider} AND "version"=${selection.credentialVersion} AND "revokedAt" IS NULL`)[0];
   if (selection.provider==='google'&&(!row||!sameOfficeGoogleConnection(row.connectionJson,selection.google)))
     throw new OfficeModelError('GOOGLE_SCOPE_CHANGED','The Google Cloud connection changed or was disconnected. No alternate project or provider was used.');
+  if(selection.provider==='anthropic'&&(!row||!sameOfficeAnthropicConnection(row.connectionJson,selection.anthropic)))
+    throw new OfficeModelError('ANTHROPIC_SCOPE_CHANGED','The Claude connection changed or was disconnected. Create a new assignment with the current workspace.');
   const key = row?.sealedKey ? openOfficeKey(row.sealedKey,userId,selection.provider,selection.credentialVersion) : null;
   if (!key) throw new OfficeModelError('KEY_UNAVAILABLE', 'Your API key was disconnected, replaced, or cannot be read. No managed-funding fallback was used.');
   return key;

@@ -181,7 +181,8 @@ export default function StakeoutOffice() {
   const canAnalyze = inventory?.capabilities.canAnalyze === true;
   const selectedModelProvider = modelSettings?.providers.find((provider) => provider.id === modelSettings.provider);
   const canUseAi = Boolean(modelSettings?.ready && workerOnline && inventory?.worker.supportsModelInterpretation
-    && (modelSettings.provider !== 'google' || inventory?.worker.supportsGoogleCloud));
+    && (modelSettings.provider !== 'google' || inventory?.worker.supportsGoogleCloud)
+    && (modelSettings.provider !== 'anthropic' || !modelSettings.anthropic || inventory?.worker.supportsClaudeWorkspace));
   const busyOrder = runningOrders[0];
 
   useEffect(() => {
@@ -205,7 +206,10 @@ export default function StakeoutOffice() {
     if (!actualScanId || submitting || !canAnalyze || (addAi && !canUseAi)) return;
     setSubmitting(true); setActionError('');
     const analysisMode = addAi ? 'ai-assisted' : 'verified';
-    const input = `${actualScanId}:${actualBaselineId}:${analysisMode}:${addAi ? modelSettings?.provider + ':' + modelSettings?.fundingMode : ''}`;
+    const input = JSON.stringify([actualScanId, actualBaselineId, analysisMode, addAi ? {
+      provider: modelSettings?.provider, fundingMode: modelSettings?.fundingMode, model: modelSettings?.model,
+      google: modelSettings?.google ?? null, anthropic: modelSettings?.anthropic ?? null,
+    } : null]);
     if (!requestKey.current || requestKey.current.input !== input) requestKey.current = { input, key: crypto.randomUUID() };
     try {
       const { order } = await readJson<{ order: OfficeWorkOrder }>(await fetch('/api/office', {

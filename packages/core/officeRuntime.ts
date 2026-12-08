@@ -8,7 +8,7 @@ import type { Prisma } from '@stakeout/db';
 import { InputError } from './grid';
 import { buildOfficeScanSnapshot, analyzeOfficeSnapshot, validateOfficeSnapshot, validateOfficeAnalysis, type OfficeScanSnapshot, type OfficeAnalysisReport, type OfficeEvidence, type OfficeArtifactLocator } from './officeAnalysis';
 import type { OfficeModelSelection, OfficeModelEnrichment } from './officeModelTypes';
-import { validOfficeModelSelection, normalizeOfficeGoogleConnection } from './officeModelStore';
+import { validOfficeModelSelection, normalizeOfficeGoogleConnection, normalizeOfficeAnthropicConnection } from './officeModelStore';
 import {
   OFFICE_WORKFLOW_VERSION, OFFICE_AI_WORKFLOW_VERSION, OFFICE_STEP_KEYS, OFFICE_AI_STEP_KEYS, OFFICE_STEP_LABELS,
   type OfficeStepKey, type OfficeStepStatus, type OfficeWorkStatus,
@@ -105,6 +105,17 @@ export function officeWorkflow(mode: OfficeAnalysisMode) {
 }
 export function officeWorkflowSupported(version: string): boolean {
   return version === OFFICE_WORKFLOW_VERSION || version === OFFICE_AI_WORKFLOW_VERSION;
+}
+/** Freeze only reviewed model fields; connection scope is part of the idempotent job input. */
+export function freezeOfficeModelSelection(selected: OfficeModelSelection | null | undefined): OfficeModelSelection {
+  if (!selected || !validOfficeModelSelection(selected))
+    throw new OfficeRuntimeError('MODEL_NOT_CONFIGURED', 'Choose an available Office model connection before requesting AI interpretation.');
+  return {
+    profileVersion: selected.profileVersion, fundingMode: selected.fundingMode, provider: selected.provider, model: selected.model,
+    credentialId: selected.credentialId, credentialVersion: selected.credentialVersion, maxCostMicros: selected.maxCostMicros, maxOutputTokens: selected.maxOutputTokens,
+    ...(selected.provider === 'google' ? { google: normalizeOfficeGoogleConnection(selected.google) } : {}),
+    ...(selected.provider === 'anthropic' && selected.anthropic !== undefined ? { anthropic: normalizeOfficeAnthropicConnection(selected.anthropic) } : {}),
+  };
 }
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
@@ -205,14 +216,7 @@ export async function createOfficeWorkOrder(input: {
   if (input.locationId && !input.clientId) throw new OfficeRuntimeError('INVALID_SCOPE', 'A location must belong to the selected client.');
   const analysisMode = input.analysisMode ?? 'verified';
   if (!['verified','ai-assisted'].includes(analysisMode)) throw new OfficeRuntimeError('INVALID_MODE', 'Choose a supported Office analysis mode.');
-  const selected = input.modelSelection;
-  if (analysisMode === 'ai-assisted' && (!selected || !validOfficeModelSelection(selected)))
-    throw new OfficeRuntimeError('MODEL_NOT_CONFIGURED', 'Choose an available Office model connection before requesting AI interpretation.');
-  const modelSelection: OfficeModelSelection | null = analysisMode === 'ai-assisted' && selected ? {
-    profileVersion: selected.profileVersion, fundingMode: selected.fundingMode, provider: selected.provider, model: selected.model,
-    credentialId: selected.credentialId, credentialVersion: selected.credentialVersion, maxCostMicros: selected.maxCostMicros, maxOutputTokens: selected.maxOutputTokens,
-    ...(selected.provider==='google'?{google:normalizeOfficeGoogleConnection(selected.google)}:{}),
-  } : null;
+  const modelSelection = analysisMode === 'ai-assisted' ? freezeOfficeModelSelection(input.modelSelection) : null;
   const workflow = officeWorkflow(analysisMode);
   if (input.internalAutomation && (analysisMode !== 'verified' || baselineScanId || modelSelection))
     throw new OfficeRuntimeError('AUTOMATION_MODE', 'Automatic assignments only use verified saved scan evidence.');
@@ -362,13 +366,25 @@ export async function cancelOfficeWorkOrder(userId: string, id: string): Promise
   return getOfficeWorkOrder(userId, id);
 }
 
+export function officeWorkerHealthFromHeartbeats(rows: readonly { name: string; updatedAt: Date }[], now = Date.now()): OfficeWorkerHealth {
+  const row = rows.find((r) => r.name === 'worker');
+  const fresh = (name: string) => {
+    const heartbeat = rows.find((r) => r.name === name);
+    return Boolean(heartbeat && now - heartbeat.updatedAt.getTime() < 90_000);
+  };
+  return {
+    state: fresh('worker') ? 'available' : 'unavailable', heartbeatAt: iso(row?.updatedAt),
+    supportsModelInterpretation: fresh('worker-ai-v1'), supportsAutomation: fresh('worker-automation-v1'), supportsGoogleCloud: fresh('worker-google-v1'),
+    supportsClaudeWorkspace: fresh('worker') && fresh('worker-ai-v1') && fresh('worker-claude-workspace-v1'),
+  };
+}
 export async function getOfficeWorkerHealth(): Promise<OfficeWorkerHealth> {
-  const rows = await (await database()).$queryRaw<{ name: string; updatedAt: Date }[]>`SELECT "name","updatedAt" FROM "OfficeRuntimeHeartbeat" WHERE "name" IN ('worker','worker-ai-v1','worker-automation-v1','worker-google-v1')`;
-  const row = rows.find((r) => r.name === 'worker'), model = rows.find((r) => r.name === 'worker-ai-v1'), automation = rows.find((r) => r.name === 'worker-automation-v1'),google=rows.find((r)=>r.name==='worker-google-v1');
-  return { state: row && Date.now() - row.updatedAt.getTime() < 90_000 ? 'available' : 'unavailable', heartbeatAt: iso(row?.updatedAt), supportsModelInterpretation: Boolean(model && Date.now() - model.updatedAt.getTime() < 90_000), supportsAutomation: Boolean(automation && Date.now() - automation.updatedAt.getTime() < 90_000),supportsGoogleCloud:Boolean(google&&Date.now()-google.updatedAt.getTime()<90_000) };
+  const rows = await (await database()).$queryRaw<{ name: string; updatedAt: Date }[]>`SELECT "name","updatedAt" FROM "OfficeRuntimeHeartbeat" WHERE "name" IN ('worker','worker-ai-v1','worker-automation-v1','worker-google-v1','worker-claude-workspace-v1')`;
+  return officeWorkerHealthFromHeartbeats(rows);
 }
 export async function officeWorkerHeartbeat(): Promise<void> {
   await (await database()).$executeRaw`INSERT INTO "OfficeRuntimeHeartbeat" ("name","updatedAt") VALUES ('worker',NOW()),('worker-ai-v1',NOW()),('worker-google-v1',NOW()) ON CONFLICT ("name") DO UPDATE SET "updatedAt"=NOW()`;
+  if (process.env.OFFICE_MODEL_ENABLED === 'true') await (await database()).$executeRaw`INSERT INTO "OfficeRuntimeHeartbeat" ("name","updatedAt") VALUES ('worker-claude-workspace-v1',NOW()) ON CONFLICT ("name") DO UPDATE SET "updatedAt"=NOW()`;
   if (process.env.OFFICE_AUTOMATION_ENABLED === 'true') await (await database()).$executeRaw`INSERT INTO "OfficeRuntimeHeartbeat" ("name","updatedAt") VALUES ('worker-automation-v1',NOW()) ON CONFLICT ("name") DO UPDATE SET "updatedAt"=NOW()`;
 }
 

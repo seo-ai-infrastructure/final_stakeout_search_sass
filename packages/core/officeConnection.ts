@@ -25,7 +25,7 @@ export async function requestOfficeModelConnection(input:{selection:OfficeModelS
   try{
     response=await fetcher(`https://api.anthropic.com/v1/models/${encodeURIComponent(input.selection.model)}`,{
       method:'GET',redirect:'error',cache:'no-store',signal,
-      headers:{Accept:'application/json','x-api-key':input.key,'anthropic-version':'2023-06-01'},
+      headers:{Accept:'application/json','x-api-key':input.key,'anthropic-version':'2023-06-01',...(input.selection.anthropic?{'anthropic-workspace-id':input.selection.anthropic.workspaceId}:{})},
     });
   }catch{return{...base,status:'unavailable',reason:'The Claude connection check could not complete. No inference request was sent.'};}
   if(!response.ok){

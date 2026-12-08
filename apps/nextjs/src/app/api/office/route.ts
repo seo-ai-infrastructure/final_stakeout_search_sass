@@ -54,6 +54,9 @@ export async function POST(req: Request) {
     if (modelSelection?.provider === 'google' && !worker?.supportsGoogleCloud) {
       throw new InputError('Google Cloud analysis will be available when the updated Office worker connects. You can still create a verified evidence brief.', 409);
     }
+    if (modelSelection?.provider === 'anthropic' && modelSelection.anthropic && !worker?.supportsClaudeWorkspace) {
+      throw new InputError('Claude workspace analysis will be available when the updated Office worker connects. You can still create a verified evidence brief.', 409);
+    }
     const binding = await bindPlatformScan(user.id, body.scanId);
     const order = await createOfficeWorkOrder({ userId: user.id, actorId: actor.id, scanId: body.scanId,
       baselineScanId, requestKey: body.requestKey, analysisMode, modelSelection, ...binding });

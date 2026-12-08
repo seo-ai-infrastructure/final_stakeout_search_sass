@@ -138,6 +138,7 @@ function classifyProviderRejection(status:number,provider:OfficeModelSelection['
   if(provider==='anthropic'&&type==='authentication_error')return reject('blocked','AUTHENTICATION','The provider rejected this API key. Reconnect it; no alternate funding source was used.');
   if(provider==='anthropic'&&type==='permission_error')return reject('blocked','PERMISSION_DENIED','The provider connection lacks permission for this request. Check its API and model access; no alternate funding source was used.');
   if(status===429)return reject('retry','RATE_LIMIT','The provider is rate-limiting this connection. A bounded retry may follow.');
+  if(provider==='anthropic'&&status===404&&/\bworkspace\b/i.test(message)&&/\bnot found\b/i.test(message))return reject('blocked','WORKSPACE_UNAVAILABLE','The Claude workspace is unavailable to this API key. Check the saved workspace ID and the key owner’s access before trying again.');
   if(status===404||code==='model_not_found'||(provider==='anthropic'&&type==='not_found_error'))return reject('blocked','MODEL_UNAVAILABLE','The selected model is unavailable to this provider connection. Check model access before trying again. The verified scan brief remains available.');
   if(status===413||(provider==='anthropic'&&type==='request_too_large'))return reject('failed','REQUEST_TOO_LARGE','The provider rejected the interpretation request size. The verified scan brief remains available.');
   if(code==='invalid_json_schema'||code==='invalid_schema'||(status===400&&(/\b(?:json[ _-]?schema|response[ _-]?schema|output[ _-]?format|output_config|response_format|responseJsonSchema|structured outputs?)\b/i.test(message)||hints.includes('SCHEMA_COMPLEXITY'))))return reject('failed','SCHEMA_INVALID','The provider rejected the interpretation output schema. The integration needs review; the verified scan brief remains available.');
@@ -218,6 +219,7 @@ export async function requestOfficeInterpretation(input:{selection:OfficeModelSe
     endpoint='https://api.openai.com/v1/responses';headers={'Content-Type':'application/json',Authorization:'Bearer '+input.key};
   }else{
     endpoint='https://api.anthropic.com/v1/messages';headers={'Content-Type':'application/json','x-api-key':input.key,'anthropic-version':'2023-06-01'};
+    if(input.selection.anthropic)headers['anthropic-workspace-id']=input.selection.anthropic.workspaceId;
   }
   let response:Response;
   try {response=await fetcher(endpoint,{

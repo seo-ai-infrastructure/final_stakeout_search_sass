@@ -2,7 +2,7 @@ import { getAuthenticatedUser, getSignedInUser, assertAccountOwner } from '@/lib
 import { errorResponse } from '@/lib/api';
 import { officeAccess, officeRequest, officeResponse } from '@/lib/officeAccess';
 import { InputError } from '@stakeout/core/grid';
-import { getOfficeModelSettings, saveOfficeModelSettings, revokeOfficeModelCredential } from '@stakeout/core/officeModelStore';
+import { getOfficeModelSettings, saveOfficeModelSettings, revokeOfficeModelCredential, normalizeOfficeAnthropicConnection } from '@stakeout/core/officeModelStore';
 import { checkOfficeModelConnection } from '@stakeout/core/officeConnection';
 import type { OfficeGoogleConnection, OfficeModelProvider } from '@stakeout/core/officeModelTypes';
 
@@ -56,10 +56,13 @@ export async function POST(req: Request) {
     if (body.apiKey !== undefined && (typeof body.apiKey !== 'string' || body.apiKey.length > 4096)) throw new InputError('Enter a valid provider API key.');
     const google = selectedProvider === 'google' && body.fundingMode === 'byok' ? googleConnection(body.google) : undefined;
     if (body.google !== undefined && !google) throw new InputError('Google connection details apply to a Google agency API key.');
+    if (body.anthropic !== undefined && (selectedProvider !== 'anthropic' || body.fundingMode !== 'byok')) throw new InputError('Claude workspace details apply to a Claude agency API key.');
+    const anthropic = body.anthropic === undefined ? undefined : body.anthropic === null ? null : normalizeOfficeAnthropicConnection(body.anthropic);
     const settings = await saveOfficeModelSettings(user.id, {
       provider: selectedProvider, fundingMode: body.fundingMode,
       ...(typeof body.model === 'string' ? { model: body.model.trim() } : {}),
       ...(google ? { google } : {}),
+      ...(anthropic !== undefined ? { anthropic } : {}),
       ...(typeof body.apiKey === 'string' && body.apiKey.trim() ? { apiKey: body.apiKey.trim() } : {}),
     });
     return officeResponse({ settings, canManage: true });

@@ -92,6 +92,17 @@ test('Claude uses JSON output schema and bounded tokens without tool execution',
   })as typeof fetch);
   assert.equal(calls,1);assert.equal(reply.outcome,'ok');assert.equal(reply.outputTokens,80);
 });
+test('Claude interpretation carries the frozen workspace in its header without changing prompt or cost limits',async()=>{
+  const{context}=fixture(),s={...selection('anthropic'),anthropic:{workspaceId:'wrkspc_011CZkZaBF1tNoB5wlCeusgy'}};
+  const body=officeRequestBody(s,context);assert.deepEqual(body,officeRequestBody(selection('anthropic'),context));let calls=0;
+  const result=await requestOfficeInterpretation({selection:s,key:'test-key',body},(async(_url,init)=>{
+    calls++;assert.equal(new Headers(init?.headers).get('anthropic-workspace-id'),s.anthropic.workspaceId);
+    return new Response(JSON.stringify({stop_reason:'end_turn',usage:{input_tokens:150,output_tokens:80},content:[{type:'text',text:JSON.stringify(output(context))}]}),{status:200});
+  })as typeof fetch);
+  assert.equal(calls,1);assert.equal(result.outcome,'ok');assert.equal(result.costMicros,550);
+  const blocked=await requestOfficeInterpretation({selection:{...s,anthropic:{workspaceId:'wrkspc_a\nInjected'}},key:'test-key',body},(async()=>{calls++;throw new Error('must not run');})as typeof fetch);
+  assert.equal(blocked.outcome,'blocked');assert.equal(calls,1);
+});
 test('rate limits do not retry inside adapter; quota failure never triggers provider or funding fallback',async()=>{
   const{context}=fixture();for(const code of ['rate_limit_exceeded','insufficient_quota']){
     let calls=0;const reply=await requestOfficeInterpretation({selection:selection(),key:'never-leak',body:officeRequestBody(selection(),context)},(async()=>{calls++;return new Response(JSON.stringify({error:{code,message:'never-leak'}}),{status:429});})as typeof fetch);
