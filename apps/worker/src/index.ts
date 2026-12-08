@@ -25,6 +25,7 @@ import { adminTestAttempts, isAdminResidentialTest, readResidentialReservation, 
 import { nextWebhookDue, sendDueWebhooks } from '@stakeout/core/webhooks';
 import { describeRpaTemplates, rpaTemplate, clearTemplateCache } from './rpa';
 import { getSettings } from '@stakeout/core/settings';
+import { CONVERSATION_SURFACE } from '@stakeout/core/conversationCapture';
 import { acquireDeviceLease, phoneFree, autoResumePhones, autoResumeSettings, recordDeviceOutcome, syncDuoPlusDevicePool, phonePowerStatus, ensureAdbWhitelist, readyPhoneCount, nightlyRestartTick, reopenAdb, restartStuckAtStart, restartStuckPhone, type LeasedDevice } from './duoplus';
 import { targetConcurrency } from '@stakeout/core/concurrency';
 import { measureDesktop } from './desktop';
@@ -106,6 +107,10 @@ async function execute(job: Job, token?: string) {
   // This try went out on metered mobile data (the spill-over from a busy line).
   let onMetered = false;
   try {
+    if (pin.scan.targetType === CONVERSATION_SURFACE) {
+      const owner = await db.user.findUnique({ where: { id: pin.scan.userId }, select: { role: true } });
+      if (owner?.role !== 'ADMIN' || pin.scan.creditsCharged !== 0 || pin.scan.totalPins !== 1) throw new Error('CONVERSATION_CANARY_ONLY');
+    }
     if (pin.scan.targetType === 'desktop_aimode') {
       await settlePin(pin.id, { data: await measureDesktop(pin) });
       return;
@@ -402,7 +407,7 @@ async function execute(job: Job, token?: string) {
     const msg = e instanceof Error ? e.message : 'PIN_FAILED';
     // A comparison cannot retry or consume another allowance. A one-use approved browser
     // setup failure also needs inspection, rather than retrying a possibly completed consent tap.
-    if (residentialComparison || (isAppleScan(pin.scan.targetType) && /^(APPLE_FOCUS_|APPLE_CAPTURE_WRONG_ORIGIN)/.test(msg))) {
+    if (pin.scan.targetType === CONVERSATION_SURFACE || residentialComparison || (isAppleScan(pin.scan.targetType) && /^(APPLE_FOCUS_|APPLE_CAPTURE_WRONG_ORIGIN)/.test(msg))) {
       await settlePin(pin.id, { error: msg });
       throw new UnrecoverableError(msg);
     }
