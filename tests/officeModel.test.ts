@@ -96,6 +96,54 @@ test('prose boundaries and cross-field action checks retain the original accepta
   const crossed=validateOfficeModelOutputDetailed({findings:[{...valid.findings[0],interpretation:'This may be worth reviewing; we',recommendedAction:'published the changes.'}]},context);
   assert.equal(crossed.interpretation,null);assert.ok(crossed.validation?.issues.some(i=>i.code==='EXECUTED_ACTION_CLAIM'));
 });
+test('written percentages, counts, fractions and rank positions cannot bypass numeric-prose validation',()=>{
+  const{context}=fixture(),valid=output(context);
+  const escaped=[
+    'approximately seventy-eight percent','sixty-seven percent','forty-four percent','fifty-six percent',
+    'SEVENTY EIGHT PER CENT','seventy‑eight percent','three of nine captured points','top-three results',
+    'first position','twenty-first position','half of the points','three quarters of the points',
+    'a quarter of the points','twice the citations','a hundred website citations','a dozen results',
+    'a percent measure','a per-cent measure','a % measure',
+  ];
+  for(const field of ['title','interpretation','recommendedAction'] as const)for(const phrase of escaped){
+    const candidate={findings:[{...valid.findings[0],[field]:field==='interpretation'?`This may reflect ${phrase}.`:`Review ${phrase}.`}]};
+    const checked=validateOfficeModelOutputDetailed(candidate,context);
+    assert.equal(checked.interpretation,null,`${field}: ${phrase}`);
+    assert.ok(checked.validation?.issues.some(i=>i.code==='NUMERIC_PROSE'&&i.path===`findings[0].${field}`),`${field}: ${phrase}`);
+    assert.ok(!JSON.stringify(checked.validation).includes(phrase));
+  }
+  assert.match(context.instructions,/qualitative only/);assert.match(context.instructions,/either digits or written words/);
+  const repaired=officeModelRepairContext(context,{issues:[{code:'NUMERIC_PROSE',path:'findings[0].interpretation'}]});
+  assert.match(repaired.instructions,/written number, ordinal, or percent measure/);
+});
+test('qualitative conversational words and unchanged citation IDs remain valid after the written-number guard',()=>{
+  const{context}=fixture(),valid=output(context);
+  const safe={findings:[{...valid.findings[0],
+    title:'Review leading local results',
+    interpretation:'Someone may find the stonework description unclear; another firsthand review could clarify the service context.',
+    recommendedAction:'Compare the captured evidence with the verified percentage table and review how percentile terminology is explained.',
+  }]};
+  assert.ok(validateOfficeModelOutput(safe,context));
+  assert.deepEqual(validateOfficeModelOutput(safe,context)?.findings[0].evidencePinIds,valid.findings[0].evidencePinIds);
+  assert.deepEqual(validateOfficeModelOutput(safe,context)?.findings[0].observationIds,valid.findings[0].observationIds);
+});
+test('first-party and third-party source categories are qualitative but never exempt real counts or ranks',()=>{
+  const{context}=fixture(),valid=output(context);
+  for(const hyphen of ['-','\u2010','\u2011','\u2012','\u2013','\u2014','\u2212']){
+    const finding={...valid.findings[0],title:`Review third${hyphen}party citations`,
+      interpretation:`This may suggest weak first${hyphen}party content.`,
+      recommendedAction:`Compare FIRST${hyphen}PARTY descriptions with third${hyphen}party sources.`};
+    const checked=validateOfficeModelOutputDetailed({findings:[finding]},context);
+    assert.ok(checked.interpretation,hyphen);assert.deepEqual(checked.interpretation.findings[0],finding);
+    for(const phrase of [`third${hyphen}party citations at seventy-eight percent`,`first${hyphen}party content in first position`,
+      `third${hyphen}party sources in third position`,`third${hyphen}party sources with top-three results`,
+      `three first${hyphen}party citations`]){
+      const rejected=validateOfficeModelOutputDetailed({findings:[{...finding,interpretation:`This may show ${phrase}.`}]},context);
+      assert.equal(rejected.interpretation,null,phrase);
+      assert.ok(rejected.validation?.issues.some(i=>i.code==='NUMERIC_PROSE'&&i.path==='findings[0].interpretation'),phrase);
+    }
+  }
+});
 test('loaded citation IDs alone are insufficient: each finding must link pins and observations in both directions',()=>{
   const{context}=fixture();const pins=context.pins.slice(0,2),base=context.observations[0];
   const scoped={...context,observations:[{...base,id:'observation-a',evidencePinIds:[pins[0].pinId]},{...base,id:'observation-b',evidencePinIds:[pins[1].pinId]}]};

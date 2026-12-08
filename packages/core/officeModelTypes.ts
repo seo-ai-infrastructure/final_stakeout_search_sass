@@ -24,7 +24,7 @@ export const OFFICE_MODEL_VALIDATION_LABELS = {
   TEXT_REQUIRED: 'A required prose field is missing or empty.',
   TEXT_TOO_LONG: 'A prose field exceeds its length limit.',
   CONTROL_CHARACTER: 'A prose field contains unsupported control characters.',
-  NUMERIC_PROSE: 'A prose field contains a number; verified numbers belong in the metric table.',
+  NUMERIC_PROSE: 'A prose field contains a digit, written number, ordinal, or percent measure. Keep prose qualitative; verified numbers belong in the metric table.',
   URL_EMAIL_OR_CREDENTIAL: 'A prose field contains a URL, email address, or credential pattern.',
   QUALIFIER_REQUIRED: 'The interpretation must be qualified as a hypothesis.',
   UNSUPPORTED_CERTAINTY: 'The answer claims an unsupported certainty or guarantee.',
