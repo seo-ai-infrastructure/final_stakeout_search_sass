@@ -21,6 +21,11 @@
   font-size: 0.72rem;
   opacity: 0.65;
 }
+.report-forecast-svg {
+  width: 100%;
+  height: 160px;
+  display: block;
+}
 .report-forecast-chart-placeholder {
   height: 160px;
   display: flex;
