@@ -3,11 +3,11 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { OfficeAnalystState, OfficeDeskId, OfficeSceneTheme } from './types';
 
-/** Original procedural scenery. No reference image, external asset, or customer data is used. */
+/** Original procedural geometry and textures. No downloaded assets or customer data are used. */
 export const OFFICE_DESKS: Record<OfficeDeskId, { position: [number, number, number]; angle: number }> = {
-  visibility: { position: [-1.25, 0, 1.5], angle: -.08 },
-  gbp: { position: [-3.15, 0, -2.05], angle: .08 },
-  reporting: { position: [3.05, 0, -.65], angle: -.16 },
+  visibility: { position: [-3.6, 0, 4.1], angle: -.04 },
+  gbp: { position: [0, 0, 0], angle: -.04 },
+  reporting: { position: [3.6, 0, -3.8], angle: -.04 },
 };
 
 /** A future preloaded, licensed character can replace the procedural fallback here.
@@ -19,14 +19,14 @@ export type OfficeCharacterAdapter = (role: OfficeDeskId) => THREE.Object3D | nu
 type Materials = Record<string, THREE.MeshStandardMaterial>;
 type Palette = Record<string, string>;
 const DAY: Palette = {
-  floor:'#e0dbd0',wall:'#e8e4da',wood:'#cdb596',trim:'#bbbcb4',dark:'#20282b',chair:'#272c30',
-  metal:'#707b7e',paper:'#e9e6dc',green:'#526c4d',greenLight:'#78895d',soil:'#3b3329',pot:'#d1c9b7',
-  curtain:'#e6e5dc',rug:'#cbc9c0',jacket:'#222b32',jacketAlt:'#353c42',shirt:'#e5e2d6',hair:'#25251f',
+  floor:'#c7c7bd',wall:'#e3dac7',wood:'#92765a',trim:'#8b8b80',frame:'#333530',dark:'#282c29',chair:'#303531',
+  metal:'#767c76',paper:'#eeeade',green:'#52664e',greenLight:'#78856b',soil:'#49443a',pot:'#d9d5c9',
+  jacket:'#242b2b',jacketAlt:'#343b37',shirt:'#e5e2d6',hair:'#25251f',
 };
 const NIGHT: Palette = {
-  floor:'#252d35',wall:'#1b232d',wood:'#343d46',trim:'#5b6974',dark:'#111921',chair:'#161e27',
+  floor:'#303739',wall:'#333630',wood:'#5d5245',trim:'#5b6974',frame:'#1b252b',dark:'#141d22',chair:'#1b2429',
   metal:'#596d7b',paper:'#a5aeb5',green:'#304e42',greenLight:'#416b56',soil:'#232924',pot:'#384750',
-  curtain:'#293945',rug:'#202a33',jacket:'#121b25',jacketAlt:'#24303c',shirt:'#9faeae',hair:'#101719',
+  jacket:'#121b25',jacketAlt:'#24303c',shirt:'#9faeae',hair:'#101719',
 };
 
 function seeded(seed: number) {
@@ -41,11 +41,62 @@ function canvasTexture(width:number,height:number,paint:(c:CanvasRenderingContex
 }
 function woodTexture() {
   return canvasTexture(512,256,c=>{
-    c.fillStyle='#d4cabb';c.fillRect(0,0,512,256);const r=seeded(42);
+    c.fillStyle='#f5f1e9';c.fillRect(0,0,512,256);const r=seeded(42);
     for(let i=0;i<400;i++){
       const y=r()*256;c.strokeStyle=`rgba(93,74,50,${.025+r()*.055})`;c.lineWidth=.3+r()*.7;c.beginPath();
       c.moveTo(0,y);c.bezierCurveTo(150,y+r()*7,310,y-r()*8,512,y+r()*5);c.stroke();
     }
+  });
+}
+function floorTexture() {
+  return canvasTexture(512,512,c=>{
+    c.fillStyle='#f5f5f0';c.fillRect(0,0,512,512);const r=seeded(19);
+    for(let i=0;i<28;i++){
+      const x=r()*512,y=r()*512,radius=35+r()*110,g=c.createRadialGradient(x,y,0,x,y,radius);
+      g.addColorStop(0,`rgba(108,112,100,${.018+r()*.025})`);g.addColorStop(1,'rgba(108,112,100,0)');
+      c.fillStyle=g;c.fillRect(0,0,512,512);
+    }
+    for(let i=0;i<3600;i++){c.fillStyle=`rgba(95,100,92,${.012+r()*.022})`;c.fillRect(r()*512,r()*512,.5+r()*1.2,.5+r()*1.2);}
+    // Each repeat is one three-metre slab; narrow joints establish a full-size room.
+    c.strokeStyle='rgba(91,96,87,.28)';c.lineWidth=1.2;c.beginPath();c.moveTo(.6,512);c.lineTo(.6,.6);c.lineTo(512,.6);c.stroke();
+  });
+}
+function chairTexture() {
+  return canvasTexture(128,128,c=>{
+    c.fillStyle='#eceee7';c.fillRect(0,0,128,128);
+    c.fillStyle='rgba(47,54,47,.28)';
+    for(let y=2;y<128;y+=6)for(let x=2;x<128;x+=5)c.fillRect(x+(y%12===2?0:2),y,1.6,2.6);
+  });
+}
+function wallMarkTexture() {
+  return canvasTexture(1024,512,c=>{
+    // Permanent architectural branding only. Status, counts and controls stay in the DOM.
+    c.fillStyle='#ffffff';c.font='500 112px Georgia, serif';c.fillText('STAKEOUT',24,155);c.fillText('INTELLIGENCE',24,285);
+    c.font='500 27px Arial, sans-serif';c.fillText('RESEARCH  ·  ANALYSIS  ·  FORESIGHT',28,370);
+  });
+}
+function coveTexture() {
+  return canvasTexture(32,256,c=>{
+    const g=c.createLinearGradient(0,0,0,256);
+    g.addColorStop(0,'rgba(255,255,255,.76)');g.addColorStop(.18,'rgba(255,255,255,.26)');g.addColorStop(1,'rgba(255,255,255,0)');
+    c.fillStyle=g;c.fillRect(0,0,32,256);
+  });
+}
+function sunlightTexture() {
+  return canvasTexture(256,512,c=>{
+    // A feathered window projection has no hard tile edge or repetitive light bars.
+    const g=c.createLinearGradient(0,0,0,512);
+    g.addColorStop(0,'rgba(255,255,255,0)');g.addColorStop(.16,'rgba(255,255,255,.7)');
+    g.addColorStop(.64,'rgba(255,255,255,.43)');g.addColorStop(1,'rgba(255,255,255,0)');
+    c.filter='blur(14px)';c.fillStyle=g;c.beginPath();
+    c.moveTo(69,12);c.lineTo(220,12);c.lineTo(245,500);c.lineTo(18,500);c.closePath();c.fill();
+  });
+}
+function exteriorTexture() {
+  return canvasTexture(32,256,c=>{
+    const g=c.createLinearGradient(0,0,0,256);
+    g.addColorStop(0,'#dedfd7');g.addColorStop(.65,'#f5f5ed');g.addColorStop(1,'#dedfd7');
+    c.fillStyle=g;c.fillRect(0,0,32,256);
   });
 }
 function screenTexture() {
@@ -66,8 +117,11 @@ function screenTexture() {
   });
 }
 function contactTexture() {
-  return canvasTexture(128,128,c=>{
-    const g=c.createRadialGradient(64,64,4,64,64,64);g.addColorStop(0,'rgba(0,0,0,.40)');g.addColorStop(.35,'rgba(0,0,0,.23)');g.addColorStop(1,'rgba(0,0,0,0)');c.fillStyle=g;c.fillRect(0,0,128,128);
+  return canvasTexture(256,256,c=>{
+    const g=c.createRadialGradient(128,128,0,128,128,124);
+    g.addColorStop(0,'rgba(25,30,28,.54)');g.addColorStop(.24,'rgba(25,30,28,.34)');
+    g.addColorStop(.62,'rgba(25,30,28,.10)');g.addColorStop(1,'rgba(25,30,28,0)');
+    c.fillStyle=g;c.fillRect(0,0,256,256);
   });
 }
 
@@ -84,13 +138,25 @@ export function createOfficeWorld(characterAdapter?:OfficeCharacterAdapter) {
     const m=new THREE.MeshStandardMaterial({color,roughness:name==='metal'?.35:.77,metalness:name==='metal'?.6:name==='trim'?.25:0});
     materials[name]=m;allMaterials.add(m);
   }
-  const wood=woodTexture();textures.add(wood);materials.wood.map=wood;materials.wood.roughness=.6;
+  const wood=woodTexture();textures.add(wood);materials.wood.map=wood;materials.wood.roughness=.65;
+  const floor=floorTexture();floor.wrapS=floor.wrapT=THREE.RepeatWrapping;floor.repeat.set(12,10);textures.add(floor);materials.floor.map=floor;materials.floor.bumpMap=floor;materials.floor.bumpScale=.008;materials.floor.roughness=.86;
+  materials.wall.roughness=.94;
+  const upholstery=chairTexture();textures.add(upholstery);materials.chair.map=upholstery;materials.chair.roughness=.88;
   const screen=screenTexture();textures.add(screen);
-  const glass=new THREE.MeshPhysicalMaterial({color:'#adc4c6',transparent:true,opacity:.12,roughness:.18,metalness:.08,depthWrite:false,side:THREE.DoubleSide});allMaterials.add(glass);
-  const windowGlass=new THREE.MeshStandardMaterial({color:'#d5e2de',emissive:'#cad7d2',emissiveIntensity:.25,transparent:true,opacity:.22,roughness:.28,metalness:.12,depthWrite:false});allMaterials.add(windowGlass);
-  const sunlight=new THREE.MeshBasicMaterial({color:'#fff3d5',transparent:true,opacity:.08,depthWrite:false});allMaterials.add(sunlight);
+  const glass=new THREE.MeshPhysicalMaterial({color:'#c6d3d1',transparent:true,opacity:.07,roughness:.3,metalness:.03,depthWrite:false,side:THREE.DoubleSide});allMaterials.add(glass);
+  const frost=new THREE.MeshStandardMaterial({color:'#e5eae5',transparent:true,opacity:.24,roughness:.95,depthWrite:false,side:THREE.DoubleSide});allMaterials.add(frost);
+  const windowGlass=new THREE.MeshStandardMaterial({color:'#e0e9e6',emissive:'#d5e1dc',emissiveIntensity:.1,transparent:true,opacity:.12,roughness:.22,metalness:.08,depthWrite:false});allMaterials.add(windowGlass);
+  const outside=exteriorTexture();textures.add(outside);
+  const exterior=new THREE.MeshBasicMaterial({map:outside,color:'#ffffff',toneMapped:false});allMaterials.add(exterior);
+  const wallMark=wallMarkTexture();textures.add(wallMark);
+  const branding=new THREE.MeshBasicMaterial({map:wallMark,color:'#34342c',transparent:true,depthWrite:false,toneMapped:false});allMaterials.add(branding);
+  const coveMap=coveTexture();textures.add(coveMap);
+  const coveWash=new THREE.MeshBasicMaterial({map:coveMap,color:'#ffe0a8',transparent:true,opacity:.28,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false});allMaterials.add(coveWash);
+  const sunMap=sunlightTexture();textures.add(sunMap);
+  const sunlight=new THREE.MeshBasicMaterial({map:sunMap,color:'#fff0d4',transparent:true,opacity:.20,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false});allMaterials.add(sunlight);
   const contact=contactTexture();textures.add(contact);
-  const shadow=new THREE.MeshBasicMaterial({map:contact,transparent:true,opacity:.6,depthWrite:false});allMaterials.add(shadow);
+  const shadow=new THREE.MeshBasicMaterial({map:contact,transparent:true,opacity:.57,depthWrite:false});allMaterials.add(shadow);
+  const contactDark=new THREE.MeshBasicMaterial({map:contact,transparent:true,opacity:.82,depthWrite:false});allMaterials.add(contactDark);
   const warmGlow=new THREE.MeshStandardMaterial({color:'#f5d7a5',emissive:'#ffd79a',emissiveIntensity:1.2,roughness:.5});allMaterials.add(warmGlow);
   const screenMaterials=new Map<OfficeDeskId,THREE.MeshStandardMaterial>();
   const selections=new Map<OfficeDeskId,THREE.LineLoop>();
@@ -111,41 +177,40 @@ export function createOfficeWorld(characterAdapter?:OfficeCharacterAdapter) {
     const av=new THREE.Vector3(...a),bv=new THREE.Vector3(...b),v=bv.clone().sub(av),o=cylinder(p,m,[...av.add(bv).multiplyScalar(.5).toArray()] as [number,number,number],radius,v.length());
     o.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize());return o;
   };
-  const contactShadow=(parent:THREE.Object3D,x:number,z:number,w:number,d:number)=>{
-    const o=mesh(parent,geo('plane',()=>new THREE.PlaneGeometry(1,1)),shadow,[x,.012,z],[w,d,1],[-Math.PI/2,0,0]);o.castShadow=false;o.receiveShadow=false;
+  const contactShadow=(parent:THREE.Object3D,x:number,z:number,w:number,d:number,tight=false)=>{
+    const o=mesh(parent,geo('plane',()=>new THREE.PlaneGeometry(1,1)),tight?contactDark:shadow,[x,tight?.009:.006,z],[w,d,1],[-Math.PI/2,0,0]);o.castShadow=false;o.receiveShadow=false;
   };
 
-  // Continuous architectural floor, plinth and rear walls frame a real room, not a backdrop.
-  box(root,materials.floor,[0,-.12,0],[14,.24,11.4]);
+  // The floor continues beyond the framing, without a raised display plinth or desk islands.
+  const floorPlane=mesh(root,geo('plane',()=>new THREE.PlaneGeometry(1,1)),materials.floor,[0,0,0],[36,30,1],[-Math.PI/2,0,0]);floorPlane.castShadow=false;
   box(root,materials.wall,[-6.9,2.35,-.75],[.20,4.7,9.9]);
   box(root,materials.wall,[-4.65,2.35,-5.55],[4.7,4.7,.22]);
-  box(root,materials.wall,[3.1,.34,-5.55],[8.2,.68,.28]);
-  box(root,materials.wall,[3.1,4.4,-5.55],[8.2,.6,.28]);
-  box(root,materials.trim,[-6.77,.08,-.7],[.045,.16,9.7]);
-  box(root,materials.trim,[.1,.08,-5.35],[13.4,.16,.05]);
-  // Large glazed windows, deep reveals and fine mullions.
-  for(let i=0;i<5;i++){
-    const x=-.65+i*1.7;
-    const pane=box(root,windowGlass,[x,2.5,-5.52],[1.6,3.38,.035]);pane.castShadow=false;pane.receiveShadow=false;
-    box(root,materials.paper,[x,2.5,-5.62],[.055,3.55,.18]);
+  box(root,materials.wall,[2.3,4.62,-5.55],[9.2,.16,.30]);
+  box(root,materials.trim,[-6.77,.055,-.7],[.025,.11,9.7]);
+  box(root,materials.trim,[-4.65,.055,-5.40],[4.3,.11,.025]);
+  // Full-height dark window frames, warm plaster piers and a quiet courtyard outlook.
+  const outlook=box(root,exterior,[2.31,2.31,-5.76],[9.12,4.50,.014]);outlook.castShadow=false;outlook.receiveShadow=false;
+  for(let i=0;i<3;i++){
+    const x=-.73+i*3.04;
+    const pane=box(root,windowGlass,[x,2.31,-5.48],[2.79,4.49,.02]);pane.castShadow=false;pane.receiveShadow=false;
+    for(const side of [-1,1])box(root,materials.frame,[x+side*1.385,2.31,-5.39],[.052,4.55,.12]);
+    box(root,materials.frame,[x,2.31,-5.39],[.036,4.55,.08]);
+    box(root,materials.frame,[x,3.47,-5.39],[2.78,.044,.10]);
   }
-  box(root,materials.paper,[2.7,2.52,-5.42],[8.3,.055,.11]);
-  box(root,materials.paper,[2.7,.75,-5.32],[8.4,.12,.48]);
-  // Exterior foliage is geometry seen through the glazing, not a reference-image layer.
-  for(let i=0;i<6;i++){
-    const x=-.5+i*1.5;
-    link(root,materials.trim,[x,.7,-6.35],[x+.22,4,-6.55],.055);
-    for(let j=0;j<3;j++)ellipsoid(root,j%2?materials.greenLight:materials.green,[x+(j-1)*.28,2.1+j*.67,-6.5],[.7,.9,.45]);
-  }
-  // Fine curtain folds soften the window edge.
-  for(let i=0;i<8;i++)box(root,materials.curtain,[-1.85+i*.095,2.42,-5.17],[.10,3.65,.17],true);
-  for(let i=0;i<5;i++)box(root,materials.curtain,[6.35+i*.095,2.42,-5.17],[.10,3.65,.17],true);
   for(let i=0;i<4;i++){
-    const sun=box(root,sunlight,[1.9+i*.72,.018,-1.4],[.48,.008,5.5]);sun.rotation.y=-.47;sun.castShadow=false;sun.receiveShadow=false;
+    box(root,materials.wall,[-2.25+i*3.04,2.31,-5.43],[.24,4.62,.34]);
+  }
+  box(root,materials.frame,[2.30,.055,-5.39],[9.15,.07,.14]);
+  box(root,materials.frame,[2.30,4.56,-5.39],[9.15,.04,.12]);
+  for(let i=0;i<3;i++){
+    const sun=mesh(root,geo('plane',()=>new THREE.PlaneGeometry(1,1)),sunlight,[.2+i*2.05,.004,-1.0],[1.55,6.7,1],[-Math.PI/2,0,-.35]);sun.castShadow=false;sun.receiveShadow=false;
   }
 
-  // A built-in credenza, shelving and restrained original abstract wall art.
-  box(root,materials.wood,[-5.95,.53,-2.8],[1.25,1.02,3.55],true);
+  // Walnut storage, recessed shelving and a permanent architectural wall mark.
+  contactShadow(root,-5.95,-2.8,1.65,3.85);
+  box(root,materials.frame,[-5.95,.53,-2.8],[1.25,1.02,3.55],true);
+  box(root,materials.wood,[-5.95,1.064,-2.8],[1.28,.065,3.58],true);
+  box(root,materials.wood,[-5.315,.57,-3.72],[.025,.78,.79]);
   for(let i=0;i<4;i++){
     box(root,materials.trim,[-5.30,.57,-4.15+i*.86],[.014,.78,.014]);
     box(root,materials.dark,[-5.29,.66,-4+i*.86],[.02,.025,.16],true);
@@ -155,8 +220,14 @@ export function createOfficeWorld(characterAdapter?:OfficeCharacterAdapter) {
     box(root,materials.wood,[-4.7,1.7+shelf*.77,-5.23],[3.4,.06,.38],true);
     for(let i=0;i<7;i++)box(root,i%3===0?materials.dark:i%2?materials.paper:materials.trim,[-6.13+i*.15,1.93+shelf*.77,-5.25],[.09,.39+(i%3)*.04,.23],false,[0,0,(i===6?.13:0)]);
   }
-  box(root,materials.paper,[-6.76,3.05,.2],[.08,1.65,2.15],true);
-  for(let i=0;i<7;i++)box(root,i===3?warmGlow:materials.trim,[-6.70,2.52+i*.17,.2+(i%3)*.08],[.018,.025,1.2-(i%3)*.16]);
+  const wallSign=mesh(root,geo('plane',()=>new THREE.PlaneGeometry(1,1)),branding,[-6.786,2.77,.65],[3.85,1.925,1],[0,Math.PI/2,0]);wallSign.castShadow=false;wallSign.receiveShadow=false;
+  box(root,materials.wall,[-6.73,4.40,-.75],[.16,.16,9.75]);
+  const topCove=box(root,warmGlow,[-6.632,4.307,-.75],[.012,.016,9.65]);topCove.castShadow=false;
+  const wallWash=mesh(root,geo('plane',()=>new THREE.PlaneGeometry(1,1)),coveWash,[-6.785,3.96,-.75],[9.65,.72,1],[0,Math.PI/2,0]);wallWash.castShadow=false;wallWash.receiveShadow=false;
+  const leftBase=box(root,warmGlow,[-6.76,.062,-.75],[.018,.016,9.68]);leftBase.castShadow=false;
+  const rearBase=box(root,warmGlow,[2.30,.068,-5.28],[9.12,.014,.018]);rearBase.castShadow=false;
+  const leftWash=mesh(root,geo('plane',()=>new THREE.PlaneGeometry(1,1)),coveWash,[-6.50,.005,-.75],[9.68,.48,1],[-Math.PI/2,0,Math.PI/2]);leftWash.castShadow=false;leftWash.receiveShadow=false;
+  const rearWash=mesh(root,geo('plane',()=>new THREE.PlaneGeometry(1,1)),coveWash,[2.30,.005,-5.05],[9.12,.46,1],[-Math.PI/2,0,0]);rearWash.castShadow=false;rearWash.receiveShadow=false;
 
   const plant=(x:number,z:number,scale=1)=>{
     const group=new THREE.Group();group.position.set(x,0,z);group.scale.setScalar(scale);root.add(group);
@@ -172,17 +243,17 @@ export function createOfficeWorld(characterAdapter?:OfficeCharacterAdapter) {
       }
     }
   };
-  plant(-5.9,3.5,1.2);plant(5.7,-4.5,1.15);plant(5.9,2.8,.9);
+  plant(-5.9,3.5,.78);plant(5.8,-4.6,.72);
 
   const glassPanel=(x:number,z:number,length:number,angle=0)=>{
     const group=new THREE.Group();group.position.set(x,0,z);group.rotation.y=angle;root.add(group);
-    const panel=box(group,glass,[0,1.3,0],[length,2.6,.028]);panel.castShadow=false;panel.receiveShadow=false;panel.renderOrder=3;
-    for(const side of [-1,1])box(group,materials.trim,[side*length/2,1.3,0],[.028,2.65,.035]);
-    box(group,materials.trim,[0,.06,0],[length,.065,.07]);box(group,materials.trim,[0,2.62,0],[length,.025,.035]);
-    // The thin frosted lower band reads as glass without expensive refraction.
-    const band=box(group,glass,[0,.73,.018],[length,.65,.012]);band.castShadow=false;
+    const panel=box(group,glass,[0,1.13,0],[length,2.22,.018]);panel.castShadow=false;panel.receiveShadow=false;panel.renderOrder=3;
+    for(const side of [-1,1])box(group,materials.frame,[side*length/2,1.13,0],[.018,2.24,.025]);
+    box(group,materials.frame,[0,.035,0],[length,.04,.05]);box(group,materials.trim,[0,2.24,0],[length,.014,.022]);
+    // A separate matte privacy band stays legible without stacked refractive materials.
+    const band=box(group,frost,[0,.96,.012],[length-.035,.66,.006]);band.castShadow=false;band.receiveShadow=false;band.renderOrder=4;
   };
-  glassPanel(-3.25,-.33,3.75);glassPanel(.10,-2.50,3.9,Math.PI/2);glassPanel(4.65,-1.9,3.6,Math.PI/2);
+  glassPanel(-1.8,1.95,4.7,Math.PI/2);glassPanel(1.8,-1.8,4.7,Math.PI/2);
 
   const character=(role:OfficeDeskId,variant:number)=>{
     const supplied=characterAdapter?.(role);if(supplied){supplied.userData.noBatch=true;supplied.name=`character:${role}`;return supplied;}
@@ -226,22 +297,28 @@ export function createOfficeWorld(characterAdapter?:OfficeCharacterAdapter) {
 
   const station=(role:OfficeDeskId,variant:number)=>{
     const group=new THREE.Group(),placement=OFFICE_DESKS[role];group.position.set(...placement.position);group.rotation.y=placement.angle;root.add(group);group.name=`desk:${role}`;
-    contactShadow(group,0,.3,4.9,4.6);
-    box(group,materials.rug,[0,.018,.45],[3.65,.026,3.15],true);
-    box(group,materials.wood,[0,.95,0],[3.1,.085,1.48],true);
+    contactShadow(group,0,0,3.7,2.1);
+    contactShadow(group,0,1.10,1.3,1.35);
+    box(group,materials.wood,[0,.963,0],[3.1,.06,1.48],true);
     for(const side of [-1,1]){
-      for(const z of [-.57,.57])box(group,materials.metal,[side*1.39,.47,z],[.047,.90,.047],true);
-      box(group,materials.metal,[side*1.39,.89,0],[.055,.05,1.2]);
+      for(const z of [-.57,.57]){
+        contactShadow(group,side*1.39,z,.30,.30,true);
+        box(group,materials.frame,[side*1.39,.455,z],[.064,.91,.064],true);
+      }
+      box(group,materials.frame,[side*1.39,.89,0],[.064,.05,1.2]);
+      box(group,materials.frame,[side*1.39,.033,0],[.064,.055,1.20]);
     }
-    box(group,materials.metal,[0,.87,-.57],[2.83,.045,.045]);
-    box(group,materials.wood,[-1.05,.65,.10],[.64,.48,.82],true);
-    box(group,materials.trim,[-1.05,.70,.52],[.49,.013,.012]);
-    box(group,materials.dark,[-1.05,.76,.53],[.13,.018,.018]);
+    box(group,materials.frame,[0,.87,-.57],[2.83,.045,.045]);
+    contactShadow(group,-1.05,.10,.93,1.1);
+    box(group,materials.frame,[-1.05,.447,.10],[.64,.83,.82],true);
+    box(group,materials.trim,[-1.05,.61,.516],[.49,.009,.012]);
+    box(group,materials.trim,[-1.05,.34,.516],[.49,.009,.012]);
+    box(group,materials.dark,[-1.05,.71,.53],[.13,.018,.018]);
     // Monitor, slim articulated stand and keyboard with actual key geometry.
     cylinder(group,materials.metal,[0,1.13,-.30],.038,.30);
     box(group,materials.dark,[0,1.005,-.30],[.48,.028,.28],true);
     box(group,materials.dark,[0,1.44,-.33],[1.30,.79,.065],true,[-.09,0,0]);
-    const sm=new THREE.MeshStandardMaterial({map:screen,emissiveMap:screen,emissive:'#d5eced',emissiveIntensity:role==='visibility'?.35:.12,roughness:.45,metalness:0});allMaterials.add(sm);screenMaterials.set(role,sm);
+    const sm=new THREE.MeshStandardMaterial({map:screen,emissiveMap:screen,emissive:'#d5eced',emissiveIntensity:.26,roughness:.45,metalness:0});allMaterials.add(sm);screenMaterials.set(role,sm);
     const display=box(group,sm,[0,1.44,-.287],[1.23,.71,.008],false,[-.09,0,0]);display.castShadow=false;display.receiveShadow=false;
     box(group,materials.dark,[0,1.01,.28],[.95,.035,.29],true);
     for(let row=0;row<4;row++)for(let col=0;col<12;col++)box(group,materials.metal,[-.42+col*.075,1.031,.18+row*.064],[.059,.008,.044],true);
@@ -259,14 +336,19 @@ export function createOfficeWorld(characterAdapter?:OfficeCharacterAdapter) {
     const shade=geo('lamp-shade',()=>new THREE.ConeGeometry(.105,.17,20,1,true));mesh(group,shade,materials.dark,[-.99,1.60,-.37],[1,1,1],[0,0,-.12]);
     cylinder(group,warmGlow,[-.99,1.52,-.37],.081,.008);
     // A supported chair: upholstered seat/back, arm rests, star base and casters.
-    box(group,materials.chair,[0,.57,1.08],[.62,.12,.56],true);
-    box(group,materials.chair,[0,1.03,1.38],[.57,.80,.11],true,[-.10,0,0]);
-    box(group,materials.metal,[0,.78,1.43],[.07,.43,.035],true);
+    box(group,materials.chair,[0,.57,1.08],[.70,.145,.62],true);
+    box(group,materials.chair,[0,1.04,1.40],[.66,.84,.105],true,[-.10,0,0]);
+    box(group,materials.frame,[0,.79,1.43],[.08,.46,.045],true);
+    for(const side of [-1,1])box(group,materials.frame,[side*.318,1.035,1.43],[.035,.83,.045],true,[-.10,0,0]);
+    box(group,materials.frame,[0,.83,1.46],[.64,.11,.055],true,[-.10,0,0]);
+    box(group,materials.frame,[0,1.445,1.445],[.62,.032,.035],true);
     cylinder(group,materials.metal,[0,.31,1.1],.042,.43);
     for(let i=0;i<5;i++){
       const a=i*Math.PI*2/5,x=Math.sin(a)*.40,z=1.1+Math.cos(a)*.40;
       link(group,materials.metal,[0,.15,1.1],[x,.11,z],.023);
-      ellipsoid(group,materials.dark,[x,.07,z],[.045,.065,.045]);
+      cylinder(group,materials.frame,[x,.09,z],.023,.06);
+      for(const side of [-1,1])mesh(group,cylinderGeo,materials.dark,[x+side*.024,.052,z],[.052,.025,.052],[0,0,Math.PI/2]);
+      contactShadow(group,x,z,.18,.20,true);
     }
     for(const side of [-1,1]){
       link(group,materials.metal,[side*.31,.63,1.05],[side*.34,.86,1.05],.019);
@@ -285,14 +367,12 @@ export function createOfficeWorld(characterAdapter?:OfficeCharacterAdapter) {
   };
   station('visibility',0);station('gbp',1);station('reporting',2);
 
-  // Suspended architectural lighting is decorative and identical across work states.
-  for(const [x,z] of [[-1.2,1.4],[3.1,-1.0]]){
-    for(const side of [-1,1])link(root,materials.dark,[x+side*.8,3.55,z],[x+side*.8,4.6,z],.006);
-    box(root,materials.dark,[x,3.55,z],[2.15,.065,.16],true);
-    box(root,warmGlow,[x,3.514,z],[2.03,.008,.11]);
-  }
+  // Recessed architectural lighting stays attached to the room and clear of desk labels.
+  box(root,materials.frame,[2.3,4.52,-5.25],[9.1,.04,.15]);
+  const windowLight=box(root,warmGlow,[2.3,4.493,-5.25],[8.96,.009,.08]);windowLight.castShadow=false;
+  const shelfLight=box(root,warmGlow,[-4.7,1.66,-5.08],[3.18,.009,.045]);shelfLight.castShadow=false;
 
-  // Static opaque furniture is merged by material/shadow behavior. Fine detail costs
+  // Static scenery is merged by material/shadow behavior. Fine detail costs
   // geometry, not a draw call for every keyboard key, leaf or chair caster.
   root.updateMatrixWorld(true);
   const batches=new Map<string,{material:THREE.Material;geometries:THREE.BufferGeometry[];cast:boolean;receive:boolean;order:number}>();
@@ -317,11 +397,15 @@ export function createOfficeWorld(characterAdapter?:OfficeCharacterAdapter) {
   const setTheme=(theme:OfficeSceneTheme)=>{
     const palette=theme==='day'?DAY:NIGHT;
     for(const [name,color] of Object.entries(palette))materials[name].color.set(color);
-    glass.color.set(theme==='day'?'#adc4c6':'#6e94ab');glass.opacity=theme==='day'?.11:.09;
-    windowGlass.color.set(theme==='day'?'#d5e2de':'#647a8d');windowGlass.emissive.set(theme==='day'?'#cad7d2':'#405c78');windowGlass.emissiveIntensity=theme==='day'?.28:.18;
-    sunlight.opacity=theme==='day'?.085:.025;shadow.opacity=theme==='day'?.49:.4;
-    warmGlow.emissive.set(theme==='day'?'#ffe0b0':'#b9d8f2');warmGlow.emissiveIntensity=theme==='day'?.65:1.5;
-    for(const [role,m] of screenMaterials)m.emissiveIntensity=role==='visibility'?(theme==='day'?.34:.65):.10;
+    glass.color.set(theme==='day'?'#c6d3d1':'#7794a2');glass.opacity=theme==='day'?.07:.06;
+    frost.color.set(theme==='day'?'#e5eae5':'#8198a6');frost.opacity=theme==='day'?.24:.16;
+    windowGlass.color.set(theme==='day'?'#e0e9e6':'#647a8d');windowGlass.emissive.set(theme==='day'?'#d5e1dc':'#405c78');windowGlass.emissiveIntensity=theme==='day'?.1:.14;
+    exterior.color.set(theme==='day'?'#ffffff':'#172e43');
+    branding.color.set(theme==='day'?'#34342c':'#c3c5b8');coveWash.opacity=theme==='day'?.28:.40;
+    sunlight.color.set(theme==='day'?'#fff0d4':'#9fb7c9');sunlight.opacity=theme==='day'?.20:.012;
+    shadow.opacity=theme==='day'?.57:.4;contactDark.opacity=theme==='day'?.82:.64;
+    warmGlow.emissive.set(theme==='day'?'#ffe0b0':'#ffd09a');warmGlow.emissiveIntensity=theme==='day'?.65:1.4;
+    for(const m of screenMaterials.values())m.emissiveIntensity=theme==='day'?.26:.52;
   };
   const setSelection=(selected:OfficeDeskId|null,hovered:OfficeDeskId|null)=>{
     for(const [role,line] of selections){line.visible=role===selected||role===hovered;(line.material as THREE.LineBasicMaterial).opacity=role===selected?.9:.35;}

@@ -4,18 +4,24 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createOfficeWorld } from './officeSceneGeometry';
+import OfficeDeskLabels from './OfficeDeskLabels';
+import { OFFICE_DESK_LABELS, layoutOfficeDeskLabels, officeDeskLabelLeader, projectOfficeDeskAnchor, type OfficeLabelSize } from './officeProjectedLabels';
 import type { OfficeDeskId, OfficeScene3DProps } from './types';
 
 type SceneController = { update: (props: OfficeScene3DProps) => void };
+const OVERVIEW_ZOOM = 1.26;
 
-/** Decorative, presentation-only WebGL scene. All accessible controls and work actions
- * remain in OfficeExperience; selecting a desk only calls its supplied callback.
+/** Presentation-only WebGL scene with projected, accessible React desk labels.
+ * Labels and canvas picking only select a desk; all work actions stay in the DOM workspace.
  */
 export default function OfficeScene3D(props: OfficeScene3DProps) {
   const hostRef=useRef<HTMLDivElement>(null);
   const canvasRef=useRef<HTMLCanvasElement>(null);
   const propsRef=useRef(props);propsRef.current=props;
   const controllerRef=useRef<SceneController|null>(null);
+  const labelLayerRef=useRef<HTMLDivElement|null>(null);
+  const labelRefs=useRef<Record<OfficeDeskId,HTMLButtonElement|null>>({visibility:null,gbp:null,reporting:null});
+  const leaderRefs=useRef<Record<OfficeDeskId,SVGLineElement|null>>({visibility:null,gbp:null,reporting:null});
 
   useEffect(()=>{
     const host=hostRef.current,canvas=canvasRef.current;if(!host||!canvas)return;
@@ -26,11 +32,13 @@ export default function OfficeScene3D(props: OfficeScene3DProps) {
     let environmentScene:RoomEnvironment|undefined;
     let pmrem:THREE.PMREMGenerator|undefined;
     let observer:ResizeObserver|undefined;
+    let labelObserver:ResizeObserver|undefined;
     let intersection:IntersectionObserver|undefined;
     const cleanups:(()=>void)[]=[];
     const stop=()=>{if(raf)cancelAnimationFrame(raf);if(timer)window.clearTimeout(timer);raf=0;timer=0;};
     const fail=()=>{
       if(disposed||unavailable)return;unavailable=true;stop();canvas.dataset.officeRenderState='unavailable';
+      labelLayerRef.current?.removeAttribute('data-office-labels-ready');
       propsRef.current.onRenderStateChange?.('unavailable');
     };
     canvas.dataset.officeRenderState='loading';propsRef.current.onRenderStateChange?.('loading');
@@ -46,16 +54,18 @@ export default function OfficeScene3D(props: OfficeScene3DProps) {
 
       const scene=new THREE.Scene();
       const camera=new THREE.OrthographicCamera(-10,10,7,-7,.1,120);
-      const overview=new THREE.Vector3(.15,1.0,-.6);
-      const cameraOffset=new THREE.Vector3(12.6,11.2,15.5);
+      const overview=new THREE.Vector3(.15,1.45,-.6);
+      const cameraOffset=new THREE.Vector3(12.3,9.5,16);
       const target=overview.clone(),goalTarget=overview.clone();
-      let goalZoom=1,currentZoom=1,panX=0,panZ=0,width=1,height=1;
+      let goalZoom=OVERVIEW_ZOOM,currentZoom=OVERVIEW_ZOOM,panX=0,panZ=0,width=1,height=1;
       let selected:OfficeDeskId|null=propsRef.current.selectedDesk,hovered:OfficeDeskId|null=null;
       let priorTheme=propsRef.current.theme,priorState=propsRef.current.analystState;
       let priorDeskStates=JSON.stringify(propsRef.current.deskStates);
       let reduced=Boolean(propsRef.current.reducedMotion),priorReset=propsRef.current.resetViewKey;
       let priorZoomStep=propsRef.current.zoomStep??0;
       let transitioning=false,lastFrame=0;
+      let labelProjectionDirty=true;
+      const labelSizes:Partial<Record<OfficeDeskId,OfficeLabelSize>>={};
       world=createOfficeWorld();scene.add(world.root);
       const builtWorld=world;
 
@@ -67,7 +77,7 @@ export default function OfficeScene3D(props: OfficeScene3DProps) {
       const sun=new THREE.DirectionalLight('#fff1d2',3.3);sun.position.set(-3.5,9,-6.5);sun.target.position.set(-.3,0,.4);scene.add(sun,sun.target);
       sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
       Object.assign(sun.shadow.camera,{left:-11,right:11,top:11,bottom:-11,near:.3,far:30});
-      sun.shadow.normalBias=.035;sun.shadow.bias=-.0001;sun.shadow.radius=3;
+      sun.shadow.normalBias=.02;sun.shadow.bias=-.0001;sun.shadow.radius=3;
       const fill=new THREE.DirectionalLight('#d8e7eb',1.2);fill.position.set(6,5,9);scene.add(fill);
       const rim=new THREE.DirectionalLight('#d6e8ff',.4);rim.position.set(6,5,-5);scene.add(rim);
       const warm=new THREE.PointLight('#f4d7b1',9,7,2);warm.position.set(-2,3.5,1.4);scene.add(warm);
@@ -77,25 +87,52 @@ export default function OfficeScene3D(props: OfficeScene3DProps) {
 
       const applyTheme=(theme:OfficeScene3DProps['theme'])=>{
         const day=theme==='day';builtWorld.setTheme(theme);
-        scene.background=new THREE.Color(day?'#ece8df':'#10171d');
-        scene.fog=new THREE.Fog(day?'#ece8df':'#10171d',25,65);
+        scene.background=new THREE.Color(day?'#f2f2ed':'#10171d');
+        scene.fog=new THREE.Fog(day?'#f2f2ed':'#10171d',25,65);
         scene.environmentIntensity=day?.35:.20;
-        ambient.color.set(day?'#fff4df':'#bfd1e0');ambient.groundColor.set(day?'#9b9b8b':'#1a252e');ambient.intensity=day?1.65:.72;
-        sun.color.set(day?'#fff0d1':'#afc8e5');sun.intensity=day?3.05:.55;
-        fill.color.set(day?'#d9e7e9':'#92badb');fill.intensity=day?.85:.70;
-        rim.intensity=day?.35:1.65;warm.intensity=day?4:7;warm.color.set(day?'#f4d7b1':'#abc9e8');cool.intensity=day?2:8;
-        renderer!.toneMappingExposure=day?1.05:.91;renderer!.shadowMap.needsUpdate=true;
+        ambient.color.set(day?'#fffaf0':'#bfd1e0');ambient.groundColor.set(day?'#9b9b92':'#1a252e');ambient.intensity=day?1.3:.72;
+        sun.color.set(day?'#fff3df':'#afc8e5');sun.intensity=day?2.35:.55;
+        fill.color.set(day?'#e4eceb':'#92badb');fill.intensity=day?.65:.70;
+        rim.intensity=day?.35:1.65;warm.intensity=day?4:7;warm.color.set(day?'#f4d7b1':'#eac394');cool.intensity=day?2:8;
+        renderer!.toneMappingExposure=day?.95:.91;renderer!.shadowMap.needsUpdate=true;
         canvas.dataset.officeTheme=theme;
       };
+      const measureLabels=()=>{
+        for(const desk of OFFICE_DESK_LABELS){
+          const element=labelRefs.current[desk.id];if(!element)continue;
+          const size={width:element.offsetWidth,height:element.offsetHeight},prior=labelSizes[desk.id];
+          if(size.width>0&&size.height>0&&(!prior||prior.width!==size.width||prior.height!==size.height)){labelSizes[desk.id]=size;labelProjectionDirty=true;}
+        }
+      };
+      const projectLabels=()=>{
+        if(!labelProjectionDirty||!labelLayerRef.current)return;
+        const anchors=OFFICE_DESK_LABELS.map(desk=>{
+          const point=builtWorld.centers.get(desk.id)!.clone();point.y=2.25;
+          point.applyMatrix4(builtWorld.root.matrixWorld);
+          return projectOfficeDeskAnchor(desk.id,point,camera,width,height);
+        });
+        for(const placement of layoutOfficeDeskLabels(anchors,labelSizes,{width,height,top:64,bottom:28},selected)){
+          const label=labelRefs.current[placement.id],line=leaderRefs.current[placement.id];
+          if(label){
+            label.style.visibility=placement.visible?'visible':'hidden';
+            if(placement.visible){label.style.transform=`translate3d(${placement.left.toFixed(1)}px,${placement.top.toFixed(1)}px,0)`;label.dataset.officeProjectedX=placement.left.toFixed(1);label.dataset.officeProjectedY=placement.top.toFixed(1);}
+          }
+          if(line){
+            const leader=officeDeskLabelLeader(placement);line.style.visibility=leader.visible?'visible':'hidden';
+            if(leader.visible){line.setAttribute('x1',String(leader.fromX));line.setAttribute('y1',String(leader.fromY));line.setAttribute('x2',String(leader.toX));line.setAttribute('y2',String(leader.toY));}
+          }
+        }
+        labelLayerRef.current.dataset.officeLabelsReady='true';labelProjectionDirty=false;
+      };
       const placeCamera=()=>{
-        camera.position.copy(target).add(cameraOffset);camera.lookAt(target);camera.zoom=currentZoom;camera.updateProjectionMatrix();
+        camera.position.copy(target).add(cameraOffset);camera.lookAt(target);camera.zoom=currentZoom;camera.updateProjectionMatrix();camera.updateMatrixWorld();labelProjectionDirty=true;
         canvas.dataset.officeZoom=currentZoom.toFixed(3);
         canvas.dataset.officeSelectedDesk=selected??'';
       };
       const focus=(desk:OfficeDeskId|null)=>{
         const center=desk?builtWorld.centers.get(desk):null;
         goalTarget.copy(center??overview);if(center)goalTarget.y=.95;
-        panX=0;panZ=0;goalZoom=desk?1.52:1;
+        panX=0;panZ=0;goalZoom=desk?1.52:OVERVIEW_ZOOM;
         if(reduced){target.copy(goalTarget);currentZoom=goalZoom;transitioning=false;placeCamera();}
         else transitioning=true;
       };
@@ -111,6 +148,7 @@ export default function OfficeScene3D(props: OfficeScene3DProps) {
         if(isWorking())builtWorld.pulse(now);
         try{renderer!.render(scene,camera);}catch{fail();return;}
         if(unavailable)return;
+        projectLabels();
         if(firstFrame){
           firstFrame=false;canvas.dataset.officeRenderState='ready';
           canvas.dataset.officeDrawCalls=String(renderer!.info.render.calls);canvas.dataset.officeTriangles=String(renderer!.info.render.triangles);
@@ -132,7 +170,7 @@ export default function OfficeScene3D(props: OfficeScene3DProps) {
         // Keep the whole architectural overview on narrow stages without free orbit.
         const aspect=width/height,viewHeight=Math.max(11.65,17.8/aspect);
         camera.left=-viewHeight*aspect/2;camera.right=viewHeight*aspect/2;camera.top=viewHeight/2;camera.bottom=-viewHeight/2;
-        placeCamera();invalidate();
+        measureLabels();placeCamera();invalidate();
       };
       const raycaster=new THREE.Raycaster(),pointer=new THREE.Vector2();
       const deskAt=(event:PointerEvent):OfficeDeskId|null=>{
@@ -185,7 +223,11 @@ export default function OfficeScene3D(props: OfficeScene3DProps) {
         canvas.removeEventListener('pointercancel',pointerCancel);canvas.removeEventListener('pointerleave',pointerLeave);canvas.removeEventListener('wheel',wheel);
         canvas.removeEventListener('webglcontextlost',lost);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('resize',resize);
       });
-      if(typeof ResizeObserver!=='undefined'){observer=new ResizeObserver(resize);observer.observe(host);}
+      if(typeof ResizeObserver!=='undefined'){
+        observer=new ResizeObserver(resize);observer.observe(host);
+        labelObserver=new ResizeObserver(()=>{measureLabels();invalidate();});
+        for(const label of Object.values(labelRefs.current))if(label)labelObserver.observe(label);
+      }
       if(typeof IntersectionObserver!=='undefined'){
         intersection=new IntersectionObserver(entries=>{
           const entry=entries[entries.length-1];if(!entry)return;
@@ -207,6 +249,7 @@ export default function OfficeScene3D(props: OfficeScene3DProps) {
           if(reduced){currentZoom=goalZoom;placeCamera();}else transitioning=true;
         }
         if(!isWorking()&&timer){window.clearTimeout(timer);timer=0;}
+        measureLabels();
         invalidate();
       }};
       applyTheme(priorTheme);builtWorld.setAnalystState(priorState);builtWorld.setSelection(selected,null);
@@ -217,16 +260,18 @@ export default function OfficeScene3D(props: OfficeScene3DProps) {
     } catch { fail(); }
 
     return ()=>{
-      disposed=true;stop();controllerRef.current=null;observer?.disconnect();intersection?.disconnect();
+      disposed=true;stop();controllerRef.current=null;observer?.disconnect();labelObserver?.disconnect();intersection?.disconnect();
+      labelLayerRef.current?.removeAttribute('data-office-labels-ready');
       for(const cleanup of cleanups)cleanup();
       world?.dispose();environmentScene?.dispose();pmrem?.dispose();environmentTarget?.dispose();
       renderer?.renderLists.dispose();renderer?.dispose();renderer?.forceContextLoss();
     };
   },[]);
 
-  useEffect(()=>{controllerRef.current?.update(props);},[props.theme,props.selectedDesk,props.analystState,props.deskStates,props.resetViewKey,props.zoomStep,props.reducedMotion]);
+  useEffect(()=>{controllerRef.current?.update(props);},[props.theme,props.selectedDesk,props.analystState,props.deskStates,props.deskPresentations,props.resetViewKey,props.zoomStep,props.reducedMotion]);
 
   return <div ref={hostRef} className={props.className} style={{width:'100%',height:'100%',overflow:'hidden'}} data-office-scene="procedural-3d">
     <canvas ref={canvasRef} aria-hidden="true" tabIndex={-1} style={{display:'block',width:'100%',height:'100%',touchAction:'pan-y pinch-zoom'}} />
+    <OfficeDeskLabels scene={props} layerRef={labelLayerRef} labelRefs={labelRefs} leaderRefs={leaderRefs} />
   </div>;
 }
