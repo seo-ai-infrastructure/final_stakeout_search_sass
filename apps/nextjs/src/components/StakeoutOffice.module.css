@@ -39,9 +39,10 @@
 .notice svg { flex: 0 0 auto; margin-top: 2px; }
 .error { border-color: #efc9c7; background: #fff1ef; color: #9a3933; }
 .notice button { margin-left: auto; flex: 0 0 auto; text-decoration: underline; }
-.workspace { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 22px; align-items: start; }
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
 .main { min-width: 0; display: flex; flex-direction: column; gap: 22px; }
-.rail { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
+.supportingWork { min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
+.supportingWork > .sideNote { grid-column: 1 / -1; }
 .panel { border: 1px solid var(--line); border-radius: 12px; background: white; overflow: hidden; }
 .workPanel { scroll-margin-top: 22px; }
 .workPanel:focus { outline: none; }
@@ -223,7 +224,35 @@
 .statLabel, .statNote, .status, .orderTime, .briefMeta, .metricLabel,
 .metricNote, .stepText small, .proofFooter, .evidencePill { font-size: 10px !important; }
 @media (min-width: 1450px) { .desk { padding: 20px; } .deskName { font-size: 14px; } .deskCopy { font-size: 11px; } .workArea { grid-template-columns: 250px minmax(0, 1fr); } }
-@media (max-width: 1150px) { .workspace { grid-template-columns: minmax(0, 1fr) 290px; gap: 16px; } .desks { gap: 9px; } .desk { padding: 13px 11px; } .floor { padding: 28px 18px 20px; } .workArea { grid-template-columns: 180px minmax(0, 1fr); } .workDetail { padding: 16px; } .statNote { display: none; } }
-@media (max-width: 950px) { .workspace { grid-template-columns: 1fr; } .rail { display: grid; grid-template-columns: 1fr 1fr; grid-row: 1; } .rail > :first-child { grid-row: span 2; } .sideNote { padding: 0 10px; } .form { gap: 12px; } .main { grid-row: 2; } .desk { padding: 18px; min-height: 205px; } .workArea { grid-template-columns: 210px minmax(0, 1fr); } }
-@media (max-width: 620px) { .office { padding: 24px 13px 40px; } .header { flex-direction: column; gap: 12px; } .headerActions { padding-top: 0; } .description { font-size: 12px; } .stat { padding: 13px 9px; gap: 8px; } .statIcon { display: none; } .statNumber { font-size: 20px; } .statLabel { font-size: 9px; } .rail { display: flex; } .rail > :last-child { display: none; } .desks { grid-template-columns: 1fr; gap: 12px; } .desk { min-height: auto; padding: 15px; display: grid; grid-template-columns: 35px 1fr; column-gap: 12px; } .deskTop { grid-row: 1 / span 3; align-items: flex-start; } .deskNumber { display: none; } .deskName { margin-top: 0; margin-bottom: 4px; } .deskCopy { min-height: auto; } .deskBottom { grid-column: 2; padding-top: 8px; margin-top: 8px; } .deskScreen { display: none; } .floorFooter strong { display: none; } .floorLabel { padding-bottom: 17px; } .workArea { display: flex; flex-direction: column; } .orderList { display: flex; overflow-x: auto; padding: 8px; gap: 8px; border-right: 0; border-bottom: 1px solid var(--line); max-height: none; } .orderButton { width: 190px; flex-shrink: 0; margin-bottom: 0; } .briefTop { flex-direction: column; } .panelHeader { padding: 15px; } .metrics { gap: 8px; } .drawerBody, .drawerHeader { padding: 20px; } }
+@media (max-width: 1150px) { .workspace { gap: 16px; } .desks { gap: 9px; } .desk { padding: 13px 11px; } .floor { padding: 28px 18px 20px; } .workArea { grid-template-columns: 180px minmax(0, 1fr); } .workDetail { padding: 16px; } .statNote { display: none; } }
+@media (max-width: 950px) { .workspace { grid-template-columns: 1fr; } .supportingWork { grid-template-columns: 1fr; } .sideNote { padding: 0 10px; } .form { gap: 12px; } .desk { padding: 18px; min-height: 205px; } .workArea { grid-template-columns: 210px minmax(0, 1fr); } }
+@media (max-width: 620px) { .office { padding: 24px 13px 40px; } .header { flex-direction: column; gap: 12px; } .headerActions { padding-top: 0; } .description { font-size: 12px; } .stat { padding: 13px 9px; gap: 8px; } .statIcon { display: none; } .statNumber { font-size: 20px; } .statLabel { font-size: 9px; } .supportingWork { display: flex; flex-direction: column; } .supportingWork > * { width: 100%; } .desks { grid-template-columns: 1fr; gap: 12px; } .desk { min-height: auto; padding: 15px; display: grid; grid-template-columns: 35px 1fr; column-gap: 12px; } .deskTop { grid-row: 1 / span 3; align-items: flex-start; } .deskNumber { display: none; } .deskName { margin-top: 0; margin-bottom: 4px; } .deskCopy { min-height: auto; } .deskBottom { grid-column: 2; padding-top: 8px; margin-top: 8px; } .deskScreen { display: none; } .floorFooter strong { display: none; } .floorLabel { padding-bottom: 17px; } .workArea { display: flex; flex-direction: column; } .orderList { display: flex; overflow-x: auto; padding: 8px; gap: 8px; border-right: 0; border-bottom: 1px solid var(--line); max-height: none; } .orderButton { width: 190px; flex-shrink: 0; margin-bottom: 0; } .briefTop { flex-direction: column; } .panelHeader { padding: 15px; } .metrics { gap: 8px; } .drawerBody, .drawerHeader { padding: 20px; } }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+/* The live assignment form is docked beside the room, with one shared client scope. */
+.assignmentPanel { border: 0; border-radius: 0; color: var(--ink); background: #fff; scroll-margin-top: 18px; }
+.assignmentPanel > .panelHeader { position: sticky; top: 0; z-index: 6; padding: 14px 18px 12px; background: #fff; }
+.assignmentPanel .panelTitle { margin: 5px 0 0; font-size: 17px; font-weight: 650; letter-spacing: -.025em; }
+.assignmentStep { display: block; color: #737c72; font-size: 9px; font-weight: 600; letter-spacing: .065em; text-transform: uppercase; line-height: 1.4; }
+.liveBadge { display: inline-flex; padding: 4px 6px; border: 1px solid #d5e7d9; border-radius: 4px; color: #337054; background: #f0f7f1; font-size: 8px; font-weight: 700; letter-spacing: .06em; }
+.assignmentPanel .roleTabs { padding: 6px 14px; gap: 4px; background: #fcfcfa; }
+.assignmentPanel .roleTabs button { min-height: 30px; padding: 5px 10px; font-size: 10px !important; }
+.assignmentPanel .form { gap: 10px; padding: 14px 18px 15px; }
+.assignmentPanel .field { gap: 6px; }
+.assignmentPanel .select { min-height: 37px; padding-top: 8px; padding-bottom: 8px; }
+.assignmentPanel .scanMeta { padding: 8px 10px; font-size: 10px; align-items: center; }
+.assignmentPanel .details { padding-top: 9px; }
+.assignmentPanel .modelChoice { padding: 10px; border-color: #e5e7e1; background: #fcfcf9; }
+.assignmentPanel .modelToggle small { font-size: 9px; line-height: 1.5; margin-top: 2px; }
+.modelPrice { margin: 7px 0 0; font-size: 10px; line-height: 1.5; color: #6b725f; }
+.modelConsent { font-size: 10px; line-height: 1.6; color: #766248; margin: 7px 0 0; }
+.modelAdvanced { margin-top: 7px; }
+.modelAdvanced summary { cursor: pointer; color: #6f7867; font-size: 9px; font-weight: 600; line-height: 1.5; }
+.assignmentPanel .modelDisclosure { margin-top: 8px; }
+.assignmentPanel .cost { font-size: 9px; line-height: 1.6; }
+.assignmentPanel form > button[type='submit'] { position: sticky; bottom: 8px; z-index: 3; flex-shrink: 0; box-shadow: 0 5px 15px #302c2220; }
+.assignmentOutcome { font-size: 9px; color: #737d6b; text-align: center; line-height: 1.5; margin: 0; }
+.supportingWork .needsList { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+@media (min-width: 1450px) { .workArea { grid-template-columns: 270px minmax(0, 1fr); } }
+@media (max-width: 980px) { .assignmentPanel form > button[type='submit'] { position: static; } .assignmentPanel > .panelHeader { position: static; } }
+@media (max-width: 620px) { .office { padding-top: 16px; } .headerActions { gap: 6px; } .headerActions .button { min-height: 35px; padding: 7px 9px; font-size: 10px !important; } .panelHeader { flex-wrap: wrap; } .assignmentPanel > .panelHeader { padding: 16px; } .assignmentPanel .form { padding: 15px 16px; gap: 12px; } .assignmentPanel .select { min-height: 42px; } .assignmentPanel .roleTabs button { min-height: 36px; } }

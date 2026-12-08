@@ -9,7 +9,8 @@ export interface OfficeScene3DProps {
   selectedDesk: OfficeDeskId | null;
   analystState: OfficeAnalystState;
   deskStates?: Record<OfficeDeskId, OfficeAnalystState>;
-  onSelectDesk: (desk: OfficeDeskId) => void;
+  deskPresentations?: Record<OfficeDeskId, OfficePresentation>;
+  onSelectDesk: (desk: OfficeDeskId, trigger?: HTMLButtonElement) => void;
   onRenderStateChange?: (state: OfficeRenderState) => void;
   resetViewKey?: number;
   /** Increment/decrement to request one bounded camera zoom step. */
