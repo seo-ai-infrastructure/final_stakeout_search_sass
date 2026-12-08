@@ -14,7 +14,7 @@ const pause=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
 export async function runConversationCapture(p:Pin,d:LeasedDevice,run:RunContext,proof:object) {
   if(p.scan.targetType!==CONVERSATION_SURFACE)throw Error('CONVERSATION_WRONG_SURFACE');
   const owner=await db.user.findUnique({where:{id:p.scan.userId},select:{role:true}});
-  if(owner?.role!=='ADMIN'||p.scan.totalPins!==1||p.scan.creditsCharged!==0)throw Error('CONVERSATION_CANARY_ONLY');
+  if(owner?.role!=='ADMIN'||![1,9].includes(p.scan.totalPins)||p.scan.creditsCharged!==0)throw Error('CONVERSATION_CANARY_ONLY');
   if(transportFor(d)!=='adb')throw Error('CONVERSATION_NEEDS_ADB');
   const raw=p.insights as {conversation?:{prompts?:unknown}}|null;
   const prompts=exactPrompts(raw?.conversation?.prompts);

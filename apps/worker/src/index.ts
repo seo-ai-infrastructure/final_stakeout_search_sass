@@ -109,7 +109,7 @@ async function execute(job: Job, token?: string) {
   try {
     if (pin.scan.targetType === CONVERSATION_SURFACE) {
       const owner = await db.user.findUnique({ where: { id: pin.scan.userId }, select: { role: true } });
-      if (owner?.role !== 'ADMIN' || pin.scan.creditsCharged !== 0 || pin.scan.totalPins !== 1) throw new Error('CONVERSATION_CANARY_ONLY');
+      if (owner?.role !== 'ADMIN' || pin.scan.creditsCharged !== 0 || ![1,9].includes(pin.scan.totalPins)) throw new Error('CONVERSATION_CANARY_ONLY');
     }
     if (pin.scan.targetType === 'desktop_aimode') {
       await settlePin(pin.id, { data: await measureDesktop(pin) });
@@ -883,7 +883,7 @@ async function reportHealth() {
     // Under MOBILE_TRAFFIC_WARN_GB (2 GB unless set), or less than a day at today's pace.
     mobileTrafficLow: mobileLow,
     templates: { chrome: await template('chrome'), maps: await template('maps'), google: await template('google'), apple: appleTemplate },
-    conversation: { ready: conversationReady, version: conversationTemplate?.version ?? null, scope: 'admin-single-point' },
+    conversation: { ready: conversationReady, version: conversationTemplate?.version ?? null, scope: 'admin-bounded-grid' },
     appleMaps: {
       ...appleMaps,
       captureMode: appleMode ?? 'unsupported',
