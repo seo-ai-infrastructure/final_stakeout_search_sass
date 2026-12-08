@@ -14,6 +14,7 @@ import '@fontsource/ibm-plex-sans/latin-600.css';
 import metricStyles from '@/components/ReportMetricsStrip.module.css';
 import receiptStyles from '@/components/ReportPointInspector.module.css';
 import styles from './ConversationReport.module.css';
+import ConversationAnalytics from './ConversationAnalytics';
 
 const ReportMap=dynamic(()=>import('./ConversationReportMap'),{ssr:false,loading:()=> <div className="report-map-canvas flex items-center justify-center text-xs">Loading search location…</div>});
 const api='/api/admin/conversations';
@@ -47,6 +48,7 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
   const [candidateText,setCandidateText]=useState<string|null>(null),[candidateError,setCandidateError]=useState('');
   const [baselineId,setBaselineId]=useState(''),[baseline,setBaseline]=useState<ConversationReport|null>(null),[baselineError,setBaselineError]=useState('');
   const [prompts,setPrompts]=useState(['','','','']),[business,setBusiness]=useState(''),[lat,setLat]=useState(''),[lng,setLng]=useState('');
+  const [pointCount,setPointCount]=useState<1|9>(1),[pinId,setPinId]=useState('');
   const [busy,setBusy]=useState(false),[showLaunch,setShowLaunch]=useState(!initialId);
   const requestRef=useRef<{payload:string;key:string}|null>(null),launching=useRef(false),selectedIdRef=useRef(id),turnRef=useRef(turn);
   selectedIdRef.current=id;turnRef.current=turn;
@@ -72,30 +74,35 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
     jsonFetch(api+'/'+encodeURIComponent(baselineId),c.signal).then(x=>{if(active)setBaseline(x)}).catch(e=>{if(active)setBaselineError(e instanceof Error?e.message:'Baseline unavailable.')});
     return()=>{active=false;c.abort()};
   },[baselineId]);
-  const p=report?.pins[0],progress=p?.insights?.conversation?.progress,artifacts=progress?.artifacts??[];
-  const turns=reportTurns(report),selected=turns[turn-1],counts=evidenceCounts(report);
+  const p=report?.pins.find(p=>p.id===pinId)??report?.pins[0],progress=p?.insights?.conversation?.progress,artifacts=progress?.artifacts??[];
+  const turns=reportTurns(report,p?.id),selected=turns[turn-1],counts=evidenceCounts(report);
+  const pointIndex=report?.pins.findIndex(x=>x.id===p?.id)??-1;
+  const total=report?.pins.length??0;
   const selectedFiles=turnArtifacts(artifacts,turn),screens=selectedFiles.filter(a=>a.contentType==='image/png');
   const screenshot=screens.find(a=>a.name===selectedArtifact)??screens.at(-1);
   const videoFiles=artifacts.filter(a=>a.contentType==='video/mp4'),candidate=selectedFiles.find(a=>a.name==='t0'+turn+'.copy_candidate.txt');
   const video=videoFiles.find(a=>a.name===playing);
   const activeScan=scans.find(s=>reportOpen(s.status));
-  const receiptUrl=(a:ConversationReceipt)=>api+'/'+encodeURIComponent(id)+'/artifact?name='+encodeURIComponent(a.name);
+  const receiptUrl=(a:ConversationReceipt)=>api+'/'+encodeURIComponent(id)+'/artifact?pinId='+encodeURIComponent(p?.id??'')+'&name='+encodeURIComponent(a.name);
   const compare=report&&baseline?compareConversationReports(report,baseline):null;
-  useEffect(()=>{setCandidateText(null);setCandidateError('')},[turn,candidate?.name,candidate?.sha256]);
+  const activePinRef=useRef(p?.id);activePinRef.current=p?.id;
+  useEffect(()=>{setCandidateText(null);setCandidateError('');setPlaying('');setSelectedArtifact('')},[p?.id]);
+  useEffect(()=>{setCandidateText(null);setCandidateError('')},[turn,p?.id,candidate?.name,candidate?.sha256]);
   async function loadCandidate(){
     if(!candidate)return;setCandidateError('');
-    const turnAt=turn,idAt=id;
-    try{const x=await jsonFetch(receiptUrl(candidate)+'&preview=1');if(selectedIdRef.current===idAt&&turnRef.current===turnAt&&x.name==='t0'+turnAt+'.copy_candidate.txt')setCandidateText(x.text);}
-    catch(e){if(selectedIdRef.current===idAt&&turnRef.current===turnAt)setCandidateError(e instanceof Error?e.message:'Candidate unavailable.');}
+    const turnAt=turn,idAt=id,pinAt=p?.id;
+    try{const x=await jsonFetch(receiptUrl(candidate)+'&preview=1');if(selectedIdRef.current===idAt&&turnRef.current===turnAt&&activePinRef.current===pinAt&&x.name==='t0'+turnAt+'.copy_candidate.txt')setCandidateText(x.text);}
+    catch(e){if(selectedIdRef.current===idAt&&turnRef.current===turnAt&&activePinRef.current===pinAt)setCandidateError(e instanceof Error?e.message:'Candidate unavailable.');}
   }
-  function chooseRun(next:string){selectedIdRef.current=next;setId(next);setTurn(1);setTab('overview');setShowLaunch(false);router.replace('/admin/ai-conversations'+(next?'?scanId='+encodeURIComponent(next):''));}
+  function chooseRun(next:string){selectedIdRef.current=next;setId(next);setPinId('');setTurn(1);setTab('overview');setShowLaunch(false);router.replace('/admin/ai-conversations'+(next?'?scanId='+encodeURIComponent(next):''));}
   function chooseTurn(t:number){setTurn(t);setSelectedArtifact('');setCandidateText(null);setCandidateError('');}
-  function openReceipt(){inspector.current?.scrollIntoView({behavior:'smooth',block:'nearest'});}
+  function openReceipt(next:string){setPinId(next);inspector.current?.scrollIntoView({behavior:'smooth',block:'nearest'});}
+  function repeatGrid(){if(!report||!p)return;setBusiness(report.targetBusiness);setPrompts(turns.map(t=>t.prompt??''));setLat(String(report.centerLat??p.lat));setLng(String(report.centerLng??p.lng));setPointCount(9);setShowLaunch(true);}
   async function launch(){
     if(!ready||busy||launching.current||activeScan)return;
     if(!business.trim()||prompts.some(x=>!x.trim()||x.trim().length>200)||!lat.trim()||!lng.trim()||!Number.isFinite(Number(lat))||!Number.isFinite(Number(lng))){setError('Enter a business, four prompts, and finite coordinates.');return}
     setBusy(true);launching.current=true;setError('');
-    const payload=JSON.stringify({prompts:prompts.map(x=>x.trim()),targetBusiness:business.trim(),centerLat:Number(lat),centerLng:Number(lng)});
+    const payload=JSON.stringify({prompts:prompts.map(x=>x.trim()),targetBusiness:business.trim(),centerLat:Number(lat),centerLng:Number(lng),pointCount});
     if(requestRef.current?.payload!==payload)requestRef.current={payload,key:crypto.randomUUID()};
     try{const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':requestRef.current.key},body:payload});const x=await r.json();
       if(!r.ok||typeof x.scanId!=='string')throw Error(x.error||'Canary not started');
@@ -103,17 +110,17 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
     }catch(e){setError(e instanceof Error?e.message:'Launch failed')}finally{setBusy(false);launching.current=false;}
   }
   const metrics=[
-    {label:'Turns submitted',value:report?String(counts.submitted):'—',unit:report?'/ 4':undefined,context:'Recorded submission checkpoints',detail:'Not an answer or recommendation'},
-    {label:'Answer candidates',value:report?String(counts.candidates):'—',unit:report?'/ 4':undefined,context:'Stored clipboard candidates',detail:'Semantic verification required'},
+    {label:'Turns submitted',value:report?String(counts.submitted):'—',unit:report?'/ '+(total*4):undefined,context:'Recorded submission checkpoints',detail:'Not an answer or recommendation'},
+    {label:'Answer candidates',value:report?String(counts.candidates):'—',unit:report?'/ '+(total*4):undefined,context:'Stored clipboard candidates',detail:'Semantic verification required'},
     {label:'Recommendation retention',value:'—',unit:undefined,context:'No verified recommendation set',detail:'Unknown, not zero'},
     {label:'Recordings available',value:report?String(counts.videos):'—',unit:undefined,context:'Validated video segments',detail:'Inspect the original phone session'},
   ];
   const headings:Record<Section,{title:string;description:string}>={
     overview:{title:'Conversation visibility map',description:'The requested test location and the evidence state of each turn.'},
     lifecycle:{title:'Conversation lifecycle',description:'Observed submissions, exact prompt matches and candidate coverage. Verified named, featured and cited signals are separate.'},
-    competition:{title:'Competitor intelligence',description:'A competitor roster, movement matrix and recommendation retention require a verified answer entity set.'},
-    sources:{title:'AI source intelligence',description:'Citations and cited-page coverage must be extracted from the corresponding turn evidence.'},
-    optimization:{title:'Conversion optimization',description:'Contact readiness, first-sentence placement and optimization opportunities are distinct from measured conversions.'},
+    competition:{title:'Competitor intelligence',description:'Compare literal business-name mentions across readable candidates; recommendation ranking is not verified.'},
+    sources:{title:'AI source intelligence',description:'Inspect literal links in captured candidates. Links do not establish citation attribution.'},
+    optimization:{title:'Conversion optimization',description:'Inspect opening-passage mentions and late discovery. Calls, leads and contact readiness are not measured.'},
     retests:{title:'Matched retest comparison',description:'Compare only identical requested coordinates, business and four-turn question chain.'},
     evidence:{title:'Evidence and recordings',description:'Immutable verified files received from the device. Clipboard content is not a verified answer.'},
   };
@@ -123,10 +130,11 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
       <div className="report-title-block">
         <div className="report-eyebrow"><Crosshair size={13}/> STAKEOUT <span>/</span> AI CONVERSION INTELLIGENCE <span className={'report-state report-state-'+(report?.status??'preview').toLowerCase()}>{report?.status.toLowerCase()??'Admin test'}</span></div>
         <h1>{report?.targetBusiness??'AI Conversion Intelligence'}</h1>
-        <div className="report-query"><Search size={14}/><strong>{report?.keyword??'Four-turn conversation scan'}</strong>{p&&<><span className="report-divider"/>{p.city}, {p.stateCode}</>}<span className="report-divider"/>1 point · 4 turns</div>
+        <div className="report-query"><Search size={14}/><strong>{report?.keyword??'Four-turn conversation scan'}</strong>{p&&<><span className="report-divider"/>{p.city}, {p.stateCode}</>}<span className="report-divider"/>{total||1} {total===1?'point':'points'} · 4 turns per point</div>
       </div>
       <div className={'report-actions '+styles.actions}>
         <Link className="report-button" href="/demo/ai-conversation?points=1"><MapPin size={14}/> New test point</Link>
+        {report&&<button type="button" className="report-button" onClick={repeatGrid}><RotateCcw size={14}/> Repeat as 3 × 3</button>}
         <button type="button" className="report-button" aria-pressed={executive} onClick={()=>{setExecutive(v=>!v);setTab('overview')}}><FileText size={14}/>{executive?'Analyst view':'Executive view'}</button>
         <button type="button" className="report-button" onClick={()=>window.print()}><FileText size={14}/> Print report</button>
         <button type="button" className="report-button report-button-primary" onClick={()=>setShowLaunch(v=>!v)}>{showLaunch?'Close setup':'Test setup'}</button>
@@ -140,13 +148,13 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
       <span className={styles.statusline} role="status">{loadError?'Report update failed':reportOpen(report?.status)?'Live receipt polling · 3 seconds':report?'Stored evidence':'Awaiting report'}</span>
     </div>
     {(listError||loadError)&&<p className={styles.warning} role="alert">{listError||loadError}</p>}
-    {showLaunch&&<section className={styles.panel} aria-label="Test setup"><h3>Launch one test point</h3><p className={styles.note}>Use the map planner to select your location, or enter coordinates here. One active admin test at a time.</p>
+    {showLaunch&&<section className={styles.panel} aria-label="Test setup"><h3>Launch conversation pilot</h3><p className={styles.note}>Use the map planner to select your location, or enter coordinates here. One active admin test at a time.</p>
       <form className={styles.launchForm} onSubmit={e=>{e.preventDefault();void launch()}}><div className={styles.fieldGrid}>
-        <label>Tracked business<input className={styles.input} required maxLength={200} value={business} onChange={e=>setBusiness(e.target.value)}/></label>
+        <label>Grid size<select className={styles.select} value={pointCount} onChange={e=>setPointCount(e.target.value==='9'?9:1)}><option value={1}>1 point · free</option><option value={9}>3 × 3 · 9 points · free pilot</option></select></label><label>Tracked business<input className={styles.input} required maxLength={200} value={business} onChange={e=>setBusiness(e.target.value)}/></label>
         <label>Latitude<input className={styles.input} required type="number" step="any" value={lat} onChange={e=>setLat(e.target.value)}/></label>
         <label>Longitude<input className={styles.input} required type="number" step="any" value={lng} onChange={e=>setLng(e.target.value)}/></label>
         {prompts.map((v,i)=><label key={i}>T{i+1} prompt<input className={styles.input} required maxLength={200} value={v} onChange={e=>setPrompts(a=>a.map((x,j)=>i===j?e.target.value:x))}/></label>)}
-      </div><div className={styles.controls}><button className="report-button report-button-primary" disabled={!ready||busy||!!activeScan} type="submit">{busy?'Submitting…':'Start one free test point'}</button><span className={styles.note}>{activeScan?'A test is already running.':!ready?'Worker not ready.':''}</span></div>{error&&<p role="alert" className={styles.warning}>{error}</p>}</form>
+      </div><div className={styles.controls}><button className="report-button report-button-primary" disabled={!ready||busy||!!activeScan} type="submit">{busy?'Submitting…':pointCount===9?'Start nine-point pilot':'Start one free test point'}</button><span className={styles.note}>{activeScan?'A test is already running.':!ready?'Worker not ready.':''}</span></div>{error&&<p role="alert" className={styles.warning}>{error}</p>}</form>
     </section>}
     <section className={metricStyles.strip} aria-label="Conversation summary"><dl className={metricStyles.metrics}>{metrics.map(m=><div className={metricStyles.metric} key={m.label}><dt className={metricStyles.label}>{m.label}</dt><dd className={metricStyles.value}>{m.value}{m.unit&&<span className={metricStyles.unit}>{m.unit}</span>}</dd><dd className={metricStyles.context}>{m.context}</dd><dd className={metricStyles.detail}>{m.detail}</dd></div>)}</dl></section>
     <div className="report-layout">
@@ -158,18 +166,19 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
       </aside>
       <main className="report-content">
         {(captureWarning||p?.lastError)&&<p className={styles.warning} role="status">{captureWarning??''}{p?.lastError&&<> {p.lastError}</>}</p>}
+        {total>1&&<div className={styles.controls}><label htmlFor="receipt-point">Inspect point</label><select id="receipt-point" className={styles.select} value={p?.id??''} onChange={e=>setPinId(e.target.value)}>{report?.pins.map((x,i)=><option key={x.id} value={x.id}>Point {i+1} · {x.city} · {x.status}</option>)}</select></div>}
         <div className={styles.turns} aria-label="Select conversation turn">{turns.map(t=><button type="button" key={t.turn} aria-pressed={turn===t.turn} onClick={()=>chooseTurn(t.turn)}><b>T{t.turn} · {t.turn===1?'INITIAL SEARCH':'FOLLOW-UP'}</b><strong>{t.prompt??'No prompt recorded'}</strong><small data-state={t.state}>{TURN_STATES[t.state]??'Unknown'}</small></button>)}</div>
         {tab==='overview'&&<div className="report-map-workspace">
           <section className="report-map-column" aria-label="Conversation map">
-            <div className="report-section-heading"><div><span className="report-section-number">01</span><h2>{headings.overview.title}</h2></div><span>1 requested point · T{turn}</span></div>
+            <div className="report-section-heading"><div><span className="report-section-number">01</span><h2>{headings.overview.title}</h2></div><span>{total} requested points · T{turn}</span></div>
             <div className="report-map-context"><span>Query <strong>{selected.prompt??'—'}</strong></span><span>Click a point to inspect its receipt</span></div>
             <div className="report-map-toolbar"><div role="group" aria-label="Selected turn">{turns.map(t=><button key={t.turn} type="button" aria-pressed={turn===t.turn} onClick={()=>chooseTurn(t.turn)}>T{t.turn}</button>)}</div></div>
-            {p?<ReportMap pin={p} turn={turn} state={selected.state} metric={metric} onPoint={openReceipt}/>:<div className={'report-map-canvas '+styles.empty} style={{padding:20}}><strong>No test selected</strong><p className={styles.note}>Choose a stored conversation or launch a new test.</p></div>}
+            {p?<ReportMap report={report!} pinId={p.id} turn={turn} metric={metric} onPoint={openReceipt}/>:<div className={'report-map-canvas '+styles.empty} style={{padding:20}}><strong>No test selected</strong><p className={styles.note}>Choose a stored conversation or launch a new test.</p></div>}
             <div className="report-map-context"><span>{p?coordinate(p):'No coordinates'}</span><span>Requested location · Google location not verified</span></div>
           </section>
           <aside ref={inspector} className={'report-map-inspector '+receiptStyles.inspector}>
-            <div className={receiptStyles.header}><h2>Point receipt</h2><span className={receiptStyles.pointCount}>{p?'1 of 1':'—'}</span></div>
-            <div className={receiptStyles.pointHeading}><h3>Point 01 · T{turn}</h3></div>
+            <div className={receiptStyles.header}><h2>Point receipt</h2><span className={receiptStyles.pointCount}>{p?(pointIndex+1)+' of '+total:'—'}</span></div>
+            <div className={receiptStyles.pointHeading}><h3>Point {String(pointIndex+1).padStart(2,'0')} · T{turn}</h3></div>
             <p className={receiptStyles.business}><span>Tracked business</span>{report?.targetBusiness??'—'}</p>
             <dl className={receiptStyles.metrics}><div><dt>Recommendation</dt><dd data-compact="true">—</dd><small>Not verified</small></div><div><dt>Citation</dt><dd data-compact="true">—</dd><small>Not verified</small></div><div><dt>Capture</dt><dd data-compact="true">{TURN_STATES[selected.state]??'Unknown'}</dd></div></dl>
             <div className={receiptStyles.recording}>
@@ -180,14 +189,14 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
             <dl className={receiptStyles.context}><div><dt><MapPin size={15}/></dt><dd>{p?p.city+', '+p.stateCode:'—'}<small>{p?coordinate(p,5):'Requested coordinates unavailable'}</small></dd></div><div><dt><Search size={15}/></dt><dd>{selected.prompt??'—'}<small>{selected.submittedAt??'No submit checkpoint'}</small></dd></div><div><dt><Smartphone size={15}/></dt><dd>Google app<small>Actual answer surface unverified</small></dd></div></dl>
             <button type="button" className={receiptStyles.receiptButton} onClick={()=>{setExecutive(false);setTab('evidence')}}>Inspect all receipts <ChevronRight size={14}/></button>
           </aside>
-          <div className="report-map-tracker"><section className={styles.panel}><h3>Conversion loop · verified measurement</h3><div className={styles.panelGrid}>{['Full-loop retention','Late-stage discovery','Contact readiness · T4','First-sentence inclusion'].map(label=><div key={label} className={styles.panel}><p className={styles.note}>{label}</p><strong style={{fontSize:24}}>—</strong><p className={styles.note}>No verified observation</p></div>)}</div><p className={styles.note}>Unverified clipboard candidates do not prove visibility, exclusion, or customer conversion.</p></section></div>
+          {report&&<div className="report-map-tracker"><ConversationAnalytics report={report} section="overview" onPoint={next=>{setPinId(next);setTab('overview')}}/></div>}
         </div>}
         {tab!=='overview'&&<section className="report-standalone-panel">
           <div className="report-view-heading"><span className="report-section-number">{String(sections.findIndex(s=>s.id===tab)+1).padStart(2,'0')}</span><div><h2>{headings[tab].title}</h2><p>{headings[tab].description}</p></div></div>
-          {tab==='lifecycle'&&<><div className={styles.panel+' '+styles.tableScroll}><table className={styles.table}><thead><tr><th>Turn / prompt</th><th>Submission UTC</th><th>Prompt match</th><th>Candidate status</th><th>Receipts</th></tr></thead><tbody>{turns.map(t=><tr key={t.turn}><td><button type="button" className={styles.link} onClick={()=>chooseTurn(t.turn)}>T{t.turn}</button><br/>{t.prompt??'—'}</td><td>{t.submittedAt??'—'}</td><td>{t.exactPromptMatch===null?'Unknown':t.exactPromptMatch?'Exact':'Mismatch'}</td><td>{TURN_STATES[t.state]??'Unknown'}{t.candidateReview&&<><br/><small>{t.candidateReview.replaceAll('_',' ')}</small></>}</td><td>{turnArtifacts(artifacts,t.turn).length}</td></tr>)}</tbody></table></div><div className={styles.panel}><h3>T{turn} · answer candidate</h3>{candidate?<><button className="report-button" onClick={()=>void loadCandidate()}>Read raw candidate</button>{candidateText!==null&&<pre className={styles.candidate}>{candidateText}</pre>}{candidateError&&<p className={styles.warning}>{candidateError}</p>}<p className={styles.note}>Unverified clipboard text. Not used to compute semantic metrics.</p></>:<p className={styles.note}>No candidate receipt for this turn.</p>}</div></>}
-          {tab==='competition'&&<UnknownPanels labels={['Entity roster','Recommendation retention','Competitor movement','Geographic heatmap']} detail="The capture pipeline does not yet establish a verified recommendation set. Absence is not inferred."/>}
-          {tab==='sources'&&<UnknownPanels labels={['Cited domains','Cited pages','Source overlap','Citation coverage']} detail="No independently verified citation extraction for this turn."/>}
-          {tab==='optimization'&&<UnknownPanels labels={['Opening-sentence visibility','Contact readiness','Late-stage discovery','Measured calls and leads']} detail="Requires verified turn evidence or separate authorized conversion analytics. No action or outcome inferred."/>}
+          {tab==='lifecycle'&&<><div className={styles.panel+' '+styles.tableScroll}><table className={styles.table}><thead><tr><th>Turn / prompt</th><th>Submission UTC</th><th>Prompt match</th><th>Candidate status</th><th>Receipts</th></tr></thead><tbody>{turns.map(t=><tr key={t.turn}><td><button type="button" className={styles.link} onClick={()=>chooseTurn(t.turn)}>T{t.turn}</button><br/>{t.prompt??'—'}</td><td>{t.submittedAt??'—'}</td><td>{t.exactPromptMatch===null?'Unknown':t.exactPromptMatch?'Exact':'Mismatch'}</td><td>{TURN_STATES[t.state]??'Unknown'}{t.candidateReview&&<><br/><small>{t.candidateReview.replaceAll('_',' ')}</small></>}</td><td>{turnArtifacts(artifacts,t.turn).length}</td></tr>)}</tbody></table></div><div className={styles.panel}><h3>T{turn} · answer candidate</h3>{candidate?<><button className="report-button" onClick={()=>void loadCandidate()}>Read raw candidate</button>{candidateText!==null&&<pre className={styles.candidate}>{candidateText}</pre>}{candidateError&&<p className={styles.warning}>{candidateError}</p>}<p className={styles.note}>Unverified clipboard text. Literal observations are separate from verified semantic metrics.</p></>:<p className={styles.note}>No candidate receipt for this turn.</p>}</div></>}
+          {tab==='competition'&&(report?<ConversationAnalytics report={report} section="competition" onPoint={next=>{setPinId(next);setTab('overview')}}/>:<p className={styles.note}>Select a conversation.</p>)}
+          {tab==='sources'&&(report?<ConversationAnalytics report={report} section="sources" onPoint={next=>{setPinId(next);setTab('overview')}}/>:<p className={styles.note}>Select a conversation.</p>)}
+          {tab==='optimization'&&(report?<ConversationAnalytics report={report} section="optimization" onPoint={next=>{setPinId(next);setTab('overview')}}/>:<p className={styles.note}>Select a conversation.</p>)}
           {tab==='retests'&&<div className={styles.panel}><div className={styles.retestControls}><label htmlFor="conversation-baseline">Baseline run</label><select id="conversation-baseline" className={styles.select} value={baselineId} onChange={e=>setBaselineId(e.target.value)}><option value="">Choose a previous test</option>{scans.filter(s=>s.id!==id).map(s=><option key={s.id} value={s.id}>{s.keyword} · {s.status} · {new Date(s.createdAt).toLocaleString()}</option>)}</select></div>{baselineError&&<p className={styles.warning}>{baselineError}</p>}{compare?<>{!compare.comparable?<p className={styles.warning}>{compare.reasons.join(' ')}</p>:<><p className={styles.note}>Matched planned location and question chain. Search surface, observed location and recommendations are not yet verified.</p><table className={styles.table}><thead><tr><th>Receipt coverage</th><th>Baseline</th><th>Current</th><th>Delta</th></tr></thead><tbody>{(['submitted','candidates','matchedPrompts','screenshots','xml','videos','files','errors'] as const).map(k=><tr key={k}><th>{k}</th><td>{compare.previous[k]}</td><td>{compare.current[k]}</td><td>{compare.current[k]-compare.previous[k]}</td></tr>)}</tbody></table><p className={styles.note}>Semantic improvement: not measured.</p></>}</>:<p className={styles.note}>Select a separate completed or failed run for a matched evidence-coverage comparison.</p>}</div>}
           {tab==='evidence'&&<><div className={styles.panelGrid}><div className={styles.panel}><h3>Original recordings</h3>{videoFiles.length?videoFiles.map(a=><div key={a.name} style={{marginBottom:12}}><video controls preload="none" className={styles.previewImage} src={receiptUrl(a)}/><a className={styles.link} href={receiptUrl(a)} target="_blank" rel="noreferrer">{a.name}</a></div>):<p className={styles.note}>No validated video segments received.</p>}{progress?.recordingTerminal&&<p className={styles.note}>Recorder: {progress.recordingTerminal.reason} · {progress.recordingTerminal.completed} completed · {progress.recordingTerminal.failed} failed.</p>}</div><div className={styles.panel}><h3>T{turn} screenshot</h3>{screenshot?<><img className={styles.previewImage} src={receiptUrl(screenshot)} alt={'Captured screenshot for turn '+turn}/><select className={styles.select+' '+styles.screenshotSelect} value={screenshot.name} onChange={e=>setSelectedArtifact(e.target.value)} aria-label="Select screenshot">{screens.map(a=><option key={a.name} value={a.name}>{a.name}</option>)}</select></>:<p className={styles.note}>No validated screenshot for selected turn.</p>}</div></div><div className={styles.panel+' '+styles.tableScroll}><h3>Artifact ledger · {artifacts.length} validated files</h3><table className={styles.table}><thead><tr><th>File</th><th>Size</th><th>Captured UTC</th><th>SHA-256</th></tr></thead><tbody>{artifacts.map(a=><tr key={a.name}><td><a className={styles.link} href={receiptUrl(a)} target="_blank" rel="noreferrer">{a.name}</a></td><td>{(a.bytes/1024).toFixed(1)} KB</td><td>{a.at}</td><td title={a.sha256}>{a.sha256?.slice(0,16)}…</td></tr>)}</tbody></table>{!artifacts.length&&<p className={styles.note}>No files received yet.</p>}{progress?.errors.map((e,i)=><p className={styles.warning} key={i}>{e.file}: {e.reason}</p>)}</div></>}
         </section>}
