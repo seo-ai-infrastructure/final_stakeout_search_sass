@@ -1,0 +1,49 @@
+// Append this model to packages/db/prisma/schema.prisma
+// Then run: npx prisma migrate dev --name add_forecast --schema=packages/db/prisma/schema.prisma
+
+/// One forecast row per business × query × grid point × as-of scan.
+/// Receipt lineage is stored so every band/alert can deep-link to the exact MP4s.
+model Forecast {
+  id               String   @id @default(cuid())
+  userId           String
+  scanId           String   // the as-of scan this forecast was computed from
+  campaignId       String
+  keyword          String
+  targetBusiness   String
+  rowIdx           Int
+  colIdx           Int
+  lat              Float
+  lng              Float
+
+  horizonDays      Int      @default(7)
+  asOfTimestamp    DateTime
+
+  // Feature snapshot (JSON so we can iterate without migrations)
+  features         Json
+  // Exact evidence used
+  receiptLineage   Json     // { scanIds: string[], pinIds: string[], evidenceSha256s: string[] }
+
+  // Predictions
+  rankQ10          Int?
+  rankQ50          Int?
+  rankQ90          Int?
+  soLvQ50          Float?
+  aioProb          Float?
+  oneBoxProb       Float?
+  competitorBreakoutProb Float?
+  topDrivers       Json?    // [{ feature, contribution }]
+
+  // Always store the simple baseline for SI-004 style honesty
+  baselineMethod   String?  // "rolling_median_last_5"
+  baselineRank     Float?
+  baselineSoLv     Float?
+
+  uncertaintyReason String? // "only_4_scans", "high_open_closed_variance", etc.
+  modelVersion     String   @default("v1-quantile")
+
+  createdAt        DateTime @default(now())
+
+  @@index([userId, keyword, createdAt])
+  @@index([scanId])
+  @@index([campaignId, rowIdx, colIdx])
+}
