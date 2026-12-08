@@ -4,7 +4,7 @@
  * Each returned point represents one proposed conversation at one unique location.
  */
 export type ConversationShape = 'balance' | 'spokes' | 'hex' | 'multi';
-export type ConversationCount = 16 | 24 | 36 | 48;
+export type ConversationCount = 1 | 16 | 24 | 36 | 48;
 export type ConversationPoint = {
   id: string;
   number: number;
@@ -17,7 +17,7 @@ export type ConversationPoint = {
   band?: number;
 };
 
-export const CONVERSATION_COUNTS = [16, 24, 36, 48] as const;
+export const CONVERSATION_COUNTS = [1, 16, 24, 36, 48] as const;
 export const CONVERSATION_SHAPES: readonly {
   id: ConversationShape;
   name: string;
@@ -65,6 +65,7 @@ function radialDistances(count: number): number[] {
 
 function offsets(shape: ConversationShape, count: ConversationCount): Offset[] {
   const points: Offset[] = [{ x: 0, y: 0, role: 'reference', label: 'Business reference' }];
+  if (count === 1) return points;
   const mainCount = count - 4;
   let gaps: { x: number; y: number }[];
 
@@ -176,7 +177,7 @@ export function conversationDemoPoints(
   radiusMiles: number,
 ): ConversationPoint[] {
   if (!CONVERSATION_SHAPES.some((option) => option.id === shape)) throw new RangeError('Unknown conversation layout.');
-  if (!(CONVERSATION_COUNTS as readonly number[]).includes(count)) throw new RangeError('Choose 16, 24, 36, or 48 locations.');
+  if (!(CONVERSATION_COUNTS as readonly number[]).includes(count)) throw new RangeError('Choose 1, 16, 24, 36, or 48 locations.');
   if (!center || !Number.isFinite(center.lat) || !Number.isFinite(center.lng)
     || Math.abs(center.lat) > 85 || Math.abs(center.lng) > 180) {
     throw new RangeError('Provide finite coordinates within latitude ±85 and longitude ±180.');

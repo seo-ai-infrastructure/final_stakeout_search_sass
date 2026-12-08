@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Building2, Check, ChevronLeft, ChevronRight, Copy, Expand, Focus, MapPin, MessageCircle, Shrink, X } from 'lucide-react';
 import { SessionAwareHeader } from '@/components/SessionAwareHeader';
 import { CONVERSATION_COUNTS, CONVERSATION_SHAPES, conversationDemoPoints, type ConversationCount, type ConversationShape } from '@/lib/aiConversationDemo';
@@ -43,8 +44,9 @@ function ShapeIcon({ shape }: { shape: ConversationShape }) {
   return <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">{points.map(([x, y], i) => <circle key={i} cx={x} cy={y} r="1.65" />)}</svg>;
 }
 
-/** A planning preview. Location lookups are read-only; no scan, billing, or phone action is available. */
+/** Public planning preview; authenticated admins may submit the bounded single-point canary. */
 export default function AIConversationDemo() {
+  const router = useRouter();
   const [shape, setShape] = useState<ConversationShape>('balance');
   const [count, setCount] = useState<ConversationCount>(16);
   const [center, setCenter] = useState({ lat: MARKETS[0].lat as number, lng: MARKETS[0].lng as number });
@@ -61,6 +63,14 @@ export default function AIConversationDemo() {
   const [presentation, setPresentation] = useState(false);
   const [copied, setCopied] = useState(false);
   const [shareLink, setShareLink] = useState('');
+  const [adminAccess, setAdminAccess] = useState(false);
+  const [workerReady, setWorkerReady] = useState(false);
+  const [activeCanary, setActiveCanary] = useState('');
+  const [canaryBusiness, setCanaryBusiness] = useState('');
+  const [launchBusy, setLaunchBusy] = useState(false);
+  const [launchError, setLaunchError] = useState('');
+  const launchInFlight = useRef(false);
+  const launchRequest = useRef<{ payload: string; key: string } | null>(null);
   const shell = useRef<HTMLElement>(null);
   const review = useRef<HTMLDialogElement>(null);
   const questions = useRef<HTMLDialogElement>(null);
@@ -97,9 +107,31 @@ export default function AIConversationDemo() {
     return () => { document.removeEventListener('fullscreenchange', fullScreenChanged); document.removeEventListener('keydown', escape); };
   }, []);
 
+  useEffect(() => {
+    if (count !== 1) { setAdminAccess(false); setWorkerReady(false); setActiveCanary(''); return; }
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const controller = new AbortController();
+    const check = async () => {
+      try {
+        const res = await fetch('/api/admin/conversations', { cache: 'no-store', signal: controller.signal });
+        if (!active) return;
+        if (res.status === 401 || res.status === 403) { setAdminAccess(false); setWorkerReady(false); return; }
+        if (!res.ok) throw new Error('Worker status unavailable');
+        const data = await res.json();
+        if (!active) return;
+        setAdminAccess(true); setWorkerReady(data.ready === true);
+        setActiveCanary((Array.isArray(data.scans) ? data.scans : []).find((s: { id: string; status: string }) => ['QUEUED', 'RUNNING', 'SCHEDULED'].includes(s.status))?.id ?? '');
+      } catch { if (active) setWorkerReady(false); }
+      if (active) timer = setTimeout(check, 8000);
+    };
+    void check();
+    return () => { active = false; controller.abort(); if (timer) clearTimeout(timer); };
+  }, [count]);
+
   const points = useMemo(() => conversationDemoPoints(shape, count, center, radius).map(point => point.role === 'reference' ? { ...point, label: 'Area center' } : point), [shape, count, center, radius]);
   const selected = points.find(point => point.id === selectedId) ?? points[0];
-  const shapeName = CONVERSATION_SHAPES.find(item => item.id === shape)?.name ?? 'Market Balance';
+  const shapeName = count === 1 ? 'Single point' : (CONVERSATION_SHAPES.find(item => item.id === shape)?.name ?? 'Market Balance');
   const marketName = areaLabel;
   const businessReference = business?.center ? { ...business.center, name: business.name, sourceLabel: conversationBusinessSource(business) } : null;
   const moveCenter = useCallback((next: { lat: number; lng: number }) => {
@@ -145,6 +177,25 @@ export default function AIConversationDemo() {
     setSelectedId(points[(index + direction + points.length) % points.length].id);
   }
 
+  const targetBusiness = (business?.name ?? canaryBusiness).trim();
+  const validChain = prompts.length === 4 && prompts.every(p => p.trim().length > 0 && p.trim().length <= 200 && !/[\x00-\x1f\x7f]/.test(p.trim()));
+  const canLaunch = count === 1 && adminAccess && workerReady && !activeCanary && !!targetBusiness && targetBusiness.length <= 200 && validChain && !launchBusy;
+
+  async function launchSinglePoint() {
+    if (!canLaunch || launchInFlight.current) return;
+    launchInFlight.current = true; setLaunchBusy(true); setLaunchError('');
+    const payload = JSON.stringify({ targetBusiness, prompts: prompts.map(p => p.trim()), centerLat: center.lat, centerLng: center.lng });
+    if (launchRequest.current?.payload !== payload) launchRequest.current = { payload, key: crypto.randomUUID() };
+    try {
+      const res = await fetch('/api/admin/conversations', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': launchRequest.current.key }, body: payload });
+      const data = await res.json();
+      if (!res.ok || typeof data.scanId !== 'string' || !/^[A-Za-z0-9_-]{1,96}$/.test(data.scanId)) throw new Error(data.error || 'The single-point test could not be started.');
+      setActiveCanary(data.scanId);
+      router.push('/admin/ai-conversations?scanId=' + encodeURIComponent(data.scanId));
+    } catch (error) { setLaunchError(error instanceof Error ? error.message : 'The test could not be started.'); }
+    finally { setLaunchBusy(false); launchInFlight.current = false; }
+  }
+
   async function copyDemoLink() {
     const url = new URL(window.location.pathname, window.location.origin);
     url.search = new URLSearchParams({ shape, points: String(count), market: marketId, radius: String(radius), lat: center.lat.toFixed(6), lng: center.lng.toFixed(6) }).toString();
@@ -176,7 +227,7 @@ export default function AIConversationDemo() {
       <header className={styles.heading}>
         <div><div className={styles.eyebrow}>STAKEOUT / CONVERSATIONAL SEARCH</div><h1>AI Conversation Scan</h1><p>Plan where to search. Follow the conversation through four turns.</p></div>
         <div className={styles.headingActions}>
-          <span className={styles.previewBadge}><span />Preview · no sessions used</span>
+          <span className={styles.previewBadge}><span />{count === 1 && adminAccess ? 'Admin · single-point test' : 'Preview · no sessions used'}</span>
           <button type="button" className={styles.iconButton} title="Copy the map setup; business details and questions are not included" aria-label={copied ? 'Demo link copied' : 'Copy demo link'} onClick={() => void copyDemoLink()}>{copied ? <Check size={17} /> : <Copy size={17} />}</button>
           <button type="button" className={styles.iconButton} title={presentation ? 'Exit presentation mode' : 'Presentation mode for recording'} aria-label={presentation ? 'Exit presentation mode' : 'Enter presentation mode'} aria-pressed={presentation} onClick={() => void togglePresentation()}>{presentation ? <Shrink size={18} /> : <Expand size={18} />}</button>
         </div>
@@ -197,7 +248,7 @@ export default function AIConversationDemo() {
               <p className={styles.hint}>Drag the red point to move the scan area.</p>
             </section>
 
-            <section className={styles.shapeSection}>
+            <section className={styles.shapeSection} hidden={count === 1}>
               <span className={styles.label}>SAMPLING LAYOUT</span>
               <div className={styles.shapeChoices} aria-label="Sampling layout">{CONVERSATION_SHAPES.map(item => <button key={item.id} type="button" className={styles.shapeChoice} aria-pressed={shape === item.id} onClick={() => setShape(item.id)}>
                 <span className={styles.shapeIcon}><ShapeIcon shape={item.id} /></span><span><strong>{item.name}</strong><small>{SHAPE_COPY[item.id].short}</small></span><span className={styles.choiceCount}>{count}</span>
@@ -206,11 +257,11 @@ export default function AIConversationDemo() {
 
             <section>
               <span className={styles.label}>LOCATIONS PER SCAN</span>
-              <div className={styles.countChoices} aria-label="Number of locations">{CONVERSATION_COUNTS.map(value => <button key={value} type="button" aria-pressed={count === value} onClick={() => setCount(value)}>{value}</button>)}</div>
-              <p className={styles.hint}>One conversation at each unique location.</p>
+              <div className={styles.countChoices} aria-label="Number of locations">{CONVERSATION_COUNTS.map(value => <button key={value} type="button" aria-pressed={count === value} onClick={() => { setCount(value); setSelectedId('location-01'); setLaunchError(''); }}>{value === 1 ? '1' : value}</button>)}</div>
+              <p className={styles.hint}>{count === 1 ? 'Single point · drag the red marker to the test location.' : 'One conversation at each unique location.'}</p>
             </section>
 
-            <section>
+            <section hidden={count === 1}>
               <label className={styles.radiusLabel} htmlFor="conversation-radius"><span className={styles.label}>AREA RADIUS</span><strong>{radius.toLocaleString(undefined, { maximumFractionDigits: 1 })} <small>mi</small></strong></label>
               <input id="conversation-radius" className={styles.range} type="range" min="0.5" max="20" step="0.5" value={radius} onChange={event => setRadius(Number(event.target.value))} />
               <p className={styles.hint}>More points add detail within this same area.</p>
@@ -225,24 +276,24 @@ export default function AIConversationDemo() {
 
           <div className={styles.budgetFooter}>
             <div className={styles.budget} aria-live="polite"><div><span className={styles.label}>PLANNED PHONE SESSIONS</span><strong>{points.length}</strong></div><span className={styles.turnsPill}>T1–T4<br /><b>included</b></span><p>{points.length} locations × 1 session · up to {points.length * 4} answers</p></div>
-            <button type="button" className={styles.reviewButton} onClick={() => review.current?.showModal()}>Review {points.length} locations <ChevronRight size={17} /></button>
-            <p className={styles.previewNote}>Explore the plan. Scanning is not enabled.</p>
+            <button type="button" className={styles.reviewButton} onClick={() => review.current?.showModal()}>{count === 1 && adminAccess ? 'Review single-point test' : count === 1 ? 'Review 1 location' : `Review ${points.length} locations`} <ChevronRight size={17} /></button>
+            <p className={styles.previewNote}>{count === 1 && adminAccess ? (workerReady ? 'Admin test · one free phone session' : 'Admin test · worker not ready') : 'Explore the plan. Scanning is not enabled.'}</p>
           </div>
         </aside>
 
         <section className={styles.mapPanel} aria-label={`${shapeName} with ${count} planned locations`}>
           <div className={styles.mapToolbar}>
-            <div><strong>{shapeName}</strong><span>{count} locations <i /> {marketName}</span></div>
+            <div><strong>{shapeName}</strong><span>{count} {count === 1 ? 'location' : 'locations'} <i /> {marketName}</span></div>
             <div className={styles.toolbarActions}><button type="button" aria-label="Edit question chain" onClick={() => questions.current?.showModal()}><MessageCircle size={15} /><span>Question chain</span></button><button type="button" aria-label="Fit all locations on the map" title="Fit all locations" onClick={() => setResetKey(value => value + 1)}><Focus size={17} /></button></div>
           </div>
 
           <div className={styles.mapStage}>
-            <ConversationMap points={points} center={center} radiusMiles={radius} shape={shape} selectedId={selected.id} onSelect={setSelectedId} onCenterChange={moveCenter} businessReference={businessReference} metric={metric} resetKey={resetKey} onCensusStatus={setCensus} />
+            <ConversationMap points={points} center={center} radiusMiles={count === 1 ? 0.5 : radius} shape={shape} selectedId={selected.id} onSelect={setSelectedId} onCenterChange={moveCenter} businessReference={businessReference} metric={metric} resetKey={resetKey} onCensusStatus={setCensus} />
           </div>
 
           <div className={styles.inspector}>
             <div className={styles.locationDetail}>
-              <div className={styles.locationHeading}><span className={styles.locationNumber} data-role={selected.role}>{String(selected.number).padStart(2, '0')}</span><div><span className={styles.label}>SELECTED LOCATION</span><strong>{selected.role === 'reference' ? 'Area center' : selected.role === 'gap' ? 'Coverage gap' : selected.role === 'hub' ? 'Area hub' : 'Area sample'}</strong></div><div className={styles.stepButtons}><button type="button" aria-label="Previous location" onClick={() => selectAdjacent(-1)}><ChevronLeft size={15} /></button><button type="button" aria-label="Next location" onClick={() => selectAdjacent(1)}><ChevronRight size={15} /></button></div></div>
+              <div className={styles.locationHeading}><span className={styles.locationNumber} data-role={selected.role}>{String(selected.number).padStart(2, '0')}</span><div><span className={styles.label}>SELECTED LOCATION</span><strong>{selected.role === 'reference' ? 'Area center' : selected.role === 'gap' ? 'Coverage gap' : selected.role === 'hub' ? 'Area hub' : 'Area sample'}</strong></div><div className={styles.stepButtons} hidden={count === 1}><button type="button" aria-label="Previous location" onClick={() => selectAdjacent(-1)}><ChevronLeft size={15} /></button><button type="button" aria-label="Next location" onClick={() => selectAdjacent(1)}><ChevronRight size={15} /></button></div></div>
               <p>{selected.lat.toFixed(5)}, {selected.lng.toFixed(5)} <span>·</span> {selected.distanceMiles.toFixed(1)} mi from area center</p>
             </div>
             <div className={styles.questionDetail}>
@@ -256,16 +307,24 @@ export default function AIConversationDemo() {
 
       <dialog ref={review} className={styles.dialog} aria-labelledby="conversation-review-title">
         <div className={styles.dialogHeading}><div><span className={styles.eyebrow}>LOCATION PLAN</span><h2 id="conversation-review-title">{shapeName} · {points.length} locations</h2></div><button type="button" aria-label="Close location plan" onClick={() => review.current?.close()}><X size={20} /></button></div>
-        <p>One planned phone session at each location, with T1–T4 included. This preview does not start scans.</p>
+        <p>{count === 1 && adminAccess ? 'One real phone session at the selected point, with your exact T1–T4 prompts. No credits charged.' : 'One planned phone session at each location, with T1–T4 included. This preview does not start scans.'}</p>
         <div className={styles.tableWrap}><table><thead><tr><th>Point</th><th>Selection role</th><th>Coordinates</th><th>Sessions</th></tr></thead><tbody>{points.map(point => <tr key={point.id}><td><button type="button" onClick={() => { setSelectedId(point.id); review.current?.close(); }}>{String(point.number).padStart(2, '0')}</button></td><td>{point.label}</td><td>{point.lat.toFixed(5)}, {point.lng.toFixed(5)}</td><td>1</td></tr>)}</tbody></table></div>
-        <div className={styles.dialogFooter}><span>{points.length} sessions planned · 0 used</span><button type="button" onClick={() => review.current?.close()}>Back to map</button></div>
+        {count === 1 && adminAccess ? <div className={styles.canaryLaunch}>
+          <div className={styles.promptFields}><label><span>Tracked business</span><input required maxLength={200} type="text" value={business?.name ?? canaryBusiness} readOnly={!!business} placeholder="Enter the business name" onChange={e => setCanaryBusiness(e.target.value)} /></label></div>
+          <div className={styles.canaryPrompts}>{prompts.map((prompt,i) => <div key={i}><strong>T{i+1}</strong><span>{prompt || 'Missing prompt'}</span></div>)}</div>
+          {!validChain && <p role="alert">Each prompt must contain 1–200 characters.</p>}
+          {!workerReady && <p role="status">Worker or mobile network not ready.</p>}
+          {activeCanary && <p><a href={'/admin/ai-conversations?scanId='+encodeURIComponent(activeCanary)}>Open active test report</a></p>}
+          {launchError && <p role="alert">{launchError}</p>}
+          <div className={styles.dialogFooter}><button type="button" className={styles.secondaryButton} onClick={() => {review.current?.close();questions.current?.showModal();}}>Edit questions</button><button type="button" disabled={!canLaunch} onClick={() => void launchSinglePoint()}>{launchBusy ? 'Starting…' : 'Start one free test point'}</button></div>
+        </div> : <div className={styles.dialogFooter}><span>{points.length} sessions planned · 0 used</span><button type="button" onClick={() => review.current?.close()}>Back to map</button></div>}
       </dialog>
 
       <dialog ref={questions} className={styles.dialog} aria-labelledby="conversation-questions-title">
         <div className={styles.dialogHeading}><div><span className={styles.eyebrow}>FOUR TURNS. ONE SESSION.</span><h2 id="conversation-questions-title">Your question chain</h2></div><button type="button" aria-label="Close question chain" onClick={() => questions.current?.close()}><X size={20} /></button></div>
-        <p>Preview the same sequence at every location. These questions stay in the demo; they are not sent to a phone or search engine.</p>
-        <div className={styles.promptFields}>{prompts.map((prompt, index) => <label key={index}><span>T{index + 1} <small>{index === 0 ? 'Initial search' : 'Follow-up question'}</small></span><input type="text" maxLength={280} value={prompt} onChange={event => setPrompts(current => current.map((value, i) => i === index ? event.target.value : value))} /></label>)}</div>
-        <div className={styles.dialogFooter}><span>Same four turns at all {count} locations</span><button type="button" onClick={() => questions.current?.close()}>Use in preview</button></div>
+        <p>{count === 1 && adminAccess ? 'These four prompts will be sent to the selected phone only when you start the single-point test.' : 'Preview the same sequence at every location. These questions stay in the demo; they are not sent to a phone or search engine.'}</p>
+        <div className={styles.promptFields}>{prompts.map((prompt, index) => <label key={index}><span>T{index + 1} <small>{index === 0 ? 'Initial search' : 'Follow-up question'}</small></span><input type="text" maxLength={count === 1 && adminAccess ? 200 : 280} value={prompt} onChange={event => setPrompts(current => current.map((value, i) => i === index ? event.target.value : value))} /></label>)}</div>
+        <div className={styles.dialogFooter}><span>Same four turns at all {count} locations</span><button type="button" onClick={() => questions.current?.close()}>{count === 1 && adminAccess ? 'Save question chain' : 'Use in preview'}</button></div>
       </dialog>
 
       <dialog ref={share} className={styles.dialog} aria-labelledby="conversation-share-title"><div className={styles.dialogHeading}><h2 id="conversation-share-title">Share this map setup</h2><button type="button" aria-label="Close share link" onClick={() => share.current?.close()}><X size={20} /></button></div><p>This link includes the map center, shape, radius, and point count. Business details and questions are not included.</p><input className={styles.shareInput} readOnly value={shareLink} onFocus={event => event.currentTarget.select()} /></dialog>

@@ -60,7 +60,7 @@
 .shapeChoice strong { display:block; font-size:12px; font-weight:750; }
 .shapeChoice small { display:block; margin-top:4px; color:#718096; font-size:9px; }
 .choiceCount { font-size:17px; font-weight:750; margin-left:auto; font-variant-numeric:tabular-nums; }
-.countChoices { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:10px; }
+.countChoices { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px; margin-top:10px; }
 .countChoices button { height:34px; border:1px solid #dce3eb; border-radius:8px; background:#f7f9fb; color:#2a3849; font-size:13px; font-weight:750; }
 .countChoices button[aria-pressed=true] { background:#fff3f1; border-color:var(--red); color:var(--red); }
 .radiusLabel { display:flex; align-items:center; justify-content:space-between; }
@@ -143,3 +143,16 @@
 @media(max-width:900px) { .guestHeader { padding:9px 16px; gap:18px; } .guestHeader nav { gap:14px; font-size:10px; } .headerTag { display:none; } .shell { height:auto; min-height:0; padding:0 12px 18px; } .heading { padding:16px 2px; align-items:flex-start; } .heading h1 { font-size:23px; } .heading p { font-size:11px; max-width:350px; } .eyebrow { font-size:8px; } .headingActions { flex-wrap:wrap; justify-content:flex-end; gap:6px; } .previewBadge { font-size:9px; padding:7px 9px; } .workspace { grid-template-columns:1fr; gap:12px; } .settings { display:grid; grid-template-columns:1fr 1fr; gap:18px 20px; overflow:visible; padding:18px; } .settings section+section { margin:0; } .marketSection,.shapeSection { grid-column:1/-1; } .marketSelect select { max-width:350px; } .shapeChoices { grid-template-columns:1fr 1fr; } .budgetFooter { display:grid; grid-template-columns:1fr 1fr; align-items:center; gap:0 16px; padding:14px 18px; } .budget { grid-row:1/3; } .reviewButton { margin:0; } .previewNote { margin-top:7px; } .mapPanel { min-height:660px; } .mapStage { min-height:440px; } .presentation .workspace { overflow:auto; } .presentation .mapPanel { min-height:660px; } }
 @media(max-width:560px) { .guestHeader { gap:10px; } .guestHeader nav { margin-left:auto; gap:13px; } .guestHeader nav a:nth-child(2) { display:none; } .brand { font-size:14px; } .brand img { width:28px; height:28px; } .heading { gap:10px; } .heading h1 { font-size:20px; } .heading p { max-width:235px; font-size:10px; } .headingActions { width:130px; flex:none; } .previewBadge { width:100%; justify-content:center; font-size:8px; padding:6px; gap:5px; } .iconButton { width:30px; height:30px; } .settings { gap:16px 14px; padding:16px; } .shapeChoice { min-height:65px; padding:8px; gap:6px; } .shapeIcon { width:19px; } .shapeIcon svg { width:19px; } .shapeChoice strong { font-size:10px; } .shapeChoice small { font-size:8px; line-height:1.4; max-width:110px; } .choiceCount { font-size:14px; } .metricChoices { gap:3px; } .metricChoices button { font-size:9px; } .budgetFooter { gap:0 12px; padding:12px 15px; } .budget { padding:10px; } .budget .label { font-size:8px; } .budget strong { font-size:28px; } .turnsPill { display:none; } .budget p { font-size:8px; } .reviewButton { font-size:10px; } .previewNote { font-size:8px; } .mapToolbar { padding:10px; } .mapToolbar>div>strong { font-size:11px; } .mapToolbar>div>span { font-size:9px; gap:5px; } .toolbarActions button { padding:5px 7px; } .toolbarActions button span { display:none; } .mapStage { min-height:390px; } .inspector { grid-template-columns:1fr; padding:12px; gap:12px; } .questionDetail { border-left:0; border-top:1px solid #e5eaf0; padding:10px 0 0; } .turnChoices span { margin-left:auto; } .mapFootnote { font-size:8px; } .dialog { padding:18px; } .dialogHeading h2 { font-size:19px; } .dialogFooter { flex-wrap:wrap; } }
 @media(prefers-reduced-motion:reduce) { .page * { scroll-behavior:auto!important; } }
+
+/* Single-point canary controls use the existing light theme. */
+.page [hidden] { display:none !important; }
+.canaryLaunch { margin-top:18px; padding-top:16px; border-top:1px solid #e5eaf0; }
+.canaryPrompts { display:grid; gap:7px; margin-top:12px; }
+.canaryPrompts div { display:flex; align-items:baseline; gap:10px; font-size:12px; color:#28394d; }
+.canaryPrompts strong { color:var(--red); flex:none; }
+.canaryPrompts span { overflow-wrap:anywhere; }
+.canaryLaunch p { font-size:12px; color:#58667a; margin:10px 0; }
+.canaryLaunch p[role=alert] { color:#b42328; }
+.canaryLaunch a { text-decoration:underline; color:#b42328; }
+.dialogFooter button:disabled { opacity:.45; cursor:not-allowed; }
+.dialogFooter .secondaryButton { background:#eef2f6; color:#28394d; }
