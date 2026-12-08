@@ -103,6 +103,12 @@
 .sideNote strong { font-weight: 600; color: #65735a; }
 .sideNote a { color: #687f55; text-decoration: underline; }
 .count { font-size: 10px; background: #f2f4ee; border: 1px solid #e3e9da; color: #809072; border-radius: 5px; padding: 2px 6px; }
+.roleTabs { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: #fafbf7; }
+.roleTabs button { display: inline-flex; align-items: center; gap: 7px; min-height: 35px; padding: 7px 10px; border: 1px solid transparent; border-radius: 6px; color: #697660; font-size: 11px !important; background: transparent; }
+.roleTabs button[aria-pressed='true'] { color: #9c3a32; border-color: #ead1c9; background: #fff2eb; }
+.roleTabs button span { font-size: 10px; opacity: .7; font-variant-numeric: tabular-nums; }
+.orderRole { display: block; font-size: 9px; font-weight: 600; color: #8d6c50; margin-bottom: 6px; }
+.specialistClient { padding: 16px 20px 0; }
 .workArea { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 320px; }
 .orderList { border-right: 1px solid var(--line); padding: 10px; background: #fcfdfb; max-height: 750px; overflow: auto; }
 .orderButton { width: 100%; padding: 12px 10px; margin-bottom: 5px; text-align: left; border: 1px solid transparent; border-radius: 7px; }

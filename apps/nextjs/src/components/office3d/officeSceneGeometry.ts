@@ -326,13 +326,16 @@ export function createOfficeWorld(characterAdapter?:OfficeCharacterAdapter) {
   const setSelection=(selected:OfficeDeskId|null,hovered:OfficeDeskId|null)=>{
     for(const [role,line] of selections){line.visible=role===selected||role===hovered;(line.material as THREE.LineBasicMaterial).opacity=role===selected?.9:.35;}
   };
-  let activeState:OfficeAnalystState='idle';
-  const setAnalystState=(state:OfficeAnalystState)=>{
-    activeState=state;const color=state==='working'?'#70b6a0':state==='needs_attention'?'#cc8f58':state==='queued'?'#b7a16b':state==='idle'?'#6f9c8b':'#7e888a';
-    const m=beacons.get('visibility')!;m.color.set(color);m.emissive.set(color);m.emissiveIntensity=state==='working'?.8:.13;
-    for(const role of ['gbp','reporting'] as const){beacons.get(role)!.color.set('#687579');beacons.get(role)!.emissiveIntensity=0;}
+  let activeStates:Record<OfficeDeskId,OfficeAnalystState>={visibility:'idle',gbp:'idle',reporting:'idle'};
+  const setDeskStates=(states:Record<OfficeDeskId,OfficeAnalystState>)=>{
+    activeStates={...states};
+    for(const role of ['visibility','gbp','reporting'] as const){
+      const state=states[role],color=state==='working'?'#70b6a0':state==='needs_attention'?'#cc8f58':state==='queued'?'#b7a16b':state==='idle'?'#6f9c8b':'#7e888a';
+      const material=beacons.get(role)!;material.color.set(color);material.emissive.set(color);material.emissiveIntensity=state==='working'?.8:.13;
+    }
   };
-  const pulse=(time:number)=>{if(activeState==='working')beacons.get('visibility')!.emissiveIntensity=.65+Math.sin(time*.0025)*.22;};
+  const setAnalystState=(state:OfficeAnalystState)=>setDeskStates({...activeStates,visibility:state});
+  const pulse=(time:number)=>{for(const role of ['visibility','gbp','reporting'] as const)if(activeStates[role]==='working')beacons.get(role)!.emissiveIntensity=.65+Math.sin(time*.0025)*.22;};
   const dispose=()=>{for(const g of geometries)g.dispose();for(const m of allMaterials)m.dispose();for(const t of textures)t.dispose();root.clear();};
-  return {root,pickTargets,centers,setTheme,setSelection,setAnalystState,pulse,dispose};
+  return {root,pickTargets,centers,setTheme,setSelection,setAnalystState,setDeskStates,pulse,dispose};
 }

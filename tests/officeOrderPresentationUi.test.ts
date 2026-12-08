@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { clientKey } from '../packages/core/clientNames';
-import { deriveOfficePresentation } from '../apps/nextjs/src/components/office3d/officePresentation';
+import { deriveOfficePresentation, officeOrderInClient, officeOrderNeedsAttention, officeOrderRole } from '../apps/nextjs/src/components/office3d/officePresentation';
 import type { OfficeWorkOrder } from '../packages/core/officeTypes';
 
 // Exercise the shipped view derivations with out-of-order inventory/detail replies.
@@ -11,12 +11,12 @@ const source = ts.createSourceFile('StakeoutOffice.tsx', readFileSync(
   new URL('../apps/nextjs/src/components/StakeoutOffice.tsx', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const component = source.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === 'StakeoutOffice')!;
 const declarations = component.body!.statements.flatMap(node => ts.isVariableStatement(node) ? [...node.declarationList.declarations] : []);
-const code = ['orders', 'activeOrder', 'attentionOrders', 'presentation'].map(name => {
+const code = ['orders', 'visibleOrders', 'activeOrder', 'attentionOrders', 'presentation'].map(name => {
   const declaration = declarations.find(node => ts.isIdentifier(node.name) && node.name.text === name)!;
   return `const ${declaration.getText(source)};`;
 }).join('\n');
 const evaluate = new Function('inventory', 'detail', 'selectedClient', 'activeId', 'clientKey', 'deriveOfficePresentation',
-  'useMemo', 'canAnalyze', 'loadError', 'presentationTime', ts.transpileModule(
+  'useMemo', 'canAnalyze', 'loadError', 'presentationTime', 'officeOrderInClient', 'officeOrderNeedsAttention', 'officeOrderRole', 'orderRole', ts.transpileModule(
     code + '\nreturn { orders, activeOrder, attentionOrders, presentation };',
     { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } },
   ).outputText);
@@ -35,7 +35,7 @@ function view(orders: OfficeWorkOrder[], detail: OfficeWorkOrder | null, selecte
   return evaluate({
     scans: [{ id: 'scan-a', client: 'Client A' }, { id: 'scan-b', client: 'Client B' }],
     orders, worker: { state: 'available', heartbeatAt: time(-5_000) },
-  }, detail, selectedClient, activeId, clientKey, deriveOfficePresentation, (read: () => unknown) => read(), true, '', NOW);
+  }, detail, selectedClient, activeId, clientKey, deriveOfficePresentation, (read: () => unknown) => read(), true, '', NOW, officeOrderInClient, officeOrderNeedsAttention, officeOrderRole, 'all');
 }
 
 test('a newer detail outcome updates the overview, saved list, active order and attention destination together', () => {

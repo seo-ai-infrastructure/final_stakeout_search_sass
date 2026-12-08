@@ -12,17 +12,21 @@ import {
 import { clientKey } from '@stakeout/core/clientNames';
 import type { OfficeWorkOrder, OfficeWorkOrderDetail, OfficeWorkerHealth } from '@stakeout/core/officeTypes';
 import type { OfficeAnalysisReport, OfficeEvidence } from '@stakeout/core/officeAnalysis';
+import { officeSpecialistLabel, type OfficeRole } from '@stakeout/core/officeSpecialistTypes';
 import { OFFICE_MODEL_VALIDATION_LABELS, sanitizeOfficeModelValidation, type OfficeModelValidationPath } from '@stakeout/core/officeModelTypes';
 import OfficeModelSettings, { officeModelMoney, type OfficeModelSettingsValue } from './OfficeModelSettings';
 import OfficeAutomationPanel from './OfficeAutomationPanel';
+import OfficeSpecialistWorkspace, { OfficeSpecialistReportView, type OfficeSpecialistRequest, type OfficeSpecialistSources } from './OfficeSpecialistWorkspace';
 import OfficeExperience from './office3d/OfficeExperience';
-import { deriveOfficePresentation } from './office3d/officePresentation';
+import { deriveOfficePresentation, officeListingInClient, officeListingKey, officeOrderInClient, officeOrderNeedsAttention, officeOrderRole, officeScanInClient, officeSourceClientKey } from './office3d/officePresentation';
+import type { OfficeDeskId } from './office3d/types';
 import styles from './StakeoutOffice.module.css';
 
 type ScanOption = {
   id: string; campaignId?: string | null; targetBusiness: string; client: string; keyword: string; status: string;
   targetType: string; createdAt: string; completedPins: number; totalPins: number;
   city?: string; stateCode?: string;
+  clientId?: string | null; locationId?: string | null;
 };
 type OfficeInventory = {
   scans: ScanOption[];
@@ -65,7 +69,7 @@ async function readJson<T>(response: Response): Promise<T> {
 export default function StakeoutOffice() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const selectedClient = searchParams.get('client') ?? '';
+  const selectedClient = searchParams.get('officeClient') || searchParams.get('client') || '';
   const [inventory, setInventory] = useState<OfficeInventory | null>(null);
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
@@ -86,6 +90,12 @@ export default function StakeoutOffice() {
   const [modelLoading, setModelLoading] = useState(false);
   const [modelError, setModelError] = useState('');
   const [presentationTime, setPresentationTime] = useState(() => Date.now());
+  const [assignmentRole, setAssignmentRole] = useState<OfficeRole>('visibility');
+  const [orderRole, setOrderRole] = useState<OfficeRole | 'all'>('all');
+  const [specialistSources, setSpecialistSources] = useState<OfficeSpecialistSources | null>(null);
+  const [sourcesLoading, setSourcesLoading] = useState(false);
+  const [sourcesError, setSourcesError] = useState('');
+  const specialistRequest = useRef<AbortController | null>(null);
   const inventoryRequest = useRef<AbortController | null>(null);
   const pendingCreatedOrders = useRef(new Map<string, OfficeWorkOrder>());
   const createdSelection = useRef<{ id: string; scope: number } | null>(null);
@@ -96,7 +106,7 @@ export default function StakeoutOffice() {
   }
   const modelRequest = useRef<AbortController | null>(null);
   const requestKey = useRef<{ input: string; key: string } | null>(null);
-  const formRef = useRef<HTMLFormElement>(null);
+  const formRef = useRef<HTMLElement>(null);
   const workRef = useRef<HTMLElement>(null);
   const needsYouRef = useRef<HTMLElement>(null);
 
@@ -144,6 +154,24 @@ export default function StakeoutOffice() {
     finally { if (modelRequest.current === controller) modelRequest.current = null; if (!controller.signal.aborted) setModelLoading(false); }
   }, []);
 
+  const loadSpecialistSources = useCallback(async (force = false) => {
+    if (!mounted.current || (specialistRequest.current && !force)) return;
+    specialistRequest.current?.abort();
+    const controller = new AbortController(); specialistRequest.current = controller;
+    const current = () => mounted.current && !controller.signal.aborted && specialistRequest.current === controller;
+    setSourcesLoading(true);
+    try {
+      const data = await readJson<OfficeSpecialistSources>(await fetch('/api/office/specialists', { cache: 'no-store', signal: controller.signal }));
+      if (!current()) return;
+      if (!Array.isArray(data.listings) || !data.google || !Array.isArray(data.google.sites) || !Array.isArray(data.google.properties) || !data.defaultPeriod) throw new Error('Connected sources are incomplete. Refresh sources to try again.');
+      setSpecialistSources(data); setSourcesError('');
+    } catch (error) { if (current()) setSourcesError(error instanceof Error ? error.message : 'Connected sources are unavailable.'); }
+    finally { if (specialistRequest.current === controller) { specialistRequest.current = null; if (mounted.current && !controller.signal.aborted) setSourcesLoading(false); } }
+  }, []);
+
+  useEffect(() => { if (assignmentRole !== 'visibility' && !specialistSources && !sourcesError) void loadSpecialistSources(); }, [assignmentRole, specialistSources, sourcesError, loadSpecialistSources]);
+  useEffect(() => () => { specialistRequest.current?.abort(); }, []);
+
   useEffect(() => {
     if (inventory?.capabilities.canAnalyze) void loadModelSettings();
   }, [inventory?.capabilities.canAnalyze, loadModelSettings]);
@@ -176,7 +204,7 @@ export default function StakeoutOffice() {
         const { order } = await readJson<{ order: OfficeWorkOrderDetail }>(await fetch(`/api/office/${encodeURIComponent(activeId)}`, { cache: 'no-store', signal: controller.signal }));
         if (!order || order.id !== activeId) throw new Error('That assignment could not be loaded.');
         if (!stopped) { setDetail(order); setDetailError(''); }
-        again = RUNNING.has(order.status);
+        again = RUNNING.has(order.status) || Boolean(order.actions?.some(action => action.status === 'RUNNING'));
       } catch (error) {
         if (!stopped && !controller.signal.aborted) setDetailError(error instanceof Error ? error.message : 'Assignment details are unavailable.');
       } finally {
@@ -192,23 +220,34 @@ export default function StakeoutOffice() {
 
   const clients = useMemo(() => {
     const unique = new Map<string, string>();
-    for (const scan of inventory?.scans ?? []) unique.set(clientKey(scan.client || scan.targetBusiness), scan.client || scan.targetBusiness);
+    for (const scan of inventory?.scans ?? []) unique.set(officeSourceClientKey(scan), scan.client || scan.targetBusiness);
+    const legacySelection = inventory?.scans.find(scan => clientKey(scan.client || scan.targetBusiness) === selectedClient);
+    if (legacySelection && !unique.has(selectedClient)) unique.set(selectedClient, legacySelection.client || legacySelection.targetBusiness);
+    for (const listing of specialistSources?.listings ?? []) {
+      const key = listing.clientId ? officeSourceClientKey(listing) : officeListingKey(listing);
+      if (!unique.has(key)) unique.set(key, listing.clientId ? listing.name : `${listing.name} · ${listing.locationId.split('/').at(-1)}`);
+      if (selectedClient === officeListingKey(listing)) unique.set(selectedClient, listing.name);
+    }
+    for (const order of inventory?.orders ?? []) {
+      const key = officeSourceClientKey(order);
+      if (key && !unique.has(key)) unique.set(key, order.targetBusiness);
+    }
     return [...unique].map(([key, name]) => ({ key, name })).sort((a, b) => a.name.localeCompare(b.name));
-  }, [inventory?.scans]);
-  const scans = useMemo(() => (inventory?.scans ?? []).filter((scan) => !selectedClient || clientKey(scan.client || scan.targetBusiness) === selectedClient), [inventory?.scans, selectedClient]);
+  }, [inventory?.scans, inventory?.orders, specialistSources?.listings, selectedClient]);
+  const scans = useMemo(() => (inventory?.scans ?? []).filter(scan => officeScanInClient(scan, selectedClient, specialistSources?.listings)), [inventory?.scans, selectedClient, specialistSources?.listings]);
+  const listings = useMemo(() => (specialistSources?.listings ?? []).filter(listing => officeListingInClient(listing, selectedClient, inventory?.scans)), [specialistSources?.listings, inventory?.scans, selectedClient]);
   const selectedScan = scans.find((scan) => scan.id === scanId) ?? scans[0] ?? null;
   const actualScanId = selectedScan?.id ?? '';
   const baselines = useMemo(() => scans.filter((scan) => scan.id !== actualScanId && scan.targetBusiness === selectedScan?.targetBusiness && scan.keyword === selectedScan?.keyword && scan.targetType === selectedScan?.targetType && new Date(scan.createdAt).getTime() < new Date(selectedScan.createdAt).getTime()), [scans, actualScanId, selectedScan]);
   const actualBaselineId = baselines.some((scan) => scan.id === baselineId) ? baselineId : '';
   // Every view uses the same freshest record, including the attention destination.
   // A detail response can update an existing scoped order, never add one to the view.
-  const orders = useMemo(() => (inventory?.orders ?? []).filter((order) => {
-    const scan = inventory?.scans.find((item) => item.id === order.scanId);
-    return !selectedClient || clientKey(scan?.client || order.targetBusiness) === selectedClient;
-  }).map((order) => detail?.id === order.id && new Date(detail.updatedAt).getTime() >= new Date(order.updatedAt).getTime() ? detail : order),
+  const orders = useMemo(() => (inventory?.orders ?? []).filter(order => officeOrderInClient(order, selectedClient, inventory?.scans ?? []))
+    .map((order) => detail?.id === order.id && new Date(detail.updatedAt).getTime() >= new Date(order.updatedAt).getTime() ? detail : order),
   [inventory?.orders, inventory?.scans, selectedClient, detail]);
-  const activeOrder = orders.find((order) => order.id === activeId) ?? null;
-  const attentionOrders = orders.filter((order) => order.status === 'FAILED' || ['blocked', 'failed', 'unknown'].includes(order.modelStatus));
+  const visibleOrders = useMemo(() => orders.filter(order => orderRole === 'all' || officeOrderRole(order) === orderRole), [orders, orderRole]);
+  const activeOrder = visibleOrders.find((order) => order.id === activeId) ?? null;
+  const attentionOrders = orders.filter(officeOrderNeedsAttention);
   const workerOnline = inventory?.worker.state === 'available';
   const canAnalyze = inventory?.capabilities.canAnalyze === true;
   const selectedModelProvider = modelSettings?.providers.find((provider) => provider.id === modelSettings.provider);
@@ -223,14 +262,17 @@ export default function StakeoutOffice() {
     loadError,
     now: presentationTime,
   }), [orders, inventory, canAnalyze, loadError, presentationTime]);
+  const deskPresentations = useMemo(() => Object.fromEntries((['visibility', 'gbp', 'reporting'] as const).map(role => [role, deriveOfficePresentation({
+    orders, worker: inventory?.worker ?? null, loaded: Boolean(inventory), canAnalyze, loadError, role, now: presentationTime,
+  })])) as Record<OfficeDeskId, ReturnType<typeof deriveOfficePresentation>>, [orders, inventory, canAnalyze, loadError, presentationTime]);
 
   useEffect(() => {
     const created = createdSelection.current?.scope === clientScope.current.revision ? createdSelection.current : null;
     // A previous render's selection effect must not undo a just-completed POST.
-    if (created && !pendingCreatedOrders.current.has(created.id) && orders.some((order) => order.id === created.id)) createdSelection.current = null;
-    if (inventory) setActiveId((current) => current === created?.id || orders.some((order) => order.id === current) ? current : orders[0]?.id ?? '');
+    if (created && !pendingCreatedOrders.current.has(created.id) && visibleOrders.some((order) => order.id === created.id)) createdSelection.current = null;
+    if (inventory) setActiveId((current) => current === created?.id || visibleOrders.some((order) => order.id === current) ? current : visibleOrders[0]?.id ?? '');
     // The client selector changes which saved assignments are visible, never their ownership.
-  }, [selectedClient, inventory, orders]);
+  }, [selectedClient, inventory, visibleOrders]);
 
   useEffect(() => {
     if (detail?.executionMode === 'ai-assisted' && ['succeeded', 'blocked', 'failed', 'unknown'].includes(detail.modelStatus)) void loadModelSettings();
@@ -239,9 +281,29 @@ export default function StakeoutOffice() {
   function changeClient(value: string) {
     if (value !== selectedClient) { clientScope.current.revision++; createdSelection.current = null; }
     const params = new URLSearchParams(searchParams.toString());
-    value ? params.set('client', value) : params.delete('client');
+    if (value.startsWith('office-client:') || value.startsWith('office-listing:')) {
+      const scan = inventory?.scans.find(item => officeSourceClientKey(item) === value);
+      const listing = specialistSources?.listings.find(item => officeListingKey(item) === value || (item.clientId && officeSourceClientKey(item) === value));
+      const name = scan?.client || scan?.targetBusiness || listing?.name || clients.find(item => item.key === value)?.name;
+      params.set('officeClient', value);
+      if (name) params.set('client', clientKey(name)); else params.delete('client');
+    } else {
+      params.delete('officeClient');
+      value ? params.set('client', value) : params.delete('client');
+    }
     setScanId(''); setBaselineId(''); setActionError('');
     router.replace('/office' + (params.toString() ? '?' + params.toString() : ''), { scroll: false });
+  }
+
+  function changeRole(role: OfficeRole) {
+    if (role !== assignmentRole || role !== orderRole) { clientScope.current.revision++; createdSelection.current = null; }
+    setAssignmentRole(role); setOrderRole(role); setActionError('');
+    if (role !== 'visibility' && !specialistSources) void loadSpecialistSources();
+  }
+
+  function changeOrderRole(role: OfficeRole | 'all') {
+    if (role !== orderRole) { clientScope.current.revision++; createdSelection.current = null; }
+    setOrderRole(role); setActionError('');
   }
 
   async function assign(event: React.FormEvent) {
@@ -268,6 +330,7 @@ export default function StakeoutOffice() {
       // Finishing a request from an earlier client view must not steal the new selection.
       if (clientScope.current.revision === submittedScope) {
         createdSelection.current = { id: order.id, scope: submittedScope };
+        setOrderRole('visibility');
         setActiveId(order.id);
         setDetailRevision((value) => value + 1);
       }
@@ -277,25 +340,55 @@ export default function StakeoutOffice() {
     } finally { if (mounted.current) setSubmitting(false); }
   }
 
+  async function assignSpecialist(selection: OfficeSpecialistRequest): Promise<boolean> {
+    if (submitting || !canAnalyze) return false;
+    const submittedScope = clientScope.current.revision;
+    setSubmitting(true); setActionError('');
+    try {
+      const { order } = await readJson<{ order: OfficeWorkOrder }>(await fetch('/api/office/specialists', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(selection),
+      }));
+      if (!order?.id || officeOrderRole(order) !== selection.specialist) throw new Error('Office did not return the requested specialist assignment. Retry to check the same request.');
+      if (!mounted.current) return true;
+      pendingCreatedOrders.current.set(order.id, order);
+      setInventory(current => current ? { ...current, orders: [order, ...current.orders.filter(item => item.id !== order.id)] } : current);
+      if (clientScope.current.revision === submittedScope) {
+        createdSelection.current = { id: order.id, scope: submittedScope };
+        setOrderRole(selection.specialist); setActiveId(order.id); setDetailRevision(value => value + 1);
+      }
+      await loadInventory(true);
+      return true;
+    } catch (error) {
+      if (mounted.current && clientScope.current.revision === submittedScope) setActionError(error instanceof Error ? error.message : 'The specialist assignment could not be created.');
+      return false;
+    } finally { if (mounted.current) setSubmitting(false); }
+  }
+
   async function cancel() {
     if (!activeOrder || cancelling) return;
+    const submittedScope = clientScope.current.revision;
     setCancelling(true); setActionError('');
     try {
       await readJson(await fetch(`/api/office/${encodeURIComponent(activeOrder.id)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'cancel' }) }));
       setDetailRevision((value) => value + 1);
       await loadInventory(true);
-    } catch (error) { setActionError(error instanceof Error ? error.message : 'The assignment could not be cancelled.'); }
-    finally { setCancelling(false); }
+    } catch (error) { if (mounted.current && clientScope.current.revision === submittedScope) setActionError(error instanceof Error ? error.message : 'The assignment could not be cancelled.'); }
+    finally { if (mounted.current) setCancelling(false); }
   }
 
-  function openAssignmentForm() {
+  function openAssignmentForm(role?: OfficeRole) {
+    if (role) changeRole(role);
     const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
-    formRef.current?.scrollIntoView({ behavior, block: 'center' });
-    formRef.current?.querySelector('select')?.focus({ preventScroll: true });
+    requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView({ behavior, block: 'center' });
+      formRef.current?.querySelector('select')?.focus({ preventScroll: true });
+    });
   }
 
-  function openSavedWork(orderId?: string) {
-    if (orderId && orders.some((order) => order.id === orderId)) setActiveId(orderId);
+  function openSavedWork(orderId?: string, role?: OfficeRole) {
+    const order = orderId ? orders.find(item => item.id === orderId) : null;
+    if (role || order) changeOrderRole(role ?? officeOrderRole(order!));
+    if (order) setActiveId(order.id);
     const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
     workRef.current?.scrollIntoView({ behavior, block: 'start' });
     workRef.current?.focus({ preventScroll: true });
@@ -321,26 +414,27 @@ export default function StakeoutOffice() {
 
         {loadError && <div className={`${styles.notice} ${styles.error}`} role="alert"><TriangleAlert size={15} /><span>{loadError}{inventory ? ' Showing the last loaded workspace.' : ''}</span><button type="button" onClick={() => void loadInventory()}>Try again</button></div>}
         {inventory && !canAnalyze && <div className={styles.notice}><LockKeyhole size={15} /><span>{inventory.capabilities.note || 'Stakeout Office beta access is not enabled for this account yet. Your existing clients and scan reports are still available.'}</span></div>}
-        {inventory && !workerOnline && canAnalyze && <div className={styles.notice}><Clock3 size={15} /><span>The analyst is waiting for its background connection. Assignments stay saved in the queue.{inventory.worker.heartbeatAt ? ` Last connected ${when(inventory.worker.heartbeatAt)}.` : ' No worker heartbeat has been received yet.'}</span></div>}
+        {inventory && !workerOnline && canAnalyze && <div className={styles.notice}><Clock3 size={15} /><span>The team is waiting for its background connection. Assignments stay saved in the queue.{inventory.worker.heartbeatAt ? ` Last connected ${when(inventory.worker.heartbeatAt)}.` : ' No worker heartbeat has been received yet.'}</span></div>}
 
-        <OfficeExperience presentation={presentation} clients={clients} selectedClient={selectedClient} canAssign={canAnalyze && Boolean(actualScanId)} onClientChange={changeClient} onAssign={openAssignmentForm} onOpenWork={openSavedWork} onOpenNeedsYou={openNeedsYou} />
+        <OfficeExperience presentation={presentation} deskPresentations={deskPresentations} clients={clients} selectedClient={selectedClient} canAssign={canAnalyze} onClientChange={changeClient} onAssign={openAssignmentForm} onOpenWork={openSavedWork} onOpenNeedsYou={openNeedsYou} onRoleOpen={changeRole} />
 
         <div className={styles.workspace}>
           <div className={styles.main}>
             <section ref={workRef} tabIndex={-1} className={`${styles.panel} ${styles.workPanel}`} aria-labelledby="office-work-title">
-              <div className={styles.panelHeader}><h2 id="office-work-title" className={styles.panelTitle}><FolderOpen size={14} /> Assignments <span className={styles.count}>{orders.length}</span></h2><span className={styles.helper}>Visibility Analyst</span></div>
-              {!inventory && !loadError ? <div className={styles.loading}><Loader2 size={15} className={styles.spin} /> Opening your workspace…</div> : !orders.length ? (
-                <div className={styles.empty}><div className={styles.emptyIcon}><FileCheck2 size={23} /></div><h3>Your first brief starts here.</h3><p>Choose a completed scan. The analyst checks its visibility, flags gaps, and saves findings with the supporting pin evidence.</p><button type="button" className={styles.button} onClick={openAssignmentForm}><ArrowRight size={12} /> Choose a scan</button></div>
+              <div className={styles.panelHeader}><h2 id="office-work-title" className={styles.panelTitle}><FolderOpen size={14} /> Assignments <span className={styles.count}>{visibleOrders.length}</span></h2><span className={styles.helper}>{orderRole === 'all' ? 'Your specialist team' : officeSpecialistLabel(orderRole)}</span></div>
+              <div className={styles.roleTabs} role="group" aria-label="Filter saved assignments by specialist">{(['all', 'visibility', 'gbp', 'reporting'] as const).map(role => <button key={role} type="button" aria-pressed={orderRole === role} onClick={() => changeOrderRole(role)}>{role === 'all' ? 'All work' : role === 'visibility' ? 'Visibility' : role === 'gbp' ? 'GBP' : 'Reporting'}<span>{role === 'all' ? orders.length : orders.filter(order => officeOrderRole(order) === role).length}</span></button>)}</div>
+              {!inventory && !loadError ? <div className={styles.loading}><Loader2 size={15} className={styles.spin} /> Opening your workspace…</div> : !visibleOrders.length ? (
+                <div className={styles.empty}><div className={styles.emptyIcon}><FileCheck2 size={23} /></div><h3>{orderRole === 'all' ? 'Your first brief starts here.' : `No saved ${orderRole === 'gbp' ? 'GBP' : orderRole} work yet.`}</h3><p>{orderRole === 'gbp' ? 'Choose a connected listing. The specialist prepares a sourced brief and drafts you can review before publication.' : orderRole === 'reporting' ? 'Choose a client source and a reporting period. Your private report will show verified metrics and coverage notes.' : 'Choose a specialist and an authorized source. Completed assignments and their supporting evidence appear here.'}</p><button type="button" className={styles.button} onClick={() => openAssignmentForm(orderRole === 'all' ? assignmentRole : orderRole)}><ArrowRight size={12} /> Give an assignment</button></div>
               ) : (
                 <div className={styles.workArea}>
                   <div className={styles.orderList} aria-label="Saved assignments">
-                    {orders.map((order) => <button key={order.id} type="button" className={`${styles.orderButton} ${activeId === order.id ? styles.orderSelected : ''}`} aria-pressed={activeId === order.id} onClick={() => setActiveId(order.id)}><span className={styles.orderTitle}>{order.targetBusiness}</span><span className={styles.orderQuery}>{order.keyword}</span><span className={styles.status} data-tone={statusTone(order.status)}>{order.status === 'RUNNING' && !workerOnline ? 'Recovering connection' : STATUS[order.status] ?? order.status}</span><span className={styles.orderTime}>{when(order.createdAt)}</span></button>)}
+                    {visibleOrders.map((order) => <button key={order.id} type="button" className={`${styles.orderButton} ${activeId === order.id ? styles.orderSelected : ''}`} aria-pressed={activeId === order.id} onClick={() => setActiveId(order.id)}><span className={styles.orderRole}>{officeSpecialistLabel(officeOrderRole(order))}</span><span className={styles.orderTitle}>{order.targetBusiness}</span><span className={styles.orderQuery}>{officeOrderRole(order) === 'visibility' ? order.keyword : order.title}</span><span className={styles.status} data-tone={statusTone(order.status)}>{order.status === 'RUNNING' && !workerOnline ? 'Recovering connection' : STATUS[order.status] ?? order.status}</span><span className={styles.orderTime}>{when(order.createdAt)}</span></button>)}
                   </div>
                   <div className={styles.workDetail}>
                     {detailError && <div className={`${styles.notice} ${styles.error}`} role="alert"><TriangleAlert size={14} /><span>{detailError}</span><button type="button" onClick={() => setDetailRevision((value) => value + 1)}>Retry</button></div>}
                     {!activeOrder ? <div className={styles.loading}>Choose an assignment.</div> : <>
-                      <div className={styles.briefTop}><div><span className={styles.eyebrow}>Verified scan brief</span><h3 className={styles.briefTitle}>{activeOrder.targetBusiness}</h3><p className={styles.briefQuery}>“{activeOrder.keyword}”{activeOrder.city ? ` · ${activeOrder.city}${activeOrder.stateCode ? ', ' + activeOrder.stateCode : ''}` : ''}</p><p className={styles.briefMeta}>Assigned {when(activeOrder.createdAt)} · Updated {when(activeOrder.updatedAt)}</p></div><span className={styles.status} data-tone={statusTone(activeOrder.status)}>{activeOrder.status === 'RUNNING' && !workerOnline ? 'Recovering connection' : STATUS[activeOrder.status]}</span></div>
-                      {detail?.id !== activeId ? <div className={styles.loading}><Loader2 size={15} className={styles.spin} /> Loading saved work…</div> : detail.report ? <Brief report={detail.report} snapshotHash={detail.snapshotHash} onEvidence={setEvidence} /> : <>
+                      <div className={styles.briefTop}><div><span className={styles.eyebrow}>{officeSpecialistLabel(officeOrderRole(activeOrder))}</span><h3 className={styles.briefTitle}>{activeOrder.targetBusiness}</h3><p className={styles.briefQuery}>{officeOrderRole(activeOrder) === 'visibility' ? `“${activeOrder.keyword}”` : activeOrder.title}{activeOrder.city ? ` · ${activeOrder.city}${activeOrder.stateCode ? ', ' + activeOrder.stateCode : ''}` : ''}</p><p className={styles.briefMeta}>Assigned {when(activeOrder.createdAt)} · Updated {when(activeOrder.updatedAt)}</p></div><span className={styles.status} data-tone={statusTone(activeOrder.status)}>{activeOrder.status === 'RUNNING' && !workerOnline ? 'Recovering connection' : STATUS[activeOrder.status]}</span></div>
+                      {detail?.id !== activeId ? <div className={styles.loading}><Loader2 size={15} className={styles.spin} /> Loading saved work…</div> : detail.specialistReport ? <OfficeSpecialistReportView order={detail} report={detail.specialistReport} canApprove={canAnalyze} onActionChanged={() => setDetailRevision(value => value + 1)} /> : detail.report ? <Brief report={detail.report} snapshotHash={detail.snapshotHash} onEvidence={setEvidence} /> : <>
                         <div className={styles.timeline} aria-label="Assignment steps">
                           {detail.steps.map((step, index) => <div key={step.id} className={styles.step}><span className={styles.stepMark} data-state={step.status}>{step.status === 'SUCCEEDED' ? <Check size={12} /> : step.status === 'FAILED' ? <X size={11} /> : index + 1}</span><div className={styles.stepText}><strong>{step.label}</strong><small>{step.status === 'SUCCEEDED' ? `Saved ${when(step.completedAt)}` : step.status === 'RUNNING' ? workerOnline ? `Started ${when(step.startedAt)}` : 'Waiting for the worker to reconnect' : step.status === 'READY' ? 'Queued for the worker' : step.status === 'RETRY_WAIT' ? 'Waiting to retry this step' : step.status === 'CANCELLED' ? 'Cancelled' : step.lastError || 'Waiting for the previous step'}</small></div></div>)}
                         </div>
@@ -348,7 +442,7 @@ export default function StakeoutOffice() {
                         <p className={styles.progressNote}>{detail.progress.at(-1)?.message || 'The assignment is saved. Its progress will appear here.'}{RUNNING.has(detail.status) ? ' You can leave this page; the work continues in the background.' : ''}</p>
                       </>}
                       {detail?.id === activeId && detail.executionMode === 'ai-assisted' && <ModelInterpretation order={detail} onEvidence={setEvidence} onSettings={() => { setModelSettingsOpen(true); void loadModelSettings(); }} />}
-                      {detail?.id === activeId && detail.report && <details className={styles.limitations}><summary>Execution record · {detail.progress.length} events</summary><ul>{detail.progress.map((event) => <li key={event.id}><strong>{when(event.createdAt)}</strong> — {event.message}</li>)}</ul></details>}
+                      {detail?.id === activeId && (detail.report || detail.specialistReport) && <details className={styles.limitations}><summary>Execution record · {detail.progress.length} events</summary><ul>{detail.progress.map((event) => <li key={event.id}><strong>{when(event.createdAt)}</strong> — {event.message}</li>)}</ul></details>}
                       {RUNNING.has(activeOrder.status) && <button type="button" className={styles.button} style={{ marginTop: 18 }} onClick={() => void cancel()} disabled={cancelling}>{cancelling ? <Loader2 size={12} className={styles.spin} /> : <Pause size={12} />} Cancel assignment</button>}
                     </>}
                   </div>
@@ -358,9 +452,10 @@ export default function StakeoutOffice() {
           </div>
 
           <aside className={styles.rail}>
-            <section className={styles.panel} aria-labelledby="office-assign-title">
+            <section ref={formRef} className={`${styles.panel} ${styles.workPanel}`} aria-labelledby="office-assign-title">
               <div className={styles.panelHeader}><h2 id="office-assign-title" className={styles.panelTitle}><Sparkles size={14} /> Give an assignment</h2></div>
-              <form ref={formRef} onSubmit={assign} className={styles.form}>
+              <div className={styles.roleTabs} role="group" aria-label="Choose assignment specialist">{(['visibility', 'gbp', 'reporting'] as const).map(role => <button key={role} type="button" aria-pressed={assignmentRole === role} onClick={() => changeRole(role)}>{role === 'visibility' ? 'Visibility' : role === 'gbp' ? 'GBP' : 'Reporting'}</button>)}</div>
+              {assignmentRole === 'visibility' ? <form onSubmit={assign} className={styles.form}>
                 <label className={styles.field}><span className={styles.fieldLabel}>Client</span><select className={styles.select} value={selectedClient} onChange={(event) => changeClient(event.target.value)} aria-label="Assignment client"><option value="">All clients</option>{selectedClient && !clients.some((client) => client.key === selectedClient) && <option value={selectedClient}>Selected client</option>}{clients.map((client) => <option key={client.key} value={client.key}>{client.name}</option>)}</select></label>
                 <label className={styles.field}><span className={styles.fieldLabel}>Completed scan</span><select className={styles.select} value={actualScanId} onChange={(event) => { setScanId(event.target.value); setBaselineId(''); setActionError(''); }} disabled={!scans.length} aria-label="Completed scan to review">{!scans.length && <option value="">{inventory ? 'No completed scans yet' : 'Loading scans…'}</option>}{scans.map((scan) => <option key={scan.id} value={scan.id}>{scan.keyword} · {date(scan.createdAt)} · {scan.targetBusiness}</option>)}</select></label>
                 {selectedScan ? <div className={styles.scanMeta}><span><strong>{selectedScan.completedPins}/{selectedScan.totalPins}</strong> completed points<br />{SURFACES[selectedScan.targetType] ?? selectedScan.targetType}</span><span>{selectedScan.status === 'PARTIAL' ? 'Partial capture' : 'Saved capture'}<br /><Link href={`/scans/${encodeURIComponent(selectedScan.id)}`} target="_blank" className={styles.helper}>View source ↗</Link></span></div> : inventory && <p className={styles.helper}>Your existing completed scans appear here automatically. <Link href="/scans" style={{ textDecoration: 'underline' }}>Open Search</Link> to view your scan history.</p>}
@@ -374,11 +469,14 @@ export default function StakeoutOffice() {
                 {actionError && <div className={`${styles.notice} ${styles.error}`} role="alert" style={{ margin: 0 }}><TriangleAlert size={14} /><span>{actionError}</span></div>}
                 <button type="submit" className={`${styles.button} ${styles.primary}`} disabled={!canAnalyze || !actualScanId || submitting || (addAi && !canUseAi)}>{submitting ? <Loader2 size={14} className={styles.spin} /> : !canAnalyze ? <LockKeyhole size={13} /> : <ArrowRight size={14} />}{submitting ? 'Saving assignment…' : !canAnalyze ? 'Beta access required' : addAi ? 'Assign with AI interpretation' : 'Assign to Visibility Analyst'}</button>
                 <p className={styles.helper}>A verified brief with saved counts, coverage notes, and pin evidence. All work stays in your Stakeout account.</p>
-              </form>
+              </form> : <>
+                <label className={`${styles.field} ${styles.specialistClient}`}><span className={styles.fieldLabel}>Client view</span><select className={styles.select} value={selectedClient} onChange={event => changeClient(event.target.value)} aria-label="Assignment client"><option value="">All clients</option>{selectedClient && !clients.some(client => client.key === selectedClient) && <option value={selectedClient}>Selected client</option>}{clients.map(client => <option key={client.key} value={client.key}>{client.name}</option>)}</select></label>
+                <OfficeSpecialistWorkspace key={`${assignmentRole}:${selectedClient}`} specialist={assignmentRole} scans={scans} listings={listings} sources={specialistSources} loading={sourcesLoading} error={sourcesError} actionError={actionError} canAnalyze={canAnalyze} workerReady={!['offline', 'loading', 'locked'].includes(deskPresentations[assignmentRole].analystState)} submitting={submitting} onRefresh={() => void loadSpecialistSources(true)} onAssign={assignSpecialist} />
+              </>}
             </section>
-            <OfficeAutomationPanel scan={selectedScan} canAnalyze={canAnalyze} workerReady={Boolean(workerOnline && inventory?.worker.supportsAutomation)} />
+            {assignmentRole === 'visibility' && <OfficeAutomationPanel scan={selectedScan} canAnalyze={canAnalyze} workerReady={Boolean(workerOnline && inventory?.worker.supportsAutomation)} />}
             <section ref={needsYouRef} tabIndex={-1} className={`${styles.panel} ${styles.workPanel}`} aria-labelledby="office-needs-title"><div className={styles.panelHeader}><h2 id="office-needs-title" className={styles.panelTitle}><CircleHelp size={14} /> Needs you</h2><span className={styles.count}>{attentionOrders.length}</span></div><div className={styles.sideBody}>{attentionOrders.length ? <div className={styles.needsList}>{attentionOrders.slice(0, 5).map((order) => <button type="button" className={styles.needsButton} key={order.id} onClick={() => openSavedWork(order.id)}><TriangleAlert size={14} /><span><strong>{order.targetBusiness}</strong><small>{order.modelReason || order.errorMessage || 'An assignment needs attention. Open its execution details.'}</small></span></button>)}</div> : <div className={styles.quiet}><CheckCheck size={18} /><div><p className={styles.quietTitle}>Nothing waiting on you.</p><p className={styles.quietCopy}>Blocked assignments appear here. Coverage gaps stay attached to each brief.</p></div></div>}</div></section>
-            <p className={styles.sideNote}><strong>One Stakeout account.</strong> Office uses your existing clients and authorized search evidence. New specialist workflows will join this same workspace.</p>
+            <p className={styles.sideNote}><strong>One Stakeout account.</strong> Your specialists use authorized scans, listings and Google properties. Saved briefs stay private; publication and sharing remain explicit actions.</p>
           </aside>
         </div>
       </div>
@@ -422,7 +520,7 @@ function ModelInterpretation({ order, onEvidence, onSettings }: { order: OfficeW
       <p className={styles.modelSummary}>{interpretation.summary}</p>
       {interpretation.findings.map((finding, index) => {
         const supporting = order.report!.evidence.filter((pin) => finding.evidencePinIds.includes(pin.pinId));
-        return <article className={styles.modelFinding} key={`${index}-${finding.title}`}><span className={styles.modelKind}>Hypothesis</span><h5>{finding.title}</h5><p>{finding.interpretation}</p>{finding.recommendedAction && <div className={styles.modelAction}><strong>Proposed next step:</strong> {finding.recommendedAction}</div>}{supporting.length > 0 && <FindingEvidence evidence={supporting} scanId={order.scanId} onEvidence={onEvidence} />}</article>;
+        return <article className={styles.modelFinding} key={`${index}-${finding.title}`}><span className={styles.modelKind}>Hypothesis</span><h5>{finding.title}</h5><p>{finding.interpretation}</p>{finding.recommendedAction && <div className={styles.modelAction}><strong>Proposed next step:</strong> {finding.recommendedAction}</div>}{supporting.length > 0 && <FindingEvidence evidence={supporting} scanId={order.report!.scanId} onEvidence={onEvidence} />}</article>;
       })}
       {interpretation.limitations.length > 0 && <ul className={styles.modelLimits}>{interpretation.limitations.map((limitation, index) => <li key={index}>{limitation}</li>)}</ul>}
       <p className={styles.helper} style={{ marginTop: 12 }}>The verified measurements above remain the source for every count. Proposed actions require a separate decision.</p>

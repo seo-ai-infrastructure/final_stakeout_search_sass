@@ -8,6 +8,7 @@ export interface OfficeScene3DProps {
   theme: OfficeSceneTheme;
   selectedDesk: OfficeDeskId | null;
   analystState: OfficeAnalystState;
+  deskStates?: Record<OfficeDeskId, OfficeAnalystState>;
   onSelectDesk: (desk: OfficeDeskId) => void;
   onRenderStateChange?: (state: OfficeRenderState) => void;
   resetViewKey?: number;

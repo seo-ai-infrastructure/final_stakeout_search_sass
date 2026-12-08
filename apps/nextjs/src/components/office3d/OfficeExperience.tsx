@@ -14,20 +14,22 @@ const OfficeScene3D = dynamic<OfficeScene3DProps>(() => import('./OfficeScene3D'
 });
 
 const ROLES = [
-  { id: 'visibility' as const, name: 'Visibility Analyst', number: '01', icon: Search, copy: 'Your search evidence, understood.', futureCopy: '' },
-  { id: 'gbp' as const, name: 'GBP Specialist', number: '02', icon: MapPin, copy: 'Listing care, with your approval.', futureCopy: 'A future specialist for reviewable listing work and review replies. This desk is not taking assignments yet.' },
-  { id: 'reporting' as const, name: 'Reporting Specialist', number: '03', icon: FileText, copy: 'Client updates, with proof attached.', futureCopy: 'A future specialist for preparing client updates from authorized evidence. This desk is not taking assignments yet.' },
+  { id: 'visibility' as const, name: 'Visibility Analyst', number: '01', icon: Search, copy: 'Your search evidence, understood.' },
+  { id: 'gbp' as const, name: 'GBP Specialist', number: '02', icon: MapPin, copy: 'Listing care, with your approval.' },
+  { id: 'reporting' as const, name: 'Reporting Specialist', number: '03', icon: FileText, copy: 'Client updates, with proof attached.' },
 ];
 
 type OfficeExperienceProps = {
   presentation: OfficePresentation;
+  deskPresentations: Record<OfficeDeskId, OfficePresentation>;
   clients: { key: string; name: string }[];
   selectedClient: string;
   canAssign: boolean;
   onClientChange: (value: string) => void;
-  onAssign: () => void;
-  onOpenWork: (orderId?: string) => void;
+  onAssign: (role?: OfficeDeskId) => void;
+  onOpenWork: (orderId?: string, role?: OfficeDeskId) => void;
   onOpenNeedsYou: () => void;
+  onRoleOpen: (role: OfficeDeskId) => void;
 };
 
 class OfficeSceneBoundary extends Component<{ children: ReactNode; onUnavailable: () => void }, { failed: boolean }> {
@@ -48,7 +50,7 @@ function useReducedMotion() {
   return reduced;
 }
 
-export default function OfficeExperience({ presentation, clients, selectedClient, canAssign, onClientChange, onAssign, onOpenWork, onOpenNeedsYou }: OfficeExperienceProps) {
+export default function OfficeExperience({ presentation, deskPresentations, clients, selectedClient, canAssign, onClientChange, onAssign, onOpenWork, onOpenNeedsYou, onRoleOpen }: OfficeExperienceProps) {
   const [theme, setTheme] = useState<OfficeSceneTheme>('day');
   const [view, setView] = useState<'scene' | 'list'>('scene');
   const [selectedDesk, setSelectedDesk] = useState<OfficeDeskId | null>(null);
@@ -90,8 +92,9 @@ export default function OfficeExperience({ presentation, clients, selectedClient
   const selectDesk = useCallback((desk: OfficeDeskId, trigger?: HTMLButtonElement) => {
     selectedTrigger.current = trigger ?? roleTriggers.current[desk] ?? null;
     setSelectedDesk(desk);
+    onRoleOpen(desk);
     if (desk === selectedDesk) deskHeading.current?.focus({ preventScroll: true });
-  }, [selectedDesk]);
+  }, [selectedDesk, onRoleOpen]);
   const closeDesk = () => {
     const trigger = selectedTrigger.current?.isConnected
       ? selectedTrigger.current
@@ -105,8 +108,9 @@ export default function OfficeExperience({ presentation, clients, selectedClient
   const selectedRole = ROLES.find((role) => role.id === selectedDesk);
   const count = (value: number) => presentation.countsAvailable ? String(value) : '—';
   const currentScope = clients.find((client) => client.key === selectedClient)?.name ?? (selectedClient ? 'Selected client' : 'All clients');
-  const activeTone = presentation.analystState === 'working' ? 'working' : ['needs_attention', 'offline'].includes(presentation.analystState) ? 'attention' : presentation.analystState === 'queued' ? 'queued' : 'quiet';
-  const currentOrderId = presentation.currentOrderId ?? undefined;
+  const tone = (view: OfficePresentation) => view.analystState === 'working' ? 'working' : ['needs_attention', 'offline'].includes(view.analystState) ? 'attention' : view.analystState === 'queued' ? 'queued' : 'quiet';
+  const selectedPresentation = selectedRole ? deskPresentations[selectedRole.id] : null;
+  const currentOrderId = selectedPresentation?.currentOrderId ?? undefined;
   const activityNote = !presentation.countsAvailable
     ? presentation.analystState === 'loading' ? 'Loading recent work' : 'Status unavailable'
     : presentation.analystState === 'offline' ? 'Connection unavailable'
@@ -116,7 +120,7 @@ export default function OfficeExperience({ presentation, clients, selectedClient
   const heartbeatTime = heartbeat && presentation.heartbeatAt ? new Date(presentation.heartbeatAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : null;
 
   return <section className={styles.experience} data-theme={theme} aria-labelledby="office-experience-title" onKeyDown={(event) => { if (event.key === 'Escape' && selectedDesk) { event.stopPropagation(); closeDesk(); } }}>
-    <span className={styles.srOnly} role="status" aria-live="polite">{selectedRole ? `${selectedRole.name}. ${selectedRole.id === 'visibility' ? presentation.analystLabel : 'Coming soon'}. Desk details are open.` : ''}</span>
+    <span className={styles.srOnly} role="status" aria-live="polite">{selectedRole && selectedPresentation ? `${selectedRole.name}. ${selectedPresentation.analystLabel}. Desk details are open.` : ''}</span>
     <div className={styles.topline}>
       <div className={styles.signature}><span className={styles.signatureMark} aria-hidden="true">S</span><span>STAKEOUT SEARCH<span className={styles.signatureDivider}>/</span>OFFICE</span><span className={styles.beta}>BETA</span></div>
       <div className={styles.viewControls}>
@@ -144,7 +148,7 @@ export default function OfficeExperience({ presentation, clients, selectedClient
         <p className={styles.countsNote}>Recent work in this client view.</p>
 
         <div className={styles.editorialActions}>
-          <button type="button" className={styles.primaryAction} onClick={canAssign ? onAssign : () => onOpenWork()}>{canAssign ? 'Give an assignment' : 'Explore your workspace'}<ArrowRight size={15} /></button>
+          <button type="button" className={styles.primaryAction} onClick={() => canAssign ? onAssign(selectedDesk ?? undefined) : onOpenWork()}>{canAssign ? 'Give an assignment' : 'Explore your workspace'}<ArrowRight size={15} /></button>
           <button type="button" className={styles.textAction} onClick={() => onOpenWork()}>View saved work <ArrowDown size={12} /></button>
         </div>
       </div>
@@ -161,24 +165,24 @@ export default function OfficeExperience({ presentation, clients, selectedClient
 
         {showScene ? <>
           <OfficeSceneBoundary key={sceneVersion} onUnavailable={onSceneUnavailable}>
-            <OfficeScene3D theme={theme} selectedDesk={selectedDesk} analystState={presentation.analystState} onSelectDesk={selectDesk} onRenderStateChange={onRenderStateChange} resetViewKey={resetViewKey} zoomStep={zoomStep} reducedMotion={reducedMotion} className={styles.canvas} />
+            <OfficeScene3D theme={theme} selectedDesk={selectedDesk} analystState={deskPresentations.visibility.analystState} deskStates={{ visibility: deskPresentations.visibility.analystState, gbp: deskPresentations.gbp.analystState, reporting: deskPresentations.reporting.analystState }} onSelectDesk={selectDesk} onRenderStateChange={onRenderStateChange} resetViewKey={resetViewKey} zoomStep={zoomStep} reducedMotion={reducedMotion} className={styles.canvas} />
           </OfficeSceneBoundary>
           {renderState === 'loading' && <div className={styles.sceneLoading} role="status"><span className={styles.loadingFrame} aria-hidden="true"><Building2 size={30} /></span><span>Opening your office</span><small>Your assignments are available below.</small></div>}
           {renderState === 'ready' && !selectedDesk && <p className={styles.sceneHint}>Select a desk to explore your team.</p>}
         </> : <div className={styles.teamList}>
           {renderState === 'unavailable' && view === 'scene' && <div className={styles.renderNotice}><span>The office view is unavailable on this device. Your team and saved work are ready below.</span><button type="button" onClick={retryScene}>Try 3D again</button></div>}
-          {ROLES.map(({ id, name, number, icon: Icon, copy }) => <button type="button" key={id} className={styles.teamCard} data-selected={selectedDesk === id} aria-pressed={selectedDesk === id} aria-controls={selectedDesk ? 'office-desk-panel' : undefined} onClick={(event) => selectDesk(id, event.currentTarget)}><span className={styles.teamCardTop}><Icon size={23} /><span>{number}</span></span><span className={styles.teamCardTitle}>{name}</span><span className={styles.teamCardCopy}>{copy}</span><span className={styles.roleState} data-state={id === 'visibility' ? activeTone : 'future'}>{id === 'visibility' ? presentation.analystLabel : 'Coming soon'}<ArrowRight size={12} /></span></button>)}
+          {ROLES.map(({ id, name, number, icon: Icon, copy }) => <button type="button" key={id} className={styles.teamCard} data-selected={selectedDesk === id} aria-pressed={selectedDesk === id} aria-controls={selectedDesk ? 'office-desk-panel' : undefined} onClick={(event) => selectDesk(id, event.currentTarget)}><span className={styles.teamCardTop}><Icon size={23} /><span>{number}</span></span><span className={styles.teamCardTitle}>{name}</span><span className={styles.teamCardCopy}>{copy}</span><span className={styles.roleState} data-state={tone(deskPresentations[id])}>{deskPresentations[id].analystLabel}<ArrowRight size={12} /></span></button>)}
         </div>}
 
-        {selectedRole && <aside id="office-desk-panel" className={styles.deskPanel} aria-labelledby="office-desk-title">
-          <div className={styles.deskPanelEyebrow}><span className={styles.panelDot} data-state={selectedRole.id === 'visibility' ? activeTone : 'future'} />{selectedRole.id === 'visibility' ? presentation.analystLabel : 'COMING SOON'}</div>
+        {selectedRole && selectedPresentation && <aside id="office-desk-panel" className={styles.deskPanel} aria-labelledby="office-desk-title">
+          <div className={styles.deskPanelEyebrow}><span className={styles.panelDot} data-state={tone(selectedPresentation)} />{selectedPresentation.analystLabel}</div>
           <h2 id="office-desk-title" ref={deskHeading} tabIndex={-1}>{selectedRole.name}</h2>
           <button type="button" className={styles.closePanel} aria-label="Close desk details" onClick={closeDesk}><X size={14} /></button>
-          {selectedRole.id === 'visibility' ? <>
-            <p>{presentation.analystDescription}</p>
-            {presentation.currentClient && <div className={styles.currentWork}><span>{['working', 'queued'].includes(presentation.analystState) ? 'Current assignment' : 'Saved assignment'}</span><strong>{presentation.currentClient}</strong>{presentation.currentStepLabel && <small>{presentation.currentStepLabel}</small>}</div>}
-            <button type="button" className={styles.panelAction} onClick={currentOrderId ? () => onOpenWork(currentOrderId) : canAssign ? onAssign : () => onOpenWork()}>{currentOrderId ? 'Open assignment' : canAssign ? 'Give an assignment' : 'View saved work'}<ArrowRight size={13} /></button>
-          </> : <><p>{selectedRole.futureCopy}</p><span className={styles.futureNote}>One account. Your existing clients.</span></>}
+          <p>{selectedPresentation.analystDescription}</p>
+          {selectedPresentation.currentClient && <div className={styles.currentWork}><span>{['working', 'queued'].includes(selectedPresentation.analystState) ? 'Current assignment' : 'Saved assignment'}</span><strong>{selectedPresentation.currentClient}</strong>{selectedPresentation.currentStepLabel && <small>{selectedPresentation.currentStepLabel}</small>}</div>}
+          {selectedPresentation.countsAvailable && <span className={styles.futureNote}>{selectedPresentation.workingCount} working · {selectedPresentation.queuedCount} queued · {selectedPresentation.readyCount} ready</span>}
+          <button type="button" className={styles.panelAction} onClick={() => currentOrderId ? onOpenWork(currentOrderId, selectedRole.id) : canAssign ? onAssign(selectedRole.id) : onOpenWork(undefined, selectedRole.id)}>{currentOrderId ? 'Open assignment' : canAssign ? 'Give an assignment' : 'View saved work'}<ArrowRight size={13} /></button>
+          {currentOrderId && canAssign && <button type="button" className={styles.panelAction} onClick={() => onAssign(selectedRole.id)}>New assignment<ArrowRight size={13} /></button>}
         </aside>}
       </div>
     </div>
@@ -186,7 +190,7 @@ export default function OfficeExperience({ presentation, clients, selectedClient
     <div className={styles.teamDock}>
       <div className={styles.dockLabel}><span>THE TEAM</span><small>Choose a desk</small></div>
       <div className={styles.roleButtons} role="group" aria-label="Office team">
-        {ROLES.map(({ id, name, number, icon: Icon }) => <button type="button" key={id} ref={(element) => { roleTriggers.current[id] = element; }} className={styles.roleButton} data-selected={selectedDesk === id} aria-pressed={selectedDesk === id} aria-controls={selectedDesk ? 'office-desk-panel' : undefined} onClick={(event) => selectDesk(id, event.currentTarget)}><span className={styles.roleNumber}>{number}</span><Icon size={16} /><span className={styles.roleName}>{name}<small><i data-state={id === 'visibility' ? activeTone : 'future'} />{id === 'visibility' ? presentation.analystLabel : 'Coming soon'}</small></span><ArrowRight className={styles.roleArrow} size={13} /></button>)}
+        {ROLES.map(({ id, name, number, icon: Icon }) => <button type="button" key={id} ref={(element) => { roleTriggers.current[id] = element; }} className={styles.roleButton} data-selected={selectedDesk === id} aria-pressed={selectedDesk === id} aria-controls={selectedDesk ? 'office-desk-panel' : undefined} onClick={(event) => selectDesk(id, event.currentTarget)}><span className={styles.roleNumber}>{number}</span><Icon size={16} /><span className={styles.roleName}>{name}<small><i data-state={tone(deskPresentations[id])} />{deskPresentations[id].analystLabel}</small></span><ArrowRight className={styles.roleArrow} size={13} /></button>)}
       </div>
     </div>
 

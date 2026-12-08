@@ -52,6 +52,7 @@ export default function OfficeScene3D(props: OfficeScene3DProps) {
       let goalZoom=1,currentZoom=1,panX=0,panZ=0,width=1,height=1;
       let selected:OfficeDeskId|null=propsRef.current.selectedDesk,hovered:OfficeDeskId|null=null;
       let priorTheme=propsRef.current.theme,priorState=propsRef.current.analystState;
+      let priorDeskStates=JSON.stringify(propsRef.current.deskStates);
       let reduced=Boolean(propsRef.current.reducedMotion),priorReset=propsRef.current.resetViewKey;
       let priorZoomStep=propsRef.current.zoomStep??0;
       let transitioning=false,lastFrame=0;
@@ -98,7 +99,7 @@ export default function OfficeScene3D(props: OfficeScene3DProps) {
         if(reduced){target.copy(goalTarget);currentZoom=goalZoom;transitioning=false;placeCamera();}
         else transitioning=true;
       };
-      const isWorking=()=>propsRef.current.analystState==='working'&&!reduced&&!document.hidden&&inView;
+      const isWorking=()=>Object.values(propsRef.current.deskStates??{visibility:propsRef.current.analystState}).includes('working')&&!reduced&&!document.hidden&&inView;
       const frame=(now:number)=>{
         raf=0;if(disposed||unavailable||document.hidden||!inView)return;
         const delta=Math.min((now-lastFrame)/1000,.05);lastFrame=now;
@@ -196,6 +197,7 @@ export default function OfficeScene3D(props: OfficeScene3DProps) {
         if(disposed||unavailable)return;
         if(next.theme!==priorTheme){priorTheme=next.theme;applyTheme(next.theme);}
         if(next.analystState!==priorState){priorState=next.analystState;builtWorld.setAnalystState(next.analystState);canvas.dataset.officeAnalystState=next.analystState;}
+        if(JSON.stringify(next.deskStates)!==priorDeskStates){priorDeskStates=JSON.stringify(next.deskStates);if(next.deskStates)builtWorld.setDeskStates(next.deskStates);canvas.dataset.officeDeskStates=priorDeskStates??'';}
         if(Boolean(next.reducedMotion)!==reduced){reduced=Boolean(next.reducedMotion);if(reduced){target.copy(goalTarget);currentZoom=goalZoom;transitioning=false;placeCamera();}}
         if(next.selectedDesk!==selected){selected=next.selectedDesk;builtWorld.setSelection(selected,hovered);focus(selected);}
         if(next.resetViewKey!==priorReset){priorReset=next.resetViewKey;focus(null);}
@@ -208,6 +210,8 @@ export default function OfficeScene3D(props: OfficeScene3DProps) {
         invalidate();
       }};
       applyTheme(priorTheme);builtWorld.setAnalystState(priorState);builtWorld.setSelection(selected,null);
+      if(propsRef.current.deskStates)builtWorld.setDeskStates(propsRef.current.deskStates);
+      canvas.dataset.officeDeskStates=priorDeskStates??'';
       canvas.dataset.officeAnalystState=priorState;
       if(selected)focus(selected);else placeCamera();resize();
     } catch { fail(); }
@@ -220,7 +224,7 @@ export default function OfficeScene3D(props: OfficeScene3DProps) {
     };
   },[]);
 
-  useEffect(()=>{controllerRef.current?.update(props);},[props.theme,props.selectedDesk,props.analystState,props.resetViewKey,props.zoomStep,props.reducedMotion]);
+  useEffect(()=>{controllerRef.current?.update(props);},[props.theme,props.selectedDesk,props.analystState,props.deskStates,props.resetViewKey,props.zoomStep,props.reducedMotion]);
 
   return <div ref={hostRef} className={props.className} style={{width:'100%',height:'100%',overflow:'hidden'}} data-office-scene="procedural-3d">
     <canvas ref={canvasRef} aria-hidden="true" tabIndex={-1} style={{display:'block',width:'100%',height:'100%',touchAction:'pan-y pinch-zoom'}} />
