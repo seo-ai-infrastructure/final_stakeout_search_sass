@@ -1,0 +1,36 @@
+/* Forecast charts — sits under metrics strip, matches report-workspace dark theme */
+.report-forecast-charts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  margin: 0.75rem 0 1rem;
+}
+.report-forecast-chart {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 1rem 1.1rem;
+}
+.report-forecast-chart h3 {
+  margin: 0 0 0.2rem;
+  font-size: 0.92rem;
+  font-weight: 500;
+}
+.report-forecast-chart-sub {
+  margin: 0 0 0.75rem;
+  font-size: 0.72rem;
+  opacity: 0.65;
+}
+.report-forecast-chart-placeholder {
+  height: 160px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.45;
+  font-size: 0.8rem;
+}
+.report-forecast-charts-loading {
+  padding: 0.5rem 0;
+  font-size: 0.8rem;
+  opacity: 0.6;
+}
