@@ -20,12 +20,15 @@ export async function GET() {
       db.gridScan.findMany({ where: { userId: user.id, status: { in: ['COMPLETED', 'PARTIAL'] }, completedPins: { gt: 0 } },
         orderBy: { createdAt: 'desc' }, take: 200,
         select: { id: true, campaignId: true, targetBusiness: true, keyword: true, status: true, targetType: true,
-          createdAt: true, completedAt: true, completedPins: true, totalPins: true, city: true, stateCode: true } }),
+          createdAt: true, completedAt: true, completedPins: true, totalPins: true, city: true, stateCode: true,
+          network: true, targetPlaceId: true, targetKgmid: true, targetDomain: true, centerLat: true, centerLng: true,
+          gridSize: true, spacingKm: true, phoneModel: true, ispMode: true, isps: true, trackAiOverviews: true,
+          _count: { select: { pins: { where: { status: 'COMPLETED', OR: [{ hasAiOverview: true }, { insights: { path: ['ai', 'presence', 'status'], equals: 'parsed' } }] } } } } } }),
       listOfficeWorkOrders(user.id, { limit: 50 }), getOfficeWorkerHealth(), officeAccess(user), clientMerges(user.id),
     ]);
     const bindings = await platformScanBindings(user.id, scans.map((scan) => scan.id));
     return officeResponse({
-      scans: scans.map((scan) => ({ ...scan, client: clientName(scan.targetBusiness, merges), ...bindings[scan.id] })),
+      scans: scans.map(({ _count, ...scan }) => ({ ...scan, hasSavedAiEvidence: (_count?.pins ?? 0) > 0, client: clientName(scan.targetBusiness, merges), ...bindings[scan.id] })),
       orders, worker, capabilities: { ...access, analysisMode: 'verified-evidence', phoneSessionsPerReview: 0, supportsOptionalModelInterpretation: true },
     });
   } catch (error) { return errorResponse(error); }

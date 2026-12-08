@@ -6,6 +6,20 @@ import type { OfficePresentation } from './types';
 /** Keep this aligned with officeWorkerHealthFromHeartbeats in the core runtime. */
 const WORKER_FRESH_MS = 90_000;
 const NEEDS_ATTENTION = new Set(['blocked', 'failed', 'unknown']);
+const ROLE_DESCRIPTION: Record<OfficeRole, string> = {
+  visibility: 'Choose an existing scan to prepare an evidence brief.',
+  gbp: 'Choose a connected listing to review its profile, reviews and recent activity.',
+  reporting: 'Choose a client source and reporting period to prepare a sourced client update.',
+  'data-science': 'Choose authorized sources and a period to inspect measured changes, daily anomalies and coverage.',
+  conversion: 'Choose an Analytics property to review engagement, configured key events and landing-page opportunities.',
+  'ai-visibility': 'Choose a saved Google AI capture to review verified mentions, citations and pin receipts.',
+  'maps-onebox': 'Choose a saved Google Maps or Search scan to inspect local rankings and explicitly captured result formats.',
+};
+const COMPUTE_LABEL: Record<Exclude<OfficeRole, 'visibility'>, string> = {
+  gbp: 'Review listing evidence and prepare drafts', reporting: 'Compare the reporting periods',
+  'data-science': 'Inspect measured changes and daily coverage', conversion: 'Review landing-page engagement and key events',
+  'ai-visibility': 'Audit verified AI mentions and citations', 'maps-onebox': 'Analyze local ranks and captured result formats',
+};
 
 export type OfficePresentationInput = {
   /** The caller has already applied its authorized client/location view. */
@@ -100,12 +114,10 @@ export function deriveOfficePresentation({ orders, worker, loaded, canAnalyze, l
   const result: OfficePresentation = {
     analystState: 'idle',
     analystLabel: 'Ready for an assignment',
-    analystDescription: role === 'gbp' ? 'Choose a connected listing to review its profile, reviews and recent activity.'
-      : role === 'reporting' ? 'Choose a client source and reporting period to prepare a sourced client update.'
-      : 'Choose an existing scan to prepare an evidence brief.',
+    analystDescription: ROLE_DESCRIPTION[role ?? 'visibility'],
     currentOrderId: current?.id ?? null,
     currentStepLabel: currentActive && current?.currentStep ? role && role !== 'visibility'
-      ? ({ SNAPSHOT: 'Verify the saved source snapshot', COMPUTE: role === 'gbp' ? 'Review listing evidence and prepare drafts' : 'Compare the reporting periods', ENRICH: 'Interpret verified evidence', PUBLISH: 'Save the specialist brief' })[current.currentStep]
+      ? ({ SNAPSHOT: 'Verify the saved source snapshot', COMPUTE: COMPUTE_LABEL[role], ENRICH: 'Interpret verified evidence', PUBLISH: 'Save the specialist brief' })[current.currentStep]
       : OFFICE_STEP_LABELS[current.currentStep] ?? null : null,
     currentClient: current?.targetBusiness.trim() || null,
     activeCount: running.length + queued.length,
@@ -137,7 +149,8 @@ export function deriveOfficePresentation({ orders, worker, loaded, canAnalyze, l
       ? 'Assignments are recorded as active, but current execution cannot be confirmed until the worker reports again.'
       : 'Worker status is unavailable. Saved assignments and briefs remain available.',
   };
-  if ((role === 'gbp' && !worker?.supportsGbpSpecialist) || (role === 'reporting' && !worker?.supportsReportingSpecialist)) return {
+  if ((role === 'gbp' && !worker?.supportsGbpSpecialist) || (role === 'reporting' && !worker?.supportsReportingSpecialist)
+    || (role && !['visibility', 'gbp', 'reporting'].includes(role) && !worker?.supportsAdvancedSpecialists)) return {
     ...result, analystState: 'offline', analystLabel: 'Connecting specialist',
     analystDescription: 'The updated specialist worker is not available yet. Saved work remains available, and new assignments can be created when it connects.',
   };

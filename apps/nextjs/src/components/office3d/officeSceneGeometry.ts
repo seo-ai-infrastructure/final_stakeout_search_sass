@@ -1,17 +1,22 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { OFFICE_DESK_IDS } from './officeRoster';
 import type { OfficeAnalystState, OfficeDeskId, OfficeSceneTheme } from './types';
 
 /** Original procedural geometry and textures. No downloaded assets or customer data are used. */
 export const OFFICE_DESKS: Record<OfficeDeskId, { position: [number, number, number]; angle: number }> = {
-  visibility: { position: [-3.6, 0, 4.1], angle: -.04 },
-  gbp: { position: [0, 0, 0], angle: -.04 },
-  reporting: { position: [3.6, 0, -3.8], angle: -.04 },
+  visibility: { position: [-3.9, 0, 3.25], angle: -.04 },
+  gbp: { position: [0, 0, 2.45], angle: -.04 },
+  reporting: { position: [3.9, 0, 1.65], angle: -.04 },
+  'data-science': { position: [-3.7, 0, -1.65], angle: -.04 },
+  conversion: { position: [0, 0, -2.45], angle: -.04 },
+  'ai-visibility': { position: [3.9, 0, -3.25], angle: -.04 },
+  'maps-onebox': { position: [-4.85, 0, -3.55], angle: Math.PI / 2 },
 };
 
 /** A future preloaded, licensed character can replace the procedural fallback here.
- * Return an independently owned Object3D in a neutral seated pose (metres, Y up,
+ * Return an independently owned Object3D in a neutral pose (metres, Y up,
  * facing -Z). The renderer never downloads or starts an animation through this hook.
  */
 export type OfficeCharacterAdapter = (role: OfficeDeskId) => THREE.Object3D | null;
@@ -21,12 +26,12 @@ type Palette = Record<string, string>;
 const DAY: Palette = {
   floor:'#c7c7bd',wall:'#e3dac7',wood:'#92765a',trim:'#8b8b80',frame:'#333530',dark:'#282c29',chair:'#303531',
   metal:'#767c76',paper:'#eeeade',green:'#52664e',greenLight:'#78856b',soil:'#49443a',pot:'#d9d5c9',
-  jacket:'#242b2b',jacketAlt:'#343b37',shirt:'#e5e2d6',hair:'#25251f',
+  jacket:'#242b2b',jacketAlt:'#343b37',jacketLight:'#60665d',shirt:'#e5e2d6',hair:'#25251f',hairAlt:'#514638',
 };
 const NIGHT: Palette = {
   floor:'#303739',wall:'#333630',wood:'#5d5245',trim:'#5b6974',frame:'#1b252b',dark:'#141d22',chair:'#1b2429',
   metal:'#596d7b',paper:'#a5aeb5',green:'#304e42',greenLight:'#416b56',soil:'#232924',pot:'#384750',
-  jacket:'#121b25',jacketAlt:'#24303c',shirt:'#9faeae',hair:'#101719',
+  jacket:'#121b25',jacketAlt:'#24303c',jacketLight:'#424f51',shirt:'#9faeae',hair:'#101719',hairAlt:'#302a27',
 };
 
 function seeded(seed: number) {
@@ -124,6 +129,22 @@ function contactTexture() {
     c.fillStyle=g;c.fillRect(0,0,256,256);
   });
 }
+function mapTexture() {
+  // Architectural street-block illustration only; actual map observations stay in reports.
+  return canvasTexture(768,512,c=>{
+    c.fillStyle='#bfc6b4';c.fillRect(0,0,768,512);
+    const r=seeded(71);
+    for(let row=0;row<6;row++)for(let col=0;col<9;col++){
+      c.fillStyle=(row+col)%4===0?'#8fa18b':'#d5d8cc';
+      c.fillRect(col*86+14,row*84+14,54+r()*12,48+r()*14);
+    }
+    c.strokeStyle='#e9e9df';c.lineWidth=12;
+    for(let x=2;x<768;x+=86){c.beginPath();c.moveTo(x,0);c.lineTo(x,512);c.stroke();}
+    for(let y=2;y<512;y+=84){c.beginPath();c.moveTo(0,y);c.lineTo(768,y);c.stroke();}
+    c.lineWidth=20;c.beginPath();c.moveTo(0,430);c.bezierCurveTo(215,430,360,155,768,80);c.stroke();
+    c.strokeStyle='#8fa5ad';c.lineWidth=27;c.beginPath();c.moveTo(0,35);c.bezierCurveTo(210,80,210,400,450,512);c.stroke();
+  });
+}
 
 export function createOfficeWorld(characterAdapter?:OfficeCharacterAdapter) {
   const root=new THREE.Group();root.name='Stakeout Office — procedural architecture';
@@ -163,6 +184,7 @@ export function createOfficeWorld(characterAdapter?:OfficeCharacterAdapter) {
   const beacons=new Map<OfficeDeskId,THREE.MeshStandardMaterial>();
   const pickTargets:THREE.Object3D[]=[];
   const centers=new Map<OfficeDeskId,THREE.Vector3>();
+  const personBounds=new Map<OfficeDeskId,THREE.Box3>();
   const mesh=(parent:THREE.Object3D,g:THREE.BufferGeometry,m:THREE.Material,p:[number,number,number],s:[number,number,number]=[1,1,1],r:[number,number,number]=[0,0,0])=>{
     const object=new THREE.Mesh(g,m);object.position.set(...p);object.scale.set(...s);object.rotation.set(...r);object.castShadow=true;object.receiveShadow=true;parent.add(object);return object;
   };
@@ -253,13 +275,35 @@ export function createOfficeWorld(characterAdapter?:OfficeCharacterAdapter) {
     // A separate matte privacy band stays legible without stacked refractive materials.
     const band=box(group,frost,[0,.96,.012],[length-.035,.66,.006]);band.castShadow=false;band.receiveShadow=false;band.renderOrder=4;
   };
-  glassPanel(-1.8,1.95,4.7,Math.PI/2);glassPanel(1.8,-1.8,4.7,Math.PI/2);
+  glassPanel(-2.0,.50,3.35);glassPanel(2.0,-.30,3.35);
 
   const character=(role:OfficeDeskId,variant:number)=>{
     const supplied=characterAdapter?.(role);if(supplied){supplied.userData.noBatch=true;supplied.name=`character:${role}`;return supplied;}
     const group=new THREE.Group();group.name=`procedural-character:${role}`;
-    const suit=variant===1?materials.jacketAlt:materials.jacket;
-    const skin=new THREE.MeshStandardMaterial({color:variant===1?'#9b765d':variant===2?'#b58e73':'#c4a080',roughness:.83});allMaterials.add(skin);
+    const standing=variant===3||variant===5||variant===6;
+    const suit=variant===4?materials.jacketLight:variant%2===1?materials.jacketAlt:materials.jacket;
+    const skinColors=['#c4a080','#9b765d','#b58e73','#ba8a6b','#715947','#d0ad8e','#916b55'];
+    const skin=new THREE.MeshStandardMaterial({color:skinColors[variant%skinColors.length],roughness:.83});allMaterials.add(skin);
+    const hair=variant===3||variant===4?materials.hairAlt:materials.hair;
+    if(standing){
+      box(group,suit,[0,.91,0],[.42,.22,.29],true);
+      for(const side of [-1,1]){
+        link(group,suit,[side*.13,.89,0],[side*.15,.49,side*.025],.09);
+        link(group,suit,[side*.15,.49,side*.025],[side*.16,.12,-.01],.068);
+        box(group,materials.dark,[side*.16,.085,-.09],[.155,.13,.33],true,[0,side*.07,0]);
+      }
+      const torsoGeo=geo('standing-jacket',()=>new THREE.LatheGeometry([new THREE.Vector2(.185,0),new THREE.Vector2(.205,.14),new THREE.Vector2(.255,.46),new THREE.Vector2(.24,.57),new THREE.Vector2(.16,.65)],24));
+      mesh(group,torsoGeo,suit,[0,.97,0],[1,1,.67],[-.025,0,0]);
+      box(group,materials.shirt,[0,1.45,-.15],[.12,.25,.022],true);
+      for(const side of [-1,1]){
+        ellipsoid(group,suit,[side*.23,1.51,0],[.105,.13,.10]);
+        link(group,suit,[side*.24,1.49,0],[side*.30,1.22,-.12],.073);
+        link(group,suit,[side*.30,1.22,-.12],[side*.18,1.20,-.36],.058);
+        ellipsoid(group,skin,[side*.17,1.21,-.39],[.062,.035,.075]);
+      }
+      box(group,materials.frame,[0,1.225,-.42],[.39,.025,.31],true,[.28,0,0]);
+      box(group,materials.paper,[0,1.242,-.42],[.33,.006,.25],false,[.28,0,0]);
+    }else{
     // Natural seated proportions; all characters remain in neutral poses.
     box(group,suit,[0,.65,1.08],[.43,.24,.36],true);
     for(const side of [-1,1]){
@@ -280,8 +324,9 @@ export function createOfficeWorld(characterAdapter?:OfficeCharacterAdapter) {
       for(let finger=0;finger<3;finger++)box(group,skin,[side*.265+(finger-1)*.027,1.019,.30],[.019,.023,.065],true);
     }
     for(let i=0;i<2;i++)ellipsoid(group,materials.dark,[0,1.08-i*.10,.865],[.013,.013,.007]);
-    cylinder(group,skin,[0,1.40,.99],.072,.16);
-    const head=new THREE.Group();head.position.set(0,1.58,.97);head.rotation.y=variant===1?-.19:.13;head.rotation.x=.035;group.add(head);
+    }
+    cylinder(group,skin,[0,standing?1.65:1.40,standing?0:.99],.072,.16);
+    const head=new THREE.Group();head.position.set(0,standing?1.82:1.58,standing?-.025:.97);head.rotation.y=variant%2===1?-.19:.13;head.rotation.x=standing?.10:.035;group.add(head);
     ellipsoid(head,skin,[0,0,0],[.135,.177,.143]);
     ellipsoid(head,skin,[0,-.012,-.137],[.028,.033,.043]);
     for(const side of [-1,1]){
@@ -289,12 +334,27 @@ export function createOfficeWorld(characterAdapter?:OfficeCharacterAdapter) {
       ellipsoid(head,materials.dark,[side*.054,.025,-.133],[.019,.007,.007]);
     }
     const hairGeo=geo('hair-cap',()=>new THREE.SphereGeometry(1,20,12,0,Math.PI*2,0,Math.PI*.57));
-    mesh(head,hairGeo,materials.hair,[0,.04,.018],[.143,.153,.15]);
-    if(variant===2)ellipsoid(head,materials.hair,[0,.075,.16],[.09,.10,.09]);
-    else box(head,materials.hair,[0,.018,.124],[.21,.12,.055],true);
+    mesh(head,hairGeo,hair,[0,.04,.018],[.143,.153,.15]);
+    if(variant===2||variant===3||variant===5)ellipsoid(head,hair,[0,.075,.16],[.09,.10,.09]);
+    else box(head,hair,[0,.018,.124],[.21,.12,.055],true);
     return group;
   };
 
+  const registerStation=(role:OfficeDeskId,group:THREE.Group,briefing=false)=>{
+    const beacon=new THREE.MeshStandardMaterial({color:'#81958e',emissive:'#81958e',emissiveIntensity:.13,roughness:.5});allMaterials.add(beacon);beacons.set(role,beacon);
+    const ringGeo=geo('status-ring',()=>new THREE.TorusGeometry(.055,.009,8,24));
+    mesh(group,ringGeo,beacon,briefing?[.4,1.105,-1.1]:[1.35,1.017,-.56],[1,1,1],[-Math.PI/2,0,0]);
+    const bounds=briefing?[-.78,-1.37,.78,.66]:[-1.86,-1.15,1.86,2.05];
+    const [left,back,right,front]=bounds;
+    const outlinePoints=[[left,.038,back],[right,.038,back],[right,.038,front],[left,.038,front]].map(v=>new THREE.Vector3(...v as [number,number,number]));
+    const outlineGeo=new THREE.BufferGeometry().setFromPoints(outlinePoints);geometries.add(outlineGeo);
+    const lineMaterial=new THREE.LineBasicMaterial({color:'#de2529',transparent:true,opacity:.85});allMaterials.add(lineMaterial);
+    const line=new THREE.LineLoop(outlineGeo,lineMaterial);line.visible=false;group.add(line);selections.set(role,line);
+    const pickMaterial=new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false});allMaterials.add(pickMaterial);
+    const pick=box(group,pickMaterial,briefing?[0,1.05,-.10]:[0,.95,.35],briefing?[1.4,2.15,1.7]:[3.4,2.05,3.2]);
+    pick.castShadow=false;pick.receiveShadow=false;pick.userData.noBatch=true;pick.userData.officeDesk=role;pickTargets.push(pick);
+    group.updateWorldMatrix(true,true);centers.set(role,group.localToWorld(new THREE.Vector3(0,briefing?1.0:.8,briefing?0:.35)));
+  };
   const station=(role:OfficeDeskId,variant:number)=>{
     const group=new THREE.Group(),placement=OFFICE_DESKS[role];group.position.set(...placement.position);group.rotation.y=placement.angle;root.add(group);group.name=`desk:${role}`;
     contactShadow(group,0,0,3.7,2.1);
@@ -354,18 +414,27 @@ export function createOfficeWorld(characterAdapter?:OfficeCharacterAdapter) {
       link(group,materials.metal,[side*.31,.63,1.05],[side*.34,.86,1.05],.019);
       box(group,materials.chair,[side*.34,.88,1.04],[.08,.045,.38],true);
     }
-    group.add(character(role,variant));
-    const beacon=new THREE.MeshStandardMaterial({color:'#81958e',emissive:'#81958e',emissiveIntensity:.15,roughness:.5});allMaterials.add(beacon);beacons.set(role,beacon);
-    const ringGeo=geo('status-ring',()=>new THREE.TorusGeometry(.055,.009,8,24));mesh(group,ringGeo,beacon,[1.35,1.017,-.56],[1,1,1],[-Math.PI/2,0,0]);
-    const outlinePoints=[[-1.86,.038,-1.15],[1.86,.038,-1.15],[1.86,.038,2.05],[-1.86,.038,2.05]].map(v=>new THREE.Vector3(...v as [number,number,number]));
-    const outlineGeo=new THREE.BufferGeometry().setFromPoints(outlinePoints);geometries.add(outlineGeo);
-    const lineMaterial=new THREE.LineBasicMaterial({color:'#de2529',transparent:true,opacity:.85});allMaterials.add(lineMaterial);
-    const line=new THREE.LineLoop(outlineGeo,lineMaterial);line.visible=false;group.add(line);selections.set(role,line);
-    const pickMaterial=new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false});allMaterials.add(pickMaterial);
-    const pick=box(group,pickMaterial,[0,.95,.35],[3.4,2.05,3.2]);pick.castShadow=false;pick.receiveShadow=false;pick.userData.noBatch=true;pick.userData.officeDesk=role;pickTargets.push(pick);
-    group.updateWorldMatrix(true,true);centers.set(role,group.localToWorld(new THREE.Vector3(0,.8,.35)));
+    const person=character(role,variant);
+    if(variant===3||variant===5){person.position.set(.96,0,1.03);person.rotation.y=-.18;contactShadow(group,.96,1.03,.8,.8);}
+    group.add(person);registerStation(role,group);
+    personBounds.set(role,new THREE.Box3().setFromObject(person));
   };
   station('visibility',0);station('gbp',1);station('reporting',2);
+  station('data-science',3);station('conversion',4);station('ai-visibility',5);
+
+  // A seventh colleague works at the map briefing wall; the circulation aisle stays open.
+  const mapGroup=new THREE.Group(),mapPlacement=OFFICE_DESKS['maps-onebox'];
+  mapGroup.name='desk:maps-onebox';mapGroup.position.set(...mapPlacement.position);mapGroup.rotation.y=mapPlacement.angle;root.add(mapGroup);
+  const mapPerson=character('maps-onebox',6);
+  contactShadow(mapGroup,0,0,.85,.9);mapGroup.add(mapPerson);
+  box(root,materials.frame,[-6.70,2.18,-3.42],[.10,1.68,2.32],true);
+  const mapImage=mapTexture();textures.add(mapImage);
+  const mapMaterial=new THREE.MeshStandardMaterial({map:mapImage,roughness:.78,metalness:0});allMaterials.add(mapMaterial);
+  const mapBoard=mesh(root,geo('plane',()=>new THREE.PlaneGeometry(1,1)),mapMaterial,[-6.643,2.18,-3.42],[2.18,1.54,1],[0,Math.PI/2,0]);mapBoard.castShadow=false;
+  box(root,materials.paper,[-5.95,1.113,-3.3],[.61,.012,.88],false,[0,-.14,0]);
+  box(root,materials.dark,[-5.91,1.126,-2.96],[.28,.018,.40],true,[0,-.14,0]);
+  registerStation('maps-onebox',mapGroup,true);
+  personBounds.set('maps-onebox',new THREE.Box3().setFromObject(mapPerson));
 
   // Recessed architectural lighting stays attached to the room and clear of desk labels.
   box(root,materials.frame,[2.3,4.52,-5.25],[9.1,.04,.15]);
@@ -405,21 +474,22 @@ export function createOfficeWorld(characterAdapter?:OfficeCharacterAdapter) {
     sunlight.color.set(theme==='day'?'#fff0d4':'#9fb7c9');sunlight.opacity=theme==='day'?.20:.012;
     shadow.opacity=theme==='day'?.57:.4;contactDark.opacity=theme==='day'?.82:.64;
     warmGlow.emissive.set(theme==='day'?'#ffe0b0':'#ffd09a');warmGlow.emissiveIntensity=theme==='day'?.65:1.4;
+    mapMaterial.color.set(theme==='day'?'#ffffff':'#8fa8b2');
     for(const m of screenMaterials.values())m.emissiveIntensity=theme==='day'?.26:.52;
   };
   const setSelection=(selected:OfficeDeskId|null,hovered:OfficeDeskId|null)=>{
     for(const [role,line] of selections){line.visible=role===selected||role===hovered;(line.material as THREE.LineBasicMaterial).opacity=role===selected?.9:.35;}
   };
-  let activeStates:Record<OfficeDeskId,OfficeAnalystState>={visibility:'idle',gbp:'idle',reporting:'idle'};
+  let activeStates=Object.fromEntries(OFFICE_DESK_IDS.map(role=>[role,'loading'])) as Record<OfficeDeskId,OfficeAnalystState>;
   const setDeskStates=(states:Record<OfficeDeskId,OfficeAnalystState>)=>{
     activeStates={...states};
-    for(const role of ['visibility','gbp','reporting'] as const){
+    for(const role of OFFICE_DESK_IDS){
       const state=states[role],color=state==='working'?'#70b6a0':state==='needs_attention'?'#cc8f58':state==='queued'?'#b7a16b':state==='idle'?'#6f9c8b':'#7e888a';
       const material=beacons.get(role)!;material.color.set(color);material.emissive.set(color);material.emissiveIntensity=state==='working'?.8:.13;
     }
   };
   const setAnalystState=(state:OfficeAnalystState)=>setDeskStates({...activeStates,visibility:state});
-  const pulse=(time:number)=>{for(const role of ['visibility','gbp','reporting'] as const)if(activeStates[role]==='working')beacons.get(role)!.emissiveIntensity=.65+Math.sin(time*.0025)*.22;};
+  const pulse=(time:number)=>{for(const role of OFFICE_DESK_IDS)if(activeStates[role]==='working')beacons.get(role)!.emissiveIntensity=.65+Math.sin(time*.0025)*.22;};
   const dispose=()=>{for(const g of geometries)g.dispose();for(const m of allMaterials)m.dispose();for(const t of textures)t.dispose();root.clear();};
-  return {root,pickTargets,centers,setTheme,setSelection,setAnalystState,setDeskStates,pulse,dispose};
+  return {root,pickTargets,centers,personBounds,setTheme,setSelection,setAnalystState,setDeskStates,pulse,dispose};
 }

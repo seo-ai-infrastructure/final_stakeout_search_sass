@@ -57,7 +57,7 @@ export async function startOfficeWorker(): Promise<{ close(): Promise<void> }> {
   await tick();
   const interval = setInterval(() => void tick(), 15_000);
   interval.unref();
-  console.log('[office] Visibility Analyst worker ready; verified briefs and optional bounded AI interpretation, zero new phone sessions');
+  console.log('[office] Seven specialist workflows ready; saved-source briefs and optional bounded AI interpretation, zero new phone sessions');
   return {
     async close() {
       closing = true;

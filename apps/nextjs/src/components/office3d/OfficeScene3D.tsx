@@ -9,7 +9,7 @@ import { OFFICE_DESK_LABELS, layoutOfficeDeskLabels, officeDeskLabelLeader, proj
 import type { OfficeDeskId, OfficeScene3DProps } from './types';
 
 type SceneController = { update: (props: OfficeScene3DProps) => void };
-const OVERVIEW_ZOOM = 1.26;
+const OVERVIEW_ZOOM = 1.15;
 
 /** Presentation-only WebGL scene with projected, accessible React desk labels.
  * Labels and canvas picking only select a desk; all work actions stay in the DOM workspace.
@@ -20,8 +20,8 @@ export default function OfficeScene3D(props: OfficeScene3DProps) {
   const propsRef=useRef(props);propsRef.current=props;
   const controllerRef=useRef<SceneController|null>(null);
   const labelLayerRef=useRef<HTMLDivElement|null>(null);
-  const labelRefs=useRef<Record<OfficeDeskId,HTMLButtonElement|null>>({visibility:null,gbp:null,reporting:null});
-  const leaderRefs=useRef<Record<OfficeDeskId,SVGLineElement|null>>({visibility:null,gbp:null,reporting:null});
+  const labelRefs=useRef(Object.fromEntries(OFFICE_DESK_LABELS.map(desk=>[desk.id,null])) as Record<OfficeDeskId,HTMLButtonElement|null>);
+  const leaderRefs=useRef(Object.fromEntries(OFFICE_DESK_LABELS.map(desk=>[desk.id,null])) as Record<OfficeDeskId,SVGLineElement|null>);
 
   useEffect(()=>{
     const host=hostRef.current,canvas=canvasRef.current;if(!host||!canvas)return;
@@ -54,7 +54,7 @@ export default function OfficeScene3D(props: OfficeScene3DProps) {
 
       const scene=new THREE.Scene();
       const camera=new THREE.OrthographicCamera(-10,10,7,-7,.1,120);
-      const overview=new THREE.Vector3(.15,1.45,-.6);
+      const overview=new THREE.Vector3(-.2,1.45,-.2);
       const cameraOffset=new THREE.Vector3(12.3,9.5,16);
       const target=overview.clone(),goalTarget=overview.clone();
       let goalZoom=OVERVIEW_ZOOM,currentZoom=OVERVIEW_ZOOM,panX=0,panZ=0,width=1,height=1;
@@ -100,7 +100,7 @@ export default function OfficeScene3D(props: OfficeScene3DProps) {
       const measureLabels=()=>{
         for(const desk of OFFICE_DESK_LABELS){
           const element=labelRefs.current[desk.id];if(!element)continue;
-          const size={width:element.offsetWidth,height:element.offsetHeight},prior=labelSizes[desk.id];
+          const bounds=element.getBoundingClientRect(),size={width:bounds.width,height:bounds.height},prior=labelSizes[desk.id];
           if(size.width>0&&size.height>0&&(!prior||prior.width!==size.width||prior.height!==size.height)){labelSizes[desk.id]=size;labelProjectionDirty=true;}
         }
       };
@@ -111,7 +111,15 @@ export default function OfficeScene3D(props: OfficeScene3DProps) {
           point.applyMatrix4(builtWorld.root.matrixWorld);
           return projectOfficeDeskAnchor(desk.id,point,camera,width,height);
         });
-        for(const placement of layoutOfficeDeskLabels(anchors,labelSizes,{width,height,top:64,bottom:28},selected)){
+        const obstacles=[...builtWorld.personBounds].map(([id,bounds])=>{
+          const projected=[];
+          for(const x of [bounds.min.x,bounds.max.x])for(const y of [bounds.min.y,bounds.max.y])for(const z of [bounds.min.z,bounds.max.z]){
+            projected.push(projectOfficeDeskAnchor(id,new THREE.Vector3(x,y,z).applyMatrix4(builtWorld.root.matrixWorld),camera,width,height));
+          }
+          const left=Math.min(...projected.map(point=>point.x)),top=Math.min(...projected.map(point=>point.y));
+          return {left,top,width:Math.max(...projected.map(point=>point.x))-left,height:Math.max(...projected.map(point=>point.y))-top};
+        });
+        for(const placement of layoutOfficeDeskLabels(anchors,labelSizes,{width,height,top:64,bottom:28,obstacles},selected)){
           const label=labelRefs.current[placement.id],line=leaderRefs.current[placement.id];
           if(label){
             label.style.visibility=placement.visible?'visible':'hidden';
@@ -166,6 +174,7 @@ export default function OfficeScene3D(props: OfficeScene3DProps) {
         if(disposed||unavailable)return;
         const bounds=host.getBoundingClientRect();if(bounds.width<2||bounds.height<2)return;
         width=bounds.width;height=bounds.height;
+        if(labelLayerRef.current)labelLayerRef.current.dataset.officeLabelsCompact=String(width<=600);
         renderer!.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));renderer!.setSize(width,height,false);
         // Keep the whole architectural overview on narrow stages without free orbit.
         const aspect=width/height,viewHeight=Math.max(11.65,17.8/aspect);

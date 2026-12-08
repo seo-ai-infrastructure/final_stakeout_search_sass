@@ -102,7 +102,7 @@ const compile = async (entry: string, mocked: string[]) => {
   };
 };
 const sharedMocks = ['@/lib/auth', '@/lib/api', '@/lib/officeAccess', '@stakeout/core/grid', '@stakeout/core/officeRuntime'];
-const sourceBundle = compile('apps/nextjs/src/app/api/office/specialists/route.ts', [...sharedMocks, '@/lib/officeGbp', '@/lib/officeReportingSources', '@/lib/officeSpecialistBindings', '@stakeout/core/platformClients', '@stakeout/core/officeReporting']);
+const sourceBundle = compile('apps/nextjs/src/app/api/office/specialists/route.ts', [...sharedMocks, '@/lib/officeGbp', '@/lib/officeReportingSources', '@/lib/officeAdvancedSources', '@/lib/officeSpecialistBindings', '@stakeout/core/platformClients', '@stakeout/core/officeReporting']);
 const actionBundle = compile('apps/nextjs/src/app/api/office/[id]/actions/route.ts', [...sharedMocks, '@/lib/officeGbpActions', '@stakeout/core/officeActions']);
 const bindingBundle = compile('apps/nextjs/src/lib/officeSpecialistBindings.ts', ['@stakeout/db', '@stakeout/core/grid']);
 const response = (data: unknown, status = 200) => Response.json(data, { status });
@@ -123,6 +123,7 @@ async function sourceHarness(options: { canAnalyze?: boolean; workerReady?: bool
     '@/lib/officeAccess': { officeAccess: async () => ({ canAnalyze: options.canAnalyze !== false, note: 'Office access paused.' }), officeRequest: (req: Request) => req.json(), officeResponse: response },
     '@/lib/officeGbp': { collectOfficeGbpSnapshot: collector, listOfficeGbpSources: async () => { events.push('inventory'); return { listings: [] }; } },
     '@/lib/officeReportingSources': { collectOfficeReportingSnapshot: collector, listOfficeGoogleSources: async () => { events.push('google-inventory'); return { connected: false, sites: [], properties: [] }; } },
+    '@/lib/officeAdvancedSources': { collectOfficeAdvancedSnapshot: async () => { throw new Error('Unexpected advanced source read in a legacy specialist request.'); } },
     '@/lib/officeSpecialistBindings': { projectOfficeGbpBindings: async (_id: string, listings: unknown) => listings, bindOfficeGbpSource: async (account: string, source: any) => { events.push('bind-gbp'); assert.equal(account, user.id); assert.equal(source.profileId, profileId); assert.equal(source.locationId, locationId); assert.equal(source.placeId, 'ChIJExample'); return { clientId: options.listingClient ?? 'client-a', locationId: null }; } },
     '@stakeout/core/platformClients': { bindPlatformScan: async (account: string, scan: string) => { events.push('bind-scan'); assert.equal(account, user.id); assert.equal(scan, 'scan-a'); return { clientId: 'client-a', locationId: 'office-location-a' }; } },
     '@stakeout/core/officeReporting': { officeReportingPeriod, defaultOfficeReportingPeriod },

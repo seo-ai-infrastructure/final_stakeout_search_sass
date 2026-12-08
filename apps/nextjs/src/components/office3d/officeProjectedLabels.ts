@@ -1,11 +1,8 @@
 import { Vector3, type Camera } from 'three';
+import { OFFICE_ROSTER } from './officeRoster';
 import type { OfficeAnalystState, OfficeDeskId, OfficePresentation } from './types';
 
-export const OFFICE_DESK_LABELS = [
-  { id: 'visibility', number: '01', name: 'Visibility Analyst' },
-  { id: 'gbp', number: '02', name: 'GBP Specialist' },
-  { id: 'reporting', number: '03', name: 'Reporting Specialist' },
-] as const;
+export const OFFICE_DESK_LABELS = OFFICE_ROSTER;
 
 const STATUS: Record<OfficeAnalystState, string> = {
   loading: 'Loading', idle: 'Ready', queued: 'Queued', working: 'Running',
@@ -40,7 +37,8 @@ export type OfficeLabelSize = { width: number; height: number };
 export type OfficeLabelPlacement = OfficeProjectedAnchor & OfficeLabelSize & {
   left: number; top: number; anchorX: number; anchorY: number; visible: boolean;
 };
-export type OfficeLabelViewport = { width: number; height: number; top?: number; bottom?: number; padding?: number };
+export type OfficeLabelObstacle = Pick<OfficeLabelPlacement, 'left' | 'top' | 'width' | 'height'>;
+export type OfficeLabelViewport = { width: number; height: number; top?: number; bottom?: number; padding?: number; obstacles?: readonly OfficeLabelObstacle[] };
 
 /** Coordinates use the actual renderer camera, including focus, manual pan, zoom and resize. */
 export function projectOfficeDeskAnchor(id: OfficeDeskId, point: { x: number; y: number; z: number }, camera: Camera, width: number, height: number): OfficeProjectedAnchor {
@@ -56,10 +54,13 @@ const overlaps = (a: Pick<OfficeLabelPlacement, 'left' | 'top' | 'width' | 'heig
 export function layoutOfficeDeskLabels(anchors: readonly OfficeProjectedAnchor[], sizes: Partial<Record<OfficeDeskId, OfficeLabelSize>>, viewport: OfficeLabelViewport, selected: OfficeDeskId | null = null): OfficeLabelPlacement[] {
   const pad = viewport.padding ?? 12, top = Math.max(pad, viewport.top ?? 64), bottom = Math.max(pad, viewport.bottom ?? 28);
   const availableWidth = Math.max(0, viewport.width - pad * 2), availableHeight = Math.max(0, viewport.height - top - bottom);
+  const compact = viewport.width <= 600;
+  const obstacles = compact ? [] : (viewport.obstacles ?? []).filter(obstacle => [obstacle.left, obstacle.top, obstacle.width, obstacle.height].every(Number.isFinite) && obstacle.width > 0 && obstacle.height > 0);
   const placed: OfficeLabelPlacement[] = [];
+  const validItems: OfficeLabelPlacement[] = [];
   const ordered = [...anchors].sort((a, b) => Number(b.id === selected) - Number(a.id === selected) || a.y - b.y || a.x - b.x);
   for (const anchor of ordered) {
-    const size = sizes[anchor.id] ?? { width: 188, height: 76 };
+    const size = sizes[anchor.id] ?? (compact ? { width: Math.min(174, (availableWidth - 8) / 2), height: 56 } : { width: 176, height: 76 });
     const valid = [anchor.x, anchor.y, anchor.depth, size.width, size.height, viewport.width, viewport.height].every(Number.isFinite)
       && anchor.depth >= -1 && anchor.depth <= 1 && size.width > 0 && size.height > 0 && size.width <= availableWidth && size.height <= availableHeight;
     const item: OfficeLabelPlacement = { ...anchor, ...size, left: pad, top, anchorX: clamp(anchor.x, pad, viewport.width - pad), anchorY: clamp(anchor.y, top, viewport.height - bottom), visible: false };
@@ -67,23 +68,34 @@ export function layoutOfficeDeskLabels(anchors: readonly OfficeProjectedAnchor[]
     const preferredX = anchor.x - size.width / 2, preferredY = anchor.y - size.height - 12;
     const left = (x: number) => clamp(x, pad, viewport.width - pad - size.width);
     const upper = (y: number) => clamp(y, top, viewport.height - bottom - size.height);
-    const xs = [...new Set([preferredX, preferredX - size.width - 8, preferredX + size.width + 8, pad, viewport.width - pad - size.width].map(left))];
+    const xs = [...new Set([preferredX, preferredX - size.width - 8, preferredX + size.width + 8, pad, viewport.width - pad - size.width,
+      ...placed.filter(p => p.visible).flatMap(p => [p.left - size.width - 8, p.left + p.width + 8]),
+      ...obstacles.flatMap(obstacle => [obstacle.left - size.width - 8, obstacle.left + obstacle.width + 8])].map(left))];
     const ys = [...new Set([preferredY, preferredY - size.height - 8, anchor.y + 12, top, viewport.height - bottom - size.height,
-      ...placed.filter(p => p.visible).flatMap(p => [p.top - size.height - 8, p.top + p.height + 8])].map(upper))];
+      ...placed.filter(p => p.visible).flatMap(p => [p.top - size.height - 8, p.top + p.height + 8]),
+      ...obstacles.flatMap(obstacle => [obstacle.top - size.height - 8, obstacle.top + obstacle.height + 8])].map(upper))];
     const candidates = xs.flatMap(x => ys.map(y => ({ ...item, left: x, top: y, visible: true })))
-      .filter(candidate => placed.every(other => !other.visible || !overlaps(candidate, other)))
+      .filter(candidate => placed.every(other => !other.visible || !overlaps(candidate, other)) && obstacles.every(obstacle => !overlaps(candidate, obstacle, 4)))
       .sort((a, b) => (a.left - preferredX) ** 2 + (a.top - preferredY) ** 2 - ((b.left - preferredX) ** 2 + (b.top - preferredY) ** 2));
-    placed.push(candidates[0] ?? item);
+    const result = candidates[0] ?? item;
+    placed.push(result); validItems.push(result);
   }
-  // A compact portrait stage can put all three anchors close together. Use a complete,
-  // ordered column if greedy nearest-anchor placement left a card without room.
-  const valid = placed.filter(item => item.depth >= -1 && item.depth <= 1 && Number.isFinite(item.x) && Number.isFinite(item.y)
-    && item.width <= availableWidth && item.height <= availableHeight);
-  if (valid.some(item => !item.visible) && valid.reduce((sum, item) => sum + item.height, 0) + Math.max(0, valid.length - 1) * 8 <= availableHeight) {
-    valid.sort((a, b) => a.y - b.y || a.x - b.x);
-    const totalHeight = valid.reduce((sum, item) => sum + item.height, 0) + (valid.length - 1) * 8;
-    let y = clamp(valid.reduce((sum, item) => sum + item.y, 0) / valid.length - totalHeight / 2, top, viewport.height - bottom - totalHeight);
-    for (const item of valid) { item.left = clamp(item.x - item.width / 2, pad, viewport.width - pad - item.width); item.top = y; item.visible = true; y += item.height + 8; }
+  // Seven compact cards need two predictable columns. On wider stages use a complete
+  // grid only when nearest-anchor placement could not fit every measured card.
+  if (validItems.length && (compact || validItems.some(item => !item.visible))) {
+    const gap = 8, cellWidth = Math.max(...validItems.map(item => item.width)), cellHeight = Math.max(...validItems.map(item => item.height));
+    const columns = Math.min(validItems.length, compact ? 2 : validItems.length, Math.floor((availableWidth + gap) / (cellWidth + gap) + 1e-6));
+    const rows = Math.ceil(validItems.length / columns), totalHeight = rows * cellHeight + (rows - 1) * gap;
+    if (columns > 0 && totalHeight <= availableHeight) {
+      validItems.sort((a, b) => a.y - b.y || a.x - b.x);
+      const y = clamp(validItems.reduce((sum, item) => sum + item.y, 0) / validItems.length - totalHeight / 2, top, viewport.height - bottom - totalHeight);
+      validItems.forEach((item, index) => {
+        const row = Math.floor(index / columns), column = index % columns;
+        const rowCount = Math.min(columns, validItems.length - row * columns), rowWidth = rowCount * cellWidth + (rowCount - 1) * gap;
+        item.left = (viewport.width - rowWidth) / 2 + column * (cellWidth + gap) + (cellWidth - item.width) / 2;
+        item.top = y + row * (cellHeight + gap); item.visible = true;
+      });
+    }
   }
   return anchors.map(anchor => placed.find(item => item.id === anchor.id)!);
 }

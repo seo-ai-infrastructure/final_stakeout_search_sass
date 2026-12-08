@@ -21,7 +21,7 @@ export const LAB_OFFICE_BETA = {
   cohort: '2026-12-07',
   opensLabel: 'this week, December 7–13',
   receiptTiming: 'the week of December 7, 2026',
-  description: 'Join the limited Stakeout Office beta opening this week, December 7–13. Explore early AI employee workflows under the Stakeout Search umbrella, using your existing account and shared client setup. Beta invitation details arrive by email.',
+  description: 'Stakeout Office beta access includes seven specialist workflows for visibility, GBP, reporting, data science, conversion, AI visibility, and Map & OneBox analysis. Use your existing account, shared client setup and authorized sources to create saved briefs with evidence attached. Beta invitation details arrive by email.',
   checkoutDescription: 'Test Lab bonuses and Stakeout Office beta access included. The limited beta opens the week of December 7, 2026; invitation details arrive by email.',
 } as const;
 
@@ -48,7 +48,7 @@ export type LabOption = {
 export const LAB_BENEFITS = [
   {
     id: 'office-beta',
-    kicker: 'NEW · LIMITED BETA · OPENS THIS WEEK',
+    kicker: 'LIMITED BETA · SEVEN SPECIALIST WORKFLOWS',
     title: LAB_OFFICE_BETA.name,
     description: LAB_OFFICE_BETA.description,
   },

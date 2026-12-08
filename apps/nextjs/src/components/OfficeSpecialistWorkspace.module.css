@@ -45,12 +45,23 @@
 .badge { display: inline-flex; padding: 3px 7px; background: #f0f4e9; border: 1px solid #e0e8d5; border-radius: 10px; font-size: 9px; color: #687d59; line-height: 1.5; text-transform: capitalize; white-space: nowrap; }
 [data-priority='high'] .badge, .badge[data-state='unavailable'], .badge[data-state='partial'] { color: #91653f; border-color: #edddc3; background: #fff6e8; }
 .citations { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
-.citations a { font-size: 10px; line-height: 1.5; padding: 4px 6px; background: #f1f6e9; color: #5f764c; border: 1px solid #dde7ce; border-radius: 5px; text-decoration: none; }
+.citations a, .citations button { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; font-size: 10px; line-height: 1.5; padding: 4px 6px; background: #f1f6e9; color: #5f764c; border: 1px solid #dde7ce; border-radius: 5px; text-decoration: none; }
 .tableScroll { overflow: auto; margin-top: 12px; border: 1px solid #e1e7d8; border-radius: 8px; max-height: 460px; }
 .tableScroll table { border-collapse: collapse; min-width: 100%; font-size: 11px; line-height: 1.7; text-align: left; }
 .tableScroll th { background: #f1f5e9; color: #5b704a; font-weight: 650; position: sticky; top: 0; }
 .tableScroll th, .tableScroll td { padding: 10px 12px; min-width: 115px; max-width: 320px; border-bottom: 1px solid #e8edde; vertical-align: top; overflow-wrap: anywhere; }
 .tableScroll tr:last-child td { border-bottom: 0; }
+.tableScroll td a { display: inline-flex; align-items: center; gap: 4px; color: #61784f; text-decoration: underline; }
+.receipts { margin-top: 24px; border: 1px solid #e0e6d9; border-radius: 8px; padding: 14px; background: #fafcf7; }
+.receipts summary { cursor: pointer; font-size: 12px; font-weight: 650; color: #4d6241; }
+.receipts summary span { margin-left: 7px; font-size: 10px; font-weight: 400; color: #728168; }
+.receipts > p { margin-top: 12px; }
+.receiptGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; max-height: 340px; overflow: auto; padding: 4px; margin: 10px -4px -4px; }
+.receiptGrid button { display: flex; flex-direction: column; gap: 5px; min-width: 0; border: 1px solid #dce5d2; border-radius: 6px; padding: 10px; text-align: left; background: white; color: #556d45; cursor: pointer; }
+.receiptGrid button strong { font-size: 11px; }
+.receiptGrid button span, .receiptGrid button small { font-size: 10px; overflow-wrap: anywhere; }
+.receiptGrid button small { display: flex; align-items: center; justify-content: space-between; gap: 7px; color: #77856b; }
+.receipts summary:focus-visible { outline: 2px solid #de2529; outline-offset: 3px; }
 .draft { margin-top: 12px; border: 1px solid #e2dccb; border-radius: 9px; background: #fdfbf5; overflow: hidden; }
 .draft > summary { display: flex; gap: 12px; justify-content: space-between; cursor: pointer; padding: 15px; font-size: 12px; color: #735e42; font-weight: 650; line-height: 1.6; }
 .draft > summary > span:last-child { flex-shrink: 0; font-size: 10px; color: #887355; text-decoration: underline; }
@@ -77,5 +88,5 @@
 .spin { animation: spin 1.2s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (max-width: 620px) { .form { padding: 17px; } .metrics { gap: 8px; } .metric { padding: 11px; } .metric > strong { font-size: 21px; } .finding > div:first-child { flex-wrap: wrap; } .sources li > div { flex-wrap: wrap; } .draft > summary { flex-direction: column; gap: 3px; } }
-@media (max-width: 380px) { .metrics, .dateFields { grid-template-columns: 1fr; } }
+@media (max-width: 380px) { .metrics, .dateFields, .receiptGrid { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }

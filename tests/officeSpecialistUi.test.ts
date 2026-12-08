@@ -76,6 +76,41 @@ function callback(code: string, context: Record<string, unknown>) {
   return module.exports.default;
 }
 const selectionError = callback(topFunction('officeReportingSelectionError').getText(source), {});
+const scanEligible = callback(topFunction('officeSpecialistScanEligible').getText(source), {});
+const baselineCompatible = callback(topFunction('officeSpecialistBaselineCompatible').getText(source), {});
+
+test('advanced scan controls offer only the relevant Google surfaces and AI capture configuration', () => {
+  assert.equal(scanEligible({ targetType: 'mobile_apple', trackAiOverviews: true }, 'maps-onebox'), false);
+  assert.equal(scanEligible({ targetType: 'mobile_apple', trackAiOverviews: true }, 'ai-visibility'), false);
+  assert.equal(scanEligible({ targetType: 'mobile_maps' }, 'maps-onebox'), true);
+  assert.equal(scanEligible({ targetType: 'mobile_chrome', trackAiOverviews: true }, 'ai-visibility'), true);
+  assert.equal(scanEligible({ targetType: 'mobile_chrome', trackAiOverviews: false }, 'ai-visibility'), false);
+  assert.equal(scanEligible({ targetType: 'mobile_chrome', trackAiOverviews: false, hasSavedAiEvidence: true }, 'ai-visibility'), true);
+  assert.equal(scanEligible({ targetType: 'desktop_aimode', trackAiOverviews: false }, 'ai-visibility'), true);
+  assert.equal(scanEligible({ targetType: 'desktop_aimode' }, 'maps-onebox'), false);
+});
+
+test('advanced baseline picker never joins same-named clients across different identity or capture settings', () => {
+  const current = { id: 'new', targetBusiness: 'Example', keyword: 'plumber', completedAt: time(), targetType: 'mobile_chrome',
+    targetPlaceId: 'place-a', targetKgmid: null, targetDomain: 'example.test', network: 'residential', phoneModel: 'pixel', ispMode: 'auto', isps: [], trackAiOverviews: true,
+    centerLat: 20, centerLng: 10, gridSize: 1, spacingKm: 1, totalPins: 1 };
+  const prior = { ...current, id: 'old', completedAt: time(-50000) };
+  assert.equal(baselineCompatible(current, prior), true);
+  for (const patch of [{ id: 'new' }, { targetPlaceId: 'place-b' }, { network: 'mobile' }, { trackAiOverviews: false }, { centerLat: 20.01 }, { completedAt: time(100) }, { targetDomain: undefined }]) {
+    assert.equal(baselineCompatible(current, { ...prior, ...patch }), false, JSON.stringify(patch));
+  }
+});
+
+test('all four advanced desks require the fresh advanced worker capability and derive only their own jobs', () => {
+  for (const role of ['data-science', 'conversion', 'ai-visibility', 'maps-onebox'] as const) {
+    const records = [order('this-role', { specialist: role, status: 'RUNNING', currentStep: 'COMPUTE' }), order('other-role', { specialist: 'gbp', status: 'RUNNING' })];
+    const input = { orders: records, worker: { ...worker, supportsAdvancedSpecialists: true }, loaded: true, canAnalyze: true, role, now: NOW };
+    const view = deriveOfficePresentation(input);
+    assert.equal(view.workingCount, 1); assert.equal(view.currentOrderId, 'this-role'); assert.equal(view.analystState, 'working');
+    assert.equal(deriveOfficePresentation({ ...input, worker: { ...worker, supportsAdvancedSpecialists: false } }).analystState, 'offline');
+    assert.equal(deriveOfficePresentation({ ...input, now: NOW + 90000 }).analystState, 'offline');
+  }
+});
 
 test('report selection requires one explicit client anchor and confirmation for chosen Google properties', () => {
   const base = { scanId: 'scan-a', from: '2026-11-01', to: '2026-11-30', confirmSources: false };

@@ -210,7 +210,7 @@ export function BriefingPage({ b }: { b: Briefing }) {
       </article>
 
       {related && <section className={s.relatedResearch} aria-labelledby="related-heading"><div className={s.sectionHeading}><div><p className={s.eyebrow}>Continue the investigation</p><h2 id="related-heading">Another published study.</h2></div></div><PublishedStudyCard b={related} /></section>}
-      <aside className={s.secondaryCta} aria-label="Stakeout services"><div><p className={s.eyebrow}>From research to your work</p><h2>Put the questions to work in your market.</h2><p>Explore agency partner fulfillment, or see the Test Lab’s three-month prepay offer with Stakeout Office beta access. Current enrollment and beta launch details are on the offer page.</p></div><div className={s.actions}><Link href="/services" className={s.outlineLink}>Partner fulfillment</Link><Link href={TEST_LAB_PATH + '#options'} className={s.textLink}>Test Lab + Office beta</Link></div></aside>
+      <aside className={s.secondaryCta} aria-label="Stakeout services"><div><p className={s.eyebrow}>From research to your work</p><h2>Put the questions to work in your market.</h2><p>Stakeout Office brings seven specialist workflows to saved scans, connected listings and authorized Google reporting sources. Explore agency partner fulfillment, or see the Test Lab’s three-month prepay offer with Office beta access and current enrollment details.</p></div><div className={s.actions}><Link href="/services" className={s.outlineLink}>Partner fulfillment</Link><Link href={TEST_LAB_PATH + '#options'} className={s.textLink}>Test Lab + Office beta</Link></div></aside>
     </main>
     <SiteFooter />
   </div>;

@@ -1,8 +1,8 @@
-# Stakeout Office: visibility briefs, GBP work, and client reporting
+# Stakeout Office: seven specialist workflows
 
-Office is an authenticated product at `/office` inside the existing Stakeout Search account. It reuses account ownership, shared client/location bindings, connected source permissions, and session rules. The Visibility Analyst produces a deterministic **verified evidence brief**, with explicitly optional model interpretation and opt-in automatic reviews of future scans. The GBP Specialist prepares listing audits and editable drafts. The Reporting Specialist assembles saved client performance reports from explicitly selected sources.
+Office is an authenticated product at `/office` inside the existing Stakeout Search account. It reuses account ownership, shared client/location bindings, connected source permissions, and session rules. Seven specialists work from authorized saved evidence: Visibility Analyst, GBP Specialist, Reporting Specialist, Data Scientist, Conversion Optimization Specialist, AI Visibility Strategist, and Map & OneBox Specialist. The Visibility Analyst retains explicitly optional model interpretation and opt-in automatic reviews of future scans. The other six workflows compute deterministic reports from selected frozen sources.
 
-All three desks have working assignment and saved-result views. Selecting a desk only opens its controls. Assignment buttons, downloads, and approved external changes remain separate actions.
+All seven desks have assignment and saved-result views. A LIVE label identifies an implemented workflow; the separate desk status reports actual account access, worker capability, and saved work. Selecting a desk only opens its controls. Assignment buttons, downloads, and approved external changes remain separate actions.
 
 ## Available
 
@@ -22,10 +22,15 @@ One phone session remains one phone session. Verified briefs, automatic reviews,
 
 | Specialist | Workflow | Required anchor | Saved result |
 | --- | --- | --- | --- |
+| Visibility Analyst | `visibility_analyst.v1` (optional `visibility_analyst.ai.v1`) | Account-owned completed/partial scan | Verified visibility brief, matching-point comparisons and pin receipts |
 | GBP Specialist | `gbp_specialist.v1` | Authorized Google profile ID and exact provider location path | Listing audit, source ledger, bounded activity tables, and editable drafts |
 | Reporting Specialist | `reporting_specialist.v1` | An account-owned completed/partial scan with completed points, or an authorized connected listing | Period scorecard, supporting tables, findings, source ledger, and coverage notes |
+| Data Scientist | `data_scientist.v1` | Owned scan/listing anchor and explicit performance source selection | Measurement quality, separate source changes, bounded segment contributions, daily variation and missingness |
+| Conversion Optimization Specialist | `conversion_optimization.v1` | Owned scan/listing anchor plus authorized GA4 session data | Engagement, native session key-event rates, page/channel opportunities, event-definition review and experiment backlog |
+| AI Visibility Strategist | `ai_visibility_strategist.v1` | Eligible saved Google search/AI Mode capture with AI tracking or saved AI evidence | Independent answer-presence, naming, featuring, listing/domain-citation measures and pin receipts |
+| Map & OneBox Specialist | `map_onebox.v1` | Eligible saved Google Maps/search capture | Local rank coverage, spatial gaps, explicit result-format/OneBox observations and matched-point receipts |
 
-Both specialists use SNAPSHOT → COMPUTE → PUBLISH. Their snapshots contain sanitized source values, source identifiers, collection times, selected periods, and limitations. No credential or raw provider response is included. The worker verifies account scope and the saved input hash, computes the report without network/model inference, and verifies the deterministic report again before publication. `PUBLISH` here saves a private Office result; it does not publish a Google change or deliver a client message.
+The six specialist workflows use SNAPSHOT → COMPUTE → PUBLISH. Their snapshots contain sanitized source values, source identifiers, collection times, selected periods, and limitations. No credential or raw provider response is included. The worker verifies account scope and the saved input hash, computes the report without network/model inference, and verifies the deterministic report again before publication. `PUBLISH` here saves a private Office result; it does not publish a Google change or deliver a client message.
 
 `OfficeWorkOrder.scanId` is nullable for these workflows. A GBP-backed assignment binds the exact `profileId|locationId` resource even when no scan exists. A verified Google place ID can reuse an existing account-owned location binding; a missing place ID does not authorize a name-based join. When an API request supplies both a scan and a listing, their known place IDs and saved client mappings must agree. The assignment UI asks for one client anchor.
 
@@ -56,6 +61,20 @@ Page scope ignores tracking query strings and fragments and treats HTTP/HTTPS, o
 The scan section considers at most 500 matching records and 20 current-period series, with explicit bounds and unreadable-source notes. Scan dates describe saved runs, not verified per-pin capture timestamps. Overall scan prior values are withheld because the mix of scanned keywords/points can differ; matched comparisons are in the supporting table. Scan rates are discrete saved observations, not continuous ranking averages.
 
 Each source is marked `available`, `partial`, `not_connected`, `not_selected`, or `unavailable`. Missing sources are not converted to zero. Missing prior rows and zero baselines do not become invented percentage changes. Findings describe observed differences and next checks without claiming causes or predicting performance. GBP interactions, GSC clicks, GA4 sessions/key events, and scan rates remain distinct measurements.
+
+### Data Scientist and Conversion Optimization
+
+Data Scientist uses the same authorized period and property choices as Reporting, adding bounded daily GSC/GA4 series. It identifies missing dates, compares only known current/prior values, and describes source quality, separate metric changes and bounded page/channel contributions. Daily means and paired changes use observed days; missing days are not zero. Aggregate association, geography and adjacent dates do not establish causation, independent experimental samples or statistical significance. No calibrated probability, forecast, or attributed call outcome is produced by this version.
+
+Conversion requires a selected, authorized GA4 property with usable sessions. The source confirmation starts unchecked, and changing scope clears it. The specialist reviews engagement, configured key events, landing pages and channels and produces measurable experiment candidates. Where available, session key-event rate is Google's native session metric; repeated event occurrences divided by sessions are never substituted for it. Configured events are not independently verified leads or answered calls. The workflow does not fetch a live landing-page DOM, change a website, execute an experiment or claim conversion lift.
+
+### AI Visibility and Map & OneBox
+
+AI Visibility accepts supported saved Google search and AI Mode captures with AI tracking or saved AI evidence. It keeps answer triggering, business naming, featuring, listing citation and verified domain citation separate, with each rate's own eligible denominator. Unparsed or absent capture evidence remains unknown. Domain/source summaries and review priorities refer to frozen receipts. This version does not initiate conversational fan-out, Gemini app capture or voice/Assistant transcription.
+
+Map & OneBox accepts supported Google Maps/search captures. It describes local rank coverage, spatial gaps, rank bands and explicit result-format markers. A rank of one alone is never a OneBox observation. A single-business/OneBox result requires the saved explicit format marker; unknown or malformed metadata stays unknown. A captured single-business result is not generalized into a complete Brand Knowledge Panel audit, a call-button audit or brand-entity causation.
+
+Both roles may compare an earlier compatible saved scan. The web collector checks ownership, Google surface, subject, keyword, target IDs, grid, network and saved point anchors; admission also checks the baseline's client mapping. Current and baseline evidence is frozen inside the assignment, with its own snapshot hashes and an enclosing manifest hash. Public report evidence contains receipt projections only. The existing authenticated drawer retrieves capture locators server-side after ownership and integrity checks.
 
 ### Saved reports and exports
 
@@ -119,6 +138,18 @@ Scan finalization saves an immutable source snapshot, monotonic result revision,
 
 Rules are initially off and future-only. Pausing prevents queued work from advancing; resuming creates a new rule version and does not backfill old completions. The worker rechecks entitlement and rule validity. Two active assignments and twenty automatic briefs per account per UTC day bound admission; excess eligible events wait instead of being dropped. Failed or unsupported evidence remains an explicit gap.
 
+## Observation and outcome discipline
+
+`ScanObservationSnapshot` and `ActionOutcomeRecord` are named SQL read models over the original durable records, defined in `docs/office-telemetry.sql`. They introduce no second write stream. The same transaction that records a scan finalization, assignment, completed recommendation or GBP action makes it visible in the corresponding view.
+
+`OfficeScanEvent` remains the immutable revisioned scan-finalization ledger while the existing `OFFICE_AUTOMATION_ENABLED` worker flag is enabled. This recording does not require a user's standing assignment. Replayed finalizations deduplicate; unsupported/failed captures preserve their gap reason. New frozen pin projections also retain explicit result-format and OneBox observations. Historical snapshots without those optional fields remain valid and unknown for those measurements.
+
+Assignment observations retain current/baseline scans and specialist source manifests linked to the private work order. They are separate observation origins, not extra independent experiments; consumers must not add an assignment copy and its finalization event as two samples. Completion time remains a result-generation timestamp, not a fabricated device capture time. The finalization view's client/location binding is resolved from the current account-owned resource mapping; the assignment's binding is the saved binding.
+
+Recommendation outcome records include stable finding IDs, source/evidence references, the original input hash, saved baseline metrics, period and limitations. They begin as `RECOMMENDED`, with outcome status `NOT_MEASURED` and a null observed outcome. GBP draft records preserve the prepared baseline and, once an approved action exists, its payload hash and actual `DRAFT`/`RUNNING`/`SUCCEEDED`/`FAILED`/`UNKNOWN` execution disposition. A provider-confirmed submission never fills in lead, call, revenue or ranking attribution. Later measurement ingestion and calibrated outcome modeling remain separate work.
+
+The TypeScript readers require account scope and optionally exact client scope, cap reads at 100 records and return private server-side manifests. They are not public API endpoints; snapshot locators must not be returned as browser DTOs.
+
 ## Deployment
 
 Apply the additive migrations in this order before deploying the web and worker code:
@@ -130,6 +161,7 @@ Apply the additive migrations in this order before deploying the web and worker 
 5. `docs/office-automation.sql`
 6. `docs/office-google.sql`
 7. `docs/office-specialists.sql`
+8. `docs/office-telemetry.sql`
 
 The existing Railway worker starts the Office queue separately from its phone queues, within the same service. API reads and normal worker startup do not run schema migrations. A 15-second recovery tick admits saved events, drains durable dispatch intent, and records a heartbeat; the UI shows unavailable state after ninety seconds without a fresh heartbeat.
 
@@ -155,6 +187,14 @@ The specialist flag controls capability advertisement on the worker; the web gat
 
 Disabling the flag stops refreshing the specialist capability; an existing heartbeat can remain fresh for up to 90 seconds. It does not erase or resend saved work or reconcile a Google action. Before rolling back to an older worker, close new admission and finish or cancel specialist work that the older code cannot interpret. Do not activate specialist admission while an old queue consumer remains running.
 
+### Activating all seven specialists
+
+Preserve the existing GBP/reporting, automation, model and provider settings. Apply `docs/office-telemetry.sql` after the automation and specialist schemas. It creates the two read models over existing records without rewriting historical facts or changing existing API contracts.
+
+Deploy the compatible worker first with `OFFICE_ADVANCED_SPECIALISTS_ENABLED` absent or `false`. Verify the release and retire every older queue consumer. Then set `OFFICE_ADVANCED_SPECIALISTS_ENABLED=true` on the worker and redeploy. The four new admission paths require both `worker` and `worker-specialists-v2` heartbeats less than 90 seconds old. GBP and Reporting retain their independent `worker-specialists-v1` gate. The web application reads worker capability; a LIVE label alone never authorizes an assignment.
+
+As with the earlier specialist flag, disabling the advanced flag stops capability advertisement, with at most a 90-second freshness window. Compatible code can finish already admitted jobs. Before a worker rollback, close new admission and finish or cancel jobs unsupported by the rollback version. No new Google credential or hosted model is required by the four deterministic workers; source reads use the existing authorized web integrations.
+
 Admissions permit two active assignments per account. Inputs/outputs are capped at 2 MB, scans at 225 pins, and step attempts at three. Each step gets a two-minute lease and an increasing fencing token. BullMQ has no independent business retry loop.
 
 ## Verification
@@ -178,9 +218,11 @@ It creates one completed Office brief and one cancelled recovery-check assignmen
 
 `scripts/verify-office-google.ts --isolated-branch` uses the same isolation guards and requires a completed or partial source scan. It exercises encrypted credentials, an express Flash assignment, a project Flash-Lite assignment, exact model/project freezing, replacement-key requirements, thought-token billing, cross-account isolation, and revoked-key preservation of the verified brief. Provider responses are intercepted synthetic fixtures. It creates no scans and consumes no phone sessions or paid model requests; a real project credential still needs a separate live connection check.
 
+`scripts/verify-office-seven-specialists.ts --isolated-branch` creates its own synthetic accounts and two completed scan fixtures in an explicitly identified nonproduction database branch. It exercises all four new workflow versions, real durable dispatch, idempotency, claims, report tamper checks, publication, current/baseline receipt ownership, cancellation, telemetry views and unchanged phone balance. It makes no provider requests. The paired unit and browser suites cover source admission, unknown values, explicit OneBox parsing, native GA4 rates, exports, seven-role interaction and responsive layouts.
+
 ## Boundaries of this release
 
-Visibility, GBP, and Reporting desks have active workflows when their worker capability and account access are available. GBP publication is limited to the separately reviewed saved draft's reply, standard Google post, or description change. Listing attributes, services, hours, watchdog accept/revert actions, scheduled client reporting, public sharing, email delivery, model-assisted automatic sweeps, and additional device surfaces are not added by this release. Existing provider connections remain intact. An MCP connection alone does not configure or fund hosted inference. Paid scans remain separate actions.
+All seven desks have active workflows when their worker capability and account access are available. GBP publication is limited to the separately reviewed saved draft's reply, standard Google post, or description change. Listing attributes, services, hours, watchdog accept/revert actions, scheduled client reporting, public sharing, email delivery, model-assisted automatic sweeps, and additional device surfaces are not added by this release. Existing provider connections remain intact. An MCP connection alone does not configure or fund hosted inference. Paid scans remain separate actions.
 
 Shared client bindings are created from verified selected scans or authorized connected profile/location pairs. Historical multi-location client consolidation remains separate work; names alone are insufficient to infer it. GSC/GA4 properties are explicit per-assignment selections, not permanent client mappings, and no historical clients or provider properties are silently merged.
 

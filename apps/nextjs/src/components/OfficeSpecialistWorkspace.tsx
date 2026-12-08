@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowRight, Check, Download, ExternalLink, FileText, Loader2, RefreshCw, ShieldCheck, TriangleAlert } from 'lucide-react';
 import type { OfficeWorkOrderDetail, OfficeWorkerHealth } from '@stakeout/core/officeTypes';
+import type { OfficeEvidence } from '@stakeout/core/officeAnalysis';
 import { officeSpecialistLabel, type OfficeGbpSourceOption, type OfficeGoogleSourceOptions, type OfficeReportingSelection, type OfficeSpecialist, type OfficeSpecialistDraft, type OfficeSpecialistReport } from '@stakeout/core/officeSpecialistTypes';
 import { officeListingKey } from './office3d/officePresentation';
 import styles from './OfficeSpecialistWorkspace.module.css';
@@ -16,11 +17,17 @@ export type OfficeSpecialistSources = {
   notes?: string[];
 };
 export type OfficeSpecialistRequest = ({ specialist: 'gbp'; profileId: string; locationId: string }
-  | ({ specialist: 'reporting' } & OfficeReportingSelection)) & { requestKey: string };
-type ScanChoice = { id: string; targetBusiness: string; keyword: string; createdAt: string };
+  | ({ specialist: 'reporting' | 'data-science' | 'conversion' } & OfficeReportingSelection)
+  | { specialist: 'ai-visibility' | 'maps-onebox'; scanId: string; baselineScanId?: string }) & { requestKey: string };
+export type OfficeSpecialistScanChoice = {
+  id: string; targetBusiness: string; keyword: string; createdAt: string; completedAt?: string | null; targetType?: string;
+  targetPlaceId?: string | null; targetKgmid?: string | null; targetDomain?: string | null;
+  network?: string; phoneModel?: string; ispMode?: string; isps?: unknown; trackAiOverviews?: boolean; hasSavedAiEvidence?: boolean;
+  centerLat?: number; centerLng?: number; gridSize?: number; spacingKm?: number; totalPins?: number;
+};
 type AssignmentProps = {
   specialist: OfficeSpecialist;
-  scans: ScanChoice[];
+  scans: OfficeSpecialistScanChoice[];
   listings: OfficeGbpSourceOption[];
   sources: OfficeSpecialistSources | null;
   loading: boolean;
@@ -58,7 +65,34 @@ export function officeReportingSelectionError(selection: OfficeReportingSelectio
   return null;
 }
 
+export function officeSpecialistScanEligible(scan: OfficeSpecialistScanChoice, specialist: OfficeSpecialist): boolean {
+  if (specialist === 'ai-visibility') return ['mobile_chrome', 'mobile_google', 'desktop_aimode'].includes(scan.targetType ?? '')
+    && (scan.trackAiOverviews === true || scan.hasSavedAiEvidence === true || scan.targetType === 'desktop_aimode');
+  if (specialist === 'maps-onebox') return ['mobile_maps', 'mobile_chrome', 'mobile_google'].includes(scan.targetType ?? '');
+  return true;
+}
+
+/** Only exact available metadata is used to offer a baseline; the server verifies frozen point anchors too. */
+export function officeSpecialistBaselineCompatible(current: OfficeSpecialistScanChoice, previous: OfficeSpecialistScanChoice): boolean {
+  const normal = (value: string) => value.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+  if (current.id === previous.id || normal(current.targetBusiness) !== normal(previous.targetBusiness) || normal(current.keyword) !== normal(previous.keyword)
+    || !current.completedAt || !previous.completedAt || !(Date.parse(previous.completedAt) < Date.parse(current.completedAt))) return false;
+  const exact: (keyof OfficeSpecialistScanChoice)[] = ['targetType', 'targetPlaceId', 'targetKgmid', 'targetDomain', 'network', 'phoneModel', 'ispMode', 'trackAiOverviews', 'centerLat', 'centerLng', 'gridSize', 'spacingKm', 'totalPins'];
+  return exact.every(key => current[key] !== undefined && current[key] === previous[key]) && JSON.stringify(current.isps) === JSON.stringify(previous.isps);
+}
+
+const INTRO: Record<OfficeSpecialist, string> = {
+  gbp: 'Review a connected Google listing, find evidence gaps, and prepare drafts for your approval.',
+  reporting: 'Build a client update from a saved scan or listing and the Google properties you choose.',
+  'data-science': 'Compare measured performance, inspect daily changes, and prioritize anomalies with source coverage attached.',
+  conversion: 'Review website engagement and configured key events by landing page, then prepare an evidence-led optimization plan.',
+  'ai-visibility': 'Audit saved Google AI answers, verified business mentions and citations, with pin receipts and an optional matched baseline.',
+  'maps-onebox': 'Review Google Maps rankings and captured local result formats. OneBox is reported only when the saved evidence identifies it.',
+};
+
 export default function OfficeSpecialistWorkspace({ specialist, scans, listings, sources, loading, error, actionError, canAnalyze, workerReady, submitting, onRefresh, onAssign }: AssignmentProps) {
+  const scanSpecialist = specialist === 'ai-visibility' || specialist === 'maps-onebox';
+  const performanceSpecialist = specialist === 'reporting' || specialist === 'data-science' || specialist === 'conversion';
   const [anchorType, setAnchorType] = useState<'scan' | 'listing'>(specialist === 'gbp' ? 'listing' : 'scan');
   const [anchor, setAnchor] = useState('');
   const [from, setFrom] = useState('');
@@ -67,15 +101,19 @@ export default function OfficeSpecialistWorkspace({ specialist, scans, listings,
   const [gaPropertyId, setGaPropertyId] = useState('');
   const [pageUrl, setPageUrl] = useState('');
   const [confirmed, setConfirmed] = useState(false);
+  const [baselineId, setBaselineId] = useState('');
   const [validation, setValidation] = useState('');
   const request = useRef<{ input: string; key: string } | null>(null);
   const instance = useId();
   const selectedListing = listings.find(item => officeListingKey(item) === anchor) ?? null;
-  const selectedScan = scans.find(item => item.id === anchor) ?? null;
+  const eligibleScans = scans.filter(scan => officeSpecialistScanEligible(scan, specialist));
+  const selectedScan = eligibleScans.find(item => item.id === anchor) ?? null;
+  const baselines = selectedScan && scanSpecialist ? eligibleScans.filter(scan => officeSpecialistBaselineCompatible(selectedScan, scan)) : [];
+  const actualBaselineId = baselines.some(scan => scan.id === baselineId) ? baselineId : '';
   const selectedName = anchorType === 'listing' ? selectedListing?.name : selectedScan?.targetBusiness;
   const providersSelected = Boolean(gscSiteUrl || gaPropertyId);
   const sourceReady = anchorType === 'listing' ? Boolean(selectedListing?.eligible) : Boolean(selectedScan);
-  const available = sources !== null && !loading && !error;
+  const available = scanSpecialist || (sources !== null && !loading && !error);
 
   useEffect(() => {
     if (sources?.defaultPeriod) { setFrom(previous => previous || sources.defaultPeriod.from); setTo(previous => previous || sources.defaultPeriod.to); }
@@ -90,40 +128,46 @@ export default function OfficeSpecialistWorkspace({ specialist, scans, listings,
       from, to, ...(gscSiteUrl ? { gscSiteUrl } : {}), ...(gaPropertyId ? { gaPropertyId } : {}),
       ...(pageUrl.trim() ? { pageUrl: pageUrl.trim() } : {}), confirmSources: !providersSelected || confirmed,
     };
-    const problem = specialist === 'reporting' ? officeReportingSelectionError(reporting) : null;
+    const problem = performanceSpecialist ? officeReportingSelectionError(reporting)
+      || (specialist === 'conversion' && !gaPropertyId ? 'Choose an authorized Analytics property for the conversion review.' : null) : null;
     if (problem) { setValidation(problem); return; }
     const body = specialist === 'gbp'
       ? { specialist: 'gbp' as const, profileId: selectedListing!.profileId, locationId: selectedListing!.locationId }
-      : { specialist: 'reporting' as const, ...reporting };
+      : scanSpecialist ? { specialist: specialist as 'ai-visibility' | 'maps-onebox', scanId: selectedScan!.id, ...(actualBaselineId ? { baselineScanId: actualBaselineId } : {}) }
+      : { specialist: specialist as 'reporting' | 'data-science' | 'conversion', ...reporting };
     const input = JSON.stringify(body);
     if (request.current?.input !== input) request.current = { input, key: crypto.randomUUID() };
     if (await onAssign({ ...body, requestKey: request.current.key })) request.current = null;
   }
 
   return <form className={styles.form} onSubmit={submit} aria-label={`Assign to ${officeSpecialistLabel(specialist)}`}>
-    <p className={styles.intro}>{specialist === 'gbp'
-      ? 'Review a connected Google listing, find evidence gaps, and prepare drafts for your approval.'
-      : 'Build a client update from a saved scan or listing and the Google properties you choose.'}</p>
-    <div className={styles.sourceToolbar}><span>{loading ? 'Loading connected sources…' : sources ? 'Account sources loaded' : 'Connect an authorized source'}</span><button type="button" className={styles.textButton} onClick={onRefresh} disabled={loading || submitting}><RefreshCw size={12} className={loading ? styles.spin : undefined} /> Refresh sources</button></div>
-    {error && <p className={styles.error} role="alert">{error} Use Refresh sources to try again.</p>}
-    {sources?.notes?.map((note, index) => <p key={index} className={styles.helper}>{note}</p>)}
+    <p className={styles.intro}>{INTRO[specialist]}</p>
+    {!scanSpecialist && <div className={styles.sourceToolbar}><span>{loading ? 'Loading connected sources…' : sources ? 'Account sources loaded' : 'Connect an authorized source'}</span><button type="button" className={styles.textButton} onClick={onRefresh} disabled={loading || submitting}><RefreshCw size={12} className={loading ? styles.spin : undefined} /> Refresh sources</button></div>}
+    {!scanSpecialist && error && <p className={styles.error} role="alert">{error} Use Refresh sources to try again.</p>}
+    {!scanSpecialist && sources?.notes?.map((note, index) => <p key={index} className={styles.helper}>{note}</p>)}
     <fieldset className={styles.fields} disabled={!available || submitting}>
       <legend className={styles.srOnly}>Assignment sources</legend>
-      {specialist === 'reporting' && <label className={styles.field}><span>Client source</span><select value={anchorType} onChange={event => { setAnchorType(event.target.value as 'scan' | 'listing'); setAnchor(''); resetConfirmation(); }}><option value="scan">Saved scan</option><option value="listing">Connected Google listing</option></select></label>}
+      {performanceSpecialist && <label className={styles.field}><span>Client source</span><select value={anchorType} onChange={event => { setAnchorType(event.target.value as 'scan' | 'listing'); setAnchor(''); resetConfirmation(); }}><option value="scan">Saved scan</option><option value="listing">Connected Google listing</option></select></label>}
       {anchorType === 'listing' ? <label className={styles.field}><span>Google listing</span><select value={anchor} onChange={event => { setAnchor(event.target.value); resetConfirmation(); }} required><option value="">Choose a listing</option>{listings.map(listing => <option key={officeListingKey(listing)} value={officeListingKey(listing)} disabled={!listing.eligible}>{listing.name}{listing.eligible ? '' : ' · unavailable'} · {listing.locationId.split('/').at(-1)}</option>)}</select></label>
-        : <label className={styles.field}><span>Saved scan for this client</span><select value={anchor} onChange={event => { setAnchor(event.target.value); resetConfirmation(); }} required><option value="">Choose a saved scan</option>{scans.map(scan => <option key={scan.id} value={scan.id}>{scan.targetBusiness} · {scan.keyword} · {dateOnly(scan.createdAt)}</option>)}</select></label>}
+        : <label className={styles.field}><span>{scanSpecialist ? 'Completed Google scan' : 'Saved scan for this client'}</span><select value={anchor} onChange={event => { setAnchor(event.target.value); setBaselineId(''); resetConfirmation(); }} required><option value="">Choose a saved scan</option>{eligibleScans.map(scan => <option key={scan.id} value={scan.id}>{scan.targetBusiness} · {scan.keyword} · {dateOnly(scan.createdAt)}</option>)}</select></label>}
       {anchorType === 'listing' && selectedListing && <div className={styles.scope}><strong>{selectedListing.name}</strong><span>Google profile: {selectedListing.profileId}</span><span>Listing: {selectedListing.locationId}</span>{selectedListing.note && <span>{selectedListing.note}</span>}</div>}
       {available && anchorType === 'listing' && !listings.length && <p className={styles.helper}>No connected listings are available in this client view. Choose All clients or <a href="/profiles">open Listings</a> to manage your Google connection.</p>}
       {available && anchorType === 'listing' && listings.length > 0 && !listings.some(listing => listing.eligible) && <p className={styles.helper}>These listings are not currently eligible for specialist work. {[...new Set(listings.map(listing => listing.note).filter(Boolean))].join(' ')} <a href="/profiles">Review listing access</a></p>}
-      {available && anchorType === 'scan' && !scans.length && <p className={styles.helper}>No completed scans are available in this client view. Choose a connected listing or <a href="/scans">open Search</a>.</p>}
-      {specialist === 'reporting' && <>
+      {available && anchorType === 'scan' && !eligibleScans.length && <p className={styles.helper}>{scanSpecialist ? specialist === 'ai-visibility' ? 'No eligible Google Search or AI Mode scans with AI capture are available in this client view.' : 'No eligible Google Maps or Google Search scans are available in this client view.' : 'No completed scans are available in this client view. Choose a connected listing or review your saved scans.'} <a href="/scans">Open Search</a></p>}
+      {scanSpecialist && <>
+        <p className={styles.helper}>{specialist === 'ai-visibility' ? 'Uses saved Google Search or AI Mode evidence. Missing or unreadable answers remain unknown; this does not query a new AI service.' : 'Uses saved Google Maps and Search receipts. A first-place ranking alone is never classified as OneBox.'}</p>
+        <label className={styles.field}><span>Earlier comparison scan <small>(optional)</small></span><select value={actualBaselineId} onChange={event => setBaselineId(event.target.value)} disabled={!baselines.length}><option value="">Single-scan review</option>{baselines.map(scan => <option key={scan.id} value={scan.id}>{dateOnly(scan.createdAt)} · {scan.keyword}</option>)}</select></label>
+        <p className={styles.helper}>Only earlier captures with the same identity, search and capture configuration are offered. The specialist verifies the frozen grid points before reporting change.</p>
+      </>}
+      {performanceSpecialist && <>
         <div className={styles.dateFields}><label className={styles.field}><span>Period start</span><input type="date" value={from} max={to || undefined} onChange={event => { setFrom(event.target.value); resetConfirmation(); }} required /></label><label className={styles.field}><span>Period end</span><input type="date" value={to} min={from || undefined} onChange={event => { setTo(event.target.value); resetConfirmation(); }} required /></label></div>
         <p className={styles.helper}>The report compares this window with the preceding window of the same length. Each source records its own coverage and freshness.</p>
-        <div className={styles.subheading}>Optional Google evidence</div>
+        <div className={styles.subheading}>{specialist === 'conversion' ? 'Website measurement sources' : 'Optional Google evidence'}</div>
         {sources?.google.note && <p className={styles.helper}>{sources.google.note}</p>}
-        {!sources?.google.connected && <p className={styles.helper}>Search Console and Analytics are not connected. You can still report on the selected saved source. <a href="/api/google/connect">Connect Google</a></p>}
+        {!sources?.google.connected && <p className={styles.helper}>{specialist === 'conversion' ? 'Connect an authorized Analytics property to create this review.' : 'Search Console and Analytics are not connected. You can still review measurements available from the selected saved source.'} <a href="/api/google/connect">Connect Google</a></p>}
         <label className={styles.field}><span>Search Console property</span><select value={gscSiteUrl} onChange={event => { setGscSiteUrl(event.target.value); resetConfirmation(); }} disabled={!sources?.google.connected}><option value="">Do not include Search Console</option>{sources?.google.sites.map(site => <option key={site.id} value={site.id}>{site.label} · {site.id}</option>)}</select></label>
-        <label className={styles.field}><span>GA4 property</span><select value={gaPropertyId} onChange={event => { setGaPropertyId(event.target.value); resetConfirmation(); }} disabled={!sources?.google.connected}><option value="">Do not include Analytics</option>{sources?.google.properties.map(property => <option key={property.id} value={property.id}>{property.label} · {property.id}</option>)}</select></label>
+        <label className={styles.field}><span>GA4 property {specialist === 'conversion' && <small>(required)</small>}</span><select value={gaPropertyId} onChange={event => { setGaPropertyId(event.target.value); resetConfirmation(); }} disabled={!sources?.google.connected} required={specialist === 'conversion'}><option value="">{specialist === 'conversion' ? 'Choose an Analytics property' : 'Do not include Analytics'}</option>{sources?.google.properties.map(property => <option key={property.id} value={property.id}>{property.label} · {property.id}</option>)}</select></label>
+        {specialist === 'conversion' && <p className={styles.helper}>Configured key events are recorded actions, not verified leads or sales. Any session key-event rate comes directly from Analytics; missing rates remain unavailable.</p>}
         {providersSelected && <>
           <label className={styles.field}><span>Exact page URL <small>(optional)</small></span><input type="url" placeholder="https://example.com/location" value={pageUrl} onChange={event => { setPageUrl(event.target.value); resetConfirmation(); }} maxLength={2000} aria-describedby={`${instance}-scope`} /></label>
           <p className={styles.scopeNote} id={`${instance}-scope`}>{pageUrl.trim() ? `Page scope: ${pageUrl.trim()}. The report will note any source that cannot provide this exact scope.` : 'Whole-property scope: all pages in each selected Google property will be included. A shared property can contain data for other locations or clients.'}</p>
@@ -134,7 +178,7 @@ export default function OfficeSpecialistWorkspace({ specialist, scans, listings,
     <p className={styles.safety}><ShieldCheck size={15} /><span>{specialist === 'gbp' ? 'Saves a reviewable brief and drafts. Publishing requires your separate approval.' : 'Saves a private report in this account. Downloading a report does not send it to a client.'} <strong>0 new phone sessions.</strong></span></p>
     {!workerReady && canAnalyze && <p className={styles.helper} role="status">The specialist worker is getting connected. Saved work remains available.</p>}
     {(validation || actionError) && <p className={styles.error} role="alert">{validation || actionError}</p>}
-    <button type="submit" className={styles.primary} disabled={!available || !sourceReady || !canAnalyze || !workerReady || submitting || (specialist === 'reporting' && providersSelected && !confirmed)}>{submitting ? <Loader2 size={15} className={styles.spin} /> : <ArrowRight size={15} />}{submitting ? 'Saving assignment…' : `Assign to ${officeSpecialistLabel(specialist)}`}</button>
+    <button type="submit" className={styles.primary} disabled={!available || !sourceReady || !canAnalyze || !workerReady || submitting || (performanceSpecialist && providersSelected && !confirmed) || (specialist === 'conversion' && !gaPropertyId)}>{submitting ? <Loader2 size={15} className={styles.spin} /> : <ArrowRight size={15} />}{submitting ? 'Saving assignment…' : `Assign to ${officeSpecialistLabel(specialist)}`}</button>
   </form>;
 }
 
@@ -149,16 +193,17 @@ function SourceCitations({ ids, report, orderId }: { ids: string[]; report: Offi
   })}</div>;
 }
 
-export function OfficeSpecialistReportView({ order, report, canApprove, onActionChanged }: {
-  order: OfficeWorkOrderDetail; report: OfficeSpecialistReport; canApprove: boolean; onActionChanged: () => void;
+export function OfficeSpecialistReportView({ order, report, canApprove, onActionChanged, onEvidence }: {
+  order: OfficeWorkOrderDetail; report: OfficeSpecialistReport; canApprove: boolean; onActionChanged: () => void; onEvidence?: (evidence: OfficeEvidence) => void;
 }) {
   return <div className={styles.report}>
     <div className={styles.reportToolbar}><span>Saved {dateTime(report.generatedAt)}</span><div><a href={`/api/office/${encodeURIComponent(order.id)}/export?format=html`} download><Download size={13} /> HTML</a><a href={`/api/office/${encodeURIComponent(order.id)}/export?format=markdown`} download><Download size={13} /> Markdown</a></div></div>
     <p className={styles.summary}>{report.summary}</p>
     {report.period && <div className={styles.period}><strong>{dateOnly(report.period.from)} – {dateOnly(report.period.to)}</strong><span>Compared with {dateOnly(report.period.previousFrom)} – {dateOnly(report.period.previousTo)}</span></div>}
     {report.metrics.length > 0 && <div className={styles.metrics}>{report.metrics.map(metric => <article className={styles.metric} key={metric.id}><h4>{metric.label}</h4><strong>{metricValue(metric.value, metric.unit)}</strong>{metric.previous !== null && <span>Previous: {metricValue(metric.previous, metric.unit)}</span>}<p>{metric.note}</p><SourceCitations ids={metric.sourceIds} report={report} orderId={order.id} /></article>)}</div>}
-    {report.findings.length > 0 && <section aria-labelledby={`findings-${order.id}`}><h4 className={styles.sectionTitle} id={`findings-${order.id}`}><FileText size={15} /> Findings and next steps</h4>{report.findings.map(finding => <article key={finding.id} className={styles.finding} data-priority={finding.priority}><div><h5>{finding.title}</h5><span className={styles.badge}>{finding.priority === 'info' ? 'Observation' : `${finding.priority} priority`}</span></div><p>{finding.text}</p>{finding.nextStep && <p className={styles.nextStep}><strong>Next step:</strong> {finding.nextStep}</p>}<SourceCitations ids={finding.sourceIds} report={report} orderId={order.id} /></article>)}</section>}
-    {report.tables.map(table => <section key={table.id}><h4 className={styles.sectionTitle}>{table.title}</h4>{table.note && <p className={styles.helper}>{table.note}</p>}<div className={styles.tableScroll} tabIndex={0} role="region" aria-label={table.title}><table><thead><tr>{table.columns.map(column => <th scope="col" key={column.key}>{column.label}</th>)}</tr></thead><tbody>{table.rows.length ? table.rows.map((row, index) => <tr key={index}>{table.columns.map(column => <td key={column.key}>{row[column.key] ?? 'Not available'}</td>)}</tr>) : <tr><td colSpan={Math.max(1, table.columns.length)}>No rows were available in this snapshot.</td></tr>}</tbody></table></div><SourceCitations ids={table.sourceIds} report={report} orderId={order.id} /></section>)}
+    {report.findings.length > 0 && <section aria-labelledby={`findings-${order.id}`}><h4 className={styles.sectionTitle} id={`findings-${order.id}`}><FileText size={15} /> Findings and next steps</h4>{report.findings.map(finding => <article key={finding.id} className={styles.finding} data-priority={finding.priority}><div><h5>{finding.title}</h5><span className={styles.badge}>{finding.priority === 'info' ? 'Observation' : `${finding.priority} priority`}</span></div><p>{finding.text}</p>{finding.nextStep && <p className={styles.nextStep}><strong>Next step:</strong> {finding.nextStep}</p>}<SourceCitations ids={finding.sourceIds} report={report} orderId={order.id} />{onEvidence && Boolean(finding.evidenceIds?.length) && <div className={styles.citations}>{(report.evidence ?? []).filter(receipt => finding.evidenceIds!.includes(receipt.id)).slice(0, 8).map(receipt => <button type="button" key={receipt.id} onClick={() => onEvidence(receipt)}>{receipt.scanId === order.scanId ? "Current" : "Baseline"} · {receipt.label}<ArrowRight size={10} /></button>)}</div>}</article>)}</section>}
+    {report.tables.map(table => <section key={table.id}><h4 className={styles.sectionTitle}>{table.title}</h4>{table.note && <p className={styles.helper}>{table.note}</p>}<div className={styles.tableScroll} tabIndex={0} role="region" aria-label={table.title}><table><thead><tr>{table.columns.map(column => <th scope="col" key={column.key}>{column.label}</th>)}</tr></thead><tbody>{table.rows.length ? table.rows.map((row, index) => <tr key={index}>{table.columns.map(column => <td key={column.key}>{column.key.toLowerCase().includes('receipt') && typeof row[column.key] === 'string' && safeHref(row[column.key] as string) ? <a href={safeHref(row[column.key] as string)!} target="_blank" rel="noopener noreferrer">Open receipt <ExternalLink size={10} /></a> : row[column.key] ?? 'Not available'}</td>)}</tr>) : <tr><td colSpan={Math.max(1, table.columns.length)}>No rows were available in this snapshot.</td></tr>}</tbody></table></div><SourceCitations ids={table.sourceIds} report={report} orderId={order.id} /></section>)}
+    {onEvidence && Boolean(report.evidence?.length) && <details className={styles.receipts}><summary>Inspect saved pin receipts <span>{report.evidence!.length} observations</span></summary><p className={styles.helper}>Open the frozen observation, capture coverage and available recording for each current or baseline pin.</p><div className={styles.receiptGrid}>{report.evidence!.map(receipt => <button type="button" key={receipt.id} onClick={() => onEvidence(receipt)}><strong>{receipt.label}</strong><span>{receipt.scanId === order.scanId ? 'Current' : 'Baseline'} · {receipt.localRankState === 'observed' ? `Rank ${receipt.rank}` : receipt.localRankState.replaceAll('_', ' ')}</span><small>{receipt.aiState === 'parsed' ? 'Readable AI evidence' : receipt.aiState === 'none' ? 'No AI answer recorded' : 'AI evidence ' + receipt.aiState}<ArrowRight size={11} /></small></button>)}</div></details>}
     {report.drafts.length > 0 && <section aria-labelledby={`drafts-${order.id}`}><h4 className={styles.sectionTitle} id={`drafts-${order.id}`}>Drafts for your approval</h4><p className={styles.helper}>Review and edit each draft. Every publication requires an explicit approval for its saved Google destination.</p>{report.drafts.map(draft => <DraftReview key={`${order.id}:${draft.id}`} order={order} draft={draft} canApprove={canApprove} onActionChanged={onActionChanged} />)}</section>}
     {report.limitations.length > 0 && <section className={styles.limitations} aria-label="Coverage and limitations"><h4><TriangleAlert size={15} /> Coverage and limitations</h4><ul>{report.limitations.map((limitation, index) => <li key={index}>{limitation}</li>)}</ul></section>}
     <section aria-labelledby={`sources-${order.id}`}><h4 className={styles.sectionTitle} id={`sources-${order.id}`}>Source ledger</h4><p className={styles.helper}>These source snapshots and coverage notes were saved with this report.</p><ol className={styles.sources}>{report.sources.map(source => <li key={source.id} id={sourceAnchor(order.id, source.id)} tabIndex={-1}><div><strong>{source.label}</strong><span className={styles.badge} data-state={source.status}>{source.status.replaceAll('_', ' ')}</span></div><p>{source.note}</p>{source.scope && <p><strong>Scope:</strong> {source.scope}</p>}<small>Snapshot {dateTime(source.capturedAt)}</small>{safeHref(source.href) && <a href={safeHref(source.href)!} target="_blank" rel="noopener noreferrer">Open source <ExternalLink size={11} /></a>}</li>)}</ol></section>
