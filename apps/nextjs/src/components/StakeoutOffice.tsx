@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowRight, ArrowUpRight, Building2, Check, CheckCheck, ChevronRight, CircleHelp,
-  Clock3, ExternalLink, FileCheck2, FileText, Fingerprint, FolderOpen, Leaf,
+  Clock3, ExternalLink, FileCheck2, FileText, Fingerprint, FolderOpen,
   Loader2, LockKeyhole, MapPin, Monitor, Pause, Play, RefreshCw, Search, Settings2, ShieldCheck,
   Sparkles, TriangleAlert, X,
 } from 'lucide-react';
@@ -15,6 +15,8 @@ import type { OfficeAnalysisReport, OfficeEvidence } from '@stakeout/core/office
 import { OFFICE_MODEL_VALIDATION_LABELS, sanitizeOfficeModelValidation, type OfficeModelValidationPath } from '@stakeout/core/officeModelTypes';
 import OfficeModelSettings, { officeModelMoney, type OfficeModelSettingsValue } from './OfficeModelSettings';
 import OfficeAutomationPanel from './OfficeAutomationPanel';
+import OfficeExperience from './office3d/OfficeExperience';
+import { deriveOfficePresentation } from './office3d/officePresentation';
 import styles from './StakeoutOffice.module.css';
 
 type ScanOption = {
@@ -35,9 +37,6 @@ const FINISHED = new Set(['COMPLETED', 'COMPLETED_WITH_GAPS']);
 const STATUS: Record<string, string> = {
   QUEUED: 'Queued', RUNNING: 'Working', COMPLETED: 'Brief ready', COMPLETED_WITH_GAPS: 'Ready · gaps noted',
   FAILED: 'Needs attention', CANCELLED: 'Cancelled',
-};
-const STEPS: Record<string, string> = {
-  SNAPSHOT: 'Verifying saved evidence', COMPUTE: 'Checking visibility and coverage', ENRICH: 'Interpreting selected receipts', PUBLISH: 'Saving the brief',
 };
 const SURFACES: Record<string, string> = {
   mobile_chrome: 'Google mobile search', mobile_google: 'Google app', mobile_maps: 'Google Maps',
@@ -86,6 +85,7 @@ export default function StakeoutOffice() {
   const [modelCanManage, setModelCanManage] = useState(false);
   const [modelLoading, setModelLoading] = useState(false);
   const [modelError, setModelError] = useState('');
+  const [presentationTime, setPresentationTime] = useState(() => Date.now());
   const inventoryRequest = useRef<AbortController | null>(null);
   const pendingCreatedOrders = useRef(new Map<string, OfficeWorkOrder>());
   const createdSelection = useRef<{ id: string; scope: number } | null>(null);
@@ -97,6 +97,15 @@ export default function StakeoutOffice() {
   const modelRequest = useRef<AbortController | null>(null);
   const requestKey = useRef<{ input: string; key: string } | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const workRef = useRef<HTMLElement>(null);
+  const needsYouRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const update = () => { if (!document.hidden) setPresentationTime(Date.now()); };
+    const timer = setInterval(update, 15_000);
+    document.addEventListener('visibilitychange', update);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', update); };
+  }, []);
 
   const loadInventory = useCallback(async (force = false) => {
     if (!mounted.current || (inventoryRequest.current && !force)) return;
@@ -191,14 +200,14 @@ export default function StakeoutOffice() {
   const actualScanId = selectedScan?.id ?? '';
   const baselines = useMemo(() => scans.filter((scan) => scan.id !== actualScanId && scan.targetBusiness === selectedScan?.targetBusiness && scan.keyword === selectedScan?.keyword && scan.targetType === selectedScan?.targetType && new Date(scan.createdAt).getTime() < new Date(selectedScan.createdAt).getTime()), [scans, actualScanId, selectedScan]);
   const actualBaselineId = baselines.some((scan) => scan.id === baselineId) ? baselineId : '';
+  // Every view uses the same freshest record, including the attention destination.
+  // A detail response can update an existing scoped order, never add one to the view.
   const orders = useMemo(() => (inventory?.orders ?? []).filter((order) => {
     const scan = inventory?.scans.find((item) => item.id === order.scanId);
     return !selectedClient || clientKey(scan?.client || order.targetBusiness) === selectedClient;
-  }), [inventory?.orders, inventory?.scans, selectedClient]);
-  const listedOrder = orders.find((order) => order.id === activeId);
-  const activeOrder = listedOrder ? detail?.id === activeId ? detail : listedOrder : null;
-  const runningOrders = orders.filter((order) => RUNNING.has(order.status));
-  const finishedOrders = orders.filter((order) => FINISHED.has(order.status));
+  }).map((order) => detail?.id === order.id && new Date(detail.updatedAt).getTime() >= new Date(order.updatedAt).getTime() ? detail : order),
+  [inventory?.orders, inventory?.scans, selectedClient, detail]);
+  const activeOrder = orders.find((order) => order.id === activeId) ?? null;
   const attentionOrders = orders.filter((order) => order.status === 'FAILED' || ['blocked', 'failed', 'unknown'].includes(order.modelStatus));
   const workerOnline = inventory?.worker.state === 'available';
   const canAnalyze = inventory?.capabilities.canAnalyze === true;
@@ -206,7 +215,14 @@ export default function StakeoutOffice() {
   const canUseAi = Boolean(modelSettings?.ready && workerOnline && inventory?.worker.supportsModelInterpretation
     && (modelSettings.provider !== 'google' || inventory?.worker.supportsGoogleCloud)
     && (modelSettings.provider !== 'anthropic' || !modelSettings.anthropic || inventory?.worker.supportsClaudeWorkspace));
-  const busyOrder = runningOrders[0];
+  const presentation = useMemo(() => deriveOfficePresentation({
+    orders,
+    worker: inventory?.worker ?? null,
+    loaded: Boolean(inventory),
+    canAnalyze,
+    loadError,
+    now: presentationTime,
+  }), [orders, inventory, canAnalyze, loadError, presentationTime]);
 
   useEffect(() => {
     const created = createdSelection.current?.scope === clientScope.current.revision ? createdSelection.current : null;
@@ -272,15 +288,30 @@ export default function StakeoutOffice() {
     finally { setCancelling(false); }
   }
 
+  function openAssignmentForm() {
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    formRef.current?.scrollIntoView({ behavior, block: 'center' });
+    formRef.current?.querySelector('select')?.focus({ preventScroll: true });
+  }
+
+  function openSavedWork(orderId?: string) {
+    if (orderId && orders.some((order) => order.id === orderId)) setActiveId(orderId);
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    workRef.current?.scrollIntoView({ behavior, block: 'start' });
+    workRef.current?.focus({ preventScroll: true });
+  }
+
+  function openNeedsYou() {
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    needsYouRef.current?.scrollIntoView({ behavior, block: 'center' });
+    needsYouRef.current?.focus({ preventScroll: true });
+  }
+
   return (
     <div className={styles.office}>
       <div className={styles.container}>
         <header className={styles.header}>
-          <div>
-            <div className={styles.eyebrow}><Building2 size={13} /> Stakeout Search <ChevronRight size={10} /> Office <span className={styles.beta}>Beta</span></div>
-            <h1 className={styles.heading}>Your evidence. Put to work.</h1>
-            <p className={styles.description}>Give your team an assignment. Follow the work. Open the evidence behind every finding.</p>
-          </div>
+          <div className={styles.eyebrow}><Building2 size={13} /> Stakeout Search <ChevronRight size={10} /> Office <span className={styles.beta}>Beta</span></div>
           <div className={styles.headerActions}>
             <button type="button" className={styles.button} onClick={() => { setModelSettingsOpen(true); void loadModelSettings(); }}><Settings2 size={12} /> Model settings</button>
             <Link href="/office-demo" className={styles.button}><Play size={12} /> Watch the guided demo <ArrowUpRight size={12} /></Link>
@@ -292,49 +323,14 @@ export default function StakeoutOffice() {
         {inventory && !canAnalyze && <div className={styles.notice}><LockKeyhole size={15} /><span>{inventory.capabilities.note || 'Stakeout Office beta access is not enabled for this account yet. Your existing clients and scan reports are still available.'}</span></div>}
         {inventory && !workerOnline && canAnalyze && <div className={styles.notice}><Clock3 size={15} /><span>The analyst is waiting for its background connection. Assignments stay saved in the queue.{inventory.worker.heartbeatAt ? ` Last connected ${when(inventory.worker.heartbeatAt)}.` : ' No worker heartbeat has been received yet.'}</span></div>}
 
-        <div className={styles.stats} aria-label="Office activity in the selected client scope">
-          <Stat icon={<FileCheck2 size={17} />} value={inventory ? String(finishedOrders.length) : '—'} label="Recent saved briefs" note="Evidence you can inspect" />
-          <Stat icon={<Monitor size={17} />} value={inventory ? String(runningOrders.length) : '—'} label="Active assignments" note="Continue in the background" />
-          <Stat icon={<ShieldCheck size={17} />} value="0" label="Phone sessions used by Office" note="This workflow reads existing scans" />
-        </div>
+        <OfficeExperience presentation={presentation} clients={clients} selectedClient={selectedClient} canAssign={canAnalyze && Boolean(actualScanId)} onClientChange={changeClient} onAssign={openAssignmentForm} onOpenWork={openSavedWork} onOpenNeedsYou={openNeedsYou} />
 
         <div className={styles.workspace}>
           <div className={styles.main}>
-            <section className={styles.panel} aria-labelledby="office-team-title">
-              <div className={styles.panelHeader}><h2 id="office-team-title" className={styles.panelTitle}><Building2 size={14} /> Your office</h2><span className={styles.status} data-tone={workerOnline ? 'good' : 'warning'}><i className={styles.dot} />{!inventory ? 'Connecting' : workerOnline ? 'Analyst connected' : 'Awaiting connection'}</span></div>
-              <div className={styles.floor}>
-                <div className={styles.floorLabel}><span>Client intelligence studio</span><span><Leaf size={13} /> Built around your evidence</span></div>
-                <div className={styles.desks}>
-                  <div className={`${styles.desk} ${styles.deskActive}`}>
-                    <div className={styles.deskScreen} />
-                    <div className={styles.deskTop}><div className={styles.avatar}><Search size={18} /></div><span className={styles.deskNumber}>01</span></div>
-                    <h3 className={styles.deskName}>Visibility Analyst</h3>
-                    <p className={styles.deskCopy}>{busyOrder ? busyOrder.targetBusiness : 'Turns captured searches into a verified scan brief.'}</p>
-                    <div className={styles.deskBottom}><span className={styles.status} data-tone={busyOrder ? workerOnline ? 'active' : 'warning' : canAnalyze ? 'good' : 'neutral'}><i className={styles.dot} />{busyOrder ? !workerOnline ? 'Waiting for connection' : busyOrder.status === 'QUEUED' ? 'Assignment queued' : busyOrder.currentStep ? STEPS[busyOrder.currentStep] : 'Assignment queued' : canAnalyze ? 'Ready for an assignment' : 'Beta access'}</span></div>
-                  </div>
-                  <div className={`${styles.desk} ${styles.deskMuted}`}>
-                    <div className={styles.deskScreen} />
-                    <div className={styles.deskTop}><div className={`${styles.avatar} ${styles.avatarGbp}`}><MapPin size={18} /></div><span className={styles.deskNumber}>02</span></div>
-                    <h3 className={styles.deskName}>GBP Specialist</h3>
-                    <p className={styles.deskCopy}>Reviewable listing work and replies, grounded in your business.</p>
-                    <div className={styles.deskBottom}><span className={styles.status}>Coming to the team</span></div>
-                  </div>
-                  <div className={`${styles.desk} ${styles.deskMuted}`}>
-                    <div className={styles.deskScreen} />
-                    <div className={styles.deskTop}><div className={`${styles.avatar} ${styles.avatarReport}`}><FileText size={18} /></div><span className={styles.deskNumber}>03</span></div>
-                    <h3 className={styles.deskName}>Reporting Specialist</h3>
-                    <p className={styles.deskCopy}>Client updates across your connected sources, with proof attached.</p>
-                    <div className={styles.deskBottom}><span className={styles.status}>Coming to the team</span></div>
-                  </div>
-                </div>
-                <div className={styles.floorFooter}><span><ShieldCheck size={12} /> Shared clients. Saved work. Inspectable evidence.</span><strong>STAKEOUT OFFICE</strong></div>
-              </div>
-            </section>
-
-            <section className={styles.panel} aria-labelledby="office-work-title">
+            <section ref={workRef} tabIndex={-1} className={`${styles.panel} ${styles.workPanel}`} aria-labelledby="office-work-title">
               <div className={styles.panelHeader}><h2 id="office-work-title" className={styles.panelTitle}><FolderOpen size={14} /> Assignments <span className={styles.count}>{orders.length}</span></h2><span className={styles.helper}>Visibility Analyst</span></div>
               {!inventory && !loadError ? <div className={styles.loading}><Loader2 size={15} className={styles.spin} /> Opening your workspace…</div> : !orders.length ? (
-                <div className={styles.empty}><div className={styles.emptyIcon}><FileCheck2 size={23} /></div><h3>Your first brief starts here.</h3><p>Choose a completed scan. The analyst checks its visibility, flags gaps, and saves findings with the supporting pin evidence.</p><button type="button" className={styles.button} onClick={() => { formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); formRef.current?.querySelector('select')?.focus(); }}><ArrowRight size={12} /> Choose a scan</button></div>
+                <div className={styles.empty}><div className={styles.emptyIcon}><FileCheck2 size={23} /></div><h3>Your first brief starts here.</h3><p>Choose a completed scan. The analyst checks its visibility, flags gaps, and saves findings with the supporting pin evidence.</p><button type="button" className={styles.button} onClick={openAssignmentForm}><ArrowRight size={12} /> Choose a scan</button></div>
               ) : (
                 <div className={styles.workArea}>
                   <div className={styles.orderList} aria-label="Saved assignments">
@@ -381,7 +377,7 @@ export default function StakeoutOffice() {
               </form>
             </section>
             <OfficeAutomationPanel scan={selectedScan} canAnalyze={canAnalyze} workerReady={Boolean(workerOnline && inventory?.worker.supportsAutomation)} />
-            <section className={styles.panel} aria-labelledby="office-needs-title"><div className={styles.panelHeader}><h2 id="office-needs-title" className={styles.panelTitle}><CircleHelp size={14} /> Needs you</h2><span className={styles.count}>{attentionOrders.length}</span></div><div className={styles.sideBody}>{attentionOrders.length ? <div className={styles.needsList}>{attentionOrders.slice(0, 5).map((order) => <button type="button" className={styles.needsButton} key={order.id} onClick={() => setActiveId(order.id)}><TriangleAlert size={14} /><span><strong>{order.targetBusiness}</strong><small>{order.modelReason || order.errorMessage || 'An assignment needs attention. Open its execution details.'}</small></span></button>)}</div> : <div className={styles.quiet}><CheckCheck size={18} /><div><p className={styles.quietTitle}>Nothing waiting on you.</p><p className={styles.quietCopy}>Blocked assignments appear here. Coverage gaps stay attached to each brief.</p></div></div>}</div></section>
+            <section ref={needsYouRef} tabIndex={-1} className={`${styles.panel} ${styles.workPanel}`} aria-labelledby="office-needs-title"><div className={styles.panelHeader}><h2 id="office-needs-title" className={styles.panelTitle}><CircleHelp size={14} /> Needs you</h2><span className={styles.count}>{attentionOrders.length}</span></div><div className={styles.sideBody}>{attentionOrders.length ? <div className={styles.needsList}>{attentionOrders.slice(0, 5).map((order) => <button type="button" className={styles.needsButton} key={order.id} onClick={() => openSavedWork(order.id)}><TriangleAlert size={14} /><span><strong>{order.targetBusiness}</strong><small>{order.modelReason || order.errorMessage || 'An assignment needs attention. Open its execution details.'}</small></span></button>)}</div> : <div className={styles.quiet}><CheckCheck size={18} /><div><p className={styles.quietTitle}>Nothing waiting on you.</p><p className={styles.quietCopy}>Blocked assignments appear here. Coverage gaps stay attached to each brief.</p></div></div>}</div></section>
             <p className={styles.sideNote}><strong>One Stakeout account.</strong> Office uses your existing clients and authorized search evidence. New specialist workflows will join this same workspace.</p>
           </aside>
         </div>
@@ -390,10 +386,6 @@ export default function StakeoutOffice() {
       {modelSettingsOpen && <OfficeModelSettings settings={modelSettings} canManage={modelCanManage} canSave={canAnalyze} loading={modelLoading} error={modelError} onRetry={() => void loadModelSettings()} onClose={() => setModelSettingsOpen(false)} onSaved={(settings) => { setModelSettings(settings); setModelError(''); requestKey.current = null; void loadInventory(); }} />}
     </div>
   );
-}
-
-function Stat({ icon, value, label, note }: { icon: React.ReactNode; value: string; label: string; note: string }) {
-  return <div className={styles.stat}><span className={styles.statIcon}>{icon}</span><div><div className={styles.statNumber}>{value}</div><div className={styles.statLabel}>{label}</div></div><span className={styles.statNote}>{note}</span></div>;
 }
 
 function Brief({ report, snapshotHash, onEvidence }: { report: OfficeAnalysisReport; snapshotHash: string; onEvidence: (evidence: OfficeEvidence) => void }) {

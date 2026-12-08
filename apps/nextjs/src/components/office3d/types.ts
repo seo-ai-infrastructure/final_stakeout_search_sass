@@ -1,0 +1,36 @@
+/** Presentation-only state. The Office API remains the authority for work and actions. */
+export type OfficeDeskId = 'visibility' | 'gbp' | 'reporting';
+export type OfficeSceneTheme = 'day' | 'night';
+export type OfficeAnalystState = 'loading' | 'idle' | 'queued' | 'working' | 'needs_attention' | 'offline' | 'locked';
+export type OfficeRenderState = 'loading' | 'ready' | 'unavailable';
+
+export interface OfficeScene3DProps {
+  theme: OfficeSceneTheme;
+  selectedDesk: OfficeDeskId | null;
+  analystState: OfficeAnalystState;
+  onSelectDesk: (desk: OfficeDeskId) => void;
+  onRenderStateChange?: (state: OfficeRenderState) => void;
+  resetViewKey?: number;
+  /** Increment/decrement to request one bounded camera zoom step. */
+  zoomStep?: number;
+  reducedMotion?: boolean;
+  className?: string;
+}
+
+export interface OfficePresentation {
+  analystState: OfficeAnalystState;
+  analystLabel: string;
+  analystDescription: string;
+  currentOrderId: string | null;
+  currentStepLabel: string | null;
+  currentClient: string | null;
+  activeCount: number;
+  queuedCount: number;
+  workingCount: number;
+  readyCount: number;
+  attentionCount: number;
+  loadedOrderCount: number;
+  heartbeatAt: string | null;
+  workerLabel: string;
+  countsAvailable: boolean;
+}
