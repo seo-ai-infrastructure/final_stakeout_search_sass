@@ -1,0 +1,193 @@
+import { createHash } from 'node:crypto';
+import { SAFE_ID, exactPrompts, CONVERSATION_VERSION } from '@stakeout/core/conversationCapture';
+import { shell, push } from './deviceShell';
+import type { LeasedDevice } from './duoplus';
+
+// Per-attempt installation, not a shared mutable script. No shell interpolation of prompts.
+export const CONVERSATION_DISPATCH = `#!/system/bin/sh
+P="$1"; action="$2"; t="$3"; phase="$4"
+case "$P" in ''|*[!A-Za-z0-9_-]*) exit 1;; esac
+[ "$(printf %s "$P" | wc -c)" -le 96 ] || exit 1
+B="/sdcard/stakeout/$P"_conversation
+S="/data/local/tmp/stakeout-conversation/$P"
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+mono() { cut -d' ' -f1 /proc/uptime 2>/dev/null || printf unknown; }
+if [ "$action" = init ]; then
+  [ ! -e "$B/current.txt" ] || exit 1
+  mkdir -p "$B" || exit 1
+  D="$B/run_$(date +%s)_$$"
+  mkdir "$D" || exit 1
+  printf 'timestamp_utc\\tuptime_seconds\\tturn\\tphase\\tevent\\n' > "$D/events.tsv" || exit 1
+  printf 'screenshot_utc\\tscreenshot_uptime\\txml_utc\\txml_uptime\\tturn\\tphase\\tstem\\tpng\\txml\\n' > "$D/captures.tsv" || exit 1
+  printf 'schema=stakeout.conversation.raw.v2\\npin_id=%s\\nsurface=GOOGLE_APP\\nprepared_utc=%s\\nvideo_mode=worker\\ntemplate_version=conversation-google-native-1.7-worker-observer\\n' "$P" "$(now)" > "$D/session.meta" || exit 1
+  { wm size; wm density; getprop ro.build.version.release; dumpsys package com.google.android.googlequicksearchbox | grep -m 1 'versionName='; } > "$D/device.meta" 2>/dev/null
+  printf '%s\\n' "$D" > "$B/current.txt.tmp" && mv "$B/current.txt.tmp" "$B/current.txt" || exit 1
+  echo REPORT_INIT_OK; exit 0
+fi
+D=$(cat "$B/current.txt" 2>/dev/null)
+case "$D" in "$B"/run_*) ;; *) echo REPORT_NO_ATTEMPT_DIRECTORY; exit 1;; esac
+[ -d "$D" ] || exit 1
+log() { printf '%s\\t%s\\t%s\\t%s\\t%s\\n' "$(now)" "$(mono)" "$t" "$phase" "$1" >> "$D/events.tsv"; }
+mark() { printf '%s\\t%s\\n' "$(now)" "$2" > "$D/$1.tmp" && mv "$D/$1.tmp" "$D/$1"; }
+beat() { date +%s > "$D/heartbeat.tmp" && mv "$D/heartbeat.tmp" "$D/heartbeat"; }
+publish() {
+  f="$1"; [ -s "$D/$f" ] || return 1
+  bytes=$(wc -c < "$D/$f" | tr -d '[:space:]')
+  hash=$(sha256sum "$D/$f" | cut -d' ' -f1)
+  [ "$(printf %s "$hash" | wc -c)" -eq 64 ] || return 1
+  printf '%s\\t%s\\t%s\\t%s\\n' "$(now)" "$hash" "$bytes" "$f" > "$D/$f.ready.tmp" && mv "$D/$f.ready.tmp" "$D/$f.ready"
+}
+case "$action" in
+  check) [ -f "$D/observer_armed" ] && [ -s "$D/session.meta" ] || exit 1; echo REPORT_INIT_OK; exit 0;;
+  start) t=t01; phase=initial_keyword_submitted; [ ! -e "$D/t01.submitted" ] || exit 1
+    mark t01.submitted "$phase" && beat && touch "/sdcard/stakeout/$P.rec" || exit 1
+    log SUBMITTED; echo REPORT_T1_SUBMITTED; exit 0;;
+  stop) touch "$D/stop_recording"; exit $?;;
+esac
+case "$action" in finish) [ "$t" = session ] || exit 1;; *) case "$t" in t01|t02|t03|t04) ;; *) exit 1;; esac;; esac
+case "$phase" in *[!a-z0-9_]*) exit 1;; esac
+beat
+case "$action" in
+  submitted) mark "$t.submitted" "$phase" || exit 1; log SUBMITTED;;
+  prompt) [ -f "$D/$t.submitted" ] || exit 1
+    if [ ! -e "$D/$t.prompt.txt.ready" ]; then
+      cp "$S/$t.prompt.txt" "$D/$t.prompt.txt.tmp" && mv "$D/$t.prompt.txt.tmp" "$D/$t.prompt.txt" && publish "$t.prompt.txt" || exit 1
+    fi; log PROMPT_CONFIG_SAVED;;
+  snapshot|snapshot_once)
+    if [ "$action" = snapshot_once ] && [ -f "$D/$t.$phase.seen" ]; then exit 0; fi
+    seq=$(cat "$D/sequence.txt" 2>/dev/null); case "$seq" in ''|*[!0-9]*) seq=0;; esac
+    seq=$((seq+1)); printf '%s\\n' "$seq" > "$D/sequence.txt.tmp" && mv "$D/sequence.txt.tmp" "$D/sequence.txt" || exit 1
+    stem=$(printf '%s_%04d_%s' "$t" "$seq" "$phase"); F="$D/$stem"
+    stamp=$(now); smono=$(mono); png=FAILED; xml=FAILED
+    if screencap -p "$F.png.tmp" >/dev/null 2>&1 && [ -s "$F.png.tmp" ]; then mv "$F.png.tmp" "$F.png" && publish "$stem.png" && png=OK; fi
+    rm -f "$F.png.tmp"
+    xstamp=$(now); xmono=$(mono)
+    if command -v timeout >/dev/null 2>&1; then timeout 8s uiautomator dump "$F.xml.tmp" >/dev/null 2>&1
+    elif command -v toybox >/dev/null 2>&1; then toybox timeout 8s uiautomator dump "$F.xml.tmp" >/dev/null 2>&1; fi
+    if [ -s "$F.xml.tmp" ] && grep -q '<hierarchy' "$F.xml.tmp" && grep -q '</hierarchy>' "$F.xml.tmp"; then mv "$F.xml.tmp" "$F.xml" && publish "$stem.xml" && xml=OK; fi
+    rm -f "$F.xml.tmp"
+    printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$stamp" "$smono" "$xstamp" "$xmono" "$t" "$phase" "$stem" "$png" "$xml" >> "$D/captures.tsv"
+    log "SNAPSHOT:$stem:$png:$xml"
+    if [ "$png" = OK ] && [ "$xml" = OK ] && [ "$action" = snapshot_once ]; then touch "$D/$t.$phase.seen"; fi;;
+  candidate)
+    incoming="$B/$t.candidate.incoming"
+    if [ ! -e "$D/$t.copy_candidate.txt.ready" ] && [ -s "$incoming" ] && grep -q '[^[:space:]]' "$incoming"; then
+      size=$(wc -c < "$incoming"); [ "$size" -le 4194304 ] || exit 1
+      cp "$incoming" "$D/$t.copy_candidate.txt.tmp" && mv "$D/$t.copy_candidate.txt.tmp" "$D/$t.copy_candidate.txt" && publish "$t.copy_candidate.txt" || exit 1
+      state=UNVERIFIED_CLIPBOARD_CANDIDATE
+      for tt in t01 t02 t03 t04; do
+        [ "$tt" = "$t" ] && break
+        if [ -s "$D/$tt.copy_candidate.txt" ] && cmp -s "$D/$tt.copy_candidate.txt" "$D/$t.copy_candidate.txt"; then state=REPEATED_CANDIDATE_REVIEW_REQUIRED; break; fi
+      done
+      mark "$t.candidate_ready" "$state" || exit 1; log "$state"
+      rm -f "$incoming"
+    else log CANDIDATE_MISSING_OR_EMPTY; fi;;
+  gate|partial)
+    status=CAPTURE_NOT_CONFIRMED
+    if [ "$action" = gate ] && [ "$phase" = candidate_obtained ] && [ -f "$D/$t.copy_candidate.txt.ready" ] && [ -f "$D/$t.candidate_ready" ]; then status=CANDIDATE_SAVED_UNVERIFIED; fi
+    mark "$t.terminal" "$status" && mark "$t.turn_ready" "$status" || exit 1
+    log "$status"
+    if [ "$action" = partial ]; then touch "$D/stop_recording"; mark session_terminal PARTIAL && mark conversation.done PARTIAL || exit 1; fi;;
+  finish)
+    status=PARTIAL
+    if [ "$phase" = all_turns_reached ]; then
+      status=ALL_CANDIDATES_SAVED_UNVERIFIED
+      for tt in t01 t02 t03 t04; do
+        [ -f "$D/$tt.turn_ready" ] && grep -q 'CANDIDATE_SAVED_UNVERIFIED$' "$D/$tt.turn_ready" && [ -f "$D/$tt.copy_candidate.txt.ready" ] || status=PARTIAL
+      done
+    fi
+    touch "$D/stop_recording"; log "$status"; mark session_terminal "$status" && mark conversation.done "$status" || exit 1;;
+  *) exit 1;;
+esac
+beat
+exit 0
+`;
+
+// Worker starts this BEFORE the RPA. The same marker convention as Chrome triggers
+// recording immediately after T1 submit. The recorder never scrolls or touches the UI.
+export const CONVERSATION_RECORD = `#!/system/bin/sh
+P="$1"; max="$2"
+B="/sdcard/stakeout/$P"_conversation
+D=$(cat "$B/current.txt" 2>/dev/null)
+case "$D" in "$B"/run_*) ;; *) exit 1;; esac
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+mono() { cut -d' ' -f1 /proc/uptime 2>/dev/null || printf unknown; }
+start=$(date +%s); deadline=$((start+max)); i=0; ok=0; bad=0; reason=LIMIT
+terminal() { printf '%s\\t%s\\t%s\\t%s\\n' "$(now)" "$reason" "$ok" "$bad" > "$D/recording_terminal.tmp" && mv "$D/recording_terminal.tmp" "$D/recording_terminal"; }
+stopwhy() { if [ -f "$D/stop_recording" ]; then reason=STOPPED; return 0; elif [ "$(date +%s)" -ge "$deadline" ]; then reason=LIMIT; return 0; fi; return 1; }
+printf 'start_utc\\tstart_uptime\\tend_utc\\tend_uptime\\tfile\\tstatus\\n' > "$D/video_segments.tsv"
+touch "$D/observer_armed" || exit 1
+while [ ! -f "/sdcard/stakeout/$P.rec" ]; do
+  if stopwhy; then terminal; exit 0; fi
+  sleep 0.3
+done
+while [ "$i" -lt 12 ]; do
+  stopwhy && break
+  i=$((i+1)); stem=$(printf 'video_%03d' "$i"); at=$(now); am=$(mono)
+  screenrecord --size 720x1280 --bit-rate 1000000 --time-limit 150 "$D/$stem.partial.mp4" > "$D/$stem.log" 2>&1 &
+  child=$!; interrupted=0
+  while kill -0 "$child" 2>/dev/null; do
+    if stopwhy; then kill -INT "$child" 2>/dev/null; interrupted=1; break; fi
+    sleep 1
+  done
+  j=0; while kill -0 "$child" 2>/dev/null && [ "$j" -lt 8 ]; do sleep 1; j=$((j+1)); done
+  forced=0
+  if kill -0 "$child" 2>/dev/null; then forced=1; kill -TERM "$child" 2>/dev/null; sleep 1; fi
+  if kill -0 "$child" 2>/dev/null; then kill -KILL "$child" 2>/dev/null; fi
+  wait "$child"; rc=$?
+  state=FAILED; file="$stem.partial.mp4"
+  if [ "$forced" = 0 ] && [ -s "$D/$file" ] && { [ "$rc" = 0 ] || [ "$interrupted" = 1 ]; }; then
+    if mv "$D/$file" "$D/$stem.mp4"; then
+      file="$stem.mp4"; bytes=$(wc -c < "$D/$file" | tr -d '[:space:]'); hash=$(sha256sum "$D/$file" | cut -d' ' -f1)
+      if [ "$(printf %s "$hash" | wc -c)" -eq 64 ] && printf '%s\\t%s\\t%s\\t%s\\n' "$(now)" "$hash" "$bytes" "$file" > "$D/$file.ready.tmp" && mv "$D/$file.ready.tmp" "$D/$file.ready"; then state=FILE_PRESENT_UNVERIFIED; ok=$((ok+1)); fi
+    fi
+  fi
+  if [ "$state" = FAILED ]; then bad=$((bad+1)); reason=RECORDER_ERROR; fi
+  printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s:%s\\n' "$at" "$am" "$(now)" "$(mono)" "$file" "$state" "$rc" >> "$D/video_segments.tsv"
+  [ "$state" != FAILED ] || break
+  stopwhy && break
+done
+terminal
+`;
+
+const installRoot=(id:string)=>{
+  if(!SAFE_ID.test(id)||!/^[a-f0-9]{24}$/.test(id))throw Error('CONVERSATION_WORKER_ATTEMPT_REQUIRED');
+  return '/data/local/tmp/stakeout-conversation/'+id;
+};
+export async function installConversationObserver(d:LeasedDevice,id:string,input:unknown,deadline:number){
+  const root=installRoot(id),prompts=exactPrompts(input);
+  async function verifiedPush(path:string,contents:string){
+    await d.assertOwned();await push(d,path,contents,'600');await d.assertOwned();
+    const expected=createHash('sha256').update(contents).digest('hex');
+    const found=(await shell(d,'sha256sum '+path,10000)).trim().split(/\s+/)[0];
+    if(found!==expected)throw Error('CONVERSATION_HELPER_HASH_MISMATCH');
+  }
+  await d.assertOwned();
+  // Unique attempt directories, with no shared cleanup or global process killing.
+  const check=await shell(d,'[ ! -e '+root+' ] && mkdir -p '+root+' && echo OK',10000);
+  if(check.trim()!=='OK')throw Error('CONVERSATION_INSTALL_DIR_EXISTS');
+  try{
+    await verifiedPush(root+'/dispatch.sh',CONVERSATION_DISPATCH);
+    await verifiedPush(root+'/record.sh',CONVERSATION_RECORD);
+    for(let i=0;i<4;i++)await verifiedPush(root+'/t0'+(i+1)+'.prompt.txt',prompts[i]);
+    await d.assertOwned();
+    const init=await shell(d,'sh -n '+root+'/dispatch.sh && sh -n '+root+'/record.sh && sh '+root+'/dispatch.sh '+id+' init',20000);
+    if(!init.split(/\r?\n/).includes('REPORT_INIT_OK'))throw Error('CONVERSATION_WORKER_INIT_FAILED');
+    const max=Math.floor((deadline-Date.now())/1000);
+    if(max<60)throw Error('CONVERSATION_INSUFFICIENT_TIME');
+    await d.assertOwned();
+    await shell(d,'nohup sh '+root+'/record.sh '+id+' '+max+' </dev/null >'+root+'/observer.log 2>&1 &',10000);
+    for(let i=0;i<20;i++){
+      await d.assertOwned();
+      const result=await shell(d,'sh '+root+'/dispatch.sh '+id+' check 2>/dev/null || true',10000);
+      if(result.trim()==='REPORT_INIT_OK')return;
+      await new Promise(r=>setTimeout(r,250));
+    }
+    throw Error('CONVERSATION_OBSERVER_NOT_ARMED');
+  }catch(e){await stopConversationObserver(d,id).catch(()=>{});throw e;}
+}
+export async function stopConversationObserver(d:LeasedDevice,id:string){
+  const root=installRoot(id);
+  await d.assertOwned();
+  await shell(d,'sh '+root+'/dispatch.sh '+id+' stop 2>/dev/null || true',10000);
+}

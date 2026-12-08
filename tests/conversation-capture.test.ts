@@ -11,19 +11,19 @@ test('conversation RPA never replaces a single-turn template or guesses a templa
   assert.equal(pickTemplate(list,'conversation'),null);
   assert.equal(pickTemplate(list,'conversation','a')?.id,'a');
 });
-test('all four exact prompts and a device recorder are bound', () => {
-  const vars=[...['turn_01_prompt','turn_02_prompt','turn_03_prompt','turn_04_prompt','pin_id','evidence_video_mode','template_version'].map(key=>({key,type:'string',required:true,desc:'',value:key==='template_version'?CONVERSATION_VERSION:''}))];
+test('all four exact prompts and a worker-owned recorder are bound', () => {
+  const vars=[...['turn_01_prompt','turn_02_prompt','turn_03_prompt','turn_04_prompt','pin_id','evidence_video_mode','template_version'].map(key=>({key,type:'string',required:true,desc:'',value:key==='template_version'?CONVERSATION_VERSION:key==='evidence_video_mode'?'worker':''}))];
   validateConversationTemplate(vars);
   assert.throws(()=>validateConversationTemplate(vars.slice(0,-1)));
   const cfg=buildTaskConfig(vars,'turn_01_prompt',prompts[0],'run_1','',conversationVars('run_1',prompts));
   for(let i=0;i<4;i++)assert.equal(cfg['turn_0'+(i+1)+'_prompt'].value,prompts[i]);
-  assert.equal(cfg.evidence_video_mode.value,'device');
+  assert.equal(cfg.evidence_video_mode.value,'worker');
   assert.equal(cfg.pin_id.value,'run_1');
   assert.throws(()=>exactPrompts(['x','y','z']));
   assert.throws(()=>conversationVars('../escape',prompts));
 });
 test('receipt directory must be exactly the current attempt and expected version', () => {
-  const meta='schema=stakeout.conversation.raw.v2\npin_id=abc\nsurface=GOOGLE_APP\nvideo_mode=device\ntemplate_version='+CONVERSATION_VERSION;
+  const meta='schema=stakeout.conversation.raw.v2\npin_id=abc\nsurface=GOOGLE_APP\nvideo_mode=worker\ntemplate_version='+CONVERSATION_VERSION;
   const path='/sdcard/stakeout/abc_conversation/run_1_2';
   assert.equal(attemptDirectory('abc',path,meta),path);
   assert.throws(()=>attemptDirectory('abc',path+'/../other',meta));

@@ -1,0 +1,7 @@
+# Conversation RPA v1.7 — Chrome-style worker-owned observer
+
+Requires `conversation-google-native-1.7-worker-observer` with `evidence_video_mode=worker`. The existing conversation template ID remains environment configuration; old versions are rejected. No changes to the single-turn Chrome or Maps capture pipeline.
+
+The leased worker pushes and verifies both shell scripts and all four exact configured prompts to an attempt-specific directory under /data/local/tmp/stakeout-conversation/<attempt>. It creates the existing raw v2 session directory, then arms the observer before launching the RPA. The RPA checks initialization, marks T1 submitted, and signals the single recorder with the familiar .rec marker. It captures screenshots and XML at the original checkpoints. No native Write Text staging remains. The clipboard uses the existing Chrome quoted heredoc transport with a unique worker-issued attempt delimiter. This transport is not intended for arbitrary untrusted shell input: do not run this template with a predictable ID outside a controlled test. The clipboard is always an unverified candidate.
+
+The raw evidence schema, artifact names, ready checksums, and incremental collector remain in place; only the template version and recorder ownership field change. Actual phone execution and DuoPlus interpolation require a new one-point canary after deploying this worker and importing the matching JSON.
