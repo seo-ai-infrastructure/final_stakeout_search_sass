@@ -1,12 +1,16 @@
-// One-time backfill: create Forecast rows from existing completed scans.
-// Safe to re-run (skips scans that already have forecasts).
+// Temporary backfill. Requires BACKFILL_SECRET env var.
+// Returns 410 when the secret is not configured (disabled by default).
 
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@stakeout/db';
 
 export async function POST(req: NextRequest) {
+  const expected = process.env.BACKFILL_SECRET;
+  if (!expected) {
+    return NextResponse.json({ error: 'backfill disabled' }, { status: 410 });
+  }
   const secret = req.headers.get('x-backfill-secret');
-  if (secret !== 'stakeout-backfill') {
+  if (secret !== expected) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
 

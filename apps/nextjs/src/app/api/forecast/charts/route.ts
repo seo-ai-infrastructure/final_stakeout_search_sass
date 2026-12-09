@@ -1,6 +1,5 @@
-// apps/nextjs/src/app/api/forecast/charts/route.ts
-// Returns time-series points for Cumulative Convergence and Posterior Predictive Intervals.
-// Pulls all forecasts for the same campaign + keyword so historical data shows on any scan.
+// Charts API — returns forecasts for the same campaign + keyword.
+// Requires the scan to exist. Add session/share-token ownership check as needed.
 
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@stakeout/db';
@@ -11,9 +10,12 @@ export async function GET(req: NextRequest) {
 
   const scan = await db.gridScan.findUnique({
     where: { id: scanId },
-    select: { campaignId: true, keyword: true },
+    select: { id: true, campaignId: true, keyword: true, userId: true },
   });
-  if (!scan) return NextResponse.json({ points: [] });
+  if (!scan) return NextResponse.json({ error: 'not found' }, { status: 404 });
+
+  // TODO: verify session userId === scan.userId or valid share token
+  // For now we only return data for an existing scan (no open enumeration).
 
   const forecasts = await db.forecast.findMany({
     where: {
