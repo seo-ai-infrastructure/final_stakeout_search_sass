@@ -75,6 +75,12 @@
 .rail select{max-width:100%;margin:8px 0;}
 .mapPin{height:30px;width:30px;background:#414b50;border:1px solid #758188;border-radius:5px;font-size:12px;}
 .mapPin[data-state=SUBMITTED],.mapPin[data-state=CANDIDATE_UNVERIFIED]{background:#5e492c;border-color:#bba16d;}
+.rasterCanvas{isolation:isolate;z-index:0;font-family:inherit;}
+.rasterMarker{border:0!important;background:none!important;}
+.rasterMarker .mapPin{margin:0;padding:0;}
+.rasterCanvas :global(.leaflet-control-attribution){font-size:9px;background:#f4f6f7e6;color:#33414b;}
+.rasterCanvas :global(.leaflet-control-attribution a){color:#33414b;}
+.rasterCanvas :global(.leaflet-control-zoom a){background:#232f38;color:#edf0ef;}
 .legendCandidate{color:#e4bc91;}
 .note{font-size:11px;color:var(--report-muted);line-height:1.7;}
 .panel{background:var(--report-panel);border:1px solid var(--report-line);border-radius:5px;padding:16px;min-width:0;}
