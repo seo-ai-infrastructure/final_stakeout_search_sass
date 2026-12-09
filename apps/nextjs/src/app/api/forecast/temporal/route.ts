@@ -21,5 +21,11 @@ export async function GET(req:NextRequest){
   const allowed=['ai_trigger','ai_visible','ai_overall'];
   const project=(r:typeof rows[number])=>({rowIdx:r.rowIdx,colIdx:r.colIdx,horizonDays:r.horizonDays,asOf:r.asOfTimestamp.toISOString(),target:r.targetTimestamp.toISOString(),metrics:Object.fromEntries(Object.entries(r.metrics as Record<string,unknown>).filter(([key])=>!key.startsWith('ai_')||flags||allowed.includes(key))),evidence:r.evidence});
   const rollup=rows.find(r=>r.rowIdx===-1&&r.colIdx===-1&&r.horizonDays===horizonDays);
+  if(!rollup){
+    // Do not leave older reports empty while historical snapshots are being rebuilt.
+    const {loadTemporalGridPreview}=await import('@stakeout/core/temporalForecastStore');
+    const preview=await loadTemporalGridPreview(scanId,user.id,scan.completedAt);
+    if(preview.length){const horizons=preview.map(r=>project(r as typeof rows[number]));return response({status:'pending',observed,aiSupported,rollup:horizons.find(r=>r.horizonDays===horizonDays)??null,horizons,pins:[]});}
+  }
   return response({status:rollup?'ready':'pending',observed,aiSupported,rollup:rollup?project(rollup):null,horizons:rows.filter(r=>r.rowIdx===-1&&r.colIdx===-1).map(project),pins:rows.filter(r=>r.rowIdx>=0&&r.horizonDays===horizonDays).map(project)});
 }

@@ -72,7 +72,8 @@ export function ReceiptLineageDrawer({ target, onClose, onJumpToEvidence }: Rece
       }
       if (cancelled) return;
       setRawJsonText(resolvedText);
-      if (lineage.sha256) {
+      // The evidence bundle fingerprint is NOT a digest of the metadata JSON or reconstructed snapshot.
+      if (lineage.sha256 && lineage.rawJsonUrl && !lineage.evidenceSha256) {
         const computed = await computeSha256(resolvedText);
         if (!cancelled && computed) setVerifiedHashMatch(computed.toLowerCase() === lineage.sha256.toLowerCase());
       }
@@ -90,7 +91,7 @@ export function ReceiptLineageDrawer({ target, onClose, onJumpToEvidence }: Rece
   }, [target, onClose]);
 
   const handleCopyHash = useCallback(async () => {
-    const hash = target?.lineage.sha256;
+    const hash = target?.lineage.evidenceSha256 ?? target?.lineage.sha256;
     if (!hash || !navigator?.clipboard) return;
     await navigator.clipboard.writeText(hash);
     setCopiedHash(true);
@@ -132,18 +133,19 @@ export function ReceiptLineageDrawer({ target, onClose, onJumpToEvidence }: Rece
           <div className="rounded-lg border border-zinc-800/90 bg-zinc-900/60 p-3.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-medium text-zinc-300">SHA-256 Digest</span>
+                <span className="text-xs font-medium text-zinc-300">{lineage.evidenceSha256?'Evidence bundle SHA-256':'SHA-256 Digest'}</span>
                 {verifiedHashMatch === true && <span className="rounded bg-emerald-950/80 px-1.5 py-0.5 font-mono text-[11px] text-emerald-400 border border-emerald-800/60">Verified match</span>}
                 {verifiedHashMatch === false && <span className="rounded bg-amber-950/80 px-1.5 py-0.5 font-mono text-[11px] text-amber-300 border border-amber-800/60">Digest mismatch</span>}
               </div>
-              <button type="button" onClick={handleCopyHash} disabled={!lineage.sha256} className="rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs"> {copiedHash ? 'Copied' : 'Copy SHA-256'}</button>
+              <button type="button" onClick={handleCopyHash} disabled={!lineage.sha256&&!lineage.evidenceSha256} className="rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs"> {copiedHash ? 'Copied' : 'Copy SHA-256'}</button>
             </div>
-            <p className="mt-2 break-all rounded bg-zinc-950 p-2.5 font-mono text-xs text-zinc-300 border border-zinc-800/80">{lineage.sha256 ?? 'No hash recorded'}</p>
+            <p className="mt-2 break-all rounded bg-zinc-950 p-2.5 font-mono text-xs text-zinc-300 border border-zinc-800/80">{lineage.evidenceSha256 ?? lineage.sha256 ?? 'No hash recorded'}</p>
           </div>
+          {lineage.evidenceSha256&&<p className="text-xs text-zinc-400">Fingerprint identifies the original evidence bundle, not the metadata JSON. Open the evidence tab to inspect the recorded search.</p>}
           {rawError && <div className="rounded-md border border-amber-800/60 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">{rawError}</div>}
           <div className="flex flex-col rounded-lg border border-zinc-800/90 bg-zinc-900/60">
             <div className="flex items-center justify-between border-b border-zinc-800 px-3.5 py-2">
-              <span className="text-xs font-medium text-zinc-300">Raw Receipt JSON</span>
+              <span className="text-xs font-medium text-zinc-300">{lineage.rawJsonUrl&&!rawError?'Capture metadata JSON':'Receipt lineage snapshot'}</span>
               <button type="button" onClick={handleCopyJson} disabled={!rawJsonText} className="rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs">{copiedJson ? 'Copied' : 'Copy JSON'}</button>
             </div>
             <pre className="max-h-[420px] overflow-auto p-3.5 font-mono text-xs leading-relaxed text-zinc-300">{loadingRaw ? 'Loading…' : rawJsonText}</pre>

@@ -42,3 +42,19 @@ export async function computeTemporalForecasts(scanId:string,completedAt:string)
   }));
   await db.$transaction(writes);return writes.length;
 }
+
+export async function loadTemporalGridPreview(scanId:string,userId:string,completedAt:Date){
+ const scan=await db.gridScan.findFirst({where:{id:scanId,userId},include:{pins:{where:{status:'COMPLETED'},select:pinSelect}}});
+ if(!scan||scan.status!=='COMPLETED'||!scan.completedAt||scan.completedAt.getTime()!==completedAt.getTime()||scan.failedPins||scan.completedPins!==scan.totalPins||scan.pins.length!==scan.totalPins||!surfaces.includes(scan.targetType))return [];
+ const earlier=await db.gridScan.findMany({where:{userId,campaignId:scan.campaignId,keyword:scan.keyword,targetType:scan.targetType,status:'COMPLETED',failedPins:0,completedAt:{lt:completedAt}},orderBy:{completedAt:'desc'},take:119,include:{pins:{where:{status:'COMPLETED'},select:pinSelect}}});
+ const fingerprint=geometry(scan.pins),sources=[scan,...earlier.filter(s=>s.completedPins===s.totalPins&&s.pins.length===s.totalPins&&geometry(s.pins)===fingerprint)];
+ const series=sources.map(s=>({scanId:s.id,time:s.completedAt!.getTime(),values:measures(s.pins,s.targetType)})),asOf=completedAt.getTime();
+ return HORIZONS.map(horizonDays=>{
+  const metrics=Object.fromEntries(Object.keys(series[0].values).map(key=>{
+    const values:Observation[]=series.flatMap(s=>s.values[key]==null?[]:[{scanId:s.scanId,time:s.time,value:s.values[key]!}]);
+    const applicable=!(key.startsWith('local')||key==='oneBox')||series[0].values.localTop3!==null;
+    return [key,evaluateTemporal(applicable?values:[],asOf,horizonDays,key==='localRank'?{min:1,max:20}:key==='ai_cardPosition'?{min:1,max:100}:{min:0,max:100},true)];
+  }));
+  return {rowIdx:-1,colIdx:-1,horizonDays,asOfTimestamp:completedAt,targetTimestamp:new Date(asOf+horizonDays*DAY),metrics,evidence:{scanIds:sources.map(s=>s.id),gridPinId:null,evidenceSha256:null,exactGeometry:true,historyMode:'read_only_preview'}};
+ });
+}

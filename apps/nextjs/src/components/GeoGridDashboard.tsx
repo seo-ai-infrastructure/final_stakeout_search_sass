@@ -256,7 +256,7 @@ export function GeoGridDashboard({
     [mapWarning, setMapWarning] = useState('');
   const [tab, setTab] = useState<'overview' | 'tracker' | 'organic' | 'competitors' | 'ai' | 'evidence' | 'inference'>(initialTab);
   const handleInspectLineage = (lineage: any, pin: any) => setLineageTarget({ lineage, pin });
-  const handleJumpToEvidence = (target: ReceiptLineageTarget) => { setEvidenceFilterPinId(target.lineage.gridPinId ?? null); setTab('evidence'); };
+  const handleJumpToEvidence = (target: ReceiptLineageTarget) => { const id=target.lineage.gridPinId; if(id){setEvidenceFilterPinId(id);select(id);} setTab('evidence'); };
   const [forecastHorizon, setForecastHorizon] = useState<7|14|30>(7);
   const [lineageTarget, setLineageTarget] = useState<ReceiptLineageTarget | null>(null);
   const [evidenceFilterPinId, setEvidenceFilterPinId] = useState<string | null>(null);
@@ -844,7 +844,7 @@ export function GeoGridDashboard({
           </div></details>}
         </div>
       </header>
-      <div className="report-snapshot"><span><span className="report-snapshot-dot" /> {reportDate}</span><span>{surfaceLabel(scan.targetType)}{scan.network === 'mobile' ? ' · Mobile network' : scan.network === 'mix' ? ' · Mobile & residential' : scan.network === 'residential' ? ' · Residential network' : ''}</span><span>{(scan.spacingKm / 1.609344).toFixed(1)} mi between points</span></div>
+      <div className="report-snapshot report-snapshot-spaced"><span><span className="report-snapshot-dot" /> {reportDate}</span><span>{surfaceLabel(scan.targetType)}{scan.network === 'mobile' ? ' · Mobile network' : scan.network === 'mix' ? ' · Mobile & residential' : scan.network === 'residential' ? ' · Residential network' : ''}</span><span>{(scan.spacingKm / 1.609344).toFixed(1)} mi between points</span></div>
       <div className="report-account-panels">
       {share && (
         <div>
@@ -921,7 +921,7 @@ export function GeoGridDashboard({
       </div>
       </div>
       {tab !== 'organic' && <ReportMetricsStrip scan={scan} mode={tab === 'tracker' ? 'aio' : 'overview'} />}
-      {scan && !shared && tab === 'overview' && <ForecastCharts scanId={scan.id} mode="summary" horizonDays={forecastHorizon} />}
+      {scan && !shared && tab === 'overview' && <ForecastCharts scanId={scan.id} mode="summary" horizonDays={forecastHorizon} onHorizonChange={setForecastHorizon} />}
       <div className="report-layout">
         <aside className="report-rail">
           <p className="report-rail-heading">Scan explorer</p>
@@ -1405,11 +1405,9 @@ export function GeoGridDashboard({
       />          </section>}
           {tab === 'ai' && <section className="report-standalone-panel"><div className="report-view-heading"><span className="report-section-number">05</span><div><h2>AI source intelligence</h2><p>Cited websites, source coverage, and the evidence behind each opportunity.</p></div></div><AiCitationsTab scan={scan} shared={shared} identifier={identifier} onOpenPin={(id) => { select(id); setTab('evidence'); }} /></section>}
           {tab === 'inference' && <section className="report-standalone-panel">
-          <div className="flex items-center gap-2 mb-3 text-xs">
-            <span className="text-zinc-500">Forecast horizon:</span>
-            {([7,14,30] as const).map(days=><button key={days} type="button" onClick={()=>setForecastHorizon(days)} className={forecastHorizon===days?'bg-zinc-700 text-white px-2 py-0.5 rounded':'text-zinc-400 px-2 py-0.5'}>{days} days</button>)}
-          </div><div className="report-view-heading"><span className="report-section-number">07</span><div><h2>Inference</h2><p>Time-dependent forecasts, observed evidence and measured historical confidence.</p></div></div>{scan && !shared && <ForecastCharts
-  scanId={scan.id} mode="full" horizonDays={forecastHorizon}
+<div className="report-view-heading"><span className="report-section-number">07</span><div><h2>Inference</h2><p>Time-dependent forecasts, observed evidence and measured historical confidence.</p></div></div>{scan && !shared && <ForecastCharts
+  scanId={scan.id} mode="full" horizonDays={forecastHorizon} onHorizonChange={setForecastHorizon}
+  onInspectReceipt={(lineage)=>{const point=scan.pins.find(p=>p.id===lineage.gridPinId);if(!point)return;setLineageTarget({lineage:{...lineage,rawJsonUrl:point.metaJsonUrl??undefined,jsonFile:point.metaJsonUrl?'Capture metadata':undefined}});}}
   selectedPin={selected ? (() => { const pin = scan.pins.find(x => x.id === selected); return pin ? { rowIdx: pin.rowIdx, colIdx: pin.colIdx } : null; })() : null}
   onSelectPin={(coord) => { if (coord) { const pin = scan.pins.find(x => x.rowIdx === coord.rowIdx && x.colIdx === coord.colIdx); if (pin) select(pin.id); } }}
 />}</section>}
