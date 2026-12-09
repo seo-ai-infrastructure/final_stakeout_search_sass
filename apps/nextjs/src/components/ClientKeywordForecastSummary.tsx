@@ -40,7 +40,7 @@ export const forecastRangeLabel = (series: GridForecastSeriesResponse) => {
 };
 
 /** A changed scope immediately drops the previous response. Pending and failed requests recover. */
-export function useClientKeywordForecast(scanId = '', radiusKm = 25, windowDays = 365, refreshKey = 0, view: 'report' | 'summary' = 'report') {
+export function useClientKeywordForecast(scanId = '', radiusKm = 25, windowDays = 0, refreshKey = 0, view: 'report' | 'summary' = 'report') {
   const query = new URLSearchParams({ radiusKm: String(radiusKm), windowDays: String(windowDays) });
   if (scanId) query.set('scanId', scanId);
   if (view === 'summary') query.set('view', 'summary');
@@ -98,7 +98,7 @@ function SummaryMetric({ report, metric, horizon }: { report: ForecastReport; me
 export function ClientKeywordForecastSummary({ scanId, horizonDays = 7, onHorizonChange }: {
   scanId: string; horizonDays?: Horizon; onHorizonChange?: (horizon: Horizon) => void;
 }) {
-  const { data, loading, error } = useClientKeywordForecast(scanId, 25, 365, 0, 'summary');
+  const { data, loading, error } = useClientKeywordForecast(scanId, 25, 0, 0, 'summary');
   const report = data?.report;
   const href = '/forecasts?' + new URLSearchParams({ scanId });
   if (!report) return <div className="tf-compact-placeholder" aria-live="polite">

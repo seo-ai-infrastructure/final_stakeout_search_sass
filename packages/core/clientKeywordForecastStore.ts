@@ -85,7 +85,7 @@ async function resolveMarket(scanId: string, userId: string, options: MarketFore
     SELECT id FROM "GridScan"
     WHERE "userId" = ${userId} AND "targetType" = ${anchor.targetType} AND network = ${anchor.network}
       AND status = 'COMPLETED' AND "failedPins" = 0 AND "totalPins" > 0 AND "completedPins" = "totalPins"
-      AND "completedAt" >= ${new Date(asOf.getTime() - options.windowDays * 86400000)} AND "completedAt" <= ${asOf}
+      AND "completedAt" >= ${options.windowDays > 0 ? new Date(asOf.getTime() - options.windowDays * 86400000) : new Date(0)} AND "completedAt" <= ${asOf}
       AND lower(btrim(regexp_replace(keyword, '[[:space:]]+', ' ', 'g'))) = ${clientKey(anchor.keyword)}
       AND lower(btrim(regexp_replace("targetBusiness", '[[:space:]]+', ' ', 'g'))) IN (${Prisma.join(aliases)})
       AND "centerLat" BETWEEN -90 AND 90 AND "centerLng" BETWEEN -180 AND 180
