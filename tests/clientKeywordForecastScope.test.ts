@@ -18,10 +18,10 @@ test('client and keyword pool across grid sizes and spacing, with explicit clien
   assert.equal(eligible({ targetBusiness: 'Another Firm' }), false);
 });
 
-test('market admission rejects another owner, city, keyword, surface, network, and unfinished or future scans', () => {
+test('market admission rejects another owner, city, keyword, surface, and unfinished or future scans', () => {
   for (const change of [
     { userId: 'another-owner' }, { centerLat: 28, centerLng: -82 },
-    { keyword: 'car accident attorney near me' }, { targetType: 'mobile_maps' }, { network: 'residential' },
+    { keyword: 'car accident attorney near me' }, { targetType: 'mobile_maps' },
     { status: 'RUNNING' }, { failedPins: 1 }, { completedPins: 20 },
     { completedAt: new Date('2026-12-10T00:00:00Z') }, { completedAt: new Date('2025-01-01T00:00:00Z') },
   ]) assert.equal(eligible(change), false, JSON.stringify(change));
@@ -52,4 +52,9 @@ test('all-history scope admits older observations while finite windows and futur
     assert.equal(belongsToForecastMarket(older, anchor, 'owner', {}, { radiusKm: 25, windowDays }, now), false);
   }
   assert.equal(belongsToForecastMarket({ ...anchor, completedAt: new Date('2026-12-10T00:00:00Z') }, anchor, 'owner', {}, allHistory, now), false);
+});
+
+test('network transitions retain historical observations across mobile, residential and mixed captures', () => {
+  for (const network of ['mobile', 'residential', 'mix']) assert.equal(eligible({network}), true);
+  assert.equal(belongsToForecastMarket({...anchor, network:'mobile'}, {...anchor, network:'residential'}, 'owner', {}, options, now), true);
 });

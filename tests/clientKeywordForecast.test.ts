@@ -214,3 +214,13 @@ test('calibration replays the market estimator on distinct future windows and re
   assert.equal(changed.forecast[1].rangeKind, 'scenario');
   assert.equal(changed.forecast[1].q10, null);
 });
+
+test('mixed capture networks contribute to one market history and retain source metadata', () => {
+ const scans = [grid('residential-grid',5,0),grid('mixed-grid',3,7),grid('mobile-grid',3,14)].map((s,i)=>({...s, network:['residential','mix','mobile'][i]}));
+ const report=buildClientKeywordForecast(scope,scans);
+ assert.equal(report.pooling.scanCount,3);
+ assert.equal(report.pooling.pinCaptureCount,43);
+ assert.deepEqual(report.pooling.networks,['mix','mobile','residential']);
+ assert.equal(report.series.top3_share!.historical.length,3);
+ assert.deepEqual(report.sources.map(s=>s.network),['residential','mix','mobile']);
+});

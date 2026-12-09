@@ -5,7 +5,7 @@ The main scan report keeps two compact outlooks: Local Top-3 visibility and over
 ## Routes
 
 - `GET /api/forecast/client-keyword` lists available client/keyword/market scopes for the authenticated account.
-- `GET /api/forecast/client-keyword?scanId=...&radiusKm=25&windowDays=0` returns the report. The selected scan identifies the client, exact keyword, market center and capture regime. Data extends to the latest completed matching scan, including newer scans than the selected source.
+- `GET /api/forecast/client-keyword?scanId=...&radiusKm=25&windowDays=0` returns the report. The selected scan identifies the client, exact keyword, market center and capture surface. Data extends to the latest completed matching scan, including newer scans than the selected source.
 - Add `view=summary` to skip scope discovery and omit source/competitor drill-down lists from the main report response.
 - `GET /api/forecast/client-keyword/evidence?scanId=...&sourceScanId=...&radiusKm=25&windowDays=0` reads the selected source's completed observations on demand.
 - `/forecasts?scanId=...&radiusKm=25&windowDays=0` is the authenticated report page. Its client, keyword, market, radius and history controls update the URL.
@@ -14,7 +14,7 @@ Supported radii are 10, 25 and 50 km. Supported history windows are all availabl
 
 ## Cohort boundaries
 
-The cohort is the authenticated owner, the existing canonical client group (including explicitly merged client names), the exact normalized keyword, the selected geographic circle, the same search surface and the same network regime. Google Maps, Chrome search and Google app search remain separate measurements. Nearby city labels do not exclude pins that fall inside the same selected circle. Different grid sizes, spacing, campaign IDs and scan schedules do not split the cohort.
+The cohort is the authenticated owner, the existing canonical client group (including explicitly merged client names), the exact normalized keyword, the selected geographic circle, the same search surface. Mobile, residential and mixed-network captures pool together; source network is retained as metadata, not a grouping dimension. Google Maps, Chrome search and Google app search remain separate measurements. Nearby city labels do not exclude pins that fall inside the same selected circle. Different grid sizes, spacing, campaign IDs, scan schedules and capture networks do not split the cohort.
 
 Only fully completed scans with complete stored receipt counts enter the series. Each source is checked again after receipt loading. Source discovery and evidence requests enforce account ownership separately; requesting another scan ID cannot expand access. Customer responses contain measurement summaries and receipt references, not device identifiers, infrastructure URLs or raw proxy metadata.
 

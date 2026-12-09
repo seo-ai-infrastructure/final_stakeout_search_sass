@@ -49,7 +49,7 @@ export async function listClientKeywordForecastOptions(userId: string) {
     const name = clientName(scan.targetBusiness, merges), key = clientKey(name);
     // A market label is a selector, not a geographic admission boundary. Nearby city labels
     // (for example an adjoining neighborhood) are pooled when inside the selected radius.
-    const group = [key, clientKey(scan.keyword), clientKey(scan.city), clientKey(scan.stateCode), scan.targetType, scan.network].join('\u0000');
+    const group = [key, clientKey(scan.keyword), clientKey(scan.city), clientKey(scan.stateCode), scan.targetType].join('\u0000');
     if (!groups.has(group)) groups.set(group, {
       scanId: scan.id, clientKey: key, clientName: name, keyword: scan.keyword, city: scan.city,
       stateCode: scan.stateCode, targetType: scan.targetType, network: scan.network,
@@ -83,7 +83,7 @@ async function resolveMarket(scanId: string, userId: string, options: MarketFore
   // clients or cities must not crowd the requested history out of the candidate set.
   const candidateIds = await db.$queryRaw<{ id: string }[]>`
     SELECT id FROM "GridScan"
-    WHERE "userId" = ${userId} AND "targetType" = ${anchor.targetType} AND network = ${anchor.network}
+    WHERE "userId" = ${userId} AND "targetType" = ${anchor.targetType}
       AND status = 'COMPLETED' AND "failedPins" = 0 AND "totalPins" > 0 AND "completedPins" = "totalPins"
       AND "completedAt" >= ${options.windowDays > 0 ? new Date(asOf.getTime() - options.windowDays * 86400000) : new Date(0)} AND "completedAt" <= ${asOf}
       AND lower(btrim(regexp_replace(keyword, '[[:space:]]+', ' ', 'g'))) = ${clientKey(anchor.keyword)}
@@ -107,7 +107,7 @@ async function resolveMarket(scanId: string, userId: string, options: MarketFore
   };
   return {
     status: 'ready' as const, scope, sources, asOf, anchor, merges,
-    notices: candidateIds.length > MAX_SOURCE_SCANS ? ['This report uses the latest 2,000 completed scans matching this client, keyword, market and capture regime.'] : [],
+    notices: candidateIds.length > MAX_SOURCE_SCANS ? ['This report uses the latest 2,000 completed scans matching this client, keyword, market and capture surface.'] : [],
   };
 }
 

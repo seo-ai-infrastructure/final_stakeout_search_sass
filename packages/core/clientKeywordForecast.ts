@@ -12,7 +12,7 @@ export type ClientKeywordForecastPin = {
 };
 export type ClientKeywordForecastScan = {
   id: string; gridSize: number; completedAt: Date | string; targetBusiness: string;
-  targetType: string; trackAiOverviews: boolean; totalPins?: number;
+  targetType: string; network?: string; trackAiOverviews: boolean; totalPins?: number;
   pins: ClientKeywordForecastPin[];
 };
 export type ClientKeywordForecastScope = {
@@ -28,7 +28,7 @@ export type ClientKeywordSnapshot = {
   metrics: Record<ForecastSeriesMetric, ClientKeywordMetricValue>;
 };
 export type ClientKeywordForecastSource = {
-  id: string; completedAt: string; gridSize: number; totalPins: number; pooledPins: number;
+  id: string; completedAt: string; gridSize: number; network: string; totalPins: number; pooledPins: number;
   metrics: Record<ForecastSeriesMetric, ClientKeywordMetricValue>;
 };
 export type ClientKeywordTrend = {
@@ -49,7 +49,7 @@ export type ClientKeywordCompetitor = {
 export type ClientKeywordForecastReport = {
   scope: ClientKeywordForecastScope;
   pooling: {scanCount: number; pinCaptureCount: number; distinctLocationCount: number; occupiedCellCount: number;
-    snapshotCount: number; gridSizes: number[]; weighting: 'equal_spatial_cell'; snapshotWindow: 'utc_day'};
+    snapshotCount: number; gridSizes: number[]; networks: string[]; weighting: 'equal_spatial_cell'; snapshotWindow: 'utc_day'};
   snapshots: ClientKeywordSnapshot[];
   series: Record<ForecastSeriesMetric, GridForecastSeriesResponse | null>;
   trends: Record<ForecastSeriesMetric, ClientKeywordTrend>;
@@ -58,7 +58,7 @@ export type ClientKeywordForecastReport = {
   methodology: string[];
 };
 
-const MODEL = 'client-keyword-market-v1';
+const MODEL = 'client-keyword-market-v2';
 const EARTH_KM = 6371.0088;
 const round = (v: number) => Math.round(v * 100) / 100;
 const mean = (values: number[]) => values.length ? values.reduce((sum, v) => sum + v, 0) / values.length : null;
@@ -390,16 +390,16 @@ export function buildClientKeywordForecast(scope: ClientKeywordForecastScope, sc
   const series = Object.fromEntries(SERIES_METRICS.map(metric => [metric, buildSeries(scope, snapshots, metric, trends[metric])])) as ClientKeywordForecastReport['series'];
   const sources = prepared.map(({scan, time, readings}) => {
     const measured = metricAggregates(groupCells(readings));
-    return {id: scan.id, completedAt: new Date(time).toISOString(), gridSize: scan.gridSize, totalPins: scan.totalPins ?? scan.pins.length, pooledPins: readings.length,
+    return {id: scan.id, completedAt: new Date(time).toISOString(), gridSize: scan.gridSize, network: scan.network ?? scope.network, totalPins: scan.totalPins ?? scan.pins.length, pooledPins: readings.length,
       metrics: Object.fromEntries(SERIES_METRICS.map(metric => [metric, measured[metric].summary])) as ClientKeywordForecastSource['metrics']};
   });
   return {scope, pooling: {scanCount: prepared.length, pinCaptureCount: allReadings.length,
     distinctLocationCount: new Set(allReadings.map(reading => reading.location)).size, occupiedCellCount: new Set(allReadings.map(reading => reading.cell)).size,
-    snapshotCount: snapshots.length, gridSizes: [...new Set(prepared.map(entry => entry.scan.gridSize))].sort((a, b) => a - b), weighting: 'equal_spatial_cell', snapshotWindow: 'utc_day'},
+    snapshotCount: snapshots.length, gridSizes: [...new Set(prepared.map(entry => entry.scan.gridSize))].sort((a, b) => a - b), networks: [...new Set(prepared.map(entry => entry.scan.network ?? scope.network))].sort(), weighting: 'equal_spatial_cell', snapshotWindow: 'utc_day'},
     snapshots: snapshots.map(point => point.snapshot), series, trends,
     competitors: competitorRows(snapshots, new Set([scope.clientName, ...prepared.map(entry => entry.scan.targetBusiness)].map(normalized))), sources,
     methodology: [
-      'All admitted grid sizes contribute to the same client, exact keyword and market. Capture surface and network stay consistent.',
+      'All admitted grid sizes contribute to the same client, exact keyword and market. Capture surface stays consistent; mobile, residential and mixed networks are pooled. Source network remains available for auditing.',
       'Each UTC date is one market snapshot. Repeated captures are averaged at a location, then locations within fixed global equal-area cells; cells receive equal weight.',
       'Historical actuals describe the observed footprint on each date. Coverage additions and losses are reported, and missing cells are never imputed as zero.',
       'A forecast anchor needs at least three measured locations on its date. Smaller point refreshes remain in the evidence and counts, but cannot replace a market snapshot.',

@@ -113,7 +113,7 @@ export function ClientKeywordForecastSummary({ scanId, horizonDays = 7, onHorizo
       <div className="tf-compact-actions"><div className="tf-horizon-switch" aria-label="Forecast horizon">{([7, 14, 30] as const).map(days => <button key={days} type="button" aria-pressed={days === horizonDays} onClick={() => onHorizonChange?.(days)} disabled={!onHorizonChange}>{days}d</button>)}</div><Link className="tf-inference-link" href={href}>Full forecast report →</Link></div>
     </div>
     <div className="tf-dual"><SummaryMetric report={report} metric="top3_share" horizon={horizonDays} /><SummaryMetric report={report} metric="aio_visibility" horizon={horizonDays} /></div>
-    <p className="ck-summary-scope">Pooled market observations across grid sizes · {report.scope.market.radiusKm} km around {report.scope.market.city || 'the scan center'} · {forecastNetwork(report.scope.network)}</p>
+    <p className="ck-summary-scope">Pooled market observations across grid sizes · {report.scope.market.radiusKm} km around {report.scope.market.city || 'the scan center'} · All capture networks pooled</p>
     {latest?.sparseUpdate && <p className="ck-summary-scope ck-summary-notice">Latest capture: {forecastDate(latest.date)} · {latest.distinctLocationCount} {latest.distinctLocationCount === 1 ? 'location' : 'locations'}. This limited follow-up stays in evidence; a market snapshot needs at least 3 measured locations.</p>}
   </div>;
 }

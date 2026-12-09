@@ -46,7 +46,7 @@ export function belongsToForecastMarket(
   if (anchor.userId !== userId || candidate.userId !== userId
     || forecastClientKey(candidate.targetBusiness, merges) !== forecastClientKey(anchor.targetBusiness, merges)
     || clientKey(candidate.keyword) !== clientKey(anchor.keyword)
-    || candidate.targetType !== anchor.targetType || candidate.network !== anchor.network
+    || candidate.targetType !== anchor.targetType
     || !(FORECAST_SURFACES as readonly string[]).includes(candidate.targetType)
     || candidate.status !== 'COMPLETED' || !candidate.completedAt || candidate.failedPins !== 0
     || candidate.totalPins <= 0 || candidate.completedPins !== candidate.totalPins) return false;
