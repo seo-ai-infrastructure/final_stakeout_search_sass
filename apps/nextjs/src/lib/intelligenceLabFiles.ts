@@ -43,7 +43,7 @@ export async function readVaultFile(id:string){
  if(!access.member)throw new InputError('Intelligence Lab membership is required.',403);
  if(!labId(id))throw new InputError('Resource unavailable.',404);
  const [entry,file]=await Promise.all([record<StoredEntry>(scope,id),record<StoredFile>(fileScope,id)]);
- if(!entry||entry.id!==id||entry.hidden&&!access.admin||!entry.file||!file||file.id!==id||!file.objectKey.startsWith('intelligence-lab/vault/'+id+'/')||file.sha256!==entry.file.sha256||file.size!==entry.file.size||file.size>MAX_VAULT_FILE_BYTES)throw new InputError('Resource unavailable.',404);
+ if(!entry||entry.id!==id||(entry.hidden||entry.archivedAt)&&!access.admin||!entry.file||!file||file.id!==id||!file.objectKey.startsWith('intelligence-lab/vault/'+id+'/')||file.sha256!==entry.file.sha256||file.size!==entry.file.size||file.size>MAX_VAULT_FILE_BYTES)throw new InputError('Resource unavailable.',404);
  const obj=await r2().send(new GetObjectCommand({Bucket:file.bucket,Key:file.objectKey}));
  if(!obj.Body||obj.ContentLength!==file.size)throw new InputError('Resource unavailable.',404);
  const data=Buffer.from(await obj.Body.transformToByteArray());

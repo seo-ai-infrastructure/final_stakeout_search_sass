@@ -4,7 +4,7 @@ import {db} from '@stakeout/db';
 import {InputError} from '@stakeout/core/grid';
 import {getSignedInUser} from './auth';
 import {isAgent} from './acting';
-import {grantActive,releaseAllowed,safeLabLink,labText,labId,defaultLabConfig,labRoom,labContentKind,type LabContentKind,type LabRoom,type LabChatView,type LabGrant,type LabConfig,type LabEntry,type LabView,type DiscordRequest} from './intelligenceLabRules';
+import {grantActive,releaseAllowed,safeLabLink,labText,labId,defaultLabConfig,labRoom,labContentKind,labContentVisible,LAB_CONTENT_KINDS,type LabArchivedEntry,type LabContentKind,type LabRoom,type LabChatView,type LabGrant,type LabConfig,type LabEntry,type LabView,type DiscordRequest} from './intelligenceLabRules';
 
 const S={member:'intelligence-lab-member',config:'intelligence-lab-config',meeting:'intelligence-lab-meeting',resource:'intelligence-lab-resource',post:'intelligence-lab-post',idea:'intelligence-lab-idea',vote:'intelligence-lab-vote',feedback:'intelligence-lab-feedback',report:'intelligence-lab-report',discord:'intelligence-lab-discord',rate:'intelligence-lab-rate'} as const;
 type Row={key:string;value:string};
@@ -13,7 +13,7 @@ function decode<T>(row:Row|undefined):T|null{try{return row?JSON.parse(row.value
 async function get<T>(scope:string,key:string){return decode<T>((await db.$queryRaw<Row[]>`SELECT key,value FROM "Kept" WHERE scope=${scope} AND key=${key}`)[0]);}
 async function rows(scope:string,limit=200){return db.$queryRaw<Row[]>`SELECT key,value FROM "Kept" WHERE scope=${scope} ORDER BY "updatedAt" DESC,key LIMIT ${limit}`;}
 async function put(scope:string,key:string,value:unknown){await db.$executeRaw`INSERT INTO "Kept"(scope,key,value,"updatedAt") VALUES(${scope},${key},${JSON.stringify(value)},now()) ON CONFLICT(scope,key) DO UPDATE SET value=EXCLUDED.value,"updatedAt"=now()`;}
-async function config():Promise<LabConfig>{const v=await get<LabConfig>(S.config,'all');return {forecast:v?.forecast==='lab'?'lab':'public',discordLink:safeLabLink(v?.discordLink,'discord')};}
+async function config():Promise<LabConfig>{const v=await get<LabConfig>(S.config,'all');return {forecast:v?.forecast==='lab'?'lab':'public',discordLink:safeLabLink(v?.discordLink,'discord'),discordInvite:safeLabLink(v?.discordInvite,'discord-invite')};}
 async function viewer(){
  if(isAgent())throw new InputError('Use your signed-in member account.',403);
  const user=await getSignedInUser(),admin=user.role==='ADMIN',grant=await get<LabGrant>(S.member,user.id);
@@ -32,7 +32,7 @@ function author(user:User,admin:boolean){return admin?'Lab team':labText(user.na
 type StoredEntry=LabEntry&{ownerId:string};
 function publicEntry(e:StoredEntry):LabEntry{const {ownerId:_private,...rest}=e;return rest;}
 const contentScope=(kind:LabContentKind)=>S[kind];
-const entries=async(scope:string)=> (await rows(scope)).flatMap(r=>{const v=decode<StoredEntry>(r);return v&&labId(v.id)&&typeof v.title==='string'&&typeof v.body==='string'?[v]:[];});
+const entries=async(scope:string,archived=false,limit=200)=> (await db.$queryRaw<Row[]>`SELECT key,value FROM "Kept" WHERE scope=${scope} AND (coalesce(value::jsonb->>'archivedAt','')<>'')=${archived} ORDER BY "updatedAt" DESC,key LIMIT ${limit}`).flatMap(r=>{const v=decode<StoredEntry>(r);return v&&labId(v.id)&&typeof v.title==='string'&&typeof v.body==='string'?[v]:[];});
 /** Only existing content is edited; a concurrent delete cannot resurrect it. */
 async function updateEntry(scope:string,e:StoredEntry){
  const updated=await db.$executeRaw`UPDATE "Kept" SET value=${JSON.stringify(e)},"updatedAt"=now() WHERE scope=${scope} AND key=${e.id}`;
@@ -68,19 +68,21 @@ export async function labView():Promise<LabView>{
   db.$queryRaw<{idea:string;count:bigint;voted:boolean}[]>`SELECT split_part(key,':',1) AS idea,count(*) AS count,bool_or(split_part(key,':',2)=${v.user.id}) AS voted FROM "Kept" WHERE scope=${S.vote} GROUP BY 1`
  ]);
  const byIdea=new Map(votes.map(r=>[r.idea,r]));
- const show=(e:StoredEntry)=>!e.hidden||v.admin;
+ const show=(e:StoredEntry)=>labContentVisible(e,v.admin);
  const view:LabView={admin:v.admin,expiresAt:v.grant?.until??null,
   config:{...settings,discordLink:v.admin||discord?.status==='approved'?settings.discordLink:null},
   meetings:meetings.filter(show).sort((a,b)=>String(a.startsAt).localeCompare(String(b.startsAt))).map(publicEntry),resources:resources.filter(show).map(publicEntry),
   posts:posts.filter(show).map(publicEntry),ideas:ideas.filter(show).map(e=>({...publicEntry(e),votes:Number(byIdea.get(e.id)?.count??0),voted:byIdea.get(e.id)?.voted??false})).sort((a,b)=>b.votes-a.votes),
-  feedback:feedback.filter(e=>v.admin||(!e.hidden&&e.ownerId===v.user.id)).map(publicEntry),discord};
+  feedback:feedback.filter(e=>show(e)&&(v.admin||e.ownerId===v.user.id)).map(publicEntry),discord};
  if(v.admin){
   const [grants,requests,reports,paid]=await Promise.all([rows(S.member,1000),rows(S.discord,1000),rows(S.report,500),
     db.$queryRaw<{email:string;tier:string;paidAt:Date}[]>`SELECT email,tier,paid_at AS "paidAt" FROM lab_seats WHERE paid_at IS NOT NULL AND email IS NOT NULL ORDER BY paid_at DESC LIMIT 300`.catch(()=>[])]);
   const ids=[...new Set([...grants,...requests].map(r=>r.key))];
   const users=ids.length?await db.user.findMany({where:{id:{in:ids}},select:{id:true,email:true,name:true}}):[];
   const byUser=new Map(users.map(u=>[u.id,u])),byRequest=new Map(requests.map(r=>[r.key,decode<DiscordRequest>(r)]));
-  view.management={members:grants.flatMap(r=>{const u=byUser.get(r.key),g=decode<LabGrant>(r);return u&&g?[{email:u.email,name:u.name,until:g.until,revoked:Boolean(g.revoked),discord:byRequest.get(r.key)??null}]:[];}),
+  const archiveGroups=await Promise.all(LAB_CONTENT_KINDS.map(async contentKind=>({contentKind,items:await entries(contentScope(contentKind),true,201)})));
+  const archive:LabArchivedEntry[]=archiveGroups.flatMap(({contentKind,items})=>items.slice(0,200).map(e=>({contentKind,entry:publicEntry(e),...(contentKind==='idea'?{votes:Number(byIdea.get(e.id)?.count??0)}:{})}))).sort((a,b)=>String(b.entry.archivedAt).localeCompare(String(a.entry.archivedAt)));
+  view.management={archive,archiveMore:archiveGroups.some(g=>g.items.length>200),members:grants.flatMap(r=>{const u=byUser.get(r.key),g=decode<LabGrant>(r);return u&&g?[{email:u.email,name:u.name,until:g.until,revoked:Boolean(g.revoked),discord:byRequest.get(r.key)??null}]:[];}),
    paidSeats:paid.map(p=>({email:p.email,tier:p.tier,paidAt:p.paidAt.toISOString()})),
    reports:reports.flatMap(r=>{const x=decode<{kind:string;entryId:string;at:string}>(r);return x?[{id:r.key,...x}]:[];}),
    discordRequests:requests.flatMap(r=>{const u=byUser.get(r.key),request=decode<DiscordRequest>(r);return u&&request?[{email:u.email,request}]:[];})};
@@ -100,13 +102,13 @@ export async function labAction(b:Record<string,unknown>){
   await put(scope,entry.id,entry);
  }else if(action==='vote'){
   if(!labId(b.id)||typeof b.on!=='boolean')throw new InputError('Invalid vote.');
-  const idea=await get<StoredEntry>(S.idea,b.id);if(!idea||idea.hidden||idea.status!=='open')throw new InputError('Voting is closed.',409);
+  const idea=await get<StoredEntry>(S.idea,b.id);if(!idea||idea.hidden||idea.archivedAt||idea.status!=='open')throw new InputError('Voting is closed.',409);
   const key=b.id+':'+v.user.id;
   if(b.on)await put(S.vote,key,'1');else await db.$executeRaw`DELETE FROM "Kept" WHERE scope=${S.vote} AND key=${key}`;
  }else if(action==='report'){
   if(!labId(b.id)||!['post','idea'].includes(String(b.kind)))throw new InputError('Invalid report.');
   const scope=b.kind==='post'?S.post:S.idea,entry=await get<StoredEntry>(scope,b.id);
-  if(!entry||entry.hidden)throw new InputError('Not available.',404);
+  if(!entry||entry.hidden||entry.archivedAt)throw new InputError('Not available.',404);
   await put(S.report,b.id+':'+v.user.id,{entryId:b.id,kind:b.kind,at:new Date().toISOString()});
  }else if(action==='discord-request'){
   const handle=required(b.handle,64,'Discord username');
@@ -139,7 +141,9 @@ export async function labAction(b:Record<string,unknown>){
   if(b.forecast!=='public'&&b.forecast!=='lab')throw new InputError('Choose a release mode.');
   const discordLink=b.discordLink?safeLabLink(b.discordLink,'discord'):null;
   if(b.discordLink&&!discordLink)throw new InputError('Use an HTTPS Discord server channel URL.');
-  await put(S.config,'all',{forecast:b.forecast,discordLink});
+  const discordInvite=b.discordInvite===undefined?(await config()).discordInvite:b.discordInvite?safeLabLink(b.discordInvite,'discord-invite'):null;
+  if(b.discordInvite&&!discordInvite)throw new InputError('Use a valid HTTPS discord.gg server invitation.');
+  await put(S.config,'all',{forecast:b.forecast,discordLink,discordInvite});
  }else if(action==='meeting'||action==='resource'){
   adminOnly(v.admin);
   const entry=make(required(b.title,120,'Title'),labText(b.body,4000));
@@ -152,6 +156,13 @@ export async function labAction(b:Record<string,unknown>){
    if(b.link){const link=safeLabLink(b.link);if(!link)throw new InputError('Use a valid HTTPS or site resource link.');entry.link=link;}
   }
   await put(action==='meeting'?S.meeting:S.resource,entry.id,entry);
+ }else if(action==='archive'||action==='unarchive'){
+  adminOnly(v.admin);const kind=labContentKind(b.kind);
+  if(!kind||!labId(b.id))throw new InputError('Invalid Lab item.');
+  const scope=contentScope(kind),e=await get<StoredEntry>(scope,b.id);
+  if(!e||e.id!==b.id)throw new InputError('Not available.',404);
+  if(action==='archive'){e.archivedAt=e.archivedAt||new Date().toISOString();}else{delete e.archivedAt;}
+  await updateEntry(scope,e);
  }else if(action==='delete'){
   adminOnly(v.admin);const kind=labContentKind(b.kind);
   if(!kind||!labId(b.id)||b.confirm!==true)throw new InputError('Confirm deletion of a valid Lab item.');
@@ -176,6 +187,7 @@ export async function labChatView(room:LabRoom):Promise<LabChatView>{
  const v=await requireMember();
  const raw=await db.$queryRaw<Row[]>`SELECT key,value FROM "Kept" WHERE scope=${S.post}
    AND coalesce(value::jsonb->>'channel','general')=${room}
+   AND coalesce(value::jsonb->>'archivedAt','')=''
    AND (${v.admin} OR coalesce(value::jsonb->>'hidden','false')<>'true')
    ORDER BY value::jsonb->>'createdAt' DESC,key DESC LIMIT 101`;
  const messages=raw.slice(0,100).flatMap(row=>{
@@ -190,13 +202,15 @@ export async function labChatAction(room:LabRoom,b:Record<string,unknown>){
  if(b.action==='send'){
   const entry:StoredEntry={id:randomUUID(),title:'Discussion',body:required(b.body,1800,'Message'),author:author(v.user,v.admin),ownerId:v.user.id,createdAt:new Date().toISOString(),channel:room};
   await put(S.post,entry.id,entry);
- }else if(b.action==='report'||b.action==='hide'||b.action==='restore'||b.action==='delete'){
+ }else if(b.action==='report'||b.action==='hide'||b.action==='restore'||b.action==='delete'||b.action==='archive'){
   if(!labId(b.id))throw new InputError('Invalid message.');
   const e=await get<StoredEntry>(S.post,b.id);
-  if(!e||(e.channel??'general')!==room||e.hidden&&!v.admin)throw new InputError('Message unavailable.',404);
+  if(!e||e.archivedAt||(e.channel??'general')!==room||e.hidden&&!v.admin)throw new InputError('Message unavailable.',404);
   if(b.action==='report'){
    if(e.hidden)throw new InputError('Message unavailable.',404);
    await put(S.report,e.id+':'+v.user.id,{entryId:e.id,kind:'post',at:new Date().toISOString()});
+  }else if(b.action==='archive'){
+   adminOnly(v.admin);e.archivedAt=new Date().toISOString();await updateEntry(S.post,e);
   }else if(b.action==='delete'){
    adminOnly(v.admin);if(b.confirm!==true)throw new InputError('Confirm deletion of the message.');await deleteContent(v.admin,'post',e.id);
   }else{
