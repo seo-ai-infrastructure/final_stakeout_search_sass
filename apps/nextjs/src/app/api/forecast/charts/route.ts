@@ -1,6 +1,7 @@
 // apps/nextjs/src/app/api/forecast/charts/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@stakeout/db';
+import { getAuthenticatedUser } from '@/lib/auth';
 
 async function getForecastEntitlement(userId: string) {
   return { locked: false, isPro: true };
@@ -13,18 +14,24 @@ export async function GET(req: NextRequest) {
 
   if (!scanId) return NextResponse.json({ error: 'scanId required' }, { status: 400 });
 
-  const scan = await db.gridScan.findUnique({
-    where: { id: scanId },
+  let userId: string;
+  try {
+    userId = (await getAuthenticatedUser()).id;
+  } catch {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const scan = await db.gridScan.findFirst({
+    where: { id: scanId, userId },
     select: { userId: true, campaignId: true, keyword: true },
   });
-  if (!scan) return NextResponse.json({ points: [], pins: [] });
+  if (!scan) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-  const ent = await getForecastEntitlement(scan.userId);
+  const ent = await getForecastEntitlement(userId);
 
-  // Prefer Forecast rollup rows
   let history = await db.forecast.findMany({
     where: {
-      userId: scan.userId,
+      userId,
       campaignId: scan.campaignId,
       keyword: scan.keyword,
       horizonDays,
@@ -44,11 +51,10 @@ export async function GET(req: NextRequest) {
     isOutlier: Boolean(f.uncertaintyReason),
   }));
 
-  // Fallback: use existing GridScan SoLV history (same as Compare)
   if (points.length < 2) {
     const scans = await db.gridScan.findMany({
       where: {
-        userId: scan.userId,
+        userId,
         campaignId: scan.campaignId,
         keyword: scan.keyword,
         status: { in: ['COMPLETED', 'PARTIAL'] },
@@ -71,7 +77,7 @@ export async function GET(req: NextRequest) {
   }
 
   const pins = await db.forecast.findMany({
-    where: { scanId, userId: scan.userId, horizonDays, rowIdx: { gte: 0 } },
+    where: { scanId, userId, horizonDays, rowIdx: { gte: 0 } },
     orderBy: [{ rowIdx: 'asc' }, { colIdx: 'asc' }],
   });
 
