@@ -2,6 +2,7 @@ import { Job, Worker } from 'bullmq';
 import { db } from '@stakeout/db';
 import { computeAiForecasts } from '../jobs/computeAiForecasts';
 import { computeTemporalForecasts } from '@stakeout/core/temporalForecastStore';
+import { persistScanDynamics } from '@stakeout/core/searchDynamicsStore';
 import { createRedisClient } from '@stakeout/core/redis';
 import { FORECAST_QUEUE, type ForecastJobData } from '@stakeout/core/forecastQueue';
 import { computeAndPersistMultiHorizonForecasts } from '../jobs/computeScanForecasts';
@@ -19,9 +20,10 @@ export async function handleScanForecastJob(job: Job<ForecastJobData>) {
   const aiCount = await db.aiForecast.count({where:{scanId,rowIdx:-1,colIdx:-1,horizonDays:{in:[7,14,30]},asOfTimestamp:new Date(completedAt)}});
   const aiUpsertedCount = aiCount < 3 ? await computeAiForecasts(scanId, completedAt) : 0;
   const temporalCount = await computeTemporalForecasts(scanId,completedAt);
+  const dynamicsSaved = await persistScanDynamics(scanId,completedAt);
   console.info('[forecast] compute_succeeded', { scanId, upsertedCount, aiUpsertedCount, durationMs: Date.now() - startedAt });
   await job.log(`Persisted ${upsertedCount} local and ${aiUpsertedCount} AI forecast rows`);
-  return { scanId, upsertedCount, aiUpsertedCount, temporalCount, horizons };
+  return { scanId, upsertedCount, aiUpsertedCount, temporalCount, dynamicsSaved, horizons };
 }
 
 export function createScanForecastWorker(connection = createRedisClient('worker:scan-forecasts')) {

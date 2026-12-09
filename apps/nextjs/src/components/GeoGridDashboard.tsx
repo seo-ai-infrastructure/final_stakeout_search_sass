@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { LayoutDashboard, MapPinned, Layers3, Sparkles, UsersRound, Globe2, Video, Share2, MoreHorizontal, RotateCcw, ArrowUpRight, ChevronRight, Search, Crosshair, SlidersHorizontal, FileText, ShieldCheck, Code2 } from 'lucide-react';
 import ReportMetricsStrip from './ReportMetricsStrip';
 import { ForecastCharts } from './ForecastCharts';
+import { SearchDynamics } from './SearchDynamics';
 import { ReceiptLineageDrawer, type ReceiptLineageTarget } from './ReceiptLineageDrawer';
 import { ReportPointInspector } from './ReportPointInspector';
 import { ReportAioTracker } from './ReportAioTracker';
@@ -1405,7 +1406,7 @@ export function GeoGridDashboard({
       />          </section>}
           {tab === 'ai' && <section className="report-standalone-panel"><div className="report-view-heading"><span className="report-section-number">05</span><div><h2>AI source intelligence</h2><p>Cited websites, source coverage, and the evidence behind each opportunity.</p></div></div><AiCitationsTab scan={scan} shared={shared} identifier={identifier} onOpenPin={(id) => { select(id); setTab('evidence'); }} /></section>}
           {tab === 'inference' && <section className="report-standalone-panel">
-<div className="report-view-heading"><span className="report-section-number">07</span><div><h2>Inference</h2><p>Time-dependent forecasts, observed evidence and measured historical confidence.</p></div></div>{scan && !shared && <ForecastCharts
+<div className="report-view-heading"><span className="report-section-number">07</span><div><h2>Inference</h2><p>Market movement, competitive pressure and time-dependent forecasts.</p></div></div>{scan && !shared && <SearchDynamics scanId={scan.id} onPoint={(id)=>{if(scan.pins.some(p=>p.id===id)){select(id);openView('evidence');}}}/>}{scan && !shared && <ForecastCharts
   scanId={scan.id} mode="full" horizonDays={forecastHorizon} onHorizonChange={setForecastHorizon}
   onInspectReceipt={(lineage)=>{
     const point=scan.pins.find(p=>p.id===lineage.gridPinId);
