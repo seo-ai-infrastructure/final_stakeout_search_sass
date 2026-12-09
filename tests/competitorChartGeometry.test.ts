@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {splitMeasuredSegments,monotonePath} from '../apps/nextjs/src/components/forecastChartGeometry';
+test('competitor gaps stay separate and measured zeros survive',()=>{const a={x:1,y:100},b={x:2,y:0},c={x:5,y:80};assert.deepEqual(splitMeasuredSegments([null,a,b,null,null,c,null]),[[a,b],[c]]);assert.equal(monotonePath([c]),'M5,80');assert.deepEqual(splitMeasuredSegments([null,null]),[]);});
