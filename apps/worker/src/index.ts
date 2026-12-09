@@ -35,7 +35,7 @@ import { appleStillFitting, isAppleScan, measureApple } from './appleRunner';
 import { appleCaptureMode, appleMapsReadiness } from './appleReadiness';
 import { APPLE_CHROME_RUNNER } from './appleChromeCapture';
 import { APPLE_FOCUS_RUNNER } from './appleFocusCapture';
-import { transportFor } from './deviceShell';
+import { shell, transportFor } from './deviceShell';
 import { logDataHistory } from './dataHistory';
 import { evidencePeek } from './evidencePeek';
 import { rerankScans } from './insightsBackfill';
@@ -289,6 +289,7 @@ async function execute(job: Job, token?: string) {
       data: { startedAt: new Date() },
     });
     let pinError: unknown = null;
+    let conversationPreflightFailed = false;
     // This attempt's moments (for the timing record), and the early hand-back of the phone.
     const marks: Marks = {};
     const attemptStart = Date.now();
@@ -322,6 +323,18 @@ async function execute(job: Job, token?: string) {
     };
     try {
       if (pin.scan.targetType === CONVERSATION_SURFACE) {
+        // A failed connection before the atomic one-use claim is not a search attempt.
+        if (!pin.startedAt) {
+          try {
+            await d.assertOwned();
+            if (transportFor(d) !== 'adb') throw new Error('CONVERSATION_NEEDS_ADB');
+            const response = await shell(d, 'echo CONVERSATION_ADB_READY', 10000);
+            if (response.trim() !== 'CONVERSATION_ADB_READY') throw new Error('CONVERSATION_ADB_PREFLIGHT_FAILED');
+          } catch (error) {
+            conversationPreflightFailed = error instanceof Error && (adbUnreachable(error.message) || /^CONVERSATION_(NEEDS_ADB|ADB_PREFLIGHT_FAILED)$/.test(error.message));
+            throw error;
+          }
+        }
         const claimed = await db.gridPin.updateMany({ where: { id: pin.id, status: 'PENDING', startedAt: null }, data: { startedAt: new Date(), assignedDeviceId: d.imageId } });
         if (claimed.count !== 1) throw new Error('CONVERSATION_ATTEMPT_USED');
       }
@@ -360,7 +373,7 @@ async function execute(job: Job, token?: string) {
         await job.updateData({ ...job.data, lastPhone: d.imageId }).catch(() => {});
       }
       // Can't reach the phone over ADB: our outbound IP may have changed. Re-whitelist it.
-      if (e instanceof Error && e.message.startsWith('ADB_CONNECT_FAILED') && Date.now() - lastWhitelistFix > 60000) {
+      if (e instanceof Error && /\bADB_CONNECT_FAILED\b/.test(e.message) && Date.now() - lastWhitelistFix > 60000) {
         lastWhitelistFix = Date.now();
         await ensureAdbWhitelist(true).catch((err) => console.warn('[duoplus] ADB whitelist not updated:', err instanceof Error ? err.message : err));
       }
@@ -370,6 +383,13 @@ async function execute(job: Job, token?: string) {
         // First the light fix: switch the phone's ADB on again (once per 10 minutes per phone).
         await reopenAdb(d.imageId, e.message).catch((err) => console.warn('[duoplus] ADB not re-opened for', d.imageId, '-', (err as Error).message));
         await restartStuckPhone(d.imageId, e.message).catch((err) => console.warn('[duoplus] restart skipped for', d.imageId, '-', (err as Error).message));
+      }
+      if (conversationPreflightFailed && (Number(job.data.conversationPreflightRetries) || 0) < 3) {
+        // Only pre-claim failures qualify. Never replay a started conversation or lose its evidence.
+        const retries = (Number(job.data.conversationPreflightRetries) || 0) + 1;
+        await job.updateData({ ...job.data, lastPhone: d.imageId, conversationPreflightRetries: retries });
+        await job.moveToDelayed(Date.now() + 30000 * retries, token);
+        throw new DelayedError();
       }
       if (e instanceof Error && e.message === 'FLAG_CAPTCHA_DETECTED') {
         await db.devicePool.update({
