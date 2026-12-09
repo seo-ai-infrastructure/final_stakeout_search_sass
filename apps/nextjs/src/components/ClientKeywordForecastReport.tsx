@@ -2,13 +2,14 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type {
   ClientKeywordCompetitor, ClientKeywordForecastReport as ForecastReport,
 } from '@stakeout/core/clientKeywordForecast';
 import type { ForecastSeriesMetric, GridForecastSeriesResponse } from '@stakeout/core/gridForecastSeries';
 import { GridForecastFan } from './GridForecastFan';
+import {monotonePath, splitMeasuredSegments} from './forecastChartGeometry';
 import {HistoricalMarketSnapshot} from './HistoricalMarketSnapshot';
 import { ReceiptLineageDrawer, type ReceiptLineageTarget } from './ReceiptLineageDrawer';
 import {
@@ -68,26 +69,28 @@ function MarketMetric({ report, metric, horizon, onHorizonChange }: { report: Fo
   </section>;
 }
 
-function CompetitorSpark({ competitor, metric, large = false }: { competitor: ClientKeywordCompetitor; metric: CompetitorMetric; large?: boolean }) {
-  const history = competitor.history, width = large ? 700 : 130, height = large ? 200 : 38, pad = large ? 35 : 3;
-  if (!history.length) return null;
-  const start = Date.parse(history[0].date), end = Date.parse(history.at(-1)!.date);
-  const x = (date: string) => pad + (width - 2 * pad) * (Date.parse(date) - start) / Math.max(1, end - start);
-  const y = (value: number) => height - pad - value * (height - 2 * pad) / 100;
-  const groups: string[] = [];
-  let group: string[] = [];
-  for (const point of history) {
-    const value = point[metric];
-    if (value == null) { if (group.length) groups.push(group.join(' ')); group = []; }
-    else group.push(`${x(point.date)},${y(value)}`);
-  }
-  if (group.length) groups.push(group.join(' '));
-  const color = metric === 'aiNamedShare' ? '#bd83fa' : '#e06467';
-  return <svg viewBox={`0 0 ${width} ${height}`} className={large ? 'ck-competitor-chart' : 'ck-spark'} role="img" aria-label={`${competitor.name} observed ${metric === 'aiNamedShare' ? 'named AI' : metric === 'top3Share' ? 'Top-3' : 'Top-10'} footprint history`}>
-    {(large ? [0, 25, 50, 75, 100] : [50]).map(value => <g key={value}><line x1={pad} x2={width - pad} y1={y(value)} y2={y(value)} className="tf-gridline" />{large && <text x={pad - 6} y={y(value) + 3} textAnchor="end" className="tf-axis">{value}%</text>}</g>)}
-    {groups.map((points, index) => <polyline key={index} points={points} fill="none" stroke={color} strokeWidth="2" />)}
-    {history.map(point => point[metric] == null ? null : <circle key={point.date} cx={x(point.date)} cy={y(point[metric]!)} r={large ? 4 : 2.3} fill={color}><title>{forecastDate(point.date)} · {forecastNumber(point[metric])}</title></circle>)}
-    {large && <><text x={pad} y={height - 4} className="tf-axis">{forecastDate(history[0].date)}</text><text x={width - pad} y={height - 4} textAnchor="end" className="tf-axis">{forecastDate(history.at(-1)!.date)}</text></>}
+const momentumTone=(n:number|null|undefined)=>n==null||n===0?'':n>0?'ck-rise':'ck-fall';
+function CompetitorSpark({ competitor, metric, large = false, active = false }: { competitor: ClientKeywordCompetitor; metric: CompetitorMetric; large?: boolean; active?:boolean }) {
+  const gradientId=useId();
+  const history=competitor.history,width=large?700:130,height=large?200:38,pad=large?38:4;
+  if(!history.length)return null;
+  const start=Date.parse(history[0].date),end=Date.parse(history.at(-1)!.date);
+  const bottom=height-pad,top=large?12:4;
+  const x=(date:string)=>pad+(width-2*pad)*(Date.parse(date)-start)/Math.max(1,end-start);
+  const y=(value:number)=>bottom-(bottom-top)*value/100;
+  const points=history.map(point=>point[metric]===null?null:{x:x(point.date),y:y(point[metric]!)});
+  const groups=splitMeasuredSegments(points);
+  const change=metric==='top3Share'?competitor.top3Change:metric==='top10Share'?competitor.top10Change:competitor.aiNamedChange;
+  const color=metric==='aiNamedShare'?'#a855f7':large?'#f43f5e':change!==null&&change>0?'#34d399':change!==null&&change<0?'#fb7185':'#94a3b8';
+  const latest=points.at(-1);
+  const mid=new Date(start+(end-start)/2).toISOString();
+  return <svg viewBox={`0 0 ${width} ${height}`} className={large?'ck-competitor-chart':'ck-spark'} role="img" aria-label={`${competitor.name} observed ${metric==='aiNamedShare'?'named AI':metric==='top3Share'?'Top-3':'Top-10'} footprint history`}>
+    <defs><linearGradient id={gradientId} x1="0" y1={top} x2="0" y2={bottom} gradientUnits="userSpaceOnUse"><stop offset="0%" stopColor={color} stopOpacity={large?.22:.24}/><stop offset="100%" stopColor={color} stopOpacity="0"/></linearGradient></defs>
+    {(large?[0,25,50,75,100]:[50]).map(value=><g key={value}><line x1={pad} x2={width-pad} y1={y(value)} y2={y(value)} className="tf-gridline"/>{large&&<text x={pad-6} y={y(value)+3} textAnchor="end" className="tf-axis">{value}%</text>}</g>)}
+    {groups.map((segment,index)=>{const d=monotonePath(segment);return <g key={index}>{segment.length>1&&<path d={d+' L'+segment.at(-1)!.x+','+bottom+' L'+segment[0].x+','+bottom+' Z'} fill={'url(#'+gradientId+')'}/>}<path d={d} fill="none" stroke={color} strokeWidth={large?2.5:1.8} strokeLinecap="round" strokeLinejoin="round"/></g>})}
+    {history.map((point,i)=>{const p=points[i];return p&&<circle key={point.date+':'+i} cx={p.x} cy={p.y} r={large?3.2:1.7} fill={color}><title>{forecastDate(point.date)} · {forecastNumber(point[metric])}</title></circle>})}
+    {latest&&(active||large)&&<g><circle cx={latest.x} cy={latest.y} r={large?8:5} fill={color} opacity=".18"/><circle cx={latest.x} cy={latest.y} r={large?4.5:2.8} fill={color} stroke="#0b0f17" strokeWidth={large?1.5:1}/></g>}
+    {large&&<><text x={pad} y={height-5} className="tf-axis">{forecastDate(history[0].date)}</text>{end>start&&<><text x={width/2} y={height-5} textAnchor="middle" className="tf-axis">{forecastDate(mid)}</text><text x={width-pad} y={height-5} textAnchor="end" className="tf-axis">{forecastDate(history.at(-1)!.date)}</text></>}</>}
   </svg>;
 }
 
@@ -98,19 +101,18 @@ function MarketCompetitors({ report, onEvidence }: { report: ForecastReport; onE
   const rows = useMemo(() => [...report.competitors].sort((a, b) => (b[changeKey] ?? -Infinity) - (a[changeKey] ?? -Infinity) || (b[metric] ?? -Infinity) - (a[metric] ?? -Infinity) || a.name.localeCompare(b.name)), [report.competitors, changeKey, metric]);
   const selected = rows.find(row => row.key === selectedKey) ?? rows[0];
   const shown = showAll ? rows : rows.slice(0, 8);
-  return <section className="tf-panel ck-competitors">
+  return <section className="tf-panel ck-competitors" data-metric={metric}>
     <div className="ck-section-heading"><div><div className="tf-eyebrow">Market movement</div><h2>Competitor momentum</h2></div><div className="ck-switch" aria-label="Competitor metric">{([['top3Share', 'Top 3'], ['top10Share', 'Top 10'], ['aiNamedShare', 'Named in AIO']] as const).map(([key, label]) => <button key={key} type="button" aria-pressed={metric === key} onClick={() => setMetric(key)}>{label}</button>)}</div></div>
     <p className="ck-muted">Footprints pool eligible market snapshots. Change compares shared areas at both endpoints. Different locations sampled within an area can still affect its observed share.</p>
     {!rows.length ? <div className="ck-empty"><strong>No comparable competitor evidence yet</strong><p>Captured local result lists and readable AI names will populate this view as they become available.</p></div> : <div className="ck-competitor-layout"><div>
-      <div className="ck-competitor-labels"><span>Competitor / observed history</span><span>Latest</span><span>Change</span></div>
-      {shown.map(row => <button type="button" key={row.key} className="ck-competitor-row" aria-pressed={selected?.key === row.key} onClick={() => setSelectedKey(row.key)}><span className="ck-competitor-name"><strong>{row.name}</strong><CompetitorSpark competitor={row} metric={metric} /></span><span>{forecastNumber(row[metric])}</span><span><strong className={row[changeKey] != null && row[changeKey]! > 0 ? 'ck-rise' : ''}>{signed(row[changeKey])}</strong><small>{row.sharedCells[sharedKey]} shared areas</small></span></button>)}
-      {rows.length > 8 && <button type="button" className="ck-text-button" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show fewer competitors' : `Show all ${rows.length} competitors`}</button>}
-    </div>{selected && <div className="ck-competitor-detail"><h3>{selected.name}</h3><div className="ck-competitor-headline"><strong>{forecastNumber(selected[metric])}</strong><span>market footprint · {forecastDate(selected.asOf)}</span></div><CompetitorSpark competitor={selected} metric={metric} large />
+      <div className="ck-competitor-labels"><span>#</span><span>Competitor / trend</span><span>Latest</span><span>Change</span></div>
+      {shown.map((row,index) => <button type="button" key={row.key} className="ck-competitor-row" aria-pressed={selected?.key === row.key} onClick={() => setSelectedKey(row.key)}><span className="ck-leader-index" title="Position in momentum-sorted list">{String(index+1).padStart(2,'0')}</span><span className="ck-competitor-name"><strong>{row.name}</strong><CompetitorSpark competitor={row} metric={metric} active={selected?.key===row.key} /></span><span>{forecastNumber(row[metric])}</span><span><strong className={momentumTone(row[changeKey])}>{signed(row[changeKey])}</strong><small>{row.sharedCells[sharedKey]} shared areas</small></span></button>)}
+      {rows.length > 8 && <button type="button" className="ck-competitor-more" onClick={() => {if(showAll&&!rows.slice(0,8).some(r=>r.key===selected?.key))setSelectedKey(rows[0]?.key??'');setShowAll(!showAll);}}>{showAll ? 'Show fewer competitors' : `Show all ${rows.length} competitors`}</button>}
+    </div>{selected && <div className="ck-competitor-detail"><h3>{selected.name}</h3><div className="ck-competitor-headline"><strong>{forecastNumber(selected[metric])}</strong>{selected[changeKey]!==null&&<b className={'ck-momentum-pill '+momentumTone(selected[changeKey])} title="Change on matched geographic areas">{signed(selected[changeKey])}</b>}<span>market footprint · {forecastDate(selected.asOf)}</span></div><CompetitorSpark competitor={selected} metric={metric} large />
       <p className="ck-muted">{selected[changeKey] == null ? 'No matched-area comparison is available yet.' : `${signed(selected[changeKey])} across ${selected.sharedCells[sharedKey]} shared areas${selected.comparisonStartDate ? ` · ${forecastDate(selected.comparisonStartDate)} to ${forecastDate(selected.asOf)}` : ''}.`}</p>
-      <dl className="ck-rank-stats"><div><dt>Average rank when found</dt><dd><strong>{selected.averageRank == null ? '—' : `#${selected.averageRank.toFixed(1)}`}</strong><small>Observed positions only · {forecastDate(selected.asOf)}</small></dd></div><div><dt>Matched-area rank movement</dt><dd><strong>{signed(selected.rankMovement, ' positions')}</strong><small>{selected.rankComparedCells} shared {selected.rankComparedCells === 1 ? 'area' : 'areas'} · positive means moving up</small></dd></div></dl>
-      <p className="ck-muted">Rank movement compares positions where this competitor was found at both endpoints. Unobserved ranks are excluded.</p>
-      <details className="ck-values"><summary>Exact competitor history</summary><div className="ck-table-scroll"><table><thead><tr><th scope="col">Snapshot</th><th scope="col">Top 3</th><th scope="col">Top 10</th><th scope="col">Named AIO</th></tr></thead><tbody>{selected.history.map(point => <tr key={point.date}><th scope="row">{forecastDate(point.date)}</th><td>{forecastNumber(point.top3Share)}</td><td>{forecastNumber(point.top10Share)}</td><td>{forecastNumber(point.aiNamedShare)}</td></tr>)}</tbody></table></div></details>
-      {selected.latestEvidence.length > 0 && <div className="ck-receipt-links"><span>Latest observed receipts</span>{selected.latestEvidence.slice(0, 6).map(point => { const source = report.sources.find(value => value.id === point.scanId); return <button key={`${point.scanId}:${point.pinId}`} type="button" onClick={() => onEvidence(point.scanId, point.pinId)}>{source && <small>{source.gridSize}×{source.gridSize} · {scanTime(source.completedAt)}<br /></small>}R{point.rowIdx + 1} · C{point.colIdx + 1} <span>↗</span></button>; })}</div>}
+      <dl className="ck-rank-stats"><div><dt>Average rank when found</dt><dd><strong>{selected.averageRank == null ? '—' : `#${selected.averageRank.toFixed(1)}`}</strong><small>Observed positions only · {forecastDate(selected.asOf)}</small></dd></div><div><dt>Matched-area rank movement</dt><dd><strong className={momentumTone(selected.rankMovement)}>{signed(selected.rankMovement, ' positions')}</strong><small>{selected.rankComparedCells} shared {selected.rankComparedCells === 1 ? 'area' : 'areas'} · positive means moving up</small></dd></div></dl>
+      <details className="ck-values"><summary>Exact competitor history &amp; methodology</summary><p className="ck-muted">Rank movement compares observed positions on shared areas where this competitor was found at both endpoints. Unobserved ranks are excluded. Footprint changes use matched areas, while the chart shows each date’s measured footprint.</p><div className="ck-table-scroll"><table><thead><tr><th scope="col">Snapshot</th><th scope="col">Top 3</th><th scope="col">Top 10</th><th scope="col">Named AIO</th></tr></thead><tbody>{selected.history.map(point => <tr key={point.date}><th scope="row">{forecastDate(point.date)}</th><td>{forecastNumber(point.top3Share)}</td><td>{forecastNumber(point.top10Share)}</td><td>{forecastNumber(point.aiNamedShare)}</td></tr>)}</tbody></table></div></details>
+      {selected.latestEvidence.length > 0 && <div className="ck-receipt-links"><span>Latest observed receipts</span>{selected.latestEvidence.slice(0, 6).map(point => { const source = report.sources.find(value => value.id === point.scanId); return <button key={`${point.scanId}:${point.pinId}`} type="button" aria-label={'Open observed receipt for row '+(point.rowIdx+1)+', column '+(point.colIdx+1)} onClick={() => onEvidence(point.scanId, point.pinId)}>{source && <small>{source.gridSize}×{source.gridSize} · {scanTime(source.completedAt)}</small>}<span className="ck-receipt-pin">R{point.rowIdx + 1} · C{point.colIdx + 1}<span aria-hidden="true">↗</span></span></button>; })}</div>}
     </div>}</div>}
   </section>;
 }

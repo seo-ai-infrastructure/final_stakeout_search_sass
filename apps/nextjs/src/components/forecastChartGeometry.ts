@@ -34,3 +34,6 @@ export function forecastLayout(start:number,anchor:number,end:number,left:number
  const x=(t:number)=>t<=anchor?historical?left+(origin-left)*(t-start)/(anchor-start):origin:origin+(right-origin)*(t-anchor)/Math.max(1,end-anchor);
  return {origin,x,historical};
 }
+
+/** Keep missing measurements as gaps, never connect them with an area fill. */
+export function splitMeasuredSegments(points:(XY|null)[]):XY[][]{const groups:XY[][]=[];let group:XY[]=[];for(const p of points){if(p===null||!Number.isFinite(p.x)||!Number.isFinite(p.y)){if(group.length)groups.push(group);group=[];}else group.push(p);}if(group.length)groups.push(group);return groups;}
