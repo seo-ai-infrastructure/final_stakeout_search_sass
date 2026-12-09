@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import {canReadForecastReport} from '@/lib/intelligenceLab';
 import { getAuthenticatedUser } from '@/lib/auth';
 import {getSettings} from '@stakeout/core/settings';
 import { listClientKeywordForecastOptions, readClientKeywordForecast } from '@stakeout/core/clientKeywordForecastStore';
@@ -16,6 +17,7 @@ export async function GET(req: NextRequest) {
   const options = parseMarketForecastOptions(params), scanId = params.get('scanId');
   if (!options || (scanId !== null && !/^[A-Za-z0-9_-]{1,128}$/.test(scanId))) return reply({ error: 'Invalid forecast scope.' }, 400);
   try {
+    if((params.get('view')!=='summary'||!scanId)&&!(await canReadForecastReport()))return reply({error:'This report is an Intelligence Lab preview.'},403);
     if (!scanId) return reply({ status: 'select_scope', ...(await listClientKeywordForecastOptions(user.id)) });
     const summary = params.get('view') === 'summary';
     const includeRoles=!summary&&(user.role==='ADMIN'||(await getSettings().catch(()=>null))?.aiFlagsForCustomers===true);
