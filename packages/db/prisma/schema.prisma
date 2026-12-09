@@ -794,3 +794,10 @@ model Forecast {
   @@index([userId, campaignId, keyword, rowIdx, colIdx, asOfTimestamp])
   @@index([scanId])
 }
+
+/// Immutable copy of pre-queue model results, retained before historical replay.
+model ForecastLegacyArchive {
+  forecastId String @id
+  archivedAt DateTime @default(now()) @db.Timestamptz(6)
+  original Json
+}
