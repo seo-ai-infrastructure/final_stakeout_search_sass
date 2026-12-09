@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { LayoutDashboard, MapPinned, Layers3, Sparkles, UsersRound, Globe2, Video, Share2, MoreHorizontal, RotateCcw, ArrowUpRight, ChevronRight, Search, Crosshair, SlidersHorizontal, FileText, ShieldCheck, Code2 } from 'lucide-react';
 import ReportMetricsStrip from './ReportMetricsStrip';
 import { ForecastCharts } from './ForecastCharts';
+import { ReceiptLineageDrawer, type ReceiptLineageTarget } from './ReceiptLineageDrawer';
 import { ReportPointInspector } from './ReportPointInspector';
 import { ReportAioTracker } from './ReportAioTracker';
 import { ReportOrganicTracker } from './ReportOrganicTracker';
@@ -254,6 +255,10 @@ export function GeoGridDashboard({
     [projected, project] = useState<CompetitorMarketStat | null>(null),
     [mapWarning, setMapWarning] = useState('');
   const [tab, setTab] = useState<'overview' | 'tracker' | 'organic' | 'competitors' | 'ai' | 'evidence' | 'inference'>(initialTab);
+  const handleInspectLineage = (lineage: any, pin: any) => setLineageTarget({ lineage, pin });
+  const handleJumpToEvidence = (target: ReceiptLineageTarget) => { setEvidenceFilterPinId(target.lineage.gridPinId ?? null); setTab('evidence'); };
+  const [lineageTarget, setLineageTarget] = useState<ReceiptLineageTarget | null>(null);
+  const [evidenceFilterPinId, setEvidenceFilterPinId] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState<'competitors' | 'sources' | 'distribution' | 'neighborhoods' | 'summary'>('competitors');
   const [censusMetric, setCensusMetric] = useState<CensusMetric>(CENSUS_VINTAGE ? 'income' : 'off'),
     [censusLevel, setCensusLevel] = useState<CensusLevel>('auto'),
@@ -1407,6 +1412,11 @@ export function GeoGridDashboard({
           {tab === 'evidence' && <section className="report-standalone-panel"><div className="report-view-heading"><span className="report-section-number">06</span><div><h2>Evidence & recordings</h2><p>The original capture and recorded results for every scan point.</p></div></div><EvidencePanel scan={scan} selected={selected} onSelect={select} shareToken={shared ? identifier : undefined} /></section>}
         </main>
       </div>
+      <ReceiptLineageDrawer
+        target={lineageTarget}
+        onClose={() => setLineageTarget(null)}
+        onJumpToEvidence={handleJumpToEvidence}
+      />
       <footer className="report-footer"><span>{shared && scan.brand ? scan.brand.name : 'Stakeout Search'} <span>/</span> Search intelligence</span><span>Observed results · {reportDate}</span></footer>
     </div>
   );
