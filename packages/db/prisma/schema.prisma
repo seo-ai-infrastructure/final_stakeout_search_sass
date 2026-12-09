@@ -746,3 +746,37 @@ model PocketTest {
   @@index([ipHash, createdAt])
   @@index([cardFingerprint])
 }
+
+model Forecast {
+  id               String   @id @default(cuid())
+  userId           String
+  scanId           String
+  campaignId       String
+  keyword          String
+  targetBusiness   String
+  rowIdx           Int
+  colIdx           Int
+  lat              Float
+  lng              Float
+  horizonDays      Int      @default(7)
+  asOfTimestamp    DateTime
+  features         Json
+  receiptLineage   Json
+  rankQ10          Int?
+  rankQ50          Int?
+  rankQ90          Int?
+  soLvQ50          Float?
+  aioProb          Float?
+  oneBoxProb       Float?
+  competitorBreakoutProb Float?
+  topDrivers       Json?
+  baselineMethod   String?
+  baselineRank     Float?
+  baselineSoLv     Float?
+  uncertaintyReason String?
+  modelVersion     String   @default("v1-quantile")
+  createdAt        DateTime @default(now())
+  @@index([userId, keyword, createdAt])
+  @@index([scanId])
+  @@index([campaignId, rowIdx, colIdx])
+}
