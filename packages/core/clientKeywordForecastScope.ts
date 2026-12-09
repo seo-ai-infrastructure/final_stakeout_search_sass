@@ -4,7 +4,7 @@ export const FORECAST_SURFACES = ['mobile_chrome', 'mobile_google', 'mobile_maps
 export const MARKET_RADIUS_KM = [10, 25, 50] as const;
 /** Zero selects all available history; source-count bounds are enforced separately. */
 export const MARKET_WINDOW_DAYS = [0, 90, 180, 365] as const;
-export type MarketForecastOptions = { radiusKm: number; windowDays: number };
+export type MarketForecastOptions = { radiusKm?: number; windowDays: number };
 export type ForecastScopeScan = {
   id: string; userId: string; keyword: string; targetBusiness: string; targetType: string;
   network: string; centerLat: number; centerLng: number; gridSize: number; spacingKm: number;
@@ -13,13 +13,12 @@ export type ForecastScopeScan = {
 };
 
 export function parseMarketForecastOptions(params: URLSearchParams): MarketForecastOptions | null {
-  const radiusKm = params.has('radiusKm') ? Number(params.get('radiusKm')) : 25;
+  // Legacy radiusKm query parameters are ignored: client + keyword is the cohort.
   const windowInput = params.get('windowDays');
   if (windowInput !== null && !windowInput.trim()) return null;
   const windowDays = windowInput === null ? 0 : Number(windowInput);
-  if (!(MARKET_RADIUS_KM as readonly number[]).includes(radiusKm)
-    || !(MARKET_WINDOW_DAYS as readonly number[]).includes(windowDays)) return null;
-  return { radiusKm, windowDays };
+  if (!(MARKET_WINDOW_DAYS as readonly number[]).includes(windowDays)) return null;
+  return { windowDays };
 }
 
 export function distanceKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
@@ -32,7 +31,7 @@ export function distanceKm(a: { lat: number; lng: number }, b: { lat: number; ln
 export const forecastClientKey = (name: string, merges: Record<string, string>) => clientKey(clientName(name, merges));
 
 /** Admission deliberately has no campaign, grid-size, spacing or exact-coordinate equality.
- * Location bounds identify the market; completed pins are clipped to its circle separately.
+ * Location, capture network and supported search surface do not partition the client/keyword cohort.
  * The caller's verified owner is required even when the input came from an owner-scoped query.
  */
 export function belongsToForecastMarket(
@@ -46,18 +45,13 @@ export function belongsToForecastMarket(
   if (anchor.userId !== userId || candidate.userId !== userId
     || forecastClientKey(candidate.targetBusiness, merges) !== forecastClientKey(anchor.targetBusiness, merges)
     || clientKey(candidate.keyword) !== clientKey(anchor.keyword)
-    || candidate.targetType !== anchor.targetType || candidate.network !== anchor.network
     || !(FORECAST_SURFACES as readonly string[]).includes(candidate.targetType)
     || candidate.status !== 'COMPLETED' || !candidate.completedAt || candidate.failedPins !== 0
     || candidate.totalPins <= 0 || candidate.completedPins !== candidate.totalPins) return false;
   const time = candidate.completedAt.getTime();
   if (!Number.isFinite(time) || time > asOf.getTime()
     || (options.windowDays > 0 && time < asOf.getTime() - options.windowDays * 86400000)) return false;
-  if (![candidate.centerLat, candidate.centerLng, candidate.spacingKm, candidate.gridSize,
-    anchor.centerLat, anchor.centerLng].every(Number.isFinite)) return false;
-  // A scan centered just outside the market may still sample points inside it.
-  const reachKm = Math.max(0, candidate.gridSize - 1) * Math.max(0, candidate.spacingKm) / Math.sqrt(2);
-  return distanceKm({ lat: anchor.centerLat, lng: anchor.centerLng }, { lat: candidate.centerLat, lng: candidate.centerLng }) <= options.radiusKm + reachKm;
+  return true;
 }
 
 export function pointInForecastMarket(

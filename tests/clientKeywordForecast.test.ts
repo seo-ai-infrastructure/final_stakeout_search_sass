@@ -136,11 +136,11 @@ test('competitor footprint changes compare common cells, with complete observed 
   assert.equal(tooFew.top10Share, null);
 });
 
-test('market clipping and source counts stay auditable without exposing raw pin rows', () => {
+test('all valid coordinates and source counts stay auditable without exposing raw pin rows', () => {
   const input = scan('bounded', 0, [pin('inside', 0, 0, 1), pin('outside', 100, 0, 8), {...pin('invalid', 1), lat: NaN}], 5, {totalPins: 25});
   const report = buildClientKeywordForecast(scope, [input]);
-  assert.equal(report.pooling.pinCaptureCount, 1);
-  assert.equal(report.sources[0].pooledPins, 1);
+  assert.equal(report.pooling.pinCaptureCount, 2);
+  assert.equal(report.sources[0].pooledPins, 2);
   assert.equal(report.sources[0].totalPins, 25);
   assert.equal('pins' in report.sources[0], false);
   assert.equal(report.sources[0].gridSize, 5);
@@ -213,4 +213,23 @@ test('calibration replays the market estimator on distinct future windows and re
   const changed = buildClientKeywordForecast(scope, shifting).series.top3_share!;
   assert.equal(changed.forecast[1].rangeKind, 'scenario');
   assert.equal(changed.forecast[1].q10, null);
+});
+
+test('mixed capture networks contribute to one market history and retain source metadata', () => {
+ const scans = [grid('residential-grid',5,0),grid('mixed-grid',3,7),grid('mobile-grid',3,14)].map((s,i)=>({...s, network:['residential','mix','mobile'][i]}));
+ const report=buildClientKeywordForecast(scope,scans);
+ assert.equal(report.pooling.scanCount,3);
+ assert.equal(report.pooling.pinCaptureCount,43);
+ assert.deepEqual(report.pooling.networks,['mix','mobile','residential']);
+ assert.equal(report.series.top3_share!.historical.length,3);
+ assert.deepEqual(report.sources.map(s=>s.network),['residential','mix','mobile']);
+});
+
+test('all supported surfaces and distant coordinates contribute, but Maps does not create AI zeros',()=>{
+ const chrome=grid('chrome',3,0),maps={...grid('maps',3,7),targetType:'mobile_maps'},google={...grid('app',3,14),targetType:'mobile_google',pins:grid('app',3,14).pins.map(p=>({...p,lng:p.lng+1}))};
+ const r=buildClientKeywordForecast(scope,[chrome,maps,google]);
+ assert.equal(r.pooling.scanCount,3);assert.equal(r.pooling.pinCaptureCount,27);
+ assert.deepEqual(r.pooling.surfaces,['mobile_chrome','mobile_google','mobile_maps']);
+ assert.equal(r.series.top3_share!.historical.length,3);assert.equal(r.series.aio_visibility!.historical.length,2);
+ assert.equal(r.snapshots[1].metrics.aio_visibility.value,null);
 });

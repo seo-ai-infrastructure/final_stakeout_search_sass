@@ -28,8 +28,6 @@ const horizons = [7, 14, 21, 30] as const;
 const metricColor = (metric: ForecastSeriesMetric) => metric === 'aio_visibility' ? '#a855f7' : '#DE2529';
 const signed = (value: number | null | undefined, unit = ' pp') => value == null ? '—' : `${value > 0 ? '+' : ''}${value.toFixed(1)}${unit}`;
 const normalized = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');
-const marketKey = (option: ForecastScopeOption) => [normalized(option.city), normalized(option.stateCode), option.targetType, option.network].join('|');
-const marketLabel = (option: ForecastScopeOption) => `${[option.city, option.stateCode].filter(Boolean).join(', ') || 'Scan area'} · ${forecastSurface(option.targetType)} · ${forecastNetwork(option.network)}`;
 const scanTime = (value: string) => new Date(value).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'UTC' }) + ' UTC';
 const metricCopy: Record<ForecastSeriesMetric, string> = {
   top3_share: 'Share of measured local search locations where this client appears in the Top 3.',
@@ -116,34 +114,34 @@ function MarketCompetitors({ report, onEvidence }: { report: ForecastReport; onE
   </section>;
 }
 
-export function ClientKeywordForecastReport({ initialScanId = '', initialRadiusKm = 25, initialWindowDays = 0 }: {
-  initialScanId?: string; initialRadiusKm?: number; initialWindowDays?: number;
+export function ClientKeywordForecastReport({ initialScanId = '', initialWindowDays = 0 }: {
+  initialScanId?: string; initialWindowDays?: number;
 }) {
   const router = useRouter();
-  const [scanId, setScanId] = useState(initialScanId), [radiusKm, setRadiusKm] = useState(initialRadiusKm), [windowDays, setWindowDays] = useState(initialWindowDays);
+  const [scanId, setScanId] = useState(initialScanId), [windowDays, setWindowDays] = useState(initialWindowDays);
   const [horizon, setHorizon] = useState<number>(30), [refreshKey, setRefreshKey] = useState(0);
   const [options, setOptions] = useState<ForecastScopeOption[]>([]);
   const [sourceScanId, setSourceScanId] = useState(''), [requestedPin, setRequestedPin] = useState<string | undefined>();
   const [evidence, setEvidence] = useState<Evidence | null>(null), [evidenceError, setEvidenceError] = useState(''), [evidenceLoading, setEvidenceLoading] = useState(false);
   const [receipt, setReceipt] = useState<ReceiptLineageTarget | null>(null), [evidenceOpen, setEvidenceOpen] = useState(false);
   const evidenceSection = useRef<HTMLDetailsElement>(null);
-  const { data, loading, error } = useClientKeywordForecast(scanId, radiusKm, windowDays, refreshKey);
+  const { data, loading, error } = useClientKeywordForecast(scanId, 25, windowDays, refreshKey);
   const report = data?.report;
-  useEffect(() => { setScanId(initialScanId); setRadiusKm(initialRadiusKm); setWindowDays(initialWindowDays); }, [initialScanId, initialRadiusKm, initialWindowDays]);
+  useEffect(() => { setScanId(initialScanId); setWindowDays(initialWindowDays); }, [initialScanId, initialWindowDays]);
   useEffect(() => { if (data?.options) setOptions(data.options); }, [data?.options]);
-  function changeScope(nextScan = scanId, nextRadius = radiusKm, nextWindow = windowDays) {
-    setScanId(nextScan); setRadiusKm(nextRadius); setWindowDays(nextWindow);
-    const query = new URLSearchParams({ scanId: nextScan, radiusKm: String(nextRadius), windowDays: String(nextWindow) });
+  function changeScope(nextScan = scanId, nextWindow = windowDays) {
+    setScanId(nextScan); setWindowDays(nextWindow);
+    const query = new URLSearchParams({ scanId: nextScan, windowDays: String(nextWindow) });
     router.replace('/forecasts?' + query, { scroll: false });
   }
   useEffect(() => {
     if (!scanId && options.length) {
       const first = options[0].scanId;
       setScanId(first);
-      router.replace('/forecasts?' + new URLSearchParams({ scanId: first, radiusKm: String(radiusKm), windowDays: String(windowDays) }), { scroll: false });
+      router.replace('/forecasts?' + new URLSearchParams({ scanId: first, windowDays: String(windowDays) }), { scroll: false });
     }
-  }, [scanId, options, radiusKm, windowDays, router]);
-  useEffect(() => { setSourceScanId(''); setRequestedPin(undefined); setEvidence(null); setEvidenceError(''); setReceipt(null); }, [scanId, radiusKm, windowDays]);
+  }, [scanId, options, windowDays, router]);
+  useEffect(() => { setSourceScanId(''); setRequestedPin(undefined); setEvidence(null); setEvidenceError(''); setReceipt(null); }, [scanId, windowDays]);
   const current: ForecastScopeOption | undefined = options.find(option => option.scanId === scanId) ?? (report ? {
     scanId, clientKey: report.scope.clientKey, clientName: report.scope.clientName, keyword: report.scope.keyword,
     city: report.scope.market.city ?? '', stateCode: report.scope.market.stateCode ?? '', targetType: report.scope.targetType,
@@ -156,10 +154,7 @@ export function ClientKeywordForecastReport({ initialScanId = '', initialRadiusK
   const clientOptions = selectableOptions.filter(option => option.clientKey === selectedClient);
   const keywords = [...new Map(clientOptions.map(option => [normalized(option.keyword), option.keyword])).entries()];
   const selectedKeyword = normalized(report?.scope.keyword ?? current?.keyword ?? '');
-  const keywordOptions = clientOptions.filter(option => normalized(option.keyword) === selectedKeyword);
-  const markets = [...new Map([...keywordOptions].reverse().map(option => [marketKey(option), option])).values()];
-  const currentMarket = current ? marketKey(current) : '';
-  const scopeSignature = `${scanId}:${radiusKm}:${windowDays}`;
+  const scopeSignature = `${scanId}:${windowDays}`;
   function openEvidence(source: string, pin?: string) {
     setSourceScanId(source); setRequestedPin(pin); setEvidenceOpen(true);
     const cachedPin = evidence?.scanId === source && pin ? evidence.points.find(point => point.id === pin) : undefined;
@@ -181,7 +176,7 @@ export function ClientKeywordForecastReport({ initialScanId = '', initialRadiusK
     let alive = true;
     const controller = new AbortController();
     setEvidenceLoading(true);
-    const query = new URLSearchParams({ scanId, sourceScanId, radiusKm: String(radiusKm), windowDays: String(windowDays) });
+    const query = new URLSearchParams({ scanId, sourceScanId, windowDays: String(windowDays) });
     fetch('/api/forecast/client-keyword/evidence?' + query, { cache: 'no-store', signal: controller.signal }).then(async response => {
       if (!response.ok) throw new Error('Receipt observations could not be loaded.');
       const next = await response.json() as Evidence;
@@ -198,15 +193,13 @@ export function ClientKeywordForecastReport({ initialScanId = '', initialRadiusK
     <section className="ck-controls" aria-label="Forecast scope">
       <label>Client<select value={selectedClient} onChange={event => { const option = options.find(value => value.clientKey === event.target.value); if (option) changeScope(option.scanId); }}><option value="" disabled>{loading ? 'Loading clients…' : 'Choose a client'}</option>{clients.map(client => <option key={client.key} value={client.key}>{client.name}</option>)}</select></label>
       <label>Keyword<select value={selectedKeyword} onChange={event => { const option = clientOptions.find(value => normalized(value.keyword) === event.target.value); if (option) changeScope(option.scanId); }}><option value="" disabled>Choose a keyword</option>{keywords.map(([key, keyword]) => <option key={key} value={key}>{keyword}</option>)}</select></label>
-      <label className="ck-market-control">Market & capture surface<select value={currentMarket} onChange={event => { const option = markets.find(value => marketKey(value) === event.target.value); if (option) changeScope(option.scanId); }}><option value="" disabled>Choose a market</option>{markets.map(option => <option key={marketKey(option)} value={marketKey(option)}>{marketLabel(option)}</option>)}</select></label>
-      <label>Market radius<select value={radiusKm} onChange={event => changeScope(scanId, Number(event.target.value))}>{[10, 25, 50].map(value => <option key={value} value={value}>{value} km</option>)}</select></label>
-      <label>History window<select value={windowDays} onChange={event => changeScope(scanId, radiusKm, Number(event.target.value))}>{[0, 90, 180, 365].map(value => <option key={value} value={value}>{value === 0 ? 'All available history' : `${value} days`}</option>)}</select></label>
+      <label>History window<select value={windowDays} onChange={event => changeScope(scanId, Number(event.target.value))}>{[0, 90, 180, 365].map(value => <option key={value} value={value}>{value === 0 ? 'All available history' : `${value} days`}</option>)}</select></label>
     </section>
     {error && <div role="alert" className="ck-notice ck-error">{error}</div>}
     {loading && <div className="ck-loading" role="status">Pooling completed scans and their market observations…</div>}
-    {!loading && !report && !error && <div className="ck-empty"><strong>{data?.reason || (options.length ? 'Choose a client and keyword to open the forecast.' : 'Your first forecast starts with a completed scan.')}</strong><p>Completed scans of different grid sizes can contribute to the same client, keyword and market.</p><Link className="ck-link" href="/scans">Open your scans →</Link></div>}
+    {!loading && !report && !error && <div className="ck-empty"><strong>{data?.reason || (options.length ? 'Choose a client and keyword to open the forecast.' : 'Your first forecast starts with a completed scan.')}</strong><p>All eligible completed scans contribute to the same client and keyword, regardless of grid, network or location.</p><Link className="ck-link" href="/scans">Open your scans →</Link></div>}
     {report && <>
-      <section className="ck-scope-card"><div><div className="tf-eyebrow">{[report.scope.market.city, report.scope.market.stateCode].filter(Boolean).join(', ') || 'Selected market'} · {report.scope.market.radiusKm} km market radius</div><h2>{report.scope.clientName}</h2><p className="ck-keyword">“{report.scope.keyword}”</p><div className="ck-scope-tags"><span>{forecastSurface(report.scope.targetType)}</span><span>{forecastNetwork(report.scope.network)}</span>{report.pooling.gridSizes.map(size => <span key={size}>{size}×{size} included</span>)}</div></div><div className="ck-scope-date"><span>Capture history</span><strong>{first ? forecastDate(first.date) : '—'}<br />to {latest ? forecastDate(latest.date) : '—'}</strong><span>Daily snapshots · UTC</span></div></section>
+      <section className="ck-scope-card"><div><div className="tf-eyebrow">Full client + keyword service area</div><h2>{report.scope.clientName}</h2><p className="ck-keyword">“{report.scope.keyword}”</p><div className="ck-scope-tags">{report.pooling.surfaces.map(surface => <span key={surface}>{forecastSurface(surface)}</span>)}<span>Networks pooled</span>{report.pooling.gridSizes.map(size => <span key={size}>{size}×{size} included</span>)}</div></div><div className="ck-scope-date"><span>Capture history</span><strong>{first ? forecastDate(first.date) : '—'}<br />to {latest ? forecastDate(latest.date) : '—'}</strong><span>Daily snapshots · UTC</span></div></section>
       {data?.notices?.map((notice, index) => <p key={index} className="ck-notice">{notice}</p>)}
       {latest?.sparseUpdate && <p className="ck-notice">The latest capture on {forecastDate(latest.date)} covers {latest.distinctLocationCount} {latest.distinctLocationCount === 1 ? 'location' : 'locations'}. This limited follow-up remains in the evidence. {Object.values(report.series).some(Boolean) ? 'Forecasts retain their last eligible market baseline, dated on each chart.' : 'A market forecast needs at least 3 measured locations on one snapshot date.'}</p>}
       <div className="ck-pooling-stats"><div><strong>{report.pooling.scanCount.toLocaleString()}</strong><span>pooled scans</span></div><div><strong>{report.pooling.pinCaptureCount.toLocaleString()}</strong><span>pin observations</span></div><div><strong>{report.pooling.distinctLocationCount.toLocaleString()}</strong><span>distinct locations</span></div><div><strong>{report.pooling.snapshotCount.toLocaleString()}</strong><span>capture dates</span></div></div>
@@ -218,7 +211,7 @@ export function ClientKeywordForecastReport({ initialScanId = '', initialRadiusK
         <div className="ck-table-scroll"><table><thead><tr><th scope="col">Snapshot</th><th scope="col">Forecast use</th><th scope="col">Scans</th><th scope="col">Captures</th><th scope="col">Locations</th><th scope="col">Areas</th><th scope="col">Coverage vs. previous</th><th scope="col">Top 3</th><th scope="col">AI visibility</th><th scope="col">Evidence</th></tr></thead><tbody>{[...report.snapshots].reverse().map(snapshot => <tr key={snapshot.day}><th scope="row">{forecastDate(snapshot.date)}</th><td>{snapshot.sparseUpdate ? <span className="ck-coverage-change">Limited follow-up</span> : snapshot.marketSnapshotEligible ? 'Market snapshot' : 'Evidence only'}</td><td>{snapshot.scanCount}</td><td>{snapshot.pinCaptureCount}</td><td>{snapshot.distinctLocationCount}</td><td>{snapshot.occupiedCellCount}</td><td>{snapshot === first ? 'First snapshot' : snapshot.coverageChanged ? <span className="ck-coverage-change">+{snapshot.addedCells} added · {snapshot.lostCells} absent</span> : 'Same areas'}</td><td>{forecastNumber(snapshot.metrics.top3_share.value)}</td><td>{forecastNumber(snapshot.metrics.aio_visibility.value)}</td><td><button type="button" className="ck-text-button" onClick={() => openEvidence(snapshot.scanIds.at(-1)!)}>View scans →</button></td></tr>)}</tbody></table></div>
       </section>
       <details ref={evidenceSection} tabIndex={-1} className="tf-panel ck-evidence" open={evidenceOpen} onToggle={event => setEvidenceOpen(event.currentTarget.open)}><summary>Source scans & pin receipts <span>{report.sources.length} scans</span></summary><p className="ck-muted">Inspect the original grid and its captured evidence. Pins explain the market series; the forecast remains at the client and keyword level.</p>
-        <div className="ck-evidence-layout"><div className="ck-source-list" aria-label="Source scans">{[...report.sources].reverse().map(source => <button key={source.id} type="button" aria-pressed={sourceScanId === source.id} onClick={() => { setSourceScanId(source.id); setRequestedPin(undefined); }}><strong>{forecastDate(source.completedAt)} <span>{source.gridSize}×{source.gridSize}</span></strong><small>{scanTime(source.completedAt)} · {source.pooledPins}/{source.totalPins} pins within this market</small><small>Top 3 {forecastNumber(source.metrics.top3_share.value)} · AI {forecastNumber(source.metrics.aio_visibility.value)}</small></button>)}</div>
+        <div className="ck-evidence-layout"><div className="ck-source-list" aria-label="Source scans">{[...report.sources].reverse().map(source => <button key={source.id} type="button" aria-pressed={sourceScanId === source.id} onClick={() => { setSourceScanId(source.id); setRequestedPin(undefined); }}><strong>{forecastDate(source.completedAt)} <span>{source.gridSize}×{source.gridSize}</span></strong><small>{scanTime(source.completedAt)} · {source.pooledPins}/{source.totalPins} pins · {forecastSurface(source.targetType)} · {forecastNetwork(source.network)}</small><small>Top 3 {forecastNumber(source.metrics.top3_share.value)} · AI {forecastNumber(source.metrics.aio_visibility.value)}</small></button>)}</div>
           <div className="ck-evidence-points">{!sourceScanId ? <p className="ck-muted">Choose a source scan to inspect its observations.</p> : <><div className="ck-section-heading"><h3>Observed pins</h3><Link className="ck-link" href={'/scans/' + sourceScanId + '?tab=evidence'}>Open source report →</Link></div>{evidenceLoading && <p role="status" className="ck-muted">Loading pin observations…</p>}{evidenceError && <p role="alert" className="ck-notice ck-error">{evidenceError}</p>}{evidence?.scanId === sourceScanId && <div className="ck-pin-list">{evidence.points.map(point => <button key={point.id} type="button" onClick={() => openReceipt(point, sourceScanId)}><strong>R{point.rowIdx + 1} · C{point.colIdx + 1}</strong><span>Local {point.rank == null ? '—' : point.rank > 20 ? '20+' : `#${point.rank}`}</span><span>AI {point.aiVisible == null ? 'unmeasured' : point.aiVisible ? 'visible' : point.aioTriggered ? 'not visible' : 'not triggered'}</span><small>Inspect receipt →</small></button>)}</div>}</>}</div>
         </div>
       </details>

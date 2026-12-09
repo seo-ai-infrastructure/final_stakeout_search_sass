@@ -4,27 +4,27 @@ The main scan report keeps two compact outlooks: Local Top-3 visibility and over
 
 ## Routes
 
-- `GET /api/forecast/client-keyword` lists available client/keyword/market scopes for the authenticated account.
-- `GET /api/forecast/client-keyword?scanId=...&radiusKm=25&windowDays=0` returns the report. The selected scan identifies the client, exact keyword, market center and capture regime. Data extends to the latest completed matching scan, including newer scans than the selected source.
+- `GET /api/forecast/client-keyword` lists available client/keyword scopes for the authenticated account.
+- `GET /api/forecast/client-keyword?scanId=...&windowDays=0` returns the report. The selected scan identifies the client and exact keyword. Data extends to the latest completed matching scan, including newer scans than the selected source.
 - Add `view=summary` to skip scope discovery and omit source/competitor drill-down lists from the main report response.
-- `GET /api/forecast/client-keyword/evidence?scanId=...&sourceScanId=...&radiusKm=25&windowDays=0` reads the selected source's completed observations on demand.
-- `/forecasts?scanId=...&radiusKm=25&windowDays=0` is the authenticated report page. Its client, keyword, market, radius and history controls update the URL.
+- `GET /api/forecast/client-keyword/evidence?scanId=...&sourceScanId=...&windowDays=0` reads the selected source's completed observations on demand.
+- `/forecasts?scanId=...&windowDays=0` is the authenticated report page. Its client, keyword and history controls update the URL.
 
-Supported radii are 10, 25 and 50 km. Supported history windows are all available history (`windowDays=0`), 90, 180 and 365 days. Defaults are 25 km and all available history. The all-history setting has no rolling age cutoff; the source-count bounds below still apply. Unknown or unauthorized scans return 404; unauthenticated API requests return 401; malformed scope parameters return 400. Running scans return a pending response and the UI retries. Transient failures are reported without database details and are retried.
+Legacy radius parameters are ignored. Supported history windows are all available history (`windowDays=0`), 90, 180 and 365 days. The default is all available history. The all-history setting has no rolling age cutoff; the source-count bounds below still apply. Unknown or unauthorized scans return 404; unauthenticated API requests return 401; malformed scope parameters return 400. Running scans return a pending response and the UI retries. Transient failures are reported without database details and are retried.
 
 ## Cohort boundaries
 
-The cohort is the authenticated owner, the existing canonical client group (including explicitly merged client names), the exact normalized keyword, the selected geographic circle, the same search surface and the same network regime. Google Maps, Chrome search and Google app search remain separate measurements. Nearby city labels do not exclude pins that fall inside the same selected circle. Different grid sizes, spacing, campaign IDs and scan schedules do not split the cohort.
+The only cohort boundaries within an authenticated account are the canonical client and exact normalized keyword. All eligible Google Search and Maps captures are pooled across locations, grid sizes, campaigns, schedules and network types. Source surfaces and networks are retained for auditing. AI visibility includes only AIO-capable tracked observations. Changes in the capture mix may affect observed trends; this is not a demonstrated equivalence of surfaces or networks.
 
 Only fully completed scans with complete stored receipt counts enter the series. Each source is checked again after receipt loading. Source discovery and evidence requests enforce account ownership separately; requesting another scan ID cannot expand access. Customer responses contain measurement summaries and receipt references, not device identifiers, infrastructure URLs or raw proxy metadata.
 
-Source admission is bounded to the latest 2,000 scans **after** client, keyword, market and capture filters. Selector discovery is bounded to 5,000 completed scans. A notice appears when either bound applies.
+Source admission is bounded to the latest 2,000 scans **after** client, keyword and supported-capture filters. Selector discovery is bounded to 5,000 completed scans. A notice appears when either bound applies.
 
 ## Pooling observations
 
 The pure aggregation implementation and exported response types live in `packages/core/clientKeywordForecast.ts`.
 
-1. Clip completed pins to the explicit market circle.
+1. Include every completed pin with valid geographic coordinates; no radius clipping.
 2. Deduplicate repeated scan IDs and pin IDs.
 3. Group scans by their completion date in UTC. Multiple grids on a date form one temporal snapshot.
 4. Average repeat captures at a coordinate (rounded to five decimal places).
@@ -33,7 +33,7 @@ The pure aggregation implementation and exported response types live in `package
 
 Five 5×5 grids and nine 3×3 grids can contribute 206 captures, but if captured on one UTC date they still provide one temporal snapshot. Captures at the same location are repeat evidence; they do not receive extra spatial weight or count as extra forecast dates.
 
-The charted actual is the mean for that date's observed footprint, not a claim about every unobserved part of the market circle. Added and absent cells are reported alongside the history. Missing cells are never assigned a zero.
+The charted actual is the mean for that date's observed footprint, not a claim about unobserved parts of the service area. Added and absent cells are reported alongside the history. Missing cells are never assigned a zero.
 
 ## Sparse follow-ups
 

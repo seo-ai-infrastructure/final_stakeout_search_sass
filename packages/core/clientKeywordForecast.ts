@@ -12,13 +12,13 @@ export type ClientKeywordForecastPin = {
 };
 export type ClientKeywordForecastScan = {
   id: string; gridSize: number; completedAt: Date | string; targetBusiness: string;
-  targetType: string; trackAiOverviews: boolean; totalPins?: number;
+  targetType: string; network?: string; trackAiOverviews: boolean; totalPins?: number;
   pins: ClientKeywordForecastPin[];
 };
 export type ClientKeywordForecastScope = {
   anchorScanId: string; clientKey: string; clientName: string; keyword: string;
   targetType: string; network: string;
-  market: {centerLat: number; centerLng: number; radiusKm: number; cellSizeKm: number; city?: string; stateCode?: string};
+  market: {centerLat: number; centerLng: number; radiusKm: number | null; cellSizeKm: number; city?: string; stateCode?: string};
 };
 export type ClientKeywordMetricValue = {value: number | null; eligibleObservations: number; eligibleLocations: number; eligibleCells: number};
 export type ClientKeywordSnapshot = {
@@ -28,7 +28,7 @@ export type ClientKeywordSnapshot = {
   metrics: Record<ForecastSeriesMetric, ClientKeywordMetricValue>;
 };
 export type ClientKeywordForecastSource = {
-  id: string; completedAt: string; gridSize: number; totalPins: number; pooledPins: number;
+  id: string; completedAt: string; gridSize: number; network: string; targetType: string; totalPins: number; pooledPins: number;
   metrics: Record<ForecastSeriesMetric, ClientKeywordMetricValue>;
 };
 export type ClientKeywordTrend = {
@@ -49,7 +49,7 @@ export type ClientKeywordCompetitor = {
 export type ClientKeywordForecastReport = {
   scope: ClientKeywordForecastScope;
   pooling: {scanCount: number; pinCaptureCount: number; distinctLocationCount: number; occupiedCellCount: number;
-    snapshotCount: number; gridSizes: number[]; weighting: 'equal_spatial_cell'; snapshotWindow: 'utc_day'};
+    snapshotCount: number; gridSizes: number[]; networks: string[]; surfaces: string[]; weighting: 'equal_spatial_cell'; snapshotWindow: 'utc_day'};
   snapshots: ClientKeywordSnapshot[];
   series: Record<ForecastSeriesMetric, GridForecastSeriesResponse | null>;
   trends: Record<ForecastSeriesMetric, ClientKeywordTrend>;
@@ -58,7 +58,7 @@ export type ClientKeywordForecastReport = {
   methodology: string[];
 };
 
-const MODEL = 'client-keyword-market-v1';
+const MODEL = 'client-keyword-market-v3';
 const EARTH_KM = 6371.0088;
 const round = (v: number) => Math.round(v * 100) / 100;
 const mean = (values: number[]) => values.length ? values.reduce((sum, v) => sum + v, 0) / values.length : null;
@@ -69,13 +69,9 @@ const longitudeDelta = (lng: number, center: number) => ((lng - center + 540) % 
 const locationKey = (p: ClientKeywordForecastPin) => `${p.lat.toFixed(5)}:${p.lng.toFixed(5)}`;
 
 /** A global spherical equal-area lattice is shared by every market, grid and date.
- * The selected scan anchors the inclusion circle, never the cell partition. */
+ * The selected scan identifies the client and keyword, never the cell partition. */
 function spatialKey(p: ClientKeywordForecastPin, market: ClientKeywordForecastScope['market']): string | null {
   if (![p.lat, p.lng].every(Number.isFinite) || Math.abs(p.lat) > 90 || Math.abs(p.lng) > 180) return null;
-  const dy = radians(p.lat - market.centerLat), dx = radians(longitudeDelta(p.lng, market.centerLng));
-  const a = Math.sin(dy / 2) ** 2 + Math.cos(radians(market.centerLat)) * Math.cos(radians(p.lat)) * Math.sin(dx / 2) ** 2;
-  const distance = 2 * EARTH_KM * Math.asin(Math.min(1, Math.sqrt(Math.max(0, a))));
-  if (distance > market.radiusKm) return null;
   const standardParallel = Math.cos(radians(30));
   const x = EARTH_KM * standardParallel * radians(longitudeDelta(p.lng, 0));
   const y = EARTH_KM * Math.sin(radians(p.lat)) / standardParallel;
@@ -349,12 +345,12 @@ function competitorRows(snapshots: InternalSnapshot[], clientNames: Set<string>)
  * authenticated store. This pure layer pools every admitted grid in one fixed market. */
 export function buildClientKeywordForecast(scope: ClientKeywordForecastScope, scans: ClientKeywordForecastScan[]): ClientKeywordForecastReport {
   const market = scope.market;
-  if (![market.centerLat, market.centerLng, market.radiusKm, market.cellSizeKm].every(Number.isFinite) || Math.abs(market.centerLat) > 90 || Math.abs(market.centerLng) > 180 || market.radiusKm <= 0 || market.cellSizeKm <= 0) throw new Error('Invalid forecast market.');
+  if (!Number.isFinite(market.cellSizeKm) || market.cellSizeKm <= 0) throw new Error('Invalid forecast market.');
   const seenScans = new Set<string>(), seenPins = new Set<string>();
   const prepared: PreparedScan[] = [];
   for (const scan of [...scans].sort((a, b) => new Date(a.completedAt).getTime() - new Date(b.completedAt).getTime() || a.id.localeCompare(b.id))) {
     const time = new Date(scan.completedAt).getTime();
-    if (!Number.isFinite(time) || scan.targetType !== scope.targetType || seenScans.has(scan.id)) continue;
+    if (!Number.isFinite(time) || !['mobile_chrome','mobile_google','mobile_maps'].includes(scan.targetType) || seenScans.has(scan.id)) continue;
     seenScans.add(scan.id);
     const readings = scan.pins.flatMap(pin => {
       if (seenPins.has(pin.id)) return [];
@@ -390,16 +386,16 @@ export function buildClientKeywordForecast(scope: ClientKeywordForecastScope, sc
   const series = Object.fromEntries(SERIES_METRICS.map(metric => [metric, buildSeries(scope, snapshots, metric, trends[metric])])) as ClientKeywordForecastReport['series'];
   const sources = prepared.map(({scan, time, readings}) => {
     const measured = metricAggregates(groupCells(readings));
-    return {id: scan.id, completedAt: new Date(time).toISOString(), gridSize: scan.gridSize, totalPins: scan.totalPins ?? scan.pins.length, pooledPins: readings.length,
+    return {id: scan.id, completedAt: new Date(time).toISOString(), gridSize: scan.gridSize, network: scan.network ?? scope.network, targetType: scan.targetType, totalPins: scan.totalPins ?? scan.pins.length, pooledPins: readings.length,
       metrics: Object.fromEntries(SERIES_METRICS.map(metric => [metric, measured[metric].summary])) as ClientKeywordForecastSource['metrics']};
   });
   return {scope, pooling: {scanCount: prepared.length, pinCaptureCount: allReadings.length,
     distinctLocationCount: new Set(allReadings.map(reading => reading.location)).size, occupiedCellCount: new Set(allReadings.map(reading => reading.cell)).size,
-    snapshotCount: snapshots.length, gridSizes: [...new Set(prepared.map(entry => entry.scan.gridSize))].sort((a, b) => a - b), weighting: 'equal_spatial_cell', snapshotWindow: 'utc_day'},
+    snapshotCount: snapshots.length, gridSizes: [...new Set(prepared.map(entry => entry.scan.gridSize))].sort((a, b) => a - b), networks: [...new Set(prepared.map(entry => entry.scan.network ?? scope.network))].sort(), surfaces: [...new Set(prepared.map(entry => entry.scan.targetType))].sort(), weighting: 'equal_spatial_cell', snapshotWindow: 'utc_day'},
     snapshots: snapshots.map(point => point.snapshot), series, trends,
     competitors: competitorRows(snapshots, new Set([scope.clientName, ...prepared.map(entry => entry.scan.targetBusiness)].map(normalized))), sources,
     methodology: [
-      'All admitted grid sizes contribute to the same client, exact keyword and market. Capture surface and network stay consistent.',
+      'All eligible Google Search and Maps scans for the same client and exact keyword are pooled, without a geographic radius, grid-size or network restriction. Source surface and network are retained. Changes in the mix of capture surfaces or networks may affect measured trends; AIO metrics use only supported, tracked AIO captures.',
       'Each UTC date is one market snapshot. Repeated captures are averaged at a location, then locations within fixed global equal-area cells; cells receive equal weight.',
       'Historical actuals describe the observed footprint on each date. Coverage additions and losses are reported, and missing cells are never imputed as zero.',
       'A forecast anchor needs at least three measured locations on its date. Smaller point refreshes remain in the evidence and counts, but cannot replace a market snapshot.',

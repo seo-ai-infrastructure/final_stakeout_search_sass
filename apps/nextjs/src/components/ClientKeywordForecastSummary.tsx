@@ -40,8 +40,8 @@ export const forecastRangeLabel = (series: GridForecastSeriesResponse) => {
 };
 
 /** A changed scope immediately drops the previous response. Pending and failed requests recover. */
-export function useClientKeywordForecast(scanId = '', radiusKm = 25, windowDays = 0, refreshKey = 0, view: 'report' | 'summary' = 'report') {
-  const query = new URLSearchParams({ radiusKm: String(radiusKm), windowDays: String(windowDays) });
+export function useClientKeywordForecast(scanId = '', _legacyRadiusKm = 25, windowDays = 0, refreshKey = 0, view: 'report' | 'summary' = 'report') {
+  const query = new URLSearchParams({ windowDays: String(windowDays) });
   if (scanId) query.set('scanId', scanId);
   if (view === 'summary') query.set('view', 'summary');
   const key = query.toString();
@@ -113,7 +113,7 @@ export function ClientKeywordForecastSummary({ scanId, horizonDays = 7, onHorizo
       <div className="tf-compact-actions"><div className="tf-horizon-switch" aria-label="Forecast horizon">{([7, 14, 30] as const).map(days => <button key={days} type="button" aria-pressed={days === horizonDays} onClick={() => onHorizonChange?.(days)} disabled={!onHorizonChange}>{days}d</button>)}</div><Link className="tf-inference-link" href={href}>Full forecast report →</Link></div>
     </div>
     <div className="tf-dual"><SummaryMetric report={report} metric="top3_share" horizon={horizonDays} /><SummaryMetric report={report} metric="aio_visibility" horizon={horizonDays} /></div>
-    <p className="ck-summary-scope">Pooled market observations across grid sizes · {report.scope.market.radiusKm} km around {report.scope.market.city || 'the scan center'} · {forecastNetwork(report.scope.network)}</p>
+    <p className="ck-summary-scope">All eligible client + keyword scans · All grid sizes, locations and capture networks pooled</p>
     {latest?.sparseUpdate && <p className="ck-summary-scope ck-summary-notice">Latest capture: {forecastDate(latest.date)} · {latest.distinctLocationCount} {latest.distinctLocationCount === 1 ? 'location' : 'locations'}. This limited follow-up stays in evidence; a market snapshot needs at least 3 measured locations.</p>}
   </div>;
 }
