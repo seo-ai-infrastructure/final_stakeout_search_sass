@@ -5,7 +5,8 @@ import type { PinForecastRecord, ReceiptLineage } from './ForecastCharts';
 
 export interface ReceiptLineageTarget {
   lineage: ReceiptLineage;
-  pin?: PinForecastRecord | null;
+  pin?: (Pick<PinForecastRecord, 'scanId' | 'rowIdx' | 'colIdx' | 'lat' | 'lng'> &
+    Partial<Pick<PinForecastRecord, 'rankQ10' | 'rankQ50' | 'rankQ90' | 'soLvQ50' | 'shrinkageWeight'>>) | null;
 }
 
 export interface ReceiptLineageDrawerProps {
@@ -14,10 +15,9 @@ export interface ReceiptLineageDrawerProps {
   onJumpToEvidence?: (target: ReceiptLineageTarget) => void;
 }
 
-async function computeSha256(text: string): Promise<string> {
+async function computeSha256(bytes: ArrayBuffer): Promise<string> {
   if (typeof window === 'undefined' || !window.crypto?.subtle) return '';
-  const encoder = new TextEncoder();
-  const digest = await window.crypto.subtle.digest('SHA-256', encoder.encode(text));
+  const digest = await window.crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
@@ -28,18 +28,31 @@ export function ReceiptLineageDrawer({ target, onClose, onJumpToEvidence }: Rece
   const [copiedHash, setCopiedHash] = useState(false);
   const [copiedJson, setCopiedJson] = useState(false);
   const [verifiedHashMatch, setVerifiedHashMatch] = useState<boolean | null>(null);
+  const [hashVerificationError, setHashVerificationError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!target) {
       setRawJsonText('');
       setRawError(null);
       setVerifiedHashMatch(null);
+      setHashVerificationError(null);
+      setLoadingRaw(false);
       return;
     }
     let cancelled = false;
+    const controller = new AbortController();
     const { lineage, pin } = target;
     const fallbackPayload = JSON.stringify({
-      lineage,
+      // Keep customer-facing snapshots limited to receipt facts. Never serialize
+      // arbitrary lineage fields, device identifiers, or infrastructure URLs.
+      lineage: {
+        scanId: lineage.scanId,
+        gridPinId: lineage.gridPinId,
+        carrier: lineage.carrier,
+        capturedAt: lineage.capturedAt,
+        sha256: lineage.sha256,
+        evidenceSha256: lineage.evidenceSha256,
+      },
       pinSnapshot: pin ? {
         scanId: pin.scanId,
         gridPinId: lineage.gridPinId,
@@ -57,29 +70,45 @@ export function ReceiptLineageDrawer({ target, onClose, onJumpToEvidence }: Rece
 
     async function loadReceiptJson() {
       setLoadingRaw(true);
+      setRawJsonText('');
       setRawError(null);
       setVerifiedHashMatch(null);
+      setHashVerificationError(null);
+      setCopiedHash(false);
+      setCopiedJson(false);
       let resolvedText = fallbackPayload;
+      let receivedBytes: ArrayBuffer | null = null;
       if (lineage.rawJsonUrl) {
         try {
-          const res = await fetch(lineage.rawJsonUrl);
+          const res = await fetch(lineage.rawJsonUrl, { signal: controller.signal });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const bodyText = await res.text();
+          const bodyBytes = await res.arrayBuffer();
+          const bodyText = new TextDecoder().decode(bodyBytes);
           try { resolvedText = JSON.stringify(JSON.parse(bodyText), null, 2); } catch { resolvedText = bodyText; }
+          receivedBytes = bodyBytes;
         } catch (err) {
           if (!cancelled) setRawError(`Could not fetch raw receipt (${err instanceof Error ? err.message : 'error'}). Showing snapshot.`);
         }
       }
       if (cancelled) return;
       setRawJsonText(resolvedText);
-      if (lineage.sha256) {
-        const computed = await computeSha256(resolvedText);
-        if (!cancelled && computed) setVerifiedHashMatch(computed.toLowerCase() === lineage.sha256.toLowerCase());
+      // The evidence bundle fingerprint is NOT a digest of the metadata JSON or reconstructed snapshot.
+      // Compare only a successful response's original bytes, before display formatting.
+      if (lineage.sha256 && receivedBytes !== null && !lineage.evidenceSha256) {
+        try {
+          const computed = await computeSha256(receivedBytes);
+          if (!cancelled) {
+            if (computed) setVerifiedHashMatch(computed.toLowerCase() === lineage.sha256.toLowerCase());
+            else setHashVerificationError('Local hash verification is unavailable in this browser.');
+          }
+        } catch {
+          if (!cancelled) setHashVerificationError('Could not verify the receipt hash locally.');
+        }
       }
       if (!cancelled) setLoadingRaw(false);
     }
     loadReceiptJson();
-    return () => { cancelled = true; };
+    return () => { cancelled = true; controller.abort(); };
   }, [target]);
 
   useEffect(() => {
@@ -90,7 +119,7 @@ export function ReceiptLineageDrawer({ target, onClose, onJumpToEvidence }: Rece
   }, [target, onClose]);
 
   const handleCopyHash = useCallback(async () => {
-    const hash = target?.lineage.sha256;
+    const hash = target?.lineage.evidenceSha256 ?? target?.lineage.sha256;
     if (!hash || !navigator?.clipboard) return;
     await navigator.clipboard.writeText(hash);
     setCopiedHash(true);
@@ -98,11 +127,11 @@ export function ReceiptLineageDrawer({ target, onClose, onJumpToEvidence }: Rece
   }, [target]);
 
   const handleCopyJson = useCallback(async () => {
-    if (!rawJsonText || !navigator?.clipboard) return;
+    if (loadingRaw || !rawJsonText || !navigator?.clipboard) return;
     await navigator.clipboard.writeText(rawJsonText);
     setCopiedJson(true);
     setTimeout(() => setCopiedJson(false), 1800);
-  }, [rawJsonText]);
+  }, [loadingRaw, rawJsonText]);
 
   if (!target) return null;
   const { lineage, pin } = target;
@@ -124,7 +153,6 @@ export function ReceiptLineageDrawer({ target, onClose, onJumpToEvidence }: Rece
         </div>
         <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
           <dl className="grid grid-cols-2 gap-3 rounded-lg border border-zinc-800/90 bg-zinc-900/60 p-3.5 text-xs">
-            <div><dt className="text-zinc-500">Device ID</dt><dd className="mt-0.5 font-mono text-zinc-200">{lineage.deviceId ?? '—'}</dd></div>
             <div><dt className="text-zinc-500">Carrier</dt><dd className="mt-0.5 font-mono text-zinc-200">{lineage.carrier ?? '—'}</dd></div>
             <div><dt className="text-zinc-500">Captured At</dt><dd className="mt-0.5 font-mono text-zinc-200">{lineage.capturedAt ? new Date(lineage.capturedAt).toLocaleString() : '—'}</dd></div>
             <div><dt className="text-zinc-500">Coordinates</dt><dd className="mt-0.5 font-mono text-zinc-200">{pin ? `${pin.lat.toFixed(5)}, ${pin.lng.toFixed(5)}` : '—'}</dd></div>
@@ -132,19 +160,21 @@ export function ReceiptLineageDrawer({ target, onClose, onJumpToEvidence }: Rece
           <div className="rounded-lg border border-zinc-800/90 bg-zinc-900/60 p-3.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-medium text-zinc-300">SHA-256 Digest</span>
+                <span className="text-xs font-medium text-zinc-300">{lineage.evidenceSha256?'Evidence bundle SHA-256':'SHA-256 Digest'}</span>
                 {verifiedHashMatch === true && <span className="rounded bg-emerald-950/80 px-1.5 py-0.5 font-mono text-[11px] text-emerald-400 border border-emerald-800/60">Verified match</span>}
                 {verifiedHashMatch === false && <span className="rounded bg-amber-950/80 px-1.5 py-0.5 font-mono text-[11px] text-amber-300 border border-amber-800/60">Digest mismatch</span>}
               </div>
-              <button type="button" onClick={handleCopyHash} disabled={!lineage.sha256} className="rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs"> {copiedHash ? 'Copied' : 'Copy SHA-256'}</button>
+              <button type="button" onClick={handleCopyHash} disabled={!lineage.sha256&&!lineage.evidenceSha256} className="rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs"> {copiedHash ? 'Copied' : 'Copy SHA-256'}</button>
             </div>
-            <p className="mt-2 break-all rounded bg-zinc-950 p-2.5 font-mono text-xs text-zinc-300 border border-zinc-800/80">{lineage.sha256 ?? 'No hash recorded'}</p>
+            <p className="mt-2 break-all rounded bg-zinc-950 p-2.5 font-mono text-xs text-zinc-300 border border-zinc-800/80">{lineage.evidenceSha256 ?? lineage.sha256 ?? 'No hash recorded'}</p>
           </div>
+          {lineage.evidenceSha256&&<p className="text-xs text-zinc-400">Fingerprint identifies the original evidence bundle, not the metadata JSON. Open the evidence tab to inspect the recorded search.</p>}
+          {hashVerificationError && <p className="text-xs text-zinc-400">{hashVerificationError}</p>}
           {rawError && <div className="rounded-md border border-amber-800/60 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">{rawError}</div>}
           <div className="flex flex-col rounded-lg border border-zinc-800/90 bg-zinc-900/60">
             <div className="flex items-center justify-between border-b border-zinc-800 px-3.5 py-2">
-              <span className="text-xs font-medium text-zinc-300">Raw Receipt JSON</span>
-              <button type="button" onClick={handleCopyJson} disabled={!rawJsonText} className="rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs">{copiedJson ? 'Copied' : 'Copy JSON'}</button>
+              <span className="text-xs font-medium text-zinc-300">{lineage.rawJsonUrl&&!rawError?'Capture metadata JSON':'Receipt lineage snapshot'}</span>
+              <button type="button" onClick={handleCopyJson} disabled={loadingRaw || !rawJsonText} className="rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs">{copiedJson ? 'Copied' : 'Copy JSON'}</button>
             </div>
             <pre className="max-h-[420px] overflow-auto p-3.5 font-mono text-xs leading-relaxed text-zinc-300">{loadingRaw ? 'Loading…' : rawJsonText}</pre>
           </div>
