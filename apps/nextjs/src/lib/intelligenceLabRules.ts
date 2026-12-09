@@ -3,13 +3,14 @@ export type ReleaseMode='public'|'lab';
 export type LabGrant={until:string;revoked?:boolean};
 export const grantActive=(grant:LabGrant|null|undefined,now=Date.now())=>Boolean(grant&&!grant.revoked&&Number.isFinite(Date.parse(grant.until))&&Date.parse(grant.until)>now);
 export function releaseAllowed(mode:ReleaseMode,admin:boolean,member:boolean){return mode==='public'||admin||member;}
-export function safeLabLink(v:unknown,kind:'resource'|'meet'|'discord'='resource'):string|null{
+export function safeLabLink(v:unknown,kind:'resource'|'meet'|'discord'|'discord-invite'='resource'):string|null{
  if(typeof v!=='string'||v.length>500)return null;
  const s=v.trim();
  if(kind==='resource'&&/^\/(?!\/)[a-zA-Z0-9_/-]+(?:\?[a-zA-Z0-9_=&%.-]+)?$/.test(s))return s;
  try{const u=new URL(s);if(u.protocol!=='https:'||u.username||u.password||u.port)return null;
  if(kind==='meet'&&(u.hostname!=='meet.google.com'||!/^\/[a-z0-9-]{3,60}$/i.test(u.pathname)))return null;
  if(kind==='discord'&&(u.hostname!=='discord.com'||!/^\/channels\/\d{15,22}\/\d{15,22}\/?$/.test(u.pathname)||u.search||u.hash))return null;
+ if(kind==='discord-invite'&&(u.hostname!=='discord.gg'||!/^\/[a-zA-Z0-9-]{2,100}\/?$/.test(u.pathname)||u.search||u.hash))return null;
  return u.href;}catch{return null;}
 }
 export function labText(v:unknown,max:number){return typeof v==='string'?v.trim().replace(/\r\n/g,'\n').slice(0,max):'';}
@@ -26,8 +27,8 @@ export function labContentKind(value:unknown):LabContentKind|null{return LAB_CON
 export type LabEntry={archivedAt?:string;channel?:LabRoom;file?:LabAttachment;id:string;title:string;body:string;author:string;createdAt:string;status?:string;hidden?:boolean;link?:string;startsAt?:string;duration?:number;kind?:string};
 export function labContentVisible(entry:Pick<LabEntry,'hidden'|'archivedAt'>,admin:boolean){return !entry.archivedAt&&(admin||!entry.hidden);}
 export type LabArchivedEntry={contentKind:LabContentKind;entry:LabEntry;votes?:number};
-export type LabConfig={forecast:ReleaseMode;discordLink:string|null};
-export const defaultLabConfig:LabConfig={forecast:'public',discordLink:null};
+export type LabConfig={forecast:ReleaseMode;discordLink:string|null;discordInvite:string|null};
+export const defaultLabConfig:LabConfig={forecast:'public',discordLink:null,discordInvite:null};
 export type DiscordRequest={handle:string;status:'requested'|'approved'|'revoked';at:string};
 export type LabView={
  admin:boolean;expiresAt:string|null;config:LabConfig;meetings:LabEntry[];resources:LabEntry[];posts:LabEntry[];

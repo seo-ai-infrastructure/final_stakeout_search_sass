@@ -13,7 +13,7 @@ function decode<T>(row:Row|undefined):T|null{try{return row?JSON.parse(row.value
 async function get<T>(scope:string,key:string){return decode<T>((await db.$queryRaw<Row[]>`SELECT key,value FROM "Kept" WHERE scope=${scope} AND key=${key}`)[0]);}
 async function rows(scope:string,limit=200){return db.$queryRaw<Row[]>`SELECT key,value FROM "Kept" WHERE scope=${scope} ORDER BY "updatedAt" DESC,key LIMIT ${limit}`;}
 async function put(scope:string,key:string,value:unknown){await db.$executeRaw`INSERT INTO "Kept"(scope,key,value,"updatedAt") VALUES(${scope},${key},${JSON.stringify(value)},now()) ON CONFLICT(scope,key) DO UPDATE SET value=EXCLUDED.value,"updatedAt"=now()`;}
-async function config():Promise<LabConfig>{const v=await get<LabConfig>(S.config,'all');return {forecast:v?.forecast==='lab'?'lab':'public',discordLink:safeLabLink(v?.discordLink,'discord')};}
+async function config():Promise<LabConfig>{const v=await get<LabConfig>(S.config,'all');return {forecast:v?.forecast==='lab'?'lab':'public',discordLink:safeLabLink(v?.discordLink,'discord'),discordInvite:safeLabLink(v?.discordInvite,'discord-invite')};}
 async function viewer(){
  if(isAgent())throw new InputError('Use your signed-in member account.',403);
  const user=await getSignedInUser(),admin=user.role==='ADMIN',grant=await get<LabGrant>(S.member,user.id);
@@ -141,7 +141,9 @@ export async function labAction(b:Record<string,unknown>){
   if(b.forecast!=='public'&&b.forecast!=='lab')throw new InputError('Choose a release mode.');
   const discordLink=b.discordLink?safeLabLink(b.discordLink,'discord'):null;
   if(b.discordLink&&!discordLink)throw new InputError('Use an HTTPS Discord server channel URL.');
-  await put(S.config,'all',{forecast:b.forecast,discordLink});
+  const discordInvite=b.discordInvite===undefined?(await config()).discordInvite:b.discordInvite?safeLabLink(b.discordInvite,'discord-invite'):null;
+  if(b.discordInvite&&!discordInvite)throw new InputError('Use a valid HTTPS discord.gg server invitation.');
+  await put(S.config,'all',{forecast:b.forecast,discordLink,discordInvite});
  }else if(action==='meeting'||action==='resource'){
   adminOnly(v.admin);
   const entry=make(required(b.title,120,'Title'),labText(b.body,4000));

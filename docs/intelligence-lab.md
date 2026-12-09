@@ -21,3 +21,5 @@ Lab administrators can hide/restore or permanently delete meetings, resources, e
 
 ## Archive
 Administrators can archive Lab resources, experiments, meetings, feedback and chat messages without deleting content, files or votes. Archived items are excluded from ordinary lists, chat feeds, voting, member downloads and reporting actions. The administrator-only Archive view retains up to 200 items per content type. Restoring preserves prior hidden status. Permanent deletion remains separately confirmed. No archive action changes customer scans or external link targets.
+
+Server invitations are stored in private Lab configuration, not source code. Active members can open the server invitation; the private channel URL remains separately gated by administrator-confirmed Discord role approval. The invite does not automatically grant or revoke roles.
