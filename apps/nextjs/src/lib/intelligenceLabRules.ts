@@ -1,0 +1,25 @@
+export const LAB_TITLE='Stakeout Search Intelligence Lab';
+export type ReleaseMode='public'|'lab';
+export type LabGrant={until:string;revoked?:boolean};
+export const grantActive=(grant:LabGrant|null|undefined,now=Date.now())=>Boolean(grant&&!grant.revoked&&Number.isFinite(Date.parse(grant.until))&&Date.parse(grant.until)>now);
+export function releaseAllowed(mode:ReleaseMode,admin:boolean,member:boolean){return mode==='public'||admin||member;}
+export function safeLabLink(v:unknown,kind:'resource'|'meet'|'discord'='resource'):string|null{
+ if(typeof v!=='string'||v.length>500)return null;
+ const s=v.trim();
+ if(kind==='resource'&&/^\/(?!\/)[a-zA-Z0-9_/-]+(?:\?[a-zA-Z0-9_=&%.-]+)?$/.test(s))return s;
+ try{const u=new URL(s);if(u.protocol!=='https:'||u.username||u.password||u.port)return null;
+ if(kind==='meet'&&(u.hostname!=='meet.google.com'||!/^\/[a-z0-9-]{3,60}$/i.test(u.pathname)))return null;
+ if(kind==='discord'&&(u.hostname!=='discord.com'||!/^\/channels\/\d{15,22}\/\d{15,22}\/?$/.test(u.pathname)||u.search||u.hash))return null;
+ return u.href;}catch{return null;}
+}
+export function labText(v:unknown,max:number){return typeof v==='string'?v.trim().replace(/\r\n/g,'\n').slice(0,max):'';}
+export const labId=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
+export type LabEntry={id:string;title:string;body:string;author:string;createdAt:string;status?:string;hidden?:boolean;link?:string;startsAt?:string;duration?:number;kind?:string};
+export type LabConfig={forecast:ReleaseMode;discordLink:string|null};
+export const defaultLabConfig:LabConfig={forecast:'public',discordLink:null};
+export type DiscordRequest={handle:string;status:'requested'|'approved'|'revoked';at:string};
+export type LabView={
+ admin:boolean;expiresAt:string|null;config:LabConfig;meetings:LabEntry[];resources:LabEntry[];posts:LabEntry[];
+ ideas:(LabEntry&{votes:number;voted:boolean})[];feedback:LabEntry[];discord:DiscordRequest|null;
+ management?:{members:{email:string;name:string|null;until:string;revoked:boolean;discord:DiscordRequest|null}[];paidSeats:{email:string;tier:string;paidAt:string}[];reports:{id:string;kind:string;entryId:string;at:string}[];discordRequests:{email:string;request:DiscordRequest}[]};
+};

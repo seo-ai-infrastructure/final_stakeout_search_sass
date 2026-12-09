@@ -1,0 +1,11 @@
+# Stakeout Search Intelligence Lab
+
+Private workspace at /intelligence-lab. Existing /lab sales and webinar replay systems remain unchanged. Access uses the individual verified signed-in user, active expiry grant, and admin bypass; agency team membership, webinar registration, and payment cookies do not grant access. Admins use existing verified paid-seat records as a reference and explicitly grant accounts. The server uses dedicated Kept scopes; no schema change. No default member grant, meeting link, Discord role, or payment is created.
+
+Members have a calendar, moderated group discussion, experiment voting, private feedback, release and research vault, and Discord role-request workflow. All reads and writes require membership; admin actions check role server-side. Votes are one row per idea/person. No private messages. Member emails are never returned to other members. Administrators can hide posts/ideas and review reports. Resources are pointers; the actual destination must enforce its own access. Configure Google Meet access at the meeting provider.
+
+The full Forecast Intelligence report and full client-keyword/evidence routes respect the release mode. The default remains public to signed-in customers until admins activate members and switch to Lab-only. Summary charts and existing scan/visibility reports remain available. No other feature access is implied.
+
+Discord: configure a real discord.com/channels/server/channel URL and create a private member role on the server. Members submit their username privately. Admins verify and assign/revoke roles in Discord, then mark the request. Website grants, expiry and revocation do not automatically change Discord roles. No bot credentials or server permissions are configured by this PR. Review role membership on expiration/revocation. Keep meetings and channel links private; do not publish client-sensitive material.
+
+No fake dates, links or paid memberships are seeded.

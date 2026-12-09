@@ -38,6 +38,7 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
     { href: '/intelligence', label: 'Intelligence' },
     { href: '/learn', label: 'Playbooks', tone: 'red' },
     { href: '/webinars', label: 'Webinars', hard: true },
+    { href: '/intelligence-lab', label: 'Intelligence Lab' },
     { href: '/services', label: 'Fulfillment', tone: 'yellow' },
   ];
 
