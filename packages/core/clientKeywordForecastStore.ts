@@ -103,7 +103,7 @@ async function resolveMarket(scanId: string, userId: string, options: MarketFore
 /** Current client/keyword market outlook, independent of scan schedule and grid shape.
  * No saved per-pin or same-grid forecasts are used in this aggregation.
  */
-export async function readClientKeywordForecast(scanId: string, userId: string, options: MarketForecastOptions) {
+export async function readClientKeywordForecast(scanId: string, userId: string, options: MarketForecastOptions, reportOptions:{includeHistorical?:boolean;includeRoles?:boolean}={}) {
   const market = await resolveMarket(scanId, userId, options);
   if (market.status !== 'ready') return market;
   if (!market.sources.length) return { status: 'unavailable' as const, reason: 'No fully completed eligible scans match this client and keyword in the selected window.' };
@@ -124,7 +124,7 @@ export async function readClientKeywordForecast(scanId: string, userId: string, 
       && scan.pins.length === scan.totalPins;
   })
     .map(scan => ({ ...scan, completedAt: scan.completedAt! }));
-  const report = buildClientKeywordForecast(market.scope, captured);
+  const report = buildClientKeywordForecast(market.scope, captured,reportOptions);
   if (!report.pooling.pinCaptureCount) return { status: 'unavailable' as const, reason: 'These scans have no completed points with valid geographic coordinates.' };
   const notices = [...market.notices];
   if (captured.length !== market.sources.length) notices.push('A scan changed while loading or has incomplete stored receipts and was excluded.');

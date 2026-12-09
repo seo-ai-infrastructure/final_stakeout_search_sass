@@ -1,5 +1,6 @@
 import {aiForecastObservation, AI_FORECAST_SURFACES} from './aiForecast';
-import {pinAi} from './aiFlags';
+import {pinAi,presenceOf} from './aiFlags';
+import {HISTORICAL_DRAWS,resampleHistorical,type HistoricalMarketSnapshot,type HistoricalMetric,type DailyMeasurement} from './historicalMarketSnapshot';
 import {localRankOf, noLocalResults, oneBoxOf} from './localRank';
 import type {PinInsights} from './pinInsights';
 import {DAY, type Bounds} from './temporalForecast';
@@ -55,6 +56,7 @@ export type ClientKeywordForecastReport = {
   trends: Record<ForecastSeriesMetric, ClientKeywordTrend>;
   competitors: ClientKeywordCompetitor[];
   sources: ClientKeywordForecastSource[];
+  historicalMarket: HistoricalMarketSnapshot | null;
   methodology: string[];
 };
 
@@ -82,7 +84,7 @@ type Rank = {name: string; rank: number};
 type Reading = {
   pin: ClientKeywordForecastPin; scanId: string; time: number; cell: string; location: string;
   values: Record<ForecastSeriesMetric, number | null>;
-  ranks: Map<string, Rank>; rankDepth: number; named: Map<string, string> | null;
+  ranks: Map<string, Rank>; rankDepth: number; named: Map<string, string> | null; aiEligible: boolean;
 };
 type Cells = Map<string, Map<string, Reading[]>>;
 type InternalSnapshot = {snapshot: ClientKeywordSnapshot; cells: Cells; metricCells: Record<ForecastSeriesMetric, Map<string, number>>; readings: Reading[]};
@@ -123,7 +125,7 @@ function readPin(pin: ClientKeywordForecastPin, scan: ClientKeywordForecastScan,
   const named = !aiEligible ? null : !pin.hasAiOverview ? new Map<string, string>()
     : insights?.v === 1 && insights.ai?.shown && pinAi(pin).state === 'parsed' && Array.isArray(insights.ai.named)
       ? new Map(insights.ai.named.filter(name => typeof name === 'string' && normalized(name)).map(name => [normalized(name), name])) : null;
-  return {pin, scanId: scan.id, time, cell, location: locationKey(pin), values, ranks, rankDepth, named};
+  return {pin, scanId: scan.id, time, cell, location: locationKey(pin), values, ranks, rankDepth, named, aiEligible};
 }
 
 function groupCells(readings: Reading[]): Cells {
@@ -341,9 +343,119 @@ function competitorRows(snapshots: InternalSnapshot[], clientNames: Set<string>)
   }).sort((a, b) => (b.top3Change ?? -Infinity) - (a.top3Change ?? -Infinity) || (b.top3Share ?? -Infinity) - (a.top3Share ?? -Infinity) || (b.top10Share ?? -Infinity) - (a.top10Share ?? -Infinity) || a.name.localeCompare(b.name));
 }
 
+
+/** Aggregate many categorical appearances in one pass per date. A complete
+ * measured list establishes absence; an unreadable list contributes no denominator. */
+function aggregateAppearances(cells:Cells,read:(r:Reading)=>Set<string>|null){
+ const totals=new Map<string,number>();let eligibleObservations=0,eligibleLocations=0,eligibleCells=0;
+ for(const locations of cells.values()){
+  const cell=new Map<string,number>();let locationCount=0;
+  for(const captures of locations.values()){
+   const lists=captures.map(read).filter((v):v is Set<string>=>v!==null);
+   if(!lists.length)continue;locationCount++;eligibleObservations+=lists.length;eligibleLocations++;
+   for(const names of lists)for(const k of names)cell.set(k,(cell.get(k)??0)+1/lists.length);
+  }
+  if(!locationCount)continue;eligibleCells++;
+  for(const [k,n] of cell)totals.set(k,(totals.get(k)??0)+n/locationCount);
+ }
+ return {totals,eligibleObservations,eligibleLocations,eligibleCells};
+}
+type AppearanceDay=ReturnType<typeof aggregateAppearances>;
+function appearanceDistribution(days:AppearanceDay[],key:string){
+ return resampleHistorical(days.map(d=>({value:d.eligibleCells?100*(d.totals.get(key)??0)/d.eligibleCells:null,eligibleObservations:d.eligibleObservations,eligibleLocations:d.eligibleLocations})));
+}
+function historicalMarketSnapshot(snapshots:InternalSnapshot[],clientNames:Set<string>,includeRoles:boolean):HistoricalMarketSnapshot{
+ const flag=(value:boolean|null|undefined)=>typeof value==='boolean'?Number(value)*100:null;
+ const role=(r:Reading,key:string):number|null=>{
+  if(!r.aiEligible||!r.pin.hasAiOverview)return null;
+  const a=presenceOf(r.pin);if(a?.status!=='parsed')return null;
+  const f=a.featured;
+  const listing=a.listingCitedAsSource||typeof a.listingInSources==='number'?true:a.listingCitedAsSource===false?false:null;
+  const website=a.websiteCited==='verified'?true:a.websiteCited===false?false:null;
+  switch(key){
+   case 'featured':return flag(f!==undefined?Boolean(f):null);
+   case 'card':return flag(f!==undefined?f?.kind==='card':null);
+   case 'inline':return flag(f!==undefined?f?.kind==='inline':null);
+   case 'named':return flag(a.named);
+   case 'listing':return flag(listing);
+   case 'website':return flag(website);
+   case 'anyCitation':return flag(listing===true||website===true?true:listing===false&&website===false?false:null);
+   case 'card1':return f?.kind==='card'&&Number.isInteger(f.card_position)&&f.card_position>0?flag(f.card_position===1):null;
+   case 'card5':return f?.kind==='card'&&Number.isInteger(f.card_position)&&f.card_position>0?flag(f.card_position<=5):null;
+   case 'source1':return typeof a.listingInSources==='number'&&a.listingInSources>0?flag(a.listingInSources===1):null;
+   case 'source5':return typeof a.listingInSources==='number'&&a.listingInSources>0?flag(a.listingInSources<=5):null;
+   case 'presentNoCitation':return listing===null||website===null?null:flag(pinAi(r.pin).visible===true&&!listing&&!website);
+   default:return null;
+  }
+ };
+ const metrics:HistoricalMetric[]=[];
+ const add=(key:string,label:string,denominator:string,read:(r:Reading)=>number|null,unit:'percent'|'rank'='percent',isRole=false)=>{
+  const values=snapshots.map(s=>aggregate(s.cells,read).summary);
+  metrics.push({key,label,unit,denominator,distribution:resampleHistorical(values),...(isRole?{role:true}:{})});
+ };
+ const local='Measured local results';
+ add('top3','Top-3 presence',local,r=>r.values.top3_share);
+ add('near','Near wins · #4–6',local,r=>r.values.top3_share===null?null:flag(r.values.avg_rank!==null&&r.values.avg_rank>=4&&r.values.avg_rank<=6));
+ add('rank7to10','Ranks #7–10',local,r=>r.values.top3_share===null?null:flag(r.values.avg_rank!==null&&r.values.avg_rank>=7&&r.values.avg_rank<=10));
+ add('rank11to20','Ranks #11–20',local,r=>r.values.top3_share===null?null:flag(r.values.avg_rank!==null&&r.values.avg_rank>=11&&r.values.avg_rank<=20));
+ add('notFound','Not found / other OneBox',local,r=>r.values.top3_share===null?null:flag(r.values.avg_rank===null));
+ add('averageRank','Average rank when found','Observed positions 1–20',r=>r.values.avg_rank,'rank');
+ add('trigger','AIO trigger rate','AIO-capable tracked searches',r=>r.aiEligible?flag(r.pin.hasAiOverview):null);
+ add('visibility','Overall AI visibility','Measured AIO-capable searches',r=>r.values.aio_visibility);
+ add('readable','Role-aware AIO capture rate','Triggered AIO searches',r=>r.aiEligible&&r.pin.hasAiOverview?flag(presenceOf(r.pin)?.status==='parsed'):null);
+ if(includeRoles){
+  for(const [key,label,denominator] of [
+   ['featured','Featured recommendation','Parsed AIOs with measured featured role'],
+   ['card','Featured card','Parsed AIOs with measured featured role'],
+   ['inline','Inline recommendation','Parsed AIOs with measured featured role'],
+   ['named','Named in answer prose','Parsed AIOs with measured naming'],
+   ['listing','Google listing cited','Parsed AIOs with measured listing citation'],
+   ['website','Verified website cited','Parsed AIOs with measured website citation'],
+   ['anyCitation','Any verified citation','Parsed AIOs with known citation outcome'],
+   ['card1','Featured card #1','Observed card positions'],
+   ['card5','Featured card Top 5','Observed card positions'],
+   ['source1','Listing source #1','Observed listing source positions'],
+   ['source5','Listing source Top 5','Observed listing source positions'],
+   ['presentNoCitation','Visible without verified citation','Parsed AIOs with both citation roles known']
+  ])add(key,label,denominator,r=>role(r,key),'percent',true);
+ }
+ const rivals=new Map<string,string>();
+ for(const s of snapshots)for(const r of s.readings){
+  for(const [key,v] of r.ranks)if(!clientNames.has(key))rivals.set(key,v.name);
+  for(const [key,name] of r.named??[])if(!clientNames.has(key))rivals.set(key,name);
+ }
+ const keys=(r:Reading,min:number,max:number)=>r.rankDepth>=max?new Set([...r.ranks].filter(([,v])=>v.rank>=min&&v.rank<=max).map(([k])=>k)):null;
+ const top=snapshots.map(s=>aggregateAppearances(s.cells,r=>keys(r,1,3)));
+ const border=snapshots.map(s=>aggregateAppearances(s.cells,r=>keys(r,4,5)));
+ const named=snapshots.map(s=>aggregateAppearances(s.cells,r=>r.pin.hasAiOverview&&r.named!==null?new Set(r.named.keys()):null));
+ const together=snapshots.map(s=>aggregateAppearances(s.cells,r=>r.pin.hasAiOverview&&r.named!==null&&pinAi(r.pin).visible===true?new Set(r.named.keys()):null));
+ const rows=[...rivals].map(([key,name])=>({key,name,top3:appearanceDistribution(top,key),border:appearanceDistribution(border,key),aiNamed:appearanceDistribution(named,key),alongside:appearanceDistribution(together,key)}));
+ // Show a union of leaders for each measured signal; never imply all competitors
+ // have been tied to a verified website or assigned an unsupported placement order.
+ const leaders=new Map<string,typeof rows[number]>();
+ for(const metric of ['top3','border','aiNamed','alongside'] as const){
+  for(const r of [...rows].filter(r=>(r[metric].mean??0)>0).sort((a,b)=>(b[metric].mean??0)-(a[metric].mean??0)||a.name.localeCompare(b.name)).slice(0,8))leaders.set(r.key,r);
+ }
+ const domainDays=snapshots.map(s=>aggregateAppearances(s.cells,r=>{
+  if(!r.aiEligible||!r.pin.hasAiOverview)return null;
+  const i=r.pin.insights as PinInsights|null;if(i?.v!==1||!i.ai?.shown||!Array.isArray(i.ai.sources)||!i.ai.sources.length)return null;
+  const domains=new Set(i.ai.sources.flatMap(v=>{if(typeof v!=='string')return [];const d=v.toLowerCase().trim().replace(/^https?:\/\//,'').replace(/^www\./,'').split(/[/?#]/)[0];return /^(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(d)?[d]:[];}));
+  return domains.size?domains:null;
+ }));
+ const domains=[...new Set(domainDays.flatMap(d=>[...d.totals.keys()]))];
+ const sources=domains.map(domain=>({domain,distribution:appearanceDistribution(domainDays,domain)})).sort((a,b)=>(b.distribution.mean??0)-(a.distribution.mean??0)||a.domain.localeCompare(b.domain)).slice(0,12);
+ return {method:'equal_date_resampling',draws:HISTORICAL_DRAWS,scanCount:snapshots.reduce((n,s)=>n+s.snapshot.scanCount,0),pinCount:snapshots.reduce((n,s)=>n+s.snapshot.pinCaptureCount,0),days:snapshots.length,from:snapshots[0]?.snapshot.date??null,to:snapshots.at(-1)?.snapshot.date??null,metrics,rivals:[...leaders.values()],rivalCount:rows.length,sources,sourceCount:domains.length,rolesAvailable:includeRoles,notes:[
+ 'Each draw resamples a measured UTC date with replacement. Daily rates use equal spatial-cell weights after averaging repeated locations and captures. Each metric samples its own eligible dates; these are marginal distributions, not joint probabilities.',
+ 'P10–P90 is the empirical spread of historical daily outcomes, not a prediction or a confidence interval for the mean. One eligible date has no measured between-date spread.',
+ 'All completed eligible observations enter, including sparse dates. An individual day may cover a different footprint or surface mix; that is part of the measured distribution. Pin and location counts do not establish independent time samples.',
+ 'AIO roles are conditional on readable, measured fields. Roles overlap; do not add the shares. Card and source positions are distinct, and a named competitor is not necessarily cited.',
+ 'Rival Top-3 and border shares require readable ranks 1–3 and 1–5 respectively. Alongside means named in a captured AIO in which the target is visible. Citation domains are observed sources, not verified rival identities.'
+ ]};
+}
+
 /** Owner, client identity, exact keyword and capture-regime admission are performed by the
  * authenticated store. This pure layer pools every admitted grid in one fixed market. */
-export function buildClientKeywordForecast(scope: ClientKeywordForecastScope, scans: ClientKeywordForecastScan[]): ClientKeywordForecastReport {
+export function buildClientKeywordForecast(scope: ClientKeywordForecastScope, scans: ClientKeywordForecastScan[], options:{includeHistorical?:boolean;includeRoles?:boolean}={}): ClientKeywordForecastReport {
   const market = scope.market;
   if (!Number.isFinite(market.cellSizeKm) || market.cellSizeKm <= 0) throw new Error('Invalid forecast market.');
   const seenScans = new Set<string>(), seenPins = new Set<string>();
@@ -389,11 +501,13 @@ export function buildClientKeywordForecast(scope: ClientKeywordForecastScope, sc
     return {id: scan.id, completedAt: new Date(time).toISOString(), gridSize: scan.gridSize, network: scan.network ?? scope.network, targetType: scan.targetType, totalPins: scan.totalPins ?? scan.pins.length, pooledPins: readings.length,
       metrics: Object.fromEntries(SERIES_METRICS.map(metric => [metric, measured[metric].summary])) as ClientKeywordForecastSource['metrics']};
   });
+  const clientNames=new Set([scope.clientName,...prepared.map(entry=>entry.scan.targetBusiness)].map(normalized));
   return {scope, pooling: {scanCount: prepared.length, pinCaptureCount: allReadings.length,
     distinctLocationCount: new Set(allReadings.map(reading => reading.location)).size, occupiedCellCount: new Set(allReadings.map(reading => reading.cell)).size,
     snapshotCount: snapshots.length, gridSizes: [...new Set(prepared.map(entry => entry.scan.gridSize))].sort((a, b) => a - b), networks: [...new Set(prepared.map(entry => entry.scan.network ?? scope.network))].sort(), surfaces: [...new Set(prepared.map(entry => entry.scan.targetType))].sort(), weighting: 'equal_spatial_cell', snapshotWindow: 'utc_day'},
     snapshots: snapshots.map(point => point.snapshot), series, trends,
-    competitors: competitorRows(snapshots, new Set([scope.clientName, ...prepared.map(entry => entry.scan.targetBusiness)].map(normalized))), sources,
+    competitors: options.includeHistorical===false?[]:competitorRows(snapshots,clientNames), sources,
+    historicalMarket: options.includeHistorical===false?null:historicalMarketSnapshot(snapshots,clientNames,options.includeRoles===true),
     methodology: [
       'All eligible Google Search and Maps scans for the same client and exact keyword are pooled, without a geographic radius, grid-size or network restriction. Source surface and network are retained. Changes in the mix of capture surfaces or networks may affect measured trends; AIO metrics use only supported, tracked AIO captures.',
       'Each UTC date is one market snapshot. Repeated captures are averaged at a location, then locations within fixed global equal-area cells; cells receive equal weight.',
