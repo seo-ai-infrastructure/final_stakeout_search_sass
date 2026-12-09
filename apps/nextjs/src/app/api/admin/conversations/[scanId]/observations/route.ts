@@ -8,7 +8,7 @@ import { InputError } from '@stakeout/core/grid';
 import { getAuthenticatedUser } from '@/lib/auth';
 import { errorResponse } from '@/lib/api';
 export const dynamic='force-dynamic';
-export const maxDuration=60;
+export const maxDuration=90;
 type Progress={attemptId?:string;turns?:ConversationTurn[];artifacts?:ConversationReceipt[]};
 export async function POST(req:Request,c:{params:Promise<{scanId:string}>}){
   try{
@@ -18,7 +18,7 @@ export async function POST(req:Request,c:{params:Promise<{scanId:string}>}){
     const b=await req.json();
     if(!Array.isArray(b.watchlist)||b.watchlist.length>7||b.watchlist.some((n:unknown)=>typeof n!=='string'||n.length>100||!phraseKey(n)))throw new InputError('Enter up to seven competitor names.');
     const scan=await db.gridScan.findFirst({where:{id:scanId,userId:u.id,targetType:CONVERSATION_SURFACE},select:{targetBusiness:true,pins:{orderBy:[{rowIdx:'asc'},{colIdx:'asc'}],select:{id:true,insights:true}}}});
-    if(!scan||scan.pins.length>9)throw new InputError('Conversation unavailable.',404);
+    if(!scan||scan.pins.length>16)throw new InputError('Conversation unavailable.',404);
     const names=[scan.targetBusiness,...b.watchlist.map((s:string)=>s.trim())].filter((name,i,all)=>all.findIndex(x=>phraseKey(x)===phraseKey(name))===i);
     const jobs=scan.pins.flatMap(pin=>{
       const progress=(pin.insights as {conversation?:{progress?:Progress}}|null)?.conversation?.progress;
@@ -44,7 +44,9 @@ export async function POST(req:Request,c:{params:Promise<{scanId:string}>}){
       }catch{return missing('Receipt read failed');}
     }
     const observations:CandidateObservation[]=[];
-    for(let i=0;i<jobs.length;i+=6)observations.push(...await Promise.all(jobs.slice(i,i+6).map(read)));
+    // At most 64 candidates: eight bounded reads at once keeps even a failing
+    // object store within the request deadline without opening 64 connections.
+    for(let i=0;i<jobs.length;i+=8)observations.push(...await Promise.all(jobs.slice(i,i+8).map(read)));
     return Response.json({names,observations,generatedAt:new Date().toISOString()},{headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
   }catch(e){return errorResponse(e);}
 }

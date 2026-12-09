@@ -19,7 +19,7 @@ export default function ConversationReportMap({ report, pinId, turn, metric, onP
   const [ready,setReady]=useState(false),[failure,setFailure]=useState(''),[censusReady,setCensusReady]=useState(false);
   const [censusFailure,setCensusFailure]=useState(false);
   useEffect(()=>{
-    if(!container.current)return;
+    if(!container.current||!points.length)return;
     let m:maplibregl.Map|undefined, active=true;
     setReady(false);setFailure('');setCensusReady(false);setCensusFailure(false);
     try {
@@ -66,9 +66,10 @@ export default function ConversationReportMap({ report, pinId, turn, metric, onP
     if(!ready)return;
     points.forEach((point,index)=>{
       const marker=markers.current.get(point.id);if(!marker)return;
-      const state=reportTurns(report,point.id)[turn-1].state;
+      const observed=reportTurns(report,point.id)[turn-1];
+      const state=observed.state==='CANDIDATE_UNVERIFIED'?'CANDIDATE_UNVERIFIED':observed.submittedAt?'SUBMITTED':observed.state;
       const el=marker.getElement();
-      el.textContent=state==='CANDIDATE_UNVERIFIED'?'C':state==='SUBMITTED'?'T'+turn:'—';
+      el.textContent=String(index+1);
       el.dataset.state=state;el.setAttribute('aria-pressed',String(point.id===pinId));
       el.style.outline=point.id===pinId?'2px solid #DE2529':'';
       el.setAttribute('aria-label','Point '+(index+1)+', turn '+turn+', '+state.replaceAll('_',' ').toLowerCase()+'. Open receipt.');
@@ -88,9 +89,9 @@ export default function ConversationReportMap({ report, pinId, turn, metric, onP
     }
   },[ready,censusReady,metric]);
   return <div className="report-map-frame">
-    <div ref={container} className="report-map-canvas" aria-label="Map of requested conversation scan location"/>
+    <div ref={container} className="report-map-canvas" aria-label="Map of requested conversation scan locations"/>
     {failure&&<div className="report-map-warning" role="status">{failure}</div>}
-    <div className="report-map-legend"><span>— Not verified</span><span className={styles.legendCandidate}>C · Clipboard candidate</span><span>T{turn} · Submitted</span>
+    <div className="report-map-legend"><span>Numbers identify requested points</span><span className={styles.legendCandidate}>Gold · T{turn} submitted or candidate saved</span><span>Gray · no submission observed</span><span>Red outline · selected point</span>
       {metric!=='off'&&censusReady&&!censusFailure&&<div className="report-ai-legend"><span>{METRICS[metric].label}</span>{legend(metric).map(x=><span key={x.label}><i style={{background:x.color}}/>{x.label}</span>)}<span>{CENSUS_SOURCE_LABEL} · area context only</span></div>}
       {metric!=='off'&&(!censusReady||censusFailure)&&<span>Demographic tiles unavailable or not yet loaded.</span>}
     </div>

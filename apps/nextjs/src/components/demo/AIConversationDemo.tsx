@@ -44,7 +44,7 @@ function ShapeIcon({ shape }: { shape: ConversationShape }) {
   return <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">{points.map(([x, y], i) => <circle key={i} cx={x} cy={y} r="1.65" />)}</svg>;
 }
 
-/** Public planning preview; authenticated admins may submit the bounded single-point canary. */
+/** Public planning preview; authenticated admins may launch supported conversation scans. */
 export default function AIConversationDemo() {
   const router = useRouter();
   const [shape, setShape] = useState<ConversationShape>('balance');
@@ -65,6 +65,7 @@ export default function AIConversationDemo() {
   const [shareLink, setShareLink] = useState('');
   const [adminAccess, setAdminAccess] = useState(false);
   const [workerReady, setWorkerReady] = useState(false);
+  const [supportedPointCounts, setSupportedPointCounts] = useState<number[]>([]);
   const [workerReason, setWorkerReason] = useState('Checking worker configuration…');
   const [activeCanary, setActiveCanary] = useState('');
   const [canaryBusiness, setCanaryBusiness] = useState('');
@@ -109,7 +110,6 @@ export default function AIConversationDemo() {
   }, []);
 
   useEffect(() => {
-    // Authorization is independent of the preview point count.
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const controller = new AbortController();
@@ -117,11 +117,15 @@ export default function AIConversationDemo() {
       try {
         const res = await fetch('/api/admin/conversations', { cache: 'no-store', signal: controller.signal });
         if (!active) return;
-        if (res.status === 401 || res.status === 403) { setAdminAccess(false); setWorkerReady(false); return; }
+        if (res.status === 401 || res.status === 403) { setAdminAccess(false); setWorkerReady(false); setSupportedPointCounts([]); return; }
         if (!res.ok) throw new Error('Worker status unavailable');
         const data = await res.json();
         if (!active) return;
         setAdminAccess(true); setWorkerReady(data.ready === true); setWorkerReason(data.reason ?? 'Worker not ready.');
+        // An older worker may still run one point, but must never unlock a larger plan.
+        setSupportedPointCounts(Array.isArray(data.supportedPointCounts)
+          ? data.supportedPointCounts.filter((value: unknown): value is number => typeof value === 'number' && [1, 9, 16].includes(value))
+          : [1]);
         setActiveCanary((Array.isArray(data.scans) ? data.scans : []).find((s: { id: string; status: string }) => ['QUEUED', 'RUNNING', 'SCHEDULED'].includes(s.status))?.id ?? '');
       } catch { if (active) {setWorkerReady(false);setWorkerReason('Worker status request failed.');} }
       if (active) timer = setTimeout(check, 8000);
@@ -132,7 +136,6 @@ export default function AIConversationDemo() {
 
   const points = useMemo(() => count===9 ? conversationPilotPoints({...center,lat:Math.max(-84.999999,Math.min(84.999999,center.lat))}) : conversationDemoPoints(shape, count, center, radius).map(point => point.role === 'reference' ? { ...point, label: 'Area center' } : point), [shape, count, center, radius]);
   const liveLayout=count===1||count===9;
-  const liveAdmin=liveLayout&&adminAccess;
   const validPilotCenter=Math.abs(center.lat)<85&&points.every(p=>Math.abs(p.lat)<85&&Math.abs(p.lng)<=180);
   const selected = points.find(point => point.id === selectedId) ?? points[0];
   const shapeName = count === 9 ? '3 × 3 grid · one-mile spacing' : count === 1 ? 'Single point' : (CONVERSATION_SHAPES.find(item => item.id === shape)?.name ?? 'Market Balance');
@@ -183,17 +186,19 @@ export default function AIConversationDemo() {
 
   const targetBusiness = (business?.name ?? canaryBusiness).trim();
   const validChain = prompts.length === 4 && prompts.every(p => p.trim().length > 0 && p.trim().length <= 200 && !/[\x00-\x1f\x7f]/.test(p.trim()));
-  const canLaunch = liveAdmin && validPilotCenter && workerReady && !activeCanary && !!targetBusiness && targetBusiness.length <= 200 && validChain && !launchBusy;
+  const adminScan = adminAccess && (count === 1 || count === 9 || count === 16);
+  const sizeReady = supportedPointCounts.includes(count);
+  const canLaunch = adminScan && validPilotCenter && workerReady && sizeReady && !activeCanary && !!targetBusiness && targetBusiness.length <= 200 && validChain && !launchBusy;
 
-  async function launchPilot() {
+  async function launchConversationScan() {
     if (!canLaunch || launchInFlight.current) return;
     launchInFlight.current = true; setLaunchBusy(true); setLaunchError('');
-    const payload = JSON.stringify({ targetBusiness, prompts: prompts.map(p => p.trim()), centerLat: center.lat, centerLng: center.lng, pointCount: count });
+    const payload = JSON.stringify({ targetBusiness, prompts: prompts.map(p => p.trim()), centerLat: center.lat, centerLng: center.lng, pointCount: count, shape, radiusMiles: radius });
     if (launchRequest.current?.payload !== payload) launchRequest.current = { payload, key: crypto.randomUUID() };
     try {
       const res = await fetch('/api/admin/conversations', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': launchRequest.current.key }, body: payload });
       const data = await res.json();
-      if (!res.ok || typeof data.scanId !== 'string' || !/^[A-Za-z0-9_-]{1,96}$/.test(data.scanId)) throw new Error(data.error || 'The pilot could not be started.');
+      if (!res.ok || typeof data.scanId !== 'string' || !/^[A-Za-z0-9_-]{1,96}$/.test(data.scanId)) throw new Error(data.error || 'The conversation scan could not be started.');
       setActiveCanary(data.scanId);
       router.push('/admin/ai-conversations?scanId=' + encodeURIComponent(data.scanId));
     } catch (error) { setLaunchError(error instanceof Error ? error.message : 'The test could not be started.'); }
@@ -231,7 +236,7 @@ export default function AIConversationDemo() {
       <header className={styles.heading}>
         <div><div className={styles.eyebrow}>STAKEOUT / CONVERSATIONAL SEARCH</div><h1>AI Conversation Scan</h1><p>Plan where to search. Follow the conversation through four turns.</p></div>
         <div className={styles.headingActions}>
-          <span className={styles.previewBadge}><span />{liveAdmin ? (count===9?'Admin · 3 × 3 pilot':'Admin · single-point test') : 'Preview · no sessions used'}</span>
+          <span className={styles.previewBadge}><span />{adminScan ? `Admin · ${count}-point scan` : 'Preview · no sessions used'}</span>
           <button type="button" className={styles.iconButton} title="Copy the map setup; business details and questions are not included" aria-label={copied ? 'Demo link copied' : 'Copy demo link'} onClick={() => void copyDemoLink()}>{copied ? <Check size={17} /> : <Copy size={17} />}</button>
           <button type="button" className={styles.iconButton} title={presentation ? 'Exit presentation mode' : 'Presentation mode for recording'} aria-label={presentation ? 'Exit presentation mode' : 'Enter presentation mode'} aria-pressed={presentation} onClick={() => void togglePresentation()}>{presentation ? <Shrink size={18} /> : <Expand size={18} />}</button>
         </div>
@@ -261,8 +266,8 @@ export default function AIConversationDemo() {
 
             <section>
               <span className={styles.label}>LOCATIONS PER SCAN</span>
-              <div className={styles.countChoices} aria-label="Number of locations">{([1,9,16,24,36,48] as const).map(value => <button key={value} type="button" aria-pressed={count === value} onClick={() => { setCount(value); setSelectedId('location-01'); setLaunchError(''); }}>{value === 9 ? '9' : value}</button>)}</div>
-              <p className={styles.hint}>{count === 1 ? 'Single point · drag the red marker to the test location.' : count===9?'3 × 3 · fixed one-mile spacing. Center is point 5.':'One conversation at each unique location.'}</p>
+              <div className={styles.countChoices} aria-label="Number of locations">{([1, 9, 16, 24, 36, 48] as const).map(value => <button key={value} type="button" aria-pressed={count === value} onClick={() => { setCount(value); setSelectedId('location-01'); setLaunchError(''); }}>{value === 1 ? '1' : value}</button>)}</div>
+              <p className={styles.hint}>{count === 1 ? 'Single point · drag the red marker to the test location.' : count === 9 ? '3 × 3 · fixed one-mile spacing. Center is point 5.' : count === 16 ? '16 locations · four turns at every point.' : 'Planning preview · this size cannot be launched yet.'}</p>
             </section>
 
             <section hidden={liveLayout}>
@@ -280,8 +285,8 @@ export default function AIConversationDemo() {
 
           <div className={styles.budgetFooter}>
             <div className={styles.budget} aria-live="polite"><div><span className={styles.label}>PLANNED PHONE SESSIONS</span><strong>{points.length}</strong></div><span className={styles.turnsPill}>T1–T4<br /><b>included</b></span><p>{points.length} locations × 1 session · up to {points.length * 4} answers</p></div>
-            <button type="button" className={styles.reviewButton} onClick={() => review.current?.showModal()}>{liveAdmin ? (count===9?'Review 3 × 3 pilot':'Review single-point test') : count === 1 ? 'Review 1 location' : `Review ${points.length} locations`} <ChevronRight size={17} /></button>
-            <p className={styles.previewNote}>{liveAdmin ? (workerReady ? 'Admin pilot · '+count+' free phone '+(count===1?'session':'sessions') : workerReason) : 'Explore the plan. Scanning is not enabled.'}</p>
+            <button type="button" className={styles.reviewButton} onClick={() => review.current?.showModal()}>{adminScan ? `Review ${count}-point scan` : `Review ${points.length} ${points.length === 1 ? 'location' : 'locations'}`} <ChevronRight size={17} /></button>
+            <p className={styles.previewNote}>{adminScan ? (workerReady && sizeReady ? `Admin scan · ${count} free phone ${count === 1 ? 'session' : 'sessions'}` : !workerReady ? workerReason : 'Waiting for support for this scan size') : 'Explore the plan. Scanning is not enabled.'}</p>
           </div>
         </aside>
 
@@ -305,30 +310,33 @@ export default function AIConversationDemo() {
               <p>{prompts[turn] || 'Add a question to this turn.'}</p><small>Planned prompt · no answer captured</small>
             </div>
           </div>
-          <div className={styles.mapFootnote}>Illustrative location patterns over a real map. Census layers add area context; these demo points have not been selected or validated from Census data. No scan results are shown.</div>
+          <div className={styles.mapFootnote}>Geographic sampling patterns over a real map. Census layers add area context; locations are not selected from Census data. {adminScan ? 'The scan will use these exact planned locations.' : 'No scan results are shown.'}</div>
         </section>
       </div>
 
       <dialog ref={review} className={styles.dialog} aria-labelledby="conversation-review-title">
         <div className={styles.dialogHeading}><div><span className={styles.eyebrow}>LOCATION PLAN</span><h2 id="conversation-review-title">{shapeName} · {points.length} locations</h2></div><button type="button" aria-label="Close location plan" onClick={() => review.current?.close()}><X size={20} /></button></div>
-        <p>{liveAdmin ? (count===9?'Nine real phone sessions at the displayed grid points, each using your exact T1–T4 prompts. No credits charged.':'One real phone session at the selected point, with your exact T1–T4 prompts. No credits charged.') : 'One planned phone session at each location, with T1–T4 included. This preview does not start scans.'}</p>
-        <div className={styles.tableWrap}><table><thead><tr><th>Point</th><th>Selection role</th><th>Coordinates</th><th>Sessions</th></tr></thead><tbody>{points.map(point => <tr key={point.id}><td><button type="button" onClick={() => { setSelectedId(point.id); review.current?.close(); }}>{String(point.number).padStart(2, '0')}</button></td><td>{point.label}</td><td>{point.lat.toFixed(5)}, {point.lng.toFixed(5)}</td><td>1</td></tr>)}</tbody></table></div>
-        {liveAdmin ? <div className={styles.canaryLaunch}>
+        <p>{adminScan ? `${count} real phone ${count === 1 ? 'session' : 'sessions'}, with the same T1–T4 prompts at every location below. No credits charged. Start the scan when your setup is ready.` : 'One planned phone session at each location, with T1–T4 included. This preview does not start scans.'}</p>
+        <div className={styles.tableWrap}><table><thead><tr><th>Point</th><th>Selection role</th><th>Coordinates</th><th>Sessions</th></tr></thead><tbody>{points.map(point => <tr key={point.id}><td><button type="button" onClick={() => { setSelectedId(point.id); review.current?.close(); }}>{String(point.number).padStart(2, '0')}</button></td><td>{point.label}</td><td>{point.lat.toFixed(6)}, {point.lng.toFixed(6)}</td><td>1</td></tr>)}</tbody></table></div>
+        {adminScan ? <div className={styles.canaryLaunch}>
           <div className={styles.promptFields}><label><span>Tracked business</span><input required maxLength={200} type="text" value={business?.name ?? canaryBusiness} readOnly={!!business} placeholder="Enter the business name" onChange={e => setCanaryBusiness(e.target.value)} /></label></div>
           <div className={styles.canaryPrompts}>{prompts.map((prompt,i) => <div key={i}><strong>T{i+1}</strong><span>{prompt || 'Missing prompt'}</span></div>)}</div>
           {!validChain && <p role="alert">Each prompt must contain 1–200 characters.</p>}
-          {!workerReady && <p role="status">{workerReason}</p>}{!validPilotCenter&&<p role="alert">Move the center so all points are within the supported map bounds.</p>}
-          {activeCanary && <p><a href={'/admin/ai-conversations?scanId='+encodeURIComponent(activeCanary)}>Open active test report</a></p>}
+          {!workerReady && <p role="status">{workerReason}</p>}
+          {!validPilotCenter && <p role="alert">Move the center so all points are within the supported map bounds.</p>}
+          {workerReady && !sizeReady && <p role="status">The worker is not ready for {count} points yet. This page will update automatically.</p>}
+          <p className={styles.fleetNote}>Phones are assigned from the available fleet. <a href="/admin/devices" target="_blank" rel="noopener noreferrer">Review phones before starting</a>.</p>
+          {activeCanary && <p>A conversation scan is already active. <a href={'/admin/ai-conversations?scanId='+encodeURIComponent(activeCanary)}>Open its report</a>.</p>}
           {launchError && <p role="alert">{launchError}</p>}
-          <div className={styles.dialogFooter}><button type="button" className={styles.secondaryButton} onClick={() => {review.current?.close();questions.current?.showModal();}}>Edit questions</button><button type="button" disabled={!canLaunch} onClick={() => void launchPilot()}>{launchBusy ? 'Starting…' : (count===9?'Start 9-point scan':'Start one free test point')}</button></div>
+          <div className={styles.dialogFooter}><button type="button" className={styles.secondaryButton} onClick={() => {review.current?.close();questions.current?.showModal();}}>Edit questions</button><button type="button" disabled={!canLaunch} onClick={() => void launchConversationScan()}>{launchBusy ? 'Starting…' : `Start ${count}-point scan`}</button></div>
         </div> : <div className={styles.dialogFooter}><span>{points.length} sessions planned · 0 used</span><button type="button" onClick={() => review.current?.close()}>Back to map</button></div>}
       </dialog>
 
       <dialog ref={questions} className={styles.dialog} aria-labelledby="conversation-questions-title">
         <div className={styles.dialogHeading}><div><span className={styles.eyebrow}>FOUR TURNS. ONE SESSION.</span><h2 id="conversation-questions-title">Your question chain</h2></div><button type="button" aria-label="Close question chain" onClick={() => questions.current?.close()}><X size={20} /></button></div>
-        <p>{liveAdmin ? 'These four prompts will be sent to each selected location only when you start the pilot.' : 'Preview the same sequence at every location. These questions stay in the demo; they are not sent to a phone or search engine.'}</p>
-        <div className={styles.promptFields}>{prompts.map((prompt, index) => <label key={index}><span>T{index + 1} <small>{index === 0 ? 'Initial search' : 'Follow-up question'}</small></span><input type="text" maxLength={liveAdmin ? 200 : 280} value={prompt} onChange={event => setPrompts(current => current.map((value, i) => i === index ? event.target.value : value))} /></label>)}</div>
-        <div className={styles.dialogFooter}><span>Same four turns at all {count} locations</span><button type="button" onClick={() => questions.current?.close()}>{liveAdmin ? 'Save question chain' : 'Use in preview'}</button></div>
+        <p>{adminScan ? `These four prompts will run at all ${count} ${count === 1 ? 'location' : 'locations'} when you start the scan.` : 'Preview the same sequence at every location. These questions stay in the demo; they are not sent to a phone or search engine.'}</p>
+        <div className={styles.promptFields}>{prompts.map((prompt, index) => <label key={index}><span>T{index + 1} <small>{index === 0 ? 'Initial search' : 'Follow-up question'}</small></span><input type="text" maxLength={200} value={prompt} onChange={event => setPrompts(current => current.map((value, i) => i === index ? event.target.value : value))} /></label>)}</div>
+        <div className={styles.dialogFooter}><span>Same four turns at all {count} locations</span><button type="button" onClick={() => questions.current?.close()}>{adminScan ? 'Save question chain' : 'Use in preview'}</button></div>
       </dialog>
 
       <dialog ref={share} className={styles.dialog} aria-labelledby="conversation-share-title"><div className={styles.dialogHeading}><h2 id="conversation-share-title">Share this map setup</h2><button type="button" aria-label="Close share link" onClick={() => share.current?.close()}><X size={20} /></button></div><p>This link includes the map center, shape, radius, and point count. Business details and questions are not included.</p><input className={styles.shareInput} readOnly value={shareLink} onFocus={event => event.currentTarget.select()} /></dialog>

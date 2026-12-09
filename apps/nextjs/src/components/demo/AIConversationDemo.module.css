@@ -144,7 +144,7 @@
 @media(max-width:560px) { .guestHeader { gap:10px; } .guestHeader nav { margin-left:auto; gap:13px; } .guestHeader nav a:nth-child(2) { display:none; } .brand { font-size:14px; } .brand img { width:28px; height:28px; } .heading { gap:10px; } .heading h1 { font-size:20px; } .heading p { max-width:235px; font-size:10px; } .headingActions { width:130px; flex:none; } .previewBadge { width:100%; justify-content:center; font-size:8px; padding:6px; gap:5px; } .iconButton { width:30px; height:30px; } .settings { gap:16px 14px; padding:16px; } .shapeChoice { min-height:65px; padding:8px; gap:6px; } .shapeIcon { width:19px; } .shapeIcon svg { width:19px; } .shapeChoice strong { font-size:10px; } .shapeChoice small { font-size:8px; line-height:1.4; max-width:110px; } .choiceCount { font-size:14px; } .metricChoices { gap:3px; } .metricChoices button { font-size:9px; } .budgetFooter { gap:0 12px; padding:12px 15px; } .budget { padding:10px; } .budget .label { font-size:8px; } .budget strong { font-size:28px; } .turnsPill { display:none; } .budget p { font-size:8px; } .reviewButton { font-size:10px; } .previewNote { font-size:8px; } .mapToolbar { padding:10px; } .mapToolbar>div>strong { font-size:11px; } .mapToolbar>div>span { font-size:9px; gap:5px; } .toolbarActions button { padding:5px 7px; } .toolbarActions button span { display:none; } .mapStage { min-height:390px; } .inspector { grid-template-columns:1fr; padding:12px; gap:12px; } .questionDetail { border-left:0; border-top:1px solid #e5eaf0; padding:10px 0 0; } .turnChoices span { margin-left:auto; } .mapFootnote { font-size:8px; } .dialog { padding:18px; } .dialogHeading h2 { font-size:19px; } .dialogFooter { flex-wrap:wrap; } }
 @media(prefers-reduced-motion:reduce) { .page * { scroll-behavior:auto!important; } }
 
-/* Single-point canary controls use the existing light theme. */
+/* Conversation launch controls use the existing light theme. */
 .page [hidden] { display:none !important; }
 .canaryLaunch { margin-top:18px; padding-top:16px; border-top:1px solid #e5eaf0; }
 .canaryPrompts { display:grid; gap:7px; margin-top:12px; }
@@ -154,5 +154,6 @@
 .canaryLaunch p { font-size:12px; color:#58667a; margin:10px 0; }
 .canaryLaunch p[role=alert] { color:#b42328; }
 .canaryLaunch a { text-decoration:underline; color:#b42328; }
+.canaryLaunch .fleetNote { padding:10px 12px; border-radius:8px; background:#f5f8fb; color:#58667a; }
 .dialogFooter button:disabled { opacity:.45; cursor:not-allowed; }
 .dialogFooter .secondaryButton { background:#eef2f6; color:#28394d; }
