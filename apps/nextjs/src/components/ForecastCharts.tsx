@@ -1,100 +1,203 @@
-// apps/nextjs/src/components/ForecastCharts.tsx
 'use client';
 
-import { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import './forecast-charts.css';
 
-type ChartPoint = {
+export interface ConvergencePoint {
   date: string;
   forecast: number;
   actual: number;
   lower?: number;
   upper?: number;
   isOutlier?: boolean;
-};
+}
 
-type PinForecast = {
+export interface ReceiptLineage {
+  scanId?: string;
+  gridPinId?: string;
+  jsonFile?: string;
+  deviceId?: string;
+  carrier?: string;
+  capturedAt?: string;
+  rawJsonUrl?: string;
+  sha256?: string;
+  evidenceSha256?: string;
+  videoUrl?: string;
+}
+
+export interface PinForecastRecord {
+  id: string;
+  scanId: string;
+  keyword: string;
+  targetBusiness: string;
   rowIdx: number;
   colIdx: number;
-  soLvQ50?: number | null;
-  rankQ50?: number | null;
-  shrinkageWeight?: number | null;
-  scanCountInPool?: number | null;
-  priorSurfaceLabel?: string | null;
-  topDrivers?: string[] | null;
-  uncertaintyReason?: string | null;
-  receiptLineage?: any;
-};
+  lat: number;
+  lng: number;
+  horizonDays: number;
+  asOfTimestamp: string;
+  rankQ10: number | null;
+  rankQ50: number | null;
+  rankQ90: number | null;
+  soLvQ10: number | null;
+  soLvQ50: number | null;
+  soLvQ90: number | null;
+  aioProb: number | null;
+  oneBoxProb: number | null;
+  competitorBreakoutProb: number | null;
+  topDrivers: string[] | null;
+  baselineMethod: string | null;
+  baselineRank: number | null;
+  baselineSoLv: number | null;
+  scanCountInPool: number;
+  shrinkageWeight: number;
+  priorSurfaceLabel: string | null;
+  uncertaintyReason: string | null;
+  receiptLineage: ReceiptLineage;
+  observedRank?: number | null;
+  observedAioTriggered?: boolean;
+  observedAiPosition?: number | null;
+}
+
+export interface ForecastChartsResponse {
+  points: ConvergencePoint[];
+  pins: PinForecastRecord[];
+  locked?: boolean;
+}
+
+export interface SelectedPinCoord {
+  rowIdx: number;
+  colIdx: number;
+}
+
+export interface ForecastChartsProps {
+  scanId: string;
+  mode?: 'summary' | 'full';
+  horizonDays?: 7 | 14 | 30;
+  selectedPin?: SelectedPinCoord | null;
+  onSelectPin?: (pin: SelectedPinCoord | null) => void;
+  onInspectLineage?: (lineage: ReceiptLineage, pin: PinForecastRecord) => void;
+}
+
+function formatRankBand(q10: number | null, q50: number | null, q90: number | null): string {
+  if (q10 == null && q90 == null && q50 == null) return 'Not found';
+  const low = q10 ?? q50;
+  const high = q90 ?? q50;
+  if (low != null && high != null && low !== high) return `${low} – ${high}`;
+  return `#${q50 ?? low ?? high}`;
+}
+
+function formatBaselineDelta(baselineRank: number | null, rankQ50: number | null): { label: string; improved: boolean } {
+  if (baselineRank == null || rankQ50 == null) return { label: '— vs. unpooled baseline', improved: false };
+  const delta = Math.round(baselineRank - rankQ50);
+  if (delta > 0) return { label: `↑ +${delta} positions`, improved: true };
+  if (delta < 0) return { label: `↓ ${delta} positions`, improved: false };
+  return { label: '0 positions (flat)', improved: false };
+}
 
 export function ForecastCharts({
   scanId,
-  mode = 'summary',
-  selectedPin = null,
-}: {
-  scanId: string;
-  mode?: 'summary' | 'full';
-  selectedPin?: { rowIdx: number; colIdx: number } | null;
-}) {
-  const [points, setPoints] = useState<ChartPoint[]>([]);
-  const [pins, setPins] = useState<PinForecast[]>([]);
+  mode = 'full',
+  horizonDays = 7,
+  selectedPin,
+  onSelectPin,
+  onInspectLineage,
+}: ForecastChartsProps) {
+  const [data, setData] = useState<ForecastChartsResponse>({ points: [], pins: [] });
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`/api/forecast/charts?scanId=${scanId}`)
-      .then((r) => r.json())
-      .then((data) => {
+    async function loadForecast() {
+      setLoading(true);
+      setError(null);
+      try {
+        const params = new URLSearchParams({ scanId, horizonDays: String(horizonDays) });
+        const res = await fetch(`/api/forecast/charts?${params.toString()}`);
+        if (!res.ok) throw new Error(`Forecast API error (${res.status})`);
+        const json = (await res.json()) as ForecastChartsResponse;
         if (!cancelled) {
-          setPoints(data.points ?? []);
-          setPins(data.pins ?? []);
+          setData({
+            points: (json.points ?? []).map(p => ({
+              ...p,
+              forecast: (p.forecast ?? 0) * 100,
+              actual: (p.actual ?? 0) * 100,
+              lower: p.lower != null ? p.lower * 100 : undefined,
+              upper: p.upper != null ? p.upper * 100 : undefined,
+            })),
+            pins: json.pins ?? [],
+            locked: json.locked ?? false,
+          });
         }
-      })
-      .catch(() => {})
-      .finally(() => !cancelled && setLoading(false));
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Failed to load forecast data');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    if (scanId) loadForecast();
     return () => { cancelled = true; };
-  }, [scanId]);
+  }, [scanId, horizonDays]);
 
-  if (loading) return <div className="report-forecast-charts-loading">Loading inference…</div>;
+  const activePinRecord = useMemo(() => {
+    if (!data.pins.length) return null;
+    if (selectedPin) {
+      const match = data.pins.find(p => p.rowIdx === selectedPin.rowIdx && p.colIdx === selectedPin.colIdx);
+      if (match) return match;
+    }
+    return data.pins[0];
+  }, [data.pins, selectedPin]);
 
-  const selected = selectedPin
-    ? pins.find((p) => p.rowIdx === selectedPin.rowIdx && p.colIdx === selectedPin.colIdx)
-    : null;
+  if (loading) {
+    return (
+      <div className="fc-grid fc-grid--loading">
+        <div className="fc-card fc-skeleton" />
+        <div className="fc-card fc-skeleton" />
+      </div>
+    );
+  }
 
-  const coldStart = points.length < 2;
+  if (error) {
+    return (
+      <div className="fc-card fc-card--error">
+        <span className="fc-error-text">{error}</span>
+      </div>
+    );
+  }
+
+  if (!data.points.length) {
+    return <div className="report-forecast-chart-placeholder">Need at least 2 scans</div>;
+  }
 
   return (
-    <div className="report-forecast-charts">
-      {coldStart ? (
-        <div className="report-forecast-chart-placeholder">
-          {points.length === 0
-            ? 'Need at least 2 scans'
-            : `1 scan · ~${Math.round((points[0]?.forecast ? 0.9 : 0.9) * 100)}% pooled toward prior`}
-        </div>
-      ) : (
-        <>
-          <div className="report-forecast-chart">
-            <h3>Cumulative Convergence</h3>
-            <p className="report-forecast-chart-sub">Forecast vs. Actual</p>
-            <CumulativeChart points={points} />
-          </div>
-          <div className="report-forecast-chart">
-            <h3>Posterior Predictive Intervals</h3>
-            <p className="report-forecast-chart-sub">Weekly SoLV distribution</p>
-            <IntervalsChart points={points} />
-          </div>
-        </>
-      )}
+    <div className={`fc-container fc-mode--${mode}`}>
+      <div className="fc-charts-row">
+        <CumulativeConvergenceCard points={data.points} />
+        <PosteriorIntervalsCard points={data.points} />
+      </div>
 
-      {mode === 'full' && selected && (
-        <div className="report-point-receipt-forecast">
-          <div className="shrinkage-badge">
-            {selected.scanCountInPool ?? 1} scans · {Math.round((selected.shrinkageWeight ?? 0.5) * 100)}% pooled toward {selected.priorSurfaceLabel ?? 'prior'}
-          </div>
-          <div>Expected SoLV: {((selected.soLvQ50 ?? 0) * 100).toFixed(0)}%</div>
-          <div>Expected rank: {selected.rankQ50 ?? '—'}</div>
-          {selected.uncertaintyReason && <div className="uncertainty">{selected.uncertaintyReason}</div>}
-          {selected.receiptLineage && (
-            <button type="button" className="receipt-link">View receipt lineage →</button>
+      {mode === 'full' && (
+        <div className="fc-inspector-section">
+          {data.pins.length > 0 && (
+            <div className="fc-pin-strip" role="tablist" aria-label="Grid pins">
+              {data.pins.map((pin) => {
+                const isSelected = activePinRecord?.id === pin.id;
+                return (
+                  <button
+                    key={pin.id}
+                    type="button"
+                    className={`fc-pin-chip ${isSelected ? 'is-active' : ''}`}
+                    onClick={() => onSelectPin?.({ rowIdx: pin.rowIdx, colIdx: pin.colIdx })}
+                  >
+                    R{pin.rowIdx + 1} · C{pin.colIdx + 1}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {activePinRecord && (
+            <PointReceiptCard pin={activePinRecord} horizonDays={horizonDays} onInspectLineage={onInspectLineage} />
           )}
         </div>
       )}
@@ -102,42 +205,179 @@ export function ForecastCharts({
   );
 }
 
-function CumulativeChart({ points }: { points: ChartPoint[] }) {
-  if (points.length < 2) return null;
-  const w = 320, h = 140, pad = 24;
-  const max = Math.max(...points.flatMap(p => [p.forecast, p.actual]), 1);
-  const x = (i: number) => pad + (i / (points.length - 1)) * (w - pad * 2);
-  const y = (v: number) => h - pad - (v / max) * (h - pad * 2);
-  const forecastPath = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(i)},${y(p.forecast)}`).join(' ');
-  const actualPath = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(i)},${y(p.actual)}`).join(' ');
+function CumulativeConvergenceCard({ points }: { points: ConvergencePoint[] }) {
+  const width = 520, height = 180;
+  const pad = { top: 16, right: 16, bottom: 26, left: 42 };
+  const plotW = width - pad.left - pad.right;
+  const plotH = height - pad.top - pad.bottom;
+
+  const { forecastPath, actualPath, xLabels } = useMemo(() => {
+    if (!points.length) return { forecastPath: '', actualPath: '', xLabels: [] as { x: number; label: string }[] };
+    const denom = Math.max(points.length - 1, 1);
+    const toX = (idx: number) => pad.left + (idx / denom) * plotW;
+    const toY = (val: number) => pad.top + plotH - (Math.max(0, Math.min(100, val)) / 100) * plotH;
+    const fPts = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${toX(i).toFixed(1)},${toY(p.forecast).toFixed(1)}`);
+    const aPts = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${toX(i).toFixed(1)},${toY(p.actual).toFixed(1)}`);
+    const step = Math.max(1, Math.floor(points.length / 6));
+    const labels = points.map((p, i) => ({ x: toX(i), label: p.date.slice(5) })).filter((_, i) => i % step === 0 || i === points.length - 1);
+    return { forecastPath: fPts.join(' '), actualPath: aPts.join(' '), xLabels: labels };
+  }, [points]);
+
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="report-forecast-svg">
-      <path d={forecastPath} fill="none" stroke="#60a5fa" strokeWidth="2" strokeDasharray="4 3" />
-      <path d={actualPath} fill="none" stroke="#34d399" strokeWidth="2" />
-    </svg>
+    <section className="fc-card">
+      <header className="fc-card-header">
+        <div>
+          <h3 className="fc-card-title">Cumulative Convergence</h3>
+          <p className="fc-card-subtitle">Forecast vs. Actual Convergence to Local Top 3</p>
+        </div>
+      </header>
+      <div className="fc-svg-wrap">
+        <svg viewBox={`0 0 ${width} ${height}`} className="fc-svg">
+          {[0, 25, 50, 75, 100].map((tick) => {
+            const y = pad.top + plotH - (tick / 100) * plotH;
+            return (
+              <g key={tick}>
+                <line x1={pad.left} x2={width - pad.right} y1={y} y2={y} className="fc-gridline" />
+                <text x={pad.left - 8} y={y + 3} textAnchor="end" className="fc-axis-label">{tick}%</text>
+              </g>
+            );
+          })}
+          {forecastPath && <path d={forecastPath} className="fc-line-forecast" fill="none" />}
+          {actualPath && <path d={actualPath} className="fc-line-actual" fill="none" />}
+          {xLabels.map((lbl, idx) => (
+            <text key={`${lbl.label}-${idx}`} x={lbl.x} y={height - 6} textAnchor="middle" className="fc-axis-label">{lbl.label}</text>
+          ))}
+        </svg>
+        <div className="fc-legend">
+          <span className="fc-legend-item"><i className="fc-swatch fc-swatch--dashed" /> Forecast</span>
+          <span className="fc-legend-item"><i className="fc-swatch fc-swatch--solid-green" /> Actual</span>
+        </div>
+      </div>
+    </section>
   );
 }
 
-function IntervalsChart({ points }: { points: ChartPoint[] }) {
-  if (!points.length) return null;
-  const w = 320, h = 140, pad = 24;
-  const max = Math.max(...points.map(p => p.upper ?? p.actual), 1);
-  const barW = (w - pad * 2) / points.length;
-  const y = (v: number) => h - pad - (v / max) * (h - pad * 2);
+function PosteriorIntervalsCard({ points }: { points: ConvergencePoint[] }) {
+  const width = 520, height = 180;
+  const pad = { top: 20, right: 16, bottom: 26, left: 42 };
+  const plotW = width - pad.left - pad.right;
+  const plotH = height - pad.top - pad.bottom;
+
+  const { bars, intervalPolygon, outliers, xLabels } = useMemo(() => {
+    if (!points.length) return { bars: [], intervalPolygon: '', outliers: [], xLabels: [] };
+    const denom = Math.max(points.length - 1, 1);
+    const slotW = plotW / Math.max(points.length, 1);
+    const barW = Math.max(3, Math.min(12, slotW * 0.55));
+    const toXCenter = (idx: number) => points.length === 1 ? pad.left + plotW / 2 : pad.left + (idx / denom) * plotW;
+    const toY = (val: number) => pad.top + plotH - (Math.max(0, Math.min(100, val)) / 100) * plotH;
+    const barItems = points.map((p, i) => {
+      const cx = toXCenter(i);
+      const yTop = toY(p.actual);
+      const yBase = toY(0);
+      return { x: cx - barW / 2, y: yTop, w: barW, h: Math.max(1, yBase - yTop) };
+    });
+    const upperCoords = points.map((p, i) => `${toXCenter(i).toFixed(1)},${toY(p.upper ?? p.actual).toFixed(1)}`);
+    const lowerCoords = [...points].reverse().map((p, revIdx) => {
+      const i = points.length - 1 - revIdx;
+      return `${toXCenter(i).toFixed(1)},${toY(p.lower ?? p.actual).toFixed(1)}`;
+    });
+    const poly = points.length > 1 ? `${upperCoords.join(' ')} ${lowerCoords.join(' ')}` : '';
+    const outlierDots = points.filter(p => p.isOutlier).map(p => {
+      const origIdx = points.findIndex(item => item.date === p.date);
+      return { cx: toXCenter(Math.max(0, origIdx)), cy: toY(p.actual), label: `Observed` };
+    });
+    const step = Math.max(1, Math.floor(points.length / 5));
+    const labels = points.map((p, i) => ({ x: toXCenter(i), label: p.date.slice(5) })).filter((_, i) => i % step === 0 || i === points.length - 1);
+    return { bars: barItems, intervalPolygon: poly, outliers: outlierDots, xLabels: labels };
+  }, [points]);
+
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="report-forecast-svg">
-      {points.map((p, i) => {
-        const cx = pad + i * barW + barW / 2;
-        const barH = ((p.actual ?? 0) / max) * (h - pad * 2);
-        return (
-          <g key={i}>
-            {p.lower != null && p.upper != null && (
-              <rect x={cx - 6} y={y(p.upper)} width={12} height={y(p.lower) - y(p.upper)} fill="rgba(148,163,184,0.25)" />
-            )}
-            <rect x={cx - 4} y={h - pad - barH} width={8} height={barH} fill={p.isOutlier ? '#f87171' : '#94a3b8'} rx="1" />
-          </g>
-        );
-      })}
-    </svg>
+    <section className="fc-card">
+      <header className="fc-card-header">
+        <div>
+          <h3 className="fc-card-title">Posterior Predictive Intervals</h3>
+          <p className="fc-card-subtitle">Distribution of local top 3 outcomes</p>
+        </div>
+      </header>
+      <div className="fc-svg-wrap">
+        <svg viewBox={`0 0 ${width} ${height}`} className="fc-svg">
+          {[0, 25, 50, 75, 100].map((tick) => {
+            const y = pad.top + plotH - (tick / 100) * plotH;
+            return (
+              <g key={tick}>
+                <line x1={pad.left} x2={width - pad.right} y1={y} y2={y} className="fc-gridline" />
+                <text x={pad.left - 8} y={y + 3} textAnchor="end" className="fc-axis-label">{tick}%</text>
+              </g>
+            );
+          })}
+          {intervalPolygon && <polygon points={intervalPolygon} className="fc-pi-cone" />}
+          {bars.map((b, i) => <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} rx={1.5} className="fc-obs-bar" />)}
+          {outliers.map((dot, i) => (
+            <circle key={i} cx={dot.cx} cy={dot.cy} r={4.5} className="fc-outlier-dot" />
+          ))}
+          {xLabels.map((lbl, idx) => (
+            <text key={`${lbl.label}-${idx}`} x={lbl.x} y={height - 6} textAnchor="middle" className="fc-axis-label">{lbl.label}</text>
+          ))}
+        </svg>
+        <div className="fc-legend">
+          <span className="fc-legend-item"><i className="fc-swatch fc-swatch--bar" /> Observed</span>
+          <span className="fc-legend-item"><i className="fc-swatch fc-swatch--cone" /> 95% PI</span>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function PointReceiptCard({
+  pin,
+  horizonDays,
+  onInspectLineage,
+}: {
+  pin: PinForecastRecord;
+  horizonDays: number;
+  onInspectLineage?: (lineage: ReceiptLineage, pin: PinForecastRecord) => void;
+}) {
+  const pooledPct = Math.round((pin.shrinkageWeight ?? 0.5) * 100);
+  const rankBandText = formatRankBand(pin.rankQ10, pin.rankQ50, pin.rankQ90);
+  const delta = formatBaselineDelta(pin.baselineRank, pin.rankQ50);
+  const solVText = pin.soLvQ50 != null ? `${Math.round(pin.soLvQ50 * 100)}%` : '—';
+  const breakoutText = pin.competitorBreakoutProb != null ? `${Math.round(pin.competitorBreakoutProb * 100)}%` : '—';
+
+  return (
+    <section className="fc-card fc-receipt-card">
+      <header className="fc-receipt-header">
+        <div>
+          <h3 className="fc-card-title">Point Receipt</h3>
+          <p className="fc-card-subtitle">R{pin.rowIdx + 1} · C{pin.colIdx + 1}</p>
+        </div>
+      </header>
+      <div className="fc-forecast-block">
+        <div className="fc-forecast-top">
+          <h4 className="fc-forecast-heading">{horizonDays}-Day Forecast (Shrinkage)</h4>
+          <span className="fc-shrinkage-pill">
+            {pin.scanCountInPool ?? 1} scans · {pooledPct}% pooled toward {pin.priorSurfaceLabel ?? 'prior'}
+          </span>
+        </div>
+        <dl className="fc-metrics-list">
+          <div className="fc-metric-row"><dt>Expected rank band</dt><dd className="fc-mono">{rankBandText}</dd></div>
+          <div className="fc-metric-row"><dt>Expected SoLV</dt><dd className="fc-mono">{solVText}</dd></div>
+          <div className="fc-metric-row"><dt>Breakout risk</dt><dd className="fc-mono is-alert">{breakoutText}</dd></div>
+          <div className="fc-metric-row"><dt>vs. baseline</dt><dd className={`fc-mono ${delta.improved ? 'is-positive' : ''}`}>{delta.label}</dd></div>
+        </dl>
+      </div>
+      {pin.topDrivers && pin.topDrivers.length > 0 && (
+        <div className="fc-drivers-row">
+          <span className="fc-drivers-label">Top drivers</span>
+          <div className="fc-driver-pills">
+            {pin.topDrivers.map((driver) => <span key={driver} className="fc-driver-pill">{driver}</span>)}
+          </div>
+        </div>
+      )}
+      <footer className="fc-lineage-footer">
+        <button type="button" className="fc-lineage-link" onClick={() => onInspectLineage?.(pin.receiptLineage, pin)}>
+          View receipt lineage →
+        </button>
+      </footer>
+    </section>
   );
 }
