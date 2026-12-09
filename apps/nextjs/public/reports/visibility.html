@@ -362,6 +362,11 @@ details.reading-note>summary{color:var(--ink);font-weight:650;padding:1px 0 8px}
   .organic-table .organic-evidence-col{display:none}
   .organic-table tr{break-inside:avoid}
 }
+
+/* Forecast Intelligence presentation in the self-contained Visibility Report. */
+.vr-detail>summary{list-style:none;display:flex;align-items:center;gap:14px;padding:18px 20px;cursor:pointer}.vr-detail>summary::-webkit-details-marker{display:none}.vr-detail>summary>div{flex:1;min-width:0}.vr-detail>summary h2{font-size:17px;letter-spacing:-.02em}.vr-detail>summary p{font-size:12px;color:var(--dim);margin-top:4px}.vr-detail>summary::after{content:'+';color:var(--dim);font:20px var(--mono);flex:none}.vr-detail[open]>summary::after{content:'−'}.vr-detail[open]>summary{border-bottom:1px solid var(--line)}.vr-detail-body{min-width:0}.vr-organic-actions{padding:12px 20px 0}.vr-momentum{padding:20px;border-color:#1b2434;background:linear-gradient(180deg,#111722,#0b1018);font-variant-numeric:tabular-nums}.vr-momentum .eyebrow{color:#38bdf8}.vr-momentum .sec-head{align-items:flex-start;border-bottom:1px solid #263142;padding-bottom:12px}.vr-momentum-controls{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;min-width:0}.vr-momentum-controls select{max-width:280px}.vr-momentum-note,#momentum-status{font-size:11px;color:#a7b3c3;line-height:1.6;margin:8px 0}.vr-mm-layout{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.25fr);gap:15px;align-items:start}.vr-mm-labels,.vr-mm-row{display:grid;grid-template-columns:24px minmax(0,1fr) 65px 98px;gap:7px;align-items:center;text-align:left}.vr-mm-labels{font-size:9px;color:#8e9db0;padding:6px 9px}.vr-mm-labels>span:nth-last-child(-n+2),.vr-mm-row>span:nth-last-child(-n+2){text-align:right}.vr-mm-row{width:100%;margin:0 0 6px;background:#101622;border:1px solid #263142;border-radius:7px;padding:8px 9px;min-height:62px;color:#e5edf5;cursor:pointer}.vr-mm-row:hover,.vr-mm-row[aria-pressed=true]{border-color:#398cb1;background:#182339}.vr-mm-row[aria-pressed=true]{box-shadow:inset 3px 0 #38bdf8}.vr-mm-row>span:first-child{font:10px var(--mono);color:#90a3b9}.vr-mm-name{display:grid;justify-items:start;gap:2px;min-width:0;text-align:left}.vr-mm-name strong{font-size:12px;overflow-wrap:anywhere;line-height:1.35}.vr-mm-spark{display:block;width:115px;max-width:100%;height:28px}.vr-mm-row>span:nth-last-child(-n+2){font-size:11px}.vr-mm-row small{display:block;color:#8e9db0;font-size:9px}.vr-mm-rise{color:#34d399}.vr-mm-fall{color:#fb7185}.vr-mm-detail{border:1px solid #263142;background:#0d131d;border-radius:9px;padding:16px;min-width:0}.vr-mm-detail h3{font-size:16px}.vr-mm-hero{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px;margin:8px 0}.vr-mm-hero>strong{font-size:29px;letter-spacing:-.04em}.vr-mm-hero>b{border:1px solid #3a4657;padding:2px 7px;border-radius:16px;font-size:11px}.vr-mm-hero>span{font-size:10px;color:#94a3b8}.vr-mm-chart{display:block;width:100%;height:auto;max-height:240px;margin:8px 0}.vr-mm-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}.vr-mm-stats>div{background:#131b28;border:1px solid #263142;border-radius:6px;padding:10px;display:grid;gap:3px}.vr-mm-stats span,.vr-mm-stats small{font-size:10px;color:#94a3b8}.vr-mm-stats strong{font-size:17px}.vr-mm-receipts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.vr-mm-receipts a{display:grid;gap:3px;padding:6px 8px;background:#141d2a;border:1px solid #2b3a50;border-radius:5px;text-decoration:none;font:10px var(--mono);color:#dce6f3}.vr-mm-receipts small{font-size:9px;color:#94a3b8}.vr-mm-receipts a:hover{border-color:#38bdf8}.vr-mm-detail details{margin-top:12px;border-top:1px solid #263142;padding-top:8px;font-size:11px;color:#b8c5d7}.vr-mm-more{width:100%;text-align:left;margin-top:4px}.vr-mm-empty{padding:15px;border:1px dashed #344155;border-radius:6px;color:#a4b1c3;font-size:12px}.vr-mm-detail .scroll{overflow:auto}.vr-mm-detail table{width:100%;white-space:nowrap}.vr-mm-detail table td,.vr-mm-detail table th{padding:5px 7px;font-size:10px}.vr-momentum-controls .pills button[aria-pressed=true]{background:#24344b;color:#fff}.vr-momentum-controls .pills{flex-wrap:wrap}
+@media(max-width:850px){.vr-mm-layout{grid-template-columns:1fr}.vr-momentum-controls{width:100%}}@media(max-width:540px){.vr-momentum{padding:12px}.vr-detail>summary{padding:14px;flex-wrap:wrap}.vr-mm-labels,.vr-mm-row{grid-template-columns:18px minmax(0,1fr) 48px 72px;gap:5px;padding-inline:6px}.vr-mm-detail{padding:11px}.vr-mm-hero>strong{font-size:25px}.vr-mm-stats>div{padding:8px}.vr-momentum-controls select{max-width:100%}}
+@media print{.vr-momentum{break-inside:auto}.vr-mm-row,.vr-mm-detail{break-inside:avoid}.vr-detail>summary::after,#momentum-retry,.vr-mm-more,.vr-momentum-controls{display:none!important}.vr-mm-layout{display:block}.vr-mm-detail{margin-top:10px}}
 </style>
 </head>
 <body>
@@ -369,7 +374,7 @@ details.reading-note>summary{color:var(--ink);font-weight:650;padding:1px 0 8px}
   <div class="wrap">
     <a class="brand" id="brand" href="#top" aria-label="Stakeout Search"><span class="brand-mark" aria-hidden="true"></span><span><b>STAKEOUT</b><small>SEARCH</small></span></a>
     <nav aria-label="Report sections">
-      <a href="#overview">Overview</a><a href="#coverage">Map &amp; evidence</a><a href="#organic">Organic websites</a><a href="#actions">Next priorities</a><a href="#history">History</a><a href="#google">Google data</a>
+      <a href="#overview">Overview</a><a href="#coverage">Map &amp; evidence</a><a href="#momentum">Market movement</a><a href="#actions">Next priorities</a><a href="#google">Google data</a><a href="#keywords">Keywords</a><a href="#organic">Organic websites</a><a href="#history">History</a>
     </nav>
     <a class="print" id="brieflink" href="#" hidden style="text-decoration:none">Revenue Brief</a>
     <button class="print" type="button" id="savecopy" hidden>Save offline copy</button>
@@ -404,11 +409,7 @@ details.reading-note>summary{color:var(--ink);font-weight:650;padding:1px 0 8px}
     <div class="evidence-summary" id="evidence-summary"></div>
   </section>
 
-  <section id="keywords" class="card" data-needs-data>
-    <div class="pad"><div class="sec-head" style="margin:0"><div><h2>Every keyword. Its latest results.</h2><p>A separate row for each market, grid and search setup. Open the exact scan to inspect the map and recordings.</p></div><span class="tag" id="keyword-count"></span></div></div>
-    <div class="scroll"><table class="tbl keyword-table" id="keyword-table"></table></div>
-    <div class="table-foot"><span>Percentages use observed points. Missing results and unreadable AI answers are never counted as wins.</span><button class="open-scan table-more" id="keyword-more" hidden type="button">Show more keywords</button></div>
-  </section>
+  
 
   <details class="reading-note card pad" data-needs-data>
     <summary>How to read the AI evidence</summary>
@@ -422,13 +423,7 @@ details.reading-note>summary{color:var(--ink);font-weight:650;padding:1px 0 8px}
     <p style="margin-top:8px">No AI Overview is shown as <b>–</b>. <b>10+</b> means an AI Overview appeared, but the business was not found in the captured answer; it is not a measured rank of #10. Unreadable answers are marked <b>?</b> and excluded from business-in-answer percentages. Older captures retain their <b>earlier reading</b>.</p>
   </details>
 
-  <section id="organic" class="card" data-needs-data aria-labelledby="organic-title">
-    <div class="pad"><div class="sec-head" style="margin:0"><div><span class="eyebrow" style="color:var(--yellow)">Website visibility</span><h2 id="organic-title">Organic website results</h2><p>Your domain in the captured unpaid web results, across every latest comparable grid.</p></div><div class="organic-actions"><button type="button" class="open-scan" id="organic-load">Load organic results</button><button type="button" class="open-scan" id="organic-csv" hidden>Download organic CSV</button></div></div></div>
-    <p class="organic-status" id="organic-status" role="status" aria-live="polite">Not loaded. Load the existing captures to inspect website positions; this does not run new scans.</p>
-    <div class="scroll"><table class="tbl keyword-table organic-table" id="organic-table" aria-label="Organic website visibility by latest comparable grid"></table></div>
-    <div id="organic-points"></div>
-    <p class="organic-note"><b>A separate measurement.</b> These positions count only the unpaid website results retained in each capture. Ads, map-pack listings and AI citations are excluded. Capture depth varies; a website not found in the captured results has no assigned rank. Missing or unreadable captures remain unknown. Average and best position use only points where the tracked domain was found.</p>
-  </section>
+  
 
   <section id="coverage" data-needs-data>
     <div class="sec-head">
@@ -466,6 +461,14 @@ details.reading-note>summary{color:var(--ink);font-weight:650;padding:1px 0 8px}
     </div>
   </section>
 
+  <section id="momentum" class="card vr-momentum" data-needs-data hidden aria-labelledby="momentum-title">
+    <div class="sec-head"><div><span class="eyebrow">Market movement</span><h2 id="momentum-title">Competitor momentum</h2><p id="momentum-scope">Historical client + keyword footprint</p></div><div class="vr-momentum-controls"><label class="control-label">Keyword<select id="momentum-keyword"></select></label><div class="pills" role="group" aria-label="Competitor footprint"><button type="button" data-momentum-metric="top3Share" aria-pressed="true">Top 3</button><button type="button" data-momentum-metric="top10Share" aria-pressed="false">Top 10</button><button type="button" data-momentum-metric="aiNamedShare" aria-pressed="false">Named in AIO</button></div></div></div>
+    <p class="vr-momentum-note">Historical snapshots pool grid sizes and capture networks. Change compares shared observed areas; the curve shows each date’s measured footprint. Different sampled locations can affect measured share.</p>
+    <div id="momentum-status" role="status" aria-live="polite"></div>
+    <div id="momentum-body"></div>
+    <button type="button" class="open-scan" id="momentum-retry" hidden>Retry loading momentum</button>
+  </section>
+
   <section class="two" data-needs-data>
     <div class="card pad">
       <div class="sec-head" style="margin-bottom:6px"><div><h2 style="font-size:17px">Competing firms</h2><p id="compsub"></p></div></div>
@@ -482,12 +485,6 @@ details.reading-note>summary{color:var(--ink);font-weight:650;padding:1px 0 8px}
     <div class="actions" id="actionlist"></div>
   </section>
 
-  <section id="history" class="card" data-needs-data>
-    <div class="pad" style="padding-bottom:6px"><div class="sec-head" style="margin:0"><div><h2>All scan history</h2><p id="history-description">Every available scan, newest first. Older runs provide history and do not inflate the current overview.</p></div></div></div>
-    <div class="scroll"><table class="tbl" id="histtbl"></table></div>
-    <div class="table-foot"><span id="history-count"></span><button class="open-scan table-more" id="history-more" hidden type="button">Show more scans</button></div>
-  </section>
-
   <section id="google" data-needs-data>
     <div class="sec-head"><div><h2>Google data</h2><p>Only what the connected Google account reports. Its labeled 28-day reporting periods are separate from the scan dates above.</p></div><label id="gshare" hidden style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--dim);cursor:pointer"><input type="checkbox" id="gsharebox"> Include on the share link</label></div>
     <div class="gdata">
@@ -495,6 +492,21 @@ details.reading-note>summary{color:var(--ink);font-weight:650;padding:1px 0 8px}
       <div class="card gcard" id="gsearchcard"></div>
     </div>
   </section>
+  <details id="keywords" class="card vr-detail" data-needs-data><summary><div><h2>Every keyword. Its latest results.</h2><p>A separate row for each market, grid and search setup. Open the exact scan to inspect the map and recordings.</p></div><span class="tag" id="keyword-count"></span></summary><div class="vr-detail-body"><div class="scroll"><table class="tbl keyword-table" id="keyword-table"></table></div>
+    <div class="table-foot"><span>Percentages use observed points. Missing results and unreadable AI answers are never counted as wins.</span><button class="open-scan table-more" id="keyword-more" hidden type="button">Show more keywords</button></div>
+  </div></details>
+  <details id="organic" class="card vr-detail" data-needs-data aria-labelledby="organic-title"><summary><div><span class="eyebrow" style="color:var(--yellow)">Website visibility</span><h2 id="organic-title">Organic website results</h2><p>Your domain in the captured unpaid web results, across every latest comparable grid.</p></div></summary><div class="vr-detail-body"><div class="organic-actions vr-organic-actions"><button type="button" class="open-scan" id="organic-load">Load organic results</button><button type="button" class="open-scan" id="organic-csv" hidden>Download organic CSV</button></div><p class="organic-status" id="organic-status" role="status" aria-live="polite">Not loaded. Load the existing captures to inspect website positions; this does not run new scans.</p>
+    <div class="scroll"><table class="tbl keyword-table organic-table" id="organic-table" aria-label="Organic website visibility by latest comparable grid"></table></div>
+    <div id="organic-points"></div>
+    <p class="organic-note"><b>A separate measurement.</b> These positions count only the unpaid website results retained in each capture. Ads, map-pack listings and AI citations are excluded. Capture depth varies; a website not found in the captured results has no assigned rank. Missing or unreadable captures remain unknown. Average and best position use only points where the tracked domain was found.</p>
+  </div></details>
+  <section id="history" class="card" data-needs-data>
+    <div class="pad" style="padding-bottom:6px"><div class="sec-head" style="margin:0"><div><h2>All scan history</h2><p id="history-description">Every available scan, newest first. Older runs provide history and do not inflate the current overview.</p></div></div></div>
+    <div class="scroll"><table class="tbl" id="histtbl"></table></div>
+    <div class="table-foot"><span id="history-count"></span><button class="open-scan table-more" id="history-more" hidden type="button">Show more scans</button></div>
+  </section>
+
+  
 
   <section id="receipts" class="card" data-needs-data>
     <div class="pad" style="padding-bottom:10px">
@@ -1275,6 +1287,116 @@ function sources() {
     rows.map(([d, c]) => `<div class="bar ${isOwnSite(d) ? 'mine' : ''}"><span class="name">${esc(d)}${isOwnSite(d) ? '<span class="own">yours</span>' : ''}</span><span class="n">${c} / ${read.length}</span><div class="track"><div class="fill" style="width:${(100 * c) / read.length}%"></div></div></div>`).join('') ||
     `<p class="quiet">${s.ai ? (read.length ? 'The answers read cite no websites.' : `AI answers appeared at ${s.ai} point${s.ai > 1 ? 's' : ''}, before their sources were kept.`) : 'No AI answers in this scan.'}</p>`;
 }
+
+/* visibility-momentum:start */
+function momentumEndpoint(link,origin,shared){
+  if(typeof link!=='string'||!link)return null;
+  try{
+    const u=new URL(link,origin);
+    if(!['http:','https:'].includes(u.protocol)||u.origin!==origin||u.username||u.password)return null;
+    const m=/^\/(share|scans)\/([a-zA-Z0-9_-]+)\/?$/.exec(u.pathname);
+    if(!m||m[1]!== (shared?'share':'scans'))return null;
+    return '/api/'+m[1]+'/'+m[2]+'/momentum';
+  }catch{return null;}
+}
+function momentumRows(rows,metric){
+  const key=({top3Share:'top3Change',top10Share:'top10Change',aiNamedShare:'aiNamedChange'})[metric];
+  return [...rows].filter(r=>r.history.some(p=>Number.isFinite(p[metric]))).sort((a,b)=>(b[key]??-Infinity)-(a[key]??-Infinity)||(b[metric]??-Infinity)-(a[metric]??-Infinity)||a.name.localeCompare(b.name));
+}
+// Same shape-preserving cubic scheme as the forecast chart. No overshoot or bridging missing dates.
+function momentumSegments(points){
+  const groups=[];let g=[];
+  for(const p of points){if(p&&Number.isFinite(p.x)&&Number.isFinite(p.y))g.push(p);else if(g.length){groups.push(g);g=[];}}
+  if(g.length)groups.push(g);return groups;
+}
+function momentumPath(p){
+  if(!p.length)return '';
+  const h=p.slice(1).map((v,i)=>v.x-p[i].x);
+  if(!h.length||h.some(v=>v<=0))return p.map((v,i)=>(i?'L':'M')+v.x+','+v.y).join(' ');
+  const s=h.map((v,i)=>(p[i+1].y-p[i].y)/v),m=p.map((_,i)=>{if(!i)return s[0];if(i===p.length-1)return s.at(-1);const a=s[i-1],b=s[i];if(!a||!b||Math.sign(a)!==Math.sign(b))return 0;const w1=2*h[i]+h[i-1],w2=h[i]+2*h[i-1];return (w1+w2)/(w1/a+w2/b);});
+  return 'M'+p[0].x+','+p[0].y+s.map((v,i)=>{const a=p[i],b=p[i+1],dx=h[i]/3,u=v?Math.max(0,m[i]/v):0,w=v?Math.max(0,m[i+1]/v):0,z=u+w>3?3/(u+w):1;return ' C'+(a.x+dx)+','+(a.y+u*z*v*dx)+' '+(b.x-dx)+','+(b.y-w*z*v*dx)+' '+b.x+','+b.y;}).join('');
+}
+/* visibility-momentum:end */
+const momentumReports=new Map(),momentumPending=new Set(),momentumFailures=new Map();
+const momentumOffline=Boolean(window.__REPORT_DATA__)||location.protocol==='file:';
+const mmState={metric:'top3Share',selected:null,all:false,key:null};
+let mmSvgId=0;
+const mmFmt=(n,unit='%')=>Number.isFinite(n)?n.toFixed(1)+unit:'—';
+const mmSigned=(n,unit=' pp')=>Number.isFinite(n)?(n>0?'+':'')+n.toFixed(1)+unit:'—';
+const mmTone=n=>n>0?'vr-mm-rise':n<0?'vr-mm-fall':'';
+const mmChange={top3Share:'top3Change',top10Share:'top10Change',aiNamedShare:'aiNamedChange'};
+const mmShared={top3Share:'top3',top10Share:'top10',aiNamedShare:'aiNamed'};
+const mmDay=d=>new Date(d).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+function mmSpark(row,metric,large=false,active=false){
+ const history=row.history,w=large?700:130,h=large?200:38,pad=large?38:4,top=large?12:4,bottom=h-pad;
+ if(!history.length)return '';
+ const start=Date.parse(history[0].date),end=Date.parse(history.at(-1).date);
+ const points=history.map(p=>Number.isFinite(p[metric])?{x:pad+(w-2*pad)*(Date.parse(p.date)-start)/Math.max(1,end-start),y:bottom-(bottom-top)*Math.max(0,Math.min(100,p[metric]))/100}:null);
+ const delta=row[mmChange[metric]],color=delta>0?'#34d399':delta<0?'#fb7185':metric==='aiNamedShare'?'#a855f7':'#94a3b8',gid='vr-mm-gradient-'+(++mmSvgId);
+ const grid=(large?[0,25,50,75,100]:[50]).map(v=>{const y=bottom-(bottom-top)*v/100;return '<line x1="'+pad+'" x2="'+(w-pad)+'" y1="'+y+'" y2="'+y+'" stroke="#283449" stroke-dasharray="2 3"/>'+(large?'<text x="'+(pad-6)+'" y="'+(y+3)+'" text-anchor="end" fill="#94a3b8" font-size="10">'+v+'%</text>':'');}).join('');
+ const curves=momentumSegments(points).map(g=>{const d=momentumPath(g);return (g.length>1?'<path d="'+d+' L'+g.at(-1).x+','+bottom+' L'+g[0].x+','+bottom+' Z" fill="url(#'+gid+')"/>':'')+'<path d="'+d+'" fill="none" stroke="'+color+'" stroke-width="'+(large?2.5:1.8)+'" stroke-linecap="round" stroke-linejoin="round"/>';}).join('');
+ const dots=points.map((p,i)=>p?'<circle cx="'+p.x+'" cy="'+p.y+'" r="'+(large?3:1.7)+'" fill="'+color+'"><title>'+esc(mmDay(history[i].date)+' · '+mmFmt(history[i][metric]))+'</title></circle>':'').join('');
+ const last=points.at(-1),halo=last&&(large||active)?'<circle cx="'+last.x+'" cy="'+last.y+'" r="'+(large?8:5)+'" fill="'+color+'" opacity=".18"/><circle cx="'+last.x+'" cy="'+last.y+'" r="'+(large?4.5:2.8)+'" fill="'+color+'"/>':'';
+ const labels=large?'<text x="'+pad+'" y="'+(h-5)+'" font-size="10" fill="#94a3b8">'+esc(mmDay(history[0].date))+'</text>'+(end>start?'<text x="'+(w-pad)+'" y="'+(h-5)+'" text-anchor="end" font-size="10" fill="#94a3b8">'+esc(mmDay(history.at(-1).date))+'</text>':''):'';
+ return '<svg viewBox="0 0 '+w+' '+h+'" class="'+(large?'vr-mm-chart':'vr-mm-spark')+'" role="img" aria-label="'+esc(row.name+' observed footprint history')+'"><defs><linearGradient id="'+gid+'" x1="0" y1="'+top+'" x2="0" y2="'+bottom+'" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="'+color+'" stop-opacity=".22"/><stop offset="100%" stop-color="'+color+'" stop-opacity="0"/></linearGradient></defs>'+grid+curves+dots+halo+labels+'</svg>';
+}
+function mmRender(){
+ const key=keywordKey(state.kw),section=$('#momentum');
+ // Prospect reports and old saved reports must not request private client history.
+ const canLoad=Boolean(!momentumOffline&&DATA.scope&&momentumEndpoint(state.scan?.link,location.origin,Boolean(DATA.scope.sharedOnly)));
+ const report=momentumReports.get(key);
+ section.hidden=!canLoad&&!report;
+ if(section.hidden)return;
+ if(mmState.key!==key){mmState.key=key;mmState.selected=null;mmState.all=false;}
+ $('#momentum-keyword').innerHTML=KEYWORDS.map(k=>'<option value="'+esc(k)+'" '+(keywordKey(k)===key?'selected':'')+'>'+esc(k)+'</option>').join('');
+ document.querySelectorAll('[data-momentum-metric]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.momentumMetric===mmState.metric)));
+ $('#momentum-scope').textContent=report?report.clientName+' · '+report.keyword+' · '+report.scanCount+' scans · '+report.snapshotCount+' capture dates · '+report.pinCount.toLocaleString()+' observations'+(report.sharedOnly?' · Shared scans only':''):(state.kw+' · Historical client + keyword footprint');
+ const status=$('#momentum-status'),body=$('#momentum-body'),retry=$('#momentum-retry');
+ retry.hidden=true;
+ if(!report){
+  body.innerHTML='';
+  if(momentumFailures.has(key)){status.textContent=momentumFailures.get(key);retry.hidden=!canLoad;return;}
+  if(!canLoad){status.textContent='Momentum data for this keyword was not included in the saved copy.';return;}
+  status.textContent='Loading observed competitor history…';
+  if(!momentumPending.has(key))void mmLoad(key,state.scan.link);
+  return;
+ }
+ status.textContent=(report.notices||[]).join(' ');
+ const metric=mmState.metric,ck=mmChange[metric],sk=mmShared[metric],rows=momentumRows(report.competitors,metric);
+ if(!rows.length){body.innerHTML='<div class="vr-mm-empty">No qualifying measured competitor history for this metric yet. Missing captures are not counted as zero.</div>';return;}
+ const selected=rows.find(r=>r.key===mmState.selected)??rows[0],visible=mmState.all?rows:rows.slice(0,8);
+ mmState.selected=selected.key;
+ const list=visible.map((r,i)=>'<button type="button" class="vr-mm-row" data-mm-row="'+esc(r.key)+'" aria-pressed="'+(r.key===selected.key)+'"><span>'+String(i+1).padStart(2,'0')+'</span><span class="vr-mm-name"><strong>'+esc(r.name)+'</strong>'+mmSpark(r,metric,false,r.key===selected.key)+'</span><span>'+mmFmt(r[metric])+'</span><span><strong class="'+mmTone(r[ck])+'">'+mmSigned(r[ck])+'</strong><small>'+r.sharedCells[sk]+' shared areas</small></span></button>').join('');
+ const refs=selected.latestEvidence.slice(0,6).flatMap(p=>{const s=report.sources.find(v=>v.id===p.scanId);if(!s)return [];try{const url=new URL(s.link,location.origin);if(!['http:','https:'].includes(url.protocol)||url.username||url.password)return [];return ['<a href="'+esc(pointEvidenceLink(s.link,p.pinId))+'" target="_blank" rel="noopener"><small>'+s.gridSize+'×'+s.gridSize+' · '+esc(timeET(s.completedAt))+'</small><b>R'+(p.rowIdx+1)+' · C'+(p.colIdx+1)+' ↗</b></a>'];}catch{return [];}}).join('');
+ const history=selected.history.map(p=>'<tr><th>'+esc(mmDay(p.date))+'</th><td>'+mmFmt(p.top3Share)+'</td><td>'+mmFmt(p.top10Share)+'</td><td>'+mmFmt(p.aiNamedShare)+'</td></tr>').join('');
+ body.innerHTML='<div class="vr-mm-layout"><div><div class="vr-mm-labels"><span>#</span><span>Competitor / trend</span><span>Latest</span><span>Change</span></div>'+list+(rows.length>8?'<button type="button" class="open-scan vr-mm-more" data-mm-more>'+ (mmState.all?'Show fewer competitors':'Show all '+rows.length+' competitors')+'</button>':'')+'</div><div class="vr-mm-detail"><h3>'+esc(selected.name)+'</h3><div class="vr-mm-hero"><strong>'+mmFmt(selected[metric])+'</strong><b class="'+mmTone(selected[ck])+'">'+mmSigned(selected[ck])+'</b><span>market footprint · '+esc(mmDay(selected.asOf))+'</span></div>'+mmSpark(selected,metric,true,true)+'<p class="vr-momentum-note">'+(selected[ck]==null?'No matched-area comparison is available yet.':mmSigned(selected[ck])+' across '+selected.sharedCells[sk]+' shared areas'+(selected.comparisonStartDate?' · '+esc(mmDay(selected.comparisonStartDate))+' to '+esc(mmDay(selected.asOf)) :''))+ '</p><div class="vr-mm-stats"><div><span>Average rank when found</span><strong>'+mmFmt(selected.averageRank,'')+'</strong><small>Observed positions only</small></div><div><span>Matched-area rank movement</span><strong class="'+mmTone(selected.rankMovement)+'">'+mmSigned(selected.rankMovement,' positions')+'</strong><small>'+selected.rankComparedCells+' shared areas · positive means moving up</small></div></div><details><summary>Exact competitor history &amp; methodology</summary><p class="vr-momentum-note">Top-3 and Top-10 require complete captured rank prefixes. AI names do not establish citations. Missing ranks and unsupported measurements remain unknown.</p><div class="scroll"><table class="tbl"><thead><tr><th>Snapshot (UTC)</th><th>Top 3</th><th>Top 10</th><th>Named AIO</th></tr></thead><tbody>'+history+'</tbody></table></div></details>'+(refs?'<p class="vr-momentum-note">Latest observed receipts</p><div class="vr-mm-receipts">'+refs+'</div>':'')+'</div></div>';
+}
+async function mmLoad(key,link){
+ const endpoint=momentumEndpoint(link,location.origin,Boolean(DATA.scope?.sharedOnly));
+ if(!endpoint||momentumOffline||momentumPending.has(key))return;
+ momentumPending.add(key);momentumFailures.delete(key);
+ try{
+  const r=await fetch(endpoint,{credentials:'same-origin',cache:'no-store'}),data=await r.json();
+  if(!r.ok||data.status!=='ready'||!data.report||!Array.isArray(data.report.competitors)||!Array.isArray(data.report.sources)||keywordKey(data.report.keyword)!==key||Boolean(data.report.sharedOnly)!==Boolean(DATA.scope?.sharedOnly))throw Error(data.status==='unavailable'?data.reason:'Competitor history is unavailable. Retry to load existing scans.');
+  momentumReports.set(key,{...data.report,notices:data.notices??[]});DATA.momentum=[...momentumReports.values()];
+ }catch(e){momentumFailures.set(key,e.message||'Competitor history could not be loaded.');}
+ finally{momentumPending.delete(key);if(keywordKey(state.kw)===key)mmRender();}
+}
+function initMomentum(){
+ if(momentumOffline&&Array.isArray(DATA.momentum))for(const r of DATA.momentum)if(r&&typeof r.keyword==='string'&&Array.isArray(r.competitors)&&Array.isArray(r.sources))momentumReports.set(keywordKey(r.keyword),r);
+ $('#momentum-keyword').addEventListener('change',e=>pick(e.target.value));
+ $('#momentum').addEventListener('click',e=>{
+  const metric=e.target.closest('[data-momentum-metric]'),row=e.target.closest('[data-mm-row]'),more=e.target.closest('[data-mm-more]');
+  if(metric){mmState.metric=metric.dataset.momentumMetric;mmState.selected=null;mmState.all=false;mmRender();}
+  else if(row){mmState.selected=row.dataset.mmRow;mmRender();[...$('#momentum-body').querySelectorAll('[data-mm-row]')].find(b=>b.dataset.mmRow===mmState.selected)?.focus({preventScroll:true});}
+  else if(more){mmState.all=!mmState.all;if(!mmState.all)mmState.selected=null;mmRender();}
+ });
+ $('#momentum-retry').addEventListener('click',()=>{momentumFailures.delete(keywordKey(state.kw));mmRender();});
+}
+function openDetailedSection(){const id=location.hash.slice(1);if(id==='keywords'||id==='organic'){const el=document.getElementById(id);el.open=true;}}
+document.querySelectorAll('a[href="#keywords"],a[href="#organic"]').forEach(a=>a.addEventListener('click',()=>{document.querySelector(a.getAttribute('href')).open=true;}));
+window.addEventListener('hashchange',openDetailedSection);
+
 function render() {
   const s = state.scan, list = scansFor(state.kw);
   const mapAvailable = canMap && !mapFailed && scanHasMap(s);
@@ -1295,6 +1417,7 @@ function render() {
   receipt();
   competitors();
   sources();
+  mmRender();
 }
 $('#keywordpick').addEventListener('change', (e) => pick(e.target.value));
 $('#scanpick').addEventListener('change', (e) => {
@@ -1811,7 +1934,8 @@ function receiptsTable() {
 }
 let printState = null;
 window.addEventListener('beforeprint', () => {
-  printState = { keywordRows, historyRows, open: new Set([...document.querySelectorAll('details.scan[open]')].map((d) => d.dataset.receiptScan)) };
+  printState = { detailOpen:['keywords','organic'].map(id=>[id,document.getElementById(id).open]), keywordRows, historyRows, open: new Set([...document.querySelectorAll('details.scan[open]')].map((d) => d.dataset.receiptScan)) };
+  ['keywords','organic'].forEach(id=>{document.getElementById(id).open=true;});
   keywordRows = SERIES.length;
   historyRows = SCANS.length;
   keywordTable();
@@ -1820,6 +1944,7 @@ window.addEventListener('beforeprint', () => {
 });
 window.addEventListener('afterprint', () => {
   if (!printState) return;
+  printState.detailOpen.forEach(([id,open])=>{document.getElementById(id).open=open;});
   keywordRows = printState.keywordRows;
   historyRows = printState.historyRows;
   keywordTable();
@@ -1837,11 +1962,8 @@ if (saveBtn) saveBtn.hidden = false;
 /* offline-report-data:start */
 function offlineReportData(data, origin) {
   // A saved file has a file:// base. Evidence remains on the website and must keep its online URL.
-  return { ...data, scans: data.scans.map((scan) => {
-    if (!scan.link) return scan;
-    try { return { ...scan, link: new URL(scan.link, origin).href }; }
-    catch { return scan; }
-  }) };
+  const absolute=scan=>{if(!scan.link)return scan;try{return {...scan,link:new URL(scan.link,origin).href};}catch{return scan;}};
+  return {...data,scans:data.scans.map(absolute),...(Array.isArray(data.momentum)?{momentum:data.momentum.map(report=>({...report,sources:report.sources.map(absolute)}))}:{})};
 }
 /* offline-report-data:end */
 /** The brand's logo as data inside the copy, so a saved copy shows it without the network (its name if the logo can't be read). */
@@ -1873,6 +1995,8 @@ header();
 kpis();
 keywordTable();
 initOrganic();
+initMomentum();
+openDetailedSection();
 function applyEvidenceFocus() {
   const focusParams = new URLSearchParams(location.hash.slice(1));
   const requestedScan = SCANS.find((s) => s.id === focusParams.get('scan'));

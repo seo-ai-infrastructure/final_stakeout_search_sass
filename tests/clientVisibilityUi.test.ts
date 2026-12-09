@@ -362,3 +362,26 @@ test('organic CSV exports only complete loaded grids and leaves unknown position
   assert.match(csv, /https:\/\/www.stakeoutsearch.com\/share\/approved-loaded\?pin=one&tab=evidence/);
   assert.equal(csv.includes('not-loaded'), false);
 });
+
+const momentumHelpers=new Function(block('visibility-momentum')+'\nreturn {momentumEndpoint,momentumRows,momentumSegments,momentumPath};')();
+test('visibility moves heavy tables below intelligence and preserves collapsed details and print expansion',()=>{
+ assert.ok(html.indexOf('id="coverage"')<html.indexOf('id="momentum"'));
+ assert.ok(html.indexOf('id="momentum"')<html.indexOf('id="comps"'));
+ assert.ok(html.indexOf('id="actions"')<html.indexOf('<details id="keywords"'));
+ assert.ok(html.indexOf('<details id="keywords"')<html.indexOf('<details id="organic"'));
+ assert.ok(html.indexOf('<details id="organic"')<html.indexOf('id="history"'));
+ assert.match(html,/<details id="keywords" class="card vr-detail" data-needs-data>/);
+ assert.match(html,/<details id="organic" class="card vr-detail" data-needs-data/);
+ assert.ok(html.includes('printState.detailOpen'));
+});
+test('momentum endpoint follows the authorized source path and cannot switch share to private scan',()=>{
+ const o='https://stakeoutsearch.com';
+ assert.equal(momentumHelpers.momentumEndpoint('/share/abc',o,true),'/api/share/abc/momentum');
+ assert.equal(momentumHelpers.momentumEndpoint('/scans/abc',o,false),'/api/scans/abc/momentum');
+ assert.equal(momentumHelpers.momentumEndpoint('/scans/abc',o,true),null);
+ assert.equal(momentumHelpers.momentumEndpoint('/share/abc',o,false),null);
+ assert.equal(momentumHelpers.momentumEndpoint('https://other.test/share/abc',o,true),null);
+});
+test('momentum paths preserve measured zero and split unknown history',()=>{
+ const a={x:0,y:100},b={x:5,y:0},c={x:10,y:70};assert.deepEqual(momentumHelpers.momentumSegments([a,b,null,c]),[[a,b],[c]]);assert.equal(momentumHelpers.momentumPath([c]),'M10,70');
+});

@@ -450,7 +450,7 @@ function historicalMarketSnapshot(snapshots:InternalSnapshot[],clientNames:Set<s
 
 /** Owner, client identity, exact keyword and capture-regime admission are performed by the
  * authenticated store. This pure layer pools every admitted grid in one fixed market. */
-export function buildClientKeywordForecast(scope: ClientKeywordForecastScope, scans: ClientKeywordForecastScan[], options:{includeHistorical?:boolean;includeRoles?:boolean}={}): ClientKeywordForecastReport {
+function prepareClientKeywordMarket(scope: ClientKeywordForecastScope, scans: ClientKeywordForecastScan[]) {
   const market = scope.market;
   if (!Number.isFinite(market.cellSizeKm) || market.cellSizeKm <= 0) throw new Error('Invalid forecast market.');
   const seenScans = new Set<string>(), seenPins = new Set<string>();
@@ -489,6 +489,19 @@ export function buildClientKeywordForecast(scope: ClientKeywordForecastScope, sc
       coverageChanged: addedCells > 0 || lostCells > 0, metrics}});
   }
   const allReadings = prepared.flatMap(entry => entry.readings);
+  return {prepared,snapshots,allReadings};
+}
+
+/** Same competitor calculation as the full Forecast Intelligence Report; no forecasts, Monte Carlo or replay computations. */
+export function buildClientKeywordMomentum(scope: ClientKeywordForecastScope, scans: ClientKeywordForecastScan[]) {
+  const {prepared,snapshots,allReadings}=prepareClientKeywordMarket(scope,scans);
+  const clientNames=new Set([scope.clientName,...prepared.map(entry=>entry.scan.targetBusiness)].map(normalized));
+  return {keyword:scope.keyword,clientName:scope.clientName,scanCount:prepared.length,pinCount:allReadings.length,
+    snapshotCount:snapshots.length,from:snapshots[0]?.snapshot.date??null,to:snapshots.at(-1)?.snapshot.date??null,
+    competitors:competitorRows(snapshots,clientNames),sources:prepared.map(({scan,time})=>({id:scan.id,gridSize:scan.gridSize,completedAt:new Date(time).toISOString()}))};
+}
+export function buildClientKeywordForecast(scope: ClientKeywordForecastScope, scans: ClientKeywordForecastScan[], options:{includeHistorical?:boolean;includeRoles?:boolean}={}): ClientKeywordForecastReport {
+  const {prepared,snapshots,allReadings}=prepareClientKeywordMarket(scope,scans);
   const trends = Object.fromEntries(SERIES_METRICS.map(metric => [metric, fitTrend(snapshots, metric)])) as ClientKeywordForecastReport['trends'];
   const testsByMetric=Object.fromEntries(SERIES_METRICS.map(metric=>[metric,Object.fromEntries(SERIES_HORIZONS.map(horizon=>[horizon,backtests(snapshots,metric,horizon)]))])) as Record<ForecastSeriesMetric,Record<number,MarketBacktest[]>>;
   const series = Object.fromEntries(SERIES_METRICS.map(metric => [metric, buildSeries(scope, snapshots, metric, trends[metric],testsByMetric[metric])])) as ClientKeywordForecastReport['series'];
