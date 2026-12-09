@@ -81,6 +81,7 @@ export interface ForecastChartsProps {
   selectedPin?: SelectedPinCoord | null;
   onSelectPin?: (pin: SelectedPinCoord | null) => void;
   onHorizonChange?: (h:7|14|30)=>void;
+  onOpenInference?: ()=>void;
   onInspectReceipt?: (lineage:ReceiptLineage)=>void;
   onInspectLineage?: (lineage: ReceiptLineage, pin: PinForecastRecord) => void;
 }
@@ -102,7 +103,7 @@ function formatBaselineDelta(baselineRank: number | null, rankQ50: number | null
 }
 
 export function ForecastCharts(props: ForecastChartsProps) {
-  return <TemporalForecastCharts scanId={props.scanId} horizonDays={props.horizonDays} mode={props.mode} selectedPin={props.selectedPin} onSelectPin={props.onSelectPin} onHorizonChange={props.onHorizonChange} onInspectReceipt={props.onInspectReceipt} />;
+  return <TemporalForecastCharts scanId={props.scanId} horizonDays={props.horizonDays} mode={props.mode} selectedPin={props.selectedPin} onSelectPin={props.onSelectPin} onHorizonChange={props.onHorizonChange} onOpenInference={props.onOpenInference} onInspectReceipt={props.onInspectReceipt} />;
 }
 
 function LocalForecastCharts({

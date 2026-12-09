@@ -921,7 +921,7 @@ export function GeoGridDashboard({
       </div>
       </div>
       {tab !== 'organic' && <ReportMetricsStrip scan={scan} mode={tab === 'tracker' ? 'aio' : 'overview'} />}
-      {scan && !shared && tab === 'overview' && <ForecastCharts scanId={scan.id} mode="summary" horizonDays={forecastHorizon} onHorizonChange={setForecastHorizon} />}
+      {scan && !shared && tab === 'overview' && <ForecastCharts scanId={scan.id} mode="summary" horizonDays={forecastHorizon} onHorizonChange={setForecastHorizon} onOpenInference={()=>openView('inference')} />}
       <div className="report-layout">
         <aside className="report-rail">
           <p className="report-rail-heading">Scan explorer</p>
