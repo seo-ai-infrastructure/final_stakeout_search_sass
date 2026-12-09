@@ -1,6 +1,6 @@
 import { Job, Worker } from 'bullmq';
 import {
-  computeAndPersistScanForecasts,
+  computeAndPersistMultiHorizonForecasts,
   type CompletedPinObservation,
   type CompletedScanPayload,
 } from '../jobs/computeScanForecasts';
@@ -77,7 +77,7 @@ export async function handleScanForecastJob(job: Job<ScanCompletedJobData>): Pro
   await job.log(`Computing ${horizonDays}d forecast across ${pins.length} pins for "${keyword}"`);
 
   try {
-    const result = await computeAndPersistScanForecasts(payload);
+    const result = await computeAndPersistMultiHorizonForecasts(payload);
     const durationMs = Date.now() - startedAt;
     logEvent('info', 'forecast.compute_succeeded', { ...baseMeta, ...result, durationMs });
     await job.log(`Persisted ${result.upsertedCount} forecast rows (SoLV Q50: ${result.soLvQ50}%, shrinkage: ${Math.round(result.shrinkageWeight * 100)}%) in ${durationMs}ms`);

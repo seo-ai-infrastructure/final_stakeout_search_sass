@@ -257,6 +257,7 @@ export function GeoGridDashboard({
   const [tab, setTab] = useState<'overview' | 'tracker' | 'organic' | 'competitors' | 'ai' | 'evidence' | 'inference'>(initialTab);
   const handleInspectLineage = (lineage: any, pin: any) => setLineageTarget({ lineage, pin });
   const handleJumpToEvidence = (target: ReceiptLineageTarget) => { setEvidenceFilterPinId(target.lineage.gridPinId ?? null); setTab('evidence'); };
+  const [forecastMapMode, setForecastMapMode] = useState<'observed' | 'forecast' | 'breakout'>('observed');
   const [lineageTarget, setLineageTarget] = useState<ReceiptLineageTarget | null>(null);
   const [evidenceFilterPinId, setEvidenceFilterPinId] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState<'competitors' | 'sources' | 'distribution' | 'neighborhoods' | 'summary'>('competitors');
@@ -1403,7 +1404,13 @@ export function GeoGridDashboard({
         )}
       />          </section>}
           {tab === 'ai' && <section className="report-standalone-panel"><div className="report-view-heading"><span className="report-section-number">05</span><div><h2>AI source intelligence</h2><p>Cited websites, source coverage, and the evidence behind each opportunity.</p></div></div><AiCitationsTab scan={scan} shared={shared} identifier={identifier} onOpenPin={(id) => { select(id); setTab('evidence'); }} /></section>}
-          {tab === 'inference' && <section className="report-standalone-panel"><div className="report-view-heading"><span className="report-section-number">07</span><div><h2>Inference</h2><p>Receipt-backed hierarchical Bayesian intervals, shrinkage pooling, and pin-level predictions.</p></div></div>{scan && <ForecastCharts
+          {tab === 'inference' && <section className="report-standalone-panel">
+          <div className="flex items-center gap-2 mb-3 text-xs">
+            <span className="text-zinc-500">Map overlay:</span>
+            <button type="button" onClick={() => setForecastMapMode('observed')} className={forecastMapMode === 'observed' ? 'bg-zinc-700 text-white px-2 py-0.5 rounded' : 'text-zinc-400 px-2 py-0.5'}>Observed</button>
+            <button type="button" onClick={() => setForecastMapMode('forecast')} className={forecastMapMode === 'forecast' ? 'bg-zinc-700 text-white px-2 py-0.5 rounded' : 'text-zinc-400 px-2 py-0.5'}>7d Forecast</button>
+            <button type="button" onClick={() => setForecastMapMode('breakout')} className={forecastMapMode === 'breakout' ? 'bg-zinc-700 text-white px-2 py-0.5 rounded' : 'text-zinc-400 px-2 py-0.5'}>Breakout Risk</button>
+          </div><div className="report-view-heading"><span className="report-section-number">07</span><div><h2>Inference</h2><p>Receipt-backed hierarchical Bayesian intervals, shrinkage pooling, and pin-level predictions.</p></div></div>{scan && <ForecastCharts
   scanId={scan.id}
   mode="full"
   selectedPin={selected ? (() => { const pin = scan.pins.find(x => x.id === selected); return pin ? { rowIdx: pin.rowIdx, colIdx: pin.colIdx } : null; })() : null}

@@ -277,3 +277,16 @@ export async function computeAndPersistScanForecasts(payload: CompletedScanPaylo
   await db.$transaction(upsertOps);
   return { upsertedCount: upsertOps.length, shrinkageWeight, scanCountInPool: k, soLvQ50, baselineSoLv, uncertaintyReason };
 }
+
+/** Generate 7d, 14d, and 30d forecasts for a completed scan. */
+export async function computeAndPersistMultiHorizonForecasts(
+  payload: Omit<CompletedScanPayload, 'horizonDays'>
+) {
+  const horizons = [7, 14, 30];
+  const results = [];
+  for (const horizonDays of horizons) {
+    const result = await computeAndPersistScanForecasts({ ...payload, horizonDays });
+    results.push({ horizonDays, ...result });
+  }
+  return results;
+}
