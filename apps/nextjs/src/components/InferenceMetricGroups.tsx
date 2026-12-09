@@ -121,6 +121,20 @@ function MetricGroup({ title, items, local = false }: {
 }
 
 const available = (item: InferenceMetricItem | undefined): item is InferenceMetricItem => item !== undefined;
+const unmeasured = (item: InferenceMetricItem) => item.scanCount === 0 || item.value === null || item.value === '' || item.value === '—';
+
+function AiMetricGroup({title,items}:{title:string;items:InferenceMetricItem[]}){
+ const measured=items.filter(item=>!unmeasured(item)),unavailable=items.filter(unmeasured);
+ if(!items.length)return null;
+ return <div className="space-y-2">
+   {measured.length>0&&<MetricGroup title={title} items={measured}/>}
+   {unavailable.length>0&&<details className="tf-unmeasured-signals">
+    <summary><span>{measured.length? 'Additional unmeasured signals':title}</span><span>{unavailable.length} {unavailable.length===1?'signal':'signals'} · not measured</span></summary>
+    <p className="tf-muted">No usable observations for these signals yet. A recorded zero remains visible in the measured cards above.</p>
+    <MetricGroup title={measured.length?'Unmeasured signals':title} items={unavailable}/>
+   </details>}
+ </div>;
+}
 
 export function InferenceMetricGroups({
   metrics,
@@ -182,8 +196,8 @@ export function InferenceMetricGroups({
         </div>
       )}
       <MetricGroup title="Local Pack & SERP Position" items={localPackRow} local />
-      <MetricGroup title="AI Overview Presence & Visibility" items={aiPresenceRow} />
-      <MetricGroup title="AI Citations & Card Placement" items={aiCitationRows} />
+      <AiMetricGroup title="AI Overview Presence & Visibility" items={aiPresenceRow} />
+      <AiMetricGroup title="AI Citations & Card Placement" items={aiCitationRows} />
     </div>
   );
 }
