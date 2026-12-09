@@ -3,7 +3,7 @@ import { clientMerges } from './clients';
 import { clientKey, clientName } from './clientNames';
 import { aiForecastObservation } from './aiForecast';
 import { localRankOf } from './localRank';
-import { buildClientKeywordForecast, type ClientKeywordForecastScope } from './clientKeywordForecast';
+import { buildClientKeywordForecast, buildClientKeywordMomentum, type ClientKeywordForecastScope } from './clientKeywordForecast';
 import {
   belongsToForecastMarket, FORECAST_SURFACES,
   type MarketForecastOptions,
@@ -16,7 +16,7 @@ const scanSelect = {
   network: true, centerLat: true, centerLng: true, city: true, stateCode: true,
   gridSize: true, spacingKm: true, totalPins: true, completedPins: true, failedPins: true,
   status: true, completedAt: true, trackAiOverviews: true,
-  targetKgmid: true, targetPlaceId: true, targetDomain: true,
+  targetKgmid: true, targetPlaceId: true, targetDomain: true, shareToken: true,
 } as const;
 const pinSelect = {
   id: true, rowIdx: true, colIdx: true, lat: true, lng: true, rankFound: true,
@@ -61,10 +61,10 @@ export async function listClientKeywordForecastOptions(userId: string) {
   };
 }
 
-async function resolveMarket(scanId: string, userId: string, options: MarketForecastOptions) {
+async function resolveMarket(scanId: string, userId: string, options: MarketForecastOptions, sharedToken?:string) {
   const [anchor, merges] = await Promise.all([
-    db.gridScan.findFirst({ where: { id: scanId, userId }, select: scanSelect }),
-    clientMerges(userId),
+    db.gridScan.findFirst({ where: { id: scanId, userId, ...(sharedToken?{shareToken:sharedToken}:{}) }, select: scanSelect }),
+    sharedToken?Promise.resolve({} as Record<string,string>):clientMerges(userId),
   ]);
   if (!anchor) return { status: 'not_found' as const };
   if (!['COMPLETED', 'PARTIAL', 'FAILED', 'CANCELLED'].includes(anchor.status)) {
@@ -83,12 +83,13 @@ async function resolveMarket(scanId: string, userId: string, options: MarketFore
       AND "completedAt" >= ${options.windowDays > 0 ? new Date(asOf.getTime() - options.windowDays * 86400000) : new Date(0)} AND "completedAt" <= ${asOf}
       AND lower(btrim(regexp_replace(keyword, '[[:space:]]+', ' ', 'g'))) = ${clientKey(anchor.keyword)}
       AND lower(btrim(regexp_replace("targetBusiness", '[[:space:]]+', ' ', 'g'))) IN (${Prisma.join(aliases)})
+      ${sharedToken?Prisma.sql`AND "shareToken" IS NOT NULL AND lower("targetBusiness") = lower(${anchor.targetBusiness})`:Prisma.empty}
     ORDER BY "completedAt" DESC, id ASC LIMIT ${MAX_SOURCE_SCANS + 1}`;
   const candidates = candidateIds.length ? await db.gridScan.findMany({
-    where: { id: { in: candidateIds.slice(0, MAX_SOURCE_SCANS).map(scan => scan.id) }, userId },
+    where: { id: { in: candidateIds.slice(0, MAX_SOURCE_SCANS).map(scan => scan.id) }, userId, ...(sharedToken?{shareToken:{not:null}}:{}) },
     orderBy: [{ completedAt: 'desc' }, { id: 'asc' }], select: scanSelect,
   }) : [];
-  const sources = candidates.filter(scan => belongsToForecastMarket(scan, anchor, userId, merges, options, asOf));
+  const sources = candidates.filter(scan => belongsToForecastMarket(scan, anchor, userId, merges, options, asOf) && (!sharedToken||(scan.shareToken && scan.targetBusiness.toLowerCase()===anchor.targetBusiness.toLowerCase())));
   const scope: ClientKeywordForecastScope = {
     anchorScanId: anchor.id, clientKey: clientKey(name), clientName: name, keyword: anchor.keyword,
     targetType: anchor.targetType, network: anchor.network,
@@ -129,6 +130,36 @@ export async function readClientKeywordForecast(scanId: string, userId: string, 
   const notices = [...market.notices];
   if (captured.length !== market.sources.length) notices.push('A scan changed while loading or has incomplete stored receipts and was excluded.');
   return { status: 'ready' as const, report, notices };
+}
+
+/** Visibility reports request only competitor history. A public request never enters the owner-only pool. */
+export async function readVisibilityMomentum(scanId:string,userId:string,sharedToken?:string) {
+  const options={windowDays:0},market=await resolveMarket(scanId,userId,options,sharedToken);
+  if(market.status!=='ready')return market;
+  if(!market.sources.length)return {status:'unavailable' as const,reason:'No fully completed eligible scans for this keyword.'};
+  const revisions=new Map(market.sources.map(s=>[s.id,s]));
+  const [anchor,scans]=await Promise.all([
+    db.gridScan.findFirst({where:{id:scanId,userId,...(sharedToken?{shareToken:sharedToken}:{})},select:scanSelect}),
+    db.gridScan.findMany({where:{id:{in:[...revisions.keys()]},userId,status:'COMPLETED',failedPins:0,...(sharedToken?{shareToken:{not:null}}:{})},select:{...scanSelect,pins:{where:{status:'COMPLETED'},select:pinSelect}}})
+  ]);
+  if(!anchor||!sameRevision(market.anchor,anchor))return {status:'not_found' as const};
+  const captured=scans.filter(s=>{
+    const before=revisions.get(s.id);
+    return before&&sameRevision(before,s)&&belongsToForecastMarket(s,anchor,userId,market.merges,options,market.asOf)&&s.pins.length===s.totalPins&&(!sharedToken||(s.shareToken&&s.targetBusiness.toLowerCase()===anchor.targetBusiness.toLowerCase()));
+  }).map(s=>({...s,completedAt:s.completedAt!}));
+  if(!captured.length)return {status:'unavailable' as const,reason:'No complete stored capture evidence is available.'};
+  const report=buildClientKeywordMomentum(market.scope,captured);
+  const byId=new Map(captured.map(s=>[s.id,s]));
+  // Recheck every returned source and the anchor after calculation. Revocation must
+  // never leave a private source in a public response, including aggregate charts.
+  if(sharedToken){
+    const ids=[...new Set([scanId,...report.sources.map(s=>s.id)])];
+    const live=await db.gridScan.findMany({where:{id:{in:ids},userId,shareToken:{not:null}},select:scanSelect});
+    const now=new Map(live.map(s=>[s.id,s]));
+    const latestAnchor=now.get(scanId);
+    if(!latestAnchor||latestAnchor.shareToken!==sharedToken||!sameRevision(anchor,latestAnchor)||report.sources.some(s=>{const a=byId.get(s.id),b=now.get(s.id);return !a||!b||!sameRevision(a,b);}))return {status:'not_found' as const};
+  }
+  return {status:'ready' as const,report:{...report,sources:report.sources.map(s=>({...s,link:sharedToken?'/share/'+encodeURIComponent(byId.get(s.id)!.shareToken!):'/scans/'+encodeURIComponent(s.id)})),sharedOnly:Boolean(sharedToken)},notices:[...market.notices,...(captured.length!==market.sources.length?['Changed or incomplete stored scans were excluded.']:[])]};
 }
 
 /** Evidence is fetched only on demand, and source membership is rechecked server-side.

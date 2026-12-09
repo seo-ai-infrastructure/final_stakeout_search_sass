@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildClientKeywordForecast, type ClientKeywordForecastPin, type ClientKeywordForecastScan, type ClientKeywordForecastScope} from '../packages/core/clientKeywordForecast';
+import {buildClientKeywordForecast, buildClientKeywordMomentum, type ClientKeywordForecastPin, type ClientKeywordForecastScan, type ClientKeywordForecastScope} from '../packages/core/clientKeywordForecast';
 import {DAY} from '../packages/core/temporalForecast';
 
 const scope: ClientKeywordForecastScope = {anchorScanId: 'anchor', clientKey: 'target', clientName: 'Target', keyword: 'personal injury attorney near me', targetType: 'mobile_chrome', network: 'mobile', market: {centerLat: 0, centerLng: 0, radiusKm: 25, cellSizeKm: 2, city: 'Test market', stateCode: 'FL'}};
@@ -277,4 +277,10 @@ test('replay training scan counts include only sources measured for the selected
   assert.equal(aiFold.prediction, 0);
   assert.equal(aiFold.actual, 0);
   assert.equal(aiFold.matchedCells, 9);
+});
+
+test('Visibility momentum reuses the same competitor calculation without forecast or Monte Carlo fields',()=>{
+ const a=scan('vis-a',0,[0,1,2].map(x=>finder(pin('va'+x,x),4))),b=scan('vis-b',7,[0,1,2].map(x=>finder(pin('vb'+x,x),2)),5);
+ const m=buildClientKeywordMomentum(scope,[a,b]),full=buildClientKeywordForecast(scope,[a,b]);
+ assert.deepEqual(m.competitors,full.competitors);assert.equal(m.scanCount,2);assert.equal(m.pinCount,6);assert.equal('series' in m,false);assert.equal('historicalMarket' in m,false);assert.equal('pins' in m.sources[0],false);
 });
