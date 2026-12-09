@@ -17,7 +17,7 @@ type ChartPoint = {
 };
 
 function CumulativeChart({ points }: { points: ChartPoint[] }) {
-  if (points.length < 2) return <div className="report-forecast-chart-placeholder">Not enough data</div>;
+  if (points.length < 2) return <div className="report-forecast-chart-placeholder">No forecast data yet — charts will fill after the next scans</div>;
   const w = 320, h = 140, pad = 24;
   const max = Math.max(...points.flatMap(p => [p.forecast, p.actual]), 1);
   const x = (i: number) => pad + (i / (points.length - 1)) * (w - pad * 2);
@@ -39,7 +39,7 @@ function CumulativeChart({ points }: { points: ChartPoint[] }) {
 }
 
 function IntervalsChart({ points }: { points: ChartPoint[] }) {
-  if (!points.length) return <div className="report-forecast-chart-placeholder">Not enough data</div>;
+  if (!points.length) return <div className="report-forecast-chart-placeholder">No forecast data yet — charts will fill after the next scans</div>;
   const w = 320, h = 140, pad = 24;
   const max = Math.max(...points.map(p => p.upper ?? p.actual), 1);
   const barW = (w - pad * 2) / points.length;
@@ -79,7 +79,6 @@ export function ForecastCharts({ scanId }: { scanId: string }) {
   }, [scanId]);
 
   if (loading) return <div className="report-forecast-charts-loading">Loading forecasting charts…</div>;
-  if (!points.length) return null;
 
   return (
     <div className="report-forecast-charts">
