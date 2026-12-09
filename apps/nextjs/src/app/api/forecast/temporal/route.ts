@@ -17,7 +17,8 @@ export async function GET(req:NextRequest){
   if(scan.status==='PARTIAL'||scan.status==='FAILED')return response({status:'incomplete',observed,aiSupported});
   if(scan.status!=='COMPLETED'||!scan.completedAt||scan.failedPins||scan.completedPins!==scan.totalPins)return response({status:'pending',observed,aiSupported});
   const flags=user.role==='ADMIN'||(await getSettings().catch(()=>null))?.aiFlagsForCustomers===true;
-  const rows=await db.temporalForecast.findMany({where:{scanId,userId:user.id,modelVersion:TEMPORAL_MODEL,asOfTimestamp:scan.completedAt,OR:[{horizonDays},{rowIdx:-1,colIdx:-1}]},orderBy:[{rowIdx:'asc'},{colIdx:'asc'}]});
+  const gridOnly=req.nextUrl.searchParams.get('scope')==='grid';
+  const rows=await db.temporalForecast.findMany({where:{scanId,userId:user.id,modelVersion:TEMPORAL_MODEL,asOfTimestamp:scan.completedAt,...(gridOnly?{rowIdx:-1,colIdx:-1}:{OR:[{horizonDays},{rowIdx:-1,colIdx:-1}]})},orderBy:[{rowIdx:'asc'},{colIdx:'asc'}]});
   const allowed=['ai_trigger','ai_visible','ai_overall'];
   const project=(r:{rowIdx:number;colIdx:number;horizonDays:number;asOfTimestamp:Date;targetTimestamp:Date;metrics:unknown;evidence:unknown})=>({rowIdx:r.rowIdx,colIdx:r.colIdx,horizonDays:r.horizonDays,asOf:r.asOfTimestamp.toISOString(),target:r.targetTimestamp.toISOString(),metrics:Object.fromEntries(Object.entries(r.metrics as Record<string,unknown>).filter(([key])=>!key.startsWith('ai_')||flags||allowed.includes(key))),evidence:r.evidence});
   const rollup=rows.find(r=>r.rowIdx===-1&&r.colIdx===-1&&r.horizonDays===horizonDays);

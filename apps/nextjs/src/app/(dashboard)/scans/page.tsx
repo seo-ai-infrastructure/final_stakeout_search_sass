@@ -201,6 +201,7 @@ export default function ScanList() {
                   </p>
                   <p className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] font-semibold">
                     <Link className="text-emerald-300" href={'/scans/' + (now ?? latest).id}>Open latest report</Link>
+                    <Link className="text-purple-300" href={'/forecasts?scanId=' + (now ?? latest).id}>Client + keyword forecast</Link>
                     {now && before && <Link className="text-emerald-300" href={'/scans/compare?a=' + before.id + '&b=' + now.id}>Compare with previous</Link>}
                   </p>
                 </div>
@@ -305,7 +306,7 @@ export default function ScanList() {
                 <button type="button" className="underline" onClick={() => separate(from)}>Separate</button>
               </p>
             ))}
-            <p className="text-xs text-slate-500">Merging only changes how scans are grouped on this page. The scans and their reports are not altered, and you can separate them again.</p>
+            <p className="text-xs text-slate-500">Merging groups these names as one client for scan lists and client + keyword forecasts. Original scans and receipts remain unchanged, and you can separate the names again.</p>
           </div>
         )}
       </div>

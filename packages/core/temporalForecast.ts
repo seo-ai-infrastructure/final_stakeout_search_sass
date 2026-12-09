@@ -4,6 +4,7 @@ export const TEMPORAL_MODEL='temporal-damped-v1';
 export const DAY=86400000;
 export const HORIZONS=[7,14,30] as const;
 export type Horizon=typeof HORIZONS[number];
+export type SeriesHorizon=Horizon|21;
 export type Observation={time:number;value:number;scanId:string};
 export type Bounds={min:number;max:number};
 export type Maturity='Initial Forecast'|'Building Confidence'|'Established History'|'Performance Validated';
@@ -12,7 +13,7 @@ const clamp=(x:number,b:Bounds)=>Math.max(b.min,Math.min(b.max,x));
 function clean(series:Observation[],asOf:number){
   return [...new Map(series.filter(p=>Number.isFinite(p.time)&&Number.isFinite(p.value)&&p.time<=asOf).sort((a,b)=>a.time-b.time||a.scanId.localeCompare(b.scanId)).map(p=>[p.time,p])).values()];
 }
-export function predictTemporal(series:Observation[],asOf:number,horizon:Horizon,bounds:Bounds){
+export function predictTemporal(series:Observation[],asOf:number,horizon:SeriesHorizon,bounds:Bounds){
   const data=clean(series,asOf);if(!data.length)return null;
   const last=data[data.length-1],span=(last.time-data[0].time)/DAY;
   const trendSupported=data.length>=3&&span>=1;
@@ -30,7 +31,7 @@ export function predictTemporal(series:Observation[],asOf:number,horizon:Horizon
 export type Backtest={origin:number;target:number;outcome:number;forecast:number;baseline:number;actual:number;error:number;baselineError:number;lower:number|null;upper:number|null;covered:boolean|null};
 const mean=(a:number[])=>a.length?round(a.reduce((s,v)=>s+v,0)/a.length):null;
 function radius(errors:number[]){if(errors.length<20)return null;const a=[...errors].sort((x,y)=>x-y);return a[Math.min(a.length-1,Math.ceil((a.length+1)*.8)-1)];}
-export function evaluateTemporal(series:Observation[],asOf:number,horizon:Horizon,bounds:Bounds,includeHistory=false){
+export function evaluateTemporal(series:Observation[],asOf:number,horizon:SeriesHorizon,bounds:Bounds,includeHistory=false){
   const data=clean(series,asOf),prediction=predictTemporal(data,asOf,horizon,bounds);
   const pairs:Backtest[]=[];let lastOutcome=-Infinity;
   const tolerance=Math.min(3,Math.ceil(horizon*.1))*DAY;

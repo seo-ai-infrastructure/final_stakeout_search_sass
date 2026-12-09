@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { belongsToForecastMarket, parseMarketForecastOptions, pointInForecastMarket, type ForecastScopeScan } from '../packages/core/clientKeywordForecastScope';
+
+const now = new Date('2026-12-09T16:00:00Z');
+const options = { radiusKm: 25, windowDays: 365 };
+const anchor: ForecastScopeScan = {
+  id: 'anchor', userId: 'owner', keyword: 'personal injury attorney near me', targetBusiness: 'Example Law',
+  targetType: 'mobile_chrome', network: 'mobile', centerLat: 40.88, centerLng: -73.39,
+  gridSize: 5, spacingKm: 1.6, status: 'COMPLETED', totalPins: 25, completedPins: 25, failedPins: 0,
+  completedAt: new Date('2026-12-01T16:00:00Z'),
+};
+const eligible = (changes: Partial<ForecastScopeScan>, merges: Record<string, string> = {}) => belongsToForecastMarket({ ...anchor, ...changes }, anchor, 'owner', merges, options, now);
+
+test('client and keyword pool across grid sizes and spacing, with explicit client merges', () => {
+  assert.equal(eligible({ id: 'small', gridSize: 3, totalPins: 9, completedPins: 9, spacingKm: 2, keyword: ' PERSONAL  INJURY ATTORNEY NEAR ME ' }), true);
+  assert.equal(eligible({ targetBusiness: 'Old Firm Name' }, { 'old firm name': 'Example Law' }), true);
+  assert.equal(eligible({ targetBusiness: 'Another Firm' }), false);
+});
+
+test('market admission rejects another owner, city, keyword, surface, network, and unfinished or future scans', () => {
+  for (const change of [
+    { userId: 'another-owner' }, { centerLat: 28, centerLng: -82 },
+    { keyword: 'car accident attorney near me' }, { targetType: 'mobile_maps' }, { network: 'residential' },
+    { status: 'RUNNING' }, { failedPins: 1 }, { completedPins: 20 },
+    { completedAt: new Date('2026-12-10T00:00:00Z') }, { completedAt: new Date('2025-01-01T00:00:00Z') },
+  ]) assert.equal(eligible(change), false, JSON.stringify(change));
+  assert.equal(belongsToForecastMarket(anchor, { ...anchor, userId: 'someone-else' }, 'owner', {}, options, now), false);
+});
+
+test('an overlapping scan is admitted but only its in-market pins contribute', () => {
+  assert.equal(eligible({ centerLat: 41.13, gridSize: 9, spacingKm: 2 }), true);
+  assert.equal(pointInForecastMarket({ lat: 40.88, lng: -73.39 }, anchor, 25), true);
+  assert.equal(pointInForecastMarket({ lat: 41.3, lng: -73.39 }, anchor, 25), false);
+  assert.equal(pointInForecastMarket({ lat: NaN, lng: -73.39 }, anchor, 25), false);
+});
+
+test('forecast controls accept bounded report options and reject invalid input', () => {
+  assert.deepEqual(parseMarketForecastOptions(new URLSearchParams()), options);
+  assert.deepEqual(parseMarketForecastOptions(new URLSearchParams('radiusKm=50&windowDays=180')), { radiusKm: 50, windowDays: 180 });
+  for (const input of ['radiusKm=Infinity', 'radiusKm=-1', 'windowDays=10000', 'windowDays=', 'radiusKm=1 OR 1=1']) {
+    assert.equal(parseMarketForecastOptions(new URLSearchParams(input)), null);
+  }
+});
