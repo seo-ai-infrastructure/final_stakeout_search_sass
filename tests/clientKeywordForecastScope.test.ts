@@ -18,17 +18,19 @@ test('client and keyword pool across grid sizes and spacing, with explicit clien
   assert.equal(eligible({ targetBusiness: 'Another Firm' }), false);
 });
 
-test('market admission rejects another owner, city, keyword, surface, and unfinished or future scans', () => {
+test('market admission rejects another owner, city, keyword, and unsupported or unfinished or future scans', () => {
   for (const change of [
-    { userId: 'another-owner' }, { centerLat: 28, centerLng: -82 },
-    { keyword: 'car accident attorney near me' }, { targetType: 'mobile_maps' },
+    { userId: 'another-owner' },
+    { keyword: 'car accident attorney near me' }, { targetType: 'apple_maps' },
     { status: 'RUNNING' }, { failedPins: 1 }, { completedPins: 20 },
     { completedAt: new Date('2026-12-10T00:00:00Z') }, { completedAt: new Date('2025-01-01T00:00:00Z') },
   ]) assert.equal(eligible(change), false, JSON.stringify(change));
   assert.equal(belongsToForecastMarket(anchor, { ...anchor, userId: 'someone-else' }, 'owner', {}, options, now), false);
 });
 
-test('an overlapping scan is admitted but only its in-market pins contribute', () => {
+test('all locations and supported surfaces enter the client keyword cohort', () => {
+  assert.equal(eligible({centerLat: 28, centerLng: -82}), true);
+  for(const targetType of ['mobile_maps','mobile_google','mobile_chrome']) assert.equal(eligible({targetType}), true);
   assert.equal(eligible({ centerLat: 41.13, gridSize: 9, spacingKm: 2 }), true);
   assert.equal(pointInForecastMarket({ lat: 40.88, lng: -73.39 }, anchor, 25), true);
   assert.equal(pointInForecastMarket({ lat: 41.3, lng: -73.39 }, anchor, 25), false);
@@ -36,10 +38,10 @@ test('an overlapping scan is admitted but only its in-market pins contribute', (
 });
 
 test('forecast controls accept bounded report options and reject invalid input', () => {
-  assert.deepEqual(parseMarketForecastOptions(new URLSearchParams()), { radiusKm: 25, windowDays: 0 });
-  assert.deepEqual(parseMarketForecastOptions(new URLSearchParams('windowDays=0')), { radiusKm: 25, windowDays: 0 });
-  assert.deepEqual(parseMarketForecastOptions(new URLSearchParams('radiusKm=50&windowDays=180')), { radiusKm: 50, windowDays: 180 });
-  for (const input of ['radiusKm=Infinity', 'radiusKm=-1', 'windowDays=10000', 'windowDays=', 'radiusKm=1 OR 1=1']) {
+  assert.deepEqual(parseMarketForecastOptions(new URLSearchParams()), { windowDays: 0 });
+  assert.deepEqual(parseMarketForecastOptions(new URLSearchParams('windowDays=0')), { windowDays: 0 });
+  assert.deepEqual(parseMarketForecastOptions(new URLSearchParams('radiusKm=50&windowDays=180')), { windowDays: 180 });
+  for (const input of ['windowDays=10000', 'windowDays=']) {
     assert.equal(parseMarketForecastOptions(new URLSearchParams(input)), null);
   }
 });

@@ -5,7 +5,7 @@ import { aiForecastObservation } from './aiForecast';
 import { localRankOf } from './localRank';
 import { buildClientKeywordForecast, type ClientKeywordForecastScope } from './clientKeywordForecast';
 import {
-  belongsToForecastMarket, FORECAST_SURFACES, pointInForecastMarket,
+  belongsToForecastMarket, FORECAST_SURFACES,
   type MarketForecastOptions,
 } from './clientKeywordForecastScope';
 
@@ -47,9 +47,8 @@ export async function listClientKeywordForecastOptions(userId: string) {
   for (const scan of scans.slice(0, MAX_DISCOVERY_SCANS)) {
     if (!scan.completedAt || scan.completedPins !== scan.totalPins || !scan.totalPins) continue;
     const name = clientName(scan.targetBusiness, merges), key = clientKey(name);
-    // A market label is a selector, not a geographic admission boundary. Nearby city labels
-    // (for example an adjoining neighborhood) are pooled when inside the selected radius.
-    const group = [key, clientKey(scan.keyword), clientKey(scan.city), clientKey(scan.stateCode), scan.targetType].join('\u0000');
+    // One selector entry per canonical client and normalized keyword.
+    const group = [key, clientKey(scan.keyword)].join('\u0000');
     if (!groups.has(group)) groups.set(group, {
       scanId: scan.id, clientKey: key, clientName: name, keyword: scan.keyword, city: scan.city,
       stateCode: scan.stateCode, targetType: scan.targetType, network: scan.network,
@@ -58,7 +57,7 @@ export async function listClientKeywordForecastOptions(userId: string) {
   }
   return {
     options: [...groups.values()],
-    notices: scans.length > MAX_DISCOVERY_SCANS ? ['The selector shows the latest 5,000 completed scans. A direct scan link can open an older market.'] : [],
+    notices: scans.length > MAX_DISCOVERY_SCANS ? ['The selector shows the latest 5,000 completed scans. A direct scan link can open an older client and keyword.'] : [],
   };
 }
 
@@ -68,9 +67,6 @@ async function resolveMarket(scanId: string, userId: string, options: MarketFore
     clientMerges(userId),
   ]);
   if (!anchor) return { status: 'not_found' as const };
-  if (!(FORECAST_SURFACES as readonly string[]).includes(anchor.targetType)) {
-    return { status: 'unavailable' as const, reason: 'Forecasting is available for Google mobile search and Maps scans.' };
-  }
   if (!['COMPLETED', 'PARTIAL', 'FAILED', 'CANCELLED'].includes(anchor.status)) {
     return { status: 'pending' as const, reason: 'The selected scan is still running. Its market report refreshes when capture finishes.' };
   }
@@ -79,21 +75,14 @@ async function resolveMarket(scanId: string, userId: string, options: MarketFore
   const key = clientKey(name);
   const aliases = [...new Set([anchor.targetBusiness, name, ...Object.keys(merges)]
     .filter(value => clientKey(clientName(value, merges)) === key).map(clientKey))];
-  // Apply the client/keyword/market boundaries before the bound. An agency's other
-  // clients or cities must not crowd the requested history out of the candidate set.
+  // Apply owner, client and exact keyword boundaries before the source count bound.
   const candidateIds = await db.$queryRaw<{ id: string }[]>`
     SELECT id FROM "GridScan"
-    WHERE "userId" = ${userId} AND "targetType" = ${anchor.targetType}
+    WHERE "userId" = ${userId} AND "targetType" IN (${Prisma.join([...FORECAST_SURFACES])})
       AND status = 'COMPLETED' AND "failedPins" = 0 AND "totalPins" > 0 AND "completedPins" = "totalPins"
       AND "completedAt" >= ${options.windowDays > 0 ? new Date(asOf.getTime() - options.windowDays * 86400000) : new Date(0)} AND "completedAt" <= ${asOf}
       AND lower(btrim(regexp_replace(keyword, '[[:space:]]+', ' ', 'g'))) = ${clientKey(anchor.keyword)}
       AND lower(btrim(regexp_replace("targetBusiness", '[[:space:]]+', ' ', 'g'))) IN (${Prisma.join(aliases)})
-      AND "centerLat" BETWEEN -90 AND 90 AND "centerLng" BETWEEN -180 AND 180
-      AND 12742 * asin(sqrt(least(1.0, greatest(0.0,
-        power(sin(radians("centerLat" - ${anchor.centerLat}) / 2), 2)
-        + cos(radians(${anchor.centerLat})) * cos(radians("centerLat"))
-        * power(sin(radians("centerLng" - ${anchor.centerLng}) / 2), 2)
-      )))) <= ${options.radiusKm} + greatest(0, "gridSize" - 1) * greatest(0.0, "spacingKm") / sqrt(2.0)
     ORDER BY "completedAt" DESC, id ASC LIMIT ${MAX_SOURCE_SCANS + 1}`;
   const candidates = candidateIds.length ? await db.gridScan.findMany({
     where: { id: { in: candidateIds.slice(0, MAX_SOURCE_SCANS).map(scan => scan.id) }, userId },
@@ -103,11 +92,11 @@ async function resolveMarket(scanId: string, userId: string, options: MarketFore
   const scope: ClientKeywordForecastScope = {
     anchorScanId: anchor.id, clientKey: clientKey(name), clientName: name, keyword: anchor.keyword,
     targetType: anchor.targetType, network: anchor.network,
-    market: { centerLat: anchor.centerLat, centerLng: anchor.centerLng, radiusKm: options.radiusKm, cellSizeKm: 2, city: anchor.city, stateCode: anchor.stateCode },
+    market: { centerLat: anchor.centerLat, centerLng: anchor.centerLng, radiusKm: null, cellSizeKm: 2, city: anchor.city, stateCode: anchor.stateCode },
   };
   return {
     status: 'ready' as const, scope, sources, asOf, anchor, merges,
-    notices: candidateIds.length > MAX_SOURCE_SCANS ? ['This report uses the latest 2,000 completed scans matching this client, keyword, market and capture surface.'] : [],
+    notices: candidateIds.length > MAX_SOURCE_SCANS ? ['This report uses the latest 2,000 completed scans matching this client and keyword.'] : [],
   };
 }
 
@@ -117,7 +106,7 @@ async function resolveMarket(scanId: string, userId: string, options: MarketFore
 export async function readClientKeywordForecast(scanId: string, userId: string, options: MarketForecastOptions) {
   const market = await resolveMarket(scanId, userId, options);
   if (market.status !== 'ready') return market;
-  if (!market.sources.length) return { status: 'unavailable' as const, reason: 'No fully completed scans match this client, keyword, market and capture surface in the selected window.' };
+  if (!market.sources.length) return { status: 'unavailable' as const, reason: 'No fully completed eligible scans match this client and keyword in the selected window.' };
   const [freshAnchor, scans] = await Promise.all([
     db.gridScan.findFirst({ where: { id: scanId, userId }, select: scanSelect }),
     db.gridScan.findMany({
@@ -136,7 +125,7 @@ export async function readClientKeywordForecast(scanId: string, userId: string, 
   })
     .map(scan => ({ ...scan, completedAt: scan.completedAt! }));
   const report = buildClientKeywordForecast(market.scope, captured);
-  if (!report.pooling.pinCaptureCount) return { status: 'unavailable' as const, reason: 'These scans have no completed points inside the selected market radius.' };
+  if (!report.pooling.pinCaptureCount) return { status: 'unavailable' as const, reason: 'These scans have no completed points with valid geographic coordinates.' };
   const notices = [...market.notices];
   if (captured.length !== market.sources.length) notices.push('A scan changed while loading or has incomplete stored receipts and was excluded.');
   return { status: 'ready' as const, report, notices };
@@ -162,7 +151,7 @@ export async function readClientKeywordForecastEvidence(scanId: string, sourceSc
     || !belongsToForecastMarket(source, freshAnchor, userId, market.merges, options, market.asOf)
     || source.pins.length !== source.totalPins) return { status: 'not_found' as const };
   const aiSupported = source.trackAiOverviews && source.targetType !== 'mobile_maps';
-  const points = source.pins.filter(pin => pointInForecastMarket(pin, market.scope.market, options.radiusKm)).map(pin => {
+  const points = source.pins.filter(pin => Number.isFinite(pin.lat) && Number.isFinite(pin.lng) && Math.abs(pin.lat)<=90 && Math.abs(pin.lng)<=180).map(pin => {
     const ai = aiForecastObservation(pin);
     return {
       id: pin.id, rowIdx: pin.rowIdx, colIdx: pin.colIdx, lat: pin.lat, lng: pin.lng,
