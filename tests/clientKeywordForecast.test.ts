@@ -255,3 +255,9 @@ test('parsed roles are conditional on known fields and ranked cards, not inferre
  assert.equal(r.metrics.find(x=>x.key==='featured')!.distribution.pins,1);
  assert.equal(r.rivals.find(x=>x.key==='rival')!.alongside.p50,100);
 });
+
+test('walk-forward telemetry preserves measured folds and summary skips detailed validation',()=>{
+ const inputs=Array.from({length:6},(_,i)=>scan('replay-'+i,i*7,[pin('r'+i+'a',0,0,i%2?1:8),pin('r'+i+'b',1,0,1),pin('r'+i+'c',2,0,8)]));
+ const report=buildClientKeywordForecast(scope,inputs),v=report.validation!.top3_share![7];
+ assert.equal(v.matched,5);assert.equal(v.eligibleDates,6);assert.equal(v.intervalTests,0);assert.equal(v.outerCoverage,null);assert.equal(v.folds[0].trainingDates,1);assert.equal(v.folds[0].matchedCells,3);assert.equal(v.folds[0].outcome-v.folds[0].origin,7*DAY);assert.equal(v.folds[0].lower,null);assert.equal(v.folds.at(-1)!.trainingDates,5);assert.ok(Math.abs(v.folds[0].baseline-v.folds[0].prediction)<=0.005+Number.EPSILON);assert.equal(buildClientKeywordForecast(scope,inputs,{includeHistorical:false}).validation,undefined);
+});
