@@ -22,7 +22,7 @@ export async function enqueueScanForecast(scanId: string) {
   await forecastQueue().add('compute-scan-forecast', {
     scanId, completedAt: scan.completedAt.toISOString(),
   }, {
-    jobId: `forecast-v2-${scanId}-${scan.completedAt.getTime()}`,
+    jobId: `forecast-v3-${scanId}-${scan.completedAt.getTime()}`,
     attempts: 3, backoff: { type: 'exponential', delay: 2000 },
     removeOnComplete: { count: 500 }, removeOnFail: { count: 1000 },
   });
@@ -38,7 +38,10 @@ export async function reconcileScanForecasts(limit = 50) {
       AND s."failedPins" = 0 AND s."completedPins" = s."totalPins"
       AND s."targetType" IN ('mobile_maps','mobile_chrome','mobile_google')
       AND (
-        (s.solv IS NOT NULL AND (SELECT count(*) FROM "Forecast" f
+        (SELECT count(*) FROM "TemporalForecast" t WHERE t."scanId"=s.id AND t."userId"=s."userId"
+          AND t."rowIdx"=-1 AND t."colIdx"=-1 AND t."asOfTimestamp"=s."completedAt"
+          AND t."modelVersion"='temporal-damped-v1' AND t."horizonDays" IN (7,14,30)) < 3
+        OR (s.solv IS NOT NULL AND (SELECT count(*) FROM "Forecast" f
           WHERE f."scanId" = s.id AND f."userId" = s."userId" AND f."rowIdx" = -1 AND f."colIdx" = -1
           AND f."horizonDays" IN (7,14,30) AND f."asOfTimestamp" = s."completedAt") < 3)
         OR (s."targetType" IN ('mobile_chrome','mobile_google') AND (SELECT count(*) FROM "AiForecast" a

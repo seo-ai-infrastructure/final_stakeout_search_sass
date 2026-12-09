@@ -822,3 +822,24 @@ model AiForecast {
   @@index([userId, campaignId, asOfTimestamp])
   @@index([scanId])
 }
+
+/// Immutable, versioned temporal forecast, independent of existing forecast models.
+model TemporalForecast {
+  id String @id @default(cuid())
+  userId String
+  scanId String
+  campaignId String
+  keyword String
+  rowIdx Int
+  colIdx Int
+  horizonDays Int
+  asOfTimestamp DateTime
+  targetTimestamp DateTime
+  modelVersion String
+  metrics Json
+  evidence Json
+  createdAt DateTime @default(now())
+  @@unique([scanId, rowIdx, colIdx, horizonDays, asOfTimestamp, modelVersion], map: "TemporalForecast_revision_key")
+  @@index([userId, campaignId, asOfTimestamp])
+  @@index([scanId])
+}

@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import './forecast-charts.css';
 import { AiForecastCharts } from './AiForecastCharts';
+import { TemporalForecastCharts } from './TemporalForecastCharts';
 
 export interface ConvergencePoint {
   date: string;
@@ -99,7 +100,7 @@ function formatBaselineDelta(baselineRank: number | null, rankQ50: number | null
 }
 
 export function ForecastCharts(props: ForecastChartsProps) {
-  return <><LocalForecastCharts {...props} /><AiForecastCharts scanId={props.scanId} horizonDays={props.horizonDays ?? 7} selectedPin={props.selectedPin} /></>;
+  return <TemporalForecastCharts scanId={props.scanId} horizonDays={props.horizonDays} mode={props.mode} selectedPin={props.selectedPin} onSelectPin={props.onSelectPin} />;
 }
 
 function LocalForecastCharts({

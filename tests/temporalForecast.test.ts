@@ -1,0 +1,8 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {evaluateTemporal,predictTemporal,DAY} from '../packages/core/temporalForecast';
+const b={min:0,max:100},o=(d:number,v:number)=>({time:d*DAY,value:v,scanId:String(d)});
+test('time-dependent trend, no future leakage',()=>{const series=[o(0,20),o(4,35),o(8,50),o(60,0)];const a=predictTemporal(series,8*DAY,7,b)!,c=predictTemporal(series,8*DAY,30,b)!;assert.ok(c.forecast>a.forecast);assert.equal(a.sampleScans,3);assert.equal(a.baseline,50);});
+test('one observation carries forward and withholds uncertainty',()=>{const m=evaluateTemporal([o(0,35)],0,7,b,true);assert.equal(m.forecast,35);assert.equal(m.lower,null);assert.equal(m.validation.matched,0);assert.equal(m.maturity,'Initial Forecast');});
+test('backtests require actual target horizon and do not use outcome in training',()=>{const series=[o(0,25),o(1,90),o(7,75),o(14,50)];const m=evaluateTemporal(series,14*DAY,7,b,true);assert.equal(m.validation.matched,2);assert.equal(m.backtests![0].forecast,25);assert.equal(m.backtests![0].actual,75);assert.equal(m.backtests![0].outcome,7*DAY);assert.equal(m.lower,null);});
+test('no spurious matched outcome before target date',()=>{const m=evaluateTemporal([o(0,25),o(6,75)],6*DAY,7,b);assert.equal(m.validation.matched,0);});
+test('sufficient prequential coverage, calibration and baseline benchmark required',()=>{const series=Array.from({length:41},(_,i)=>o(i*7,40));const m=evaluateTemporal(series,280*DAY,7,b);assert.equal(m.validation.matched,40);assert.equal(m.validation.holdout,20);assert.equal(m.validation.coverage,100);assert.equal(m.validation.validated,true);assert.equal(m.lower,40);assert.equal(m.upper,40);});

@@ -1,6 +1,7 @@
 import { Job, Worker } from 'bullmq';
 import { db } from '@stakeout/db';
 import { computeAiForecasts } from '../jobs/computeAiForecasts';
+import { computeTemporalForecasts } from '@stakeout/core/temporalForecastStore';
 import { createRedisClient } from '@stakeout/core/redis';
 import { FORECAST_QUEUE, type ForecastJobData } from '@stakeout/core/forecastQueue';
 import { computeAndPersistMultiHorizonForecasts } from '../jobs/computeScanForecasts';
@@ -15,10 +16,12 @@ export async function handleScanForecastJob(job: Job<ForecastJobData>) {
   const localCount = payload ? await db.forecast.count({ where: { scanId, userId: payload.userId, rowIdx: -1, colIdx: -1, horizonDays: { in: [7, 14, 30] }, asOfTimestamp: payload.asOfTimestamp } }) : 0;
   const horizons = payload && localCount < 3 ? await computeAndPersistMultiHorizonForecasts(payload) : [];
   const upsertedCount = horizons.reduce((sum, result) => sum + result.upsertedCount, 0);
-  const aiUpsertedCount = await computeAiForecasts(scanId, completedAt);
+  const aiCount = await db.aiForecast.count({where:{scanId,rowIdx:-1,colIdx:-1,horizonDays:{in:[7,14,30]},asOfTimestamp:new Date(completedAt)}});
+  const aiUpsertedCount = aiCount < 3 ? await computeAiForecasts(scanId, completedAt) : 0;
+  const temporalCount = await computeTemporalForecasts(scanId,completedAt);
   console.info('[forecast] compute_succeeded', { scanId, upsertedCount, aiUpsertedCount, durationMs: Date.now() - startedAt });
   await job.log(`Persisted ${upsertedCount} local and ${aiUpsertedCount} AI forecast rows`);
-  return { scanId, upsertedCount, aiUpsertedCount, horizons };
+  return { scanId, upsertedCount, aiUpsertedCount, temporalCount, horizons };
 }
 
 export function createScanForecastWorker(connection = createRedisClient('worker:scan-forecasts')) {
