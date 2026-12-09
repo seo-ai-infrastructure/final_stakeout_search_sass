@@ -7,7 +7,7 @@ import { CONVERSATION_PILOT_COUNTS } from '@stakeout/core/conversationPilot';
 import { createConversationCollector } from './conversationCollector';
 import { runRpaSearch, rpaTemplate } from './rpa';
 import { shell, pull, transportFor } from './deviceShell';
-import { cleanupConversationAttempt, installConversationObserver, stopConversationObserver } from './conversationObserver';
+import { cleanupConversationAttempt, installConversationObserver, recoverConversationXml, stopConversationObserver } from './conversationObserver';
 import type { LeasedDevice } from './duoplus';
 import type { Pin, RunContext } from './mobile';
 
@@ -76,6 +76,14 @@ export async function runConversationCapture(p:Pin,d:LeasedDevice,run:RunContext
     }
     await task;
     run.marks.templateDone=Date.now();
+    // Do not touch a phone whose task may still be running after a timeout or cancellation.
+    const providerFailed = taskFailed instanceof Error && taskFailed.message.startsWith('RPA_TASK_FAILED ') &&
+      taskFailed.message !== 'RPA_TASK_FAILED cancelled';
+    if(version===FINAL_XML_VERSION && !collectorError && (taskReceipt || providerFailed) && Date.now()+90000<deadline) {
+      await recoverConversationXml(d,attemptId,deadline-70000).catch(()=>{
+        console.warn('[conversation] Final XML recovery unavailable',attemptId);
+      });
+    }
     const result=await collector.finish(deadline-10000);
     const video=result.artifacts.find(a=>a.contentType==='video/mp4');
     const recording=result.recordingTerminal;

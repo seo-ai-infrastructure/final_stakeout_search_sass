@@ -42,9 +42,13 @@ publish() {
 modern=0
 if grep -qx 'template_version=${FINAL_XML_VERSION}' "$D/session.meta"; then
   modern=1
-  case "$action" in check|start|stop|submitted|prompt|observed|finish_xml|final_dump) ;; *) exit 1;; esac
+  case "$action" in check|start|stop|submitted|prompt|observed|finish_xml|final_dump|recover_xml) ;; *) exit 1;; esac
 fi
 case "$action" in
+  recover_xml)
+    [ "$modern" = 1 ] || exit 1
+    [ ! -e "$D/conversation.done" ] && [ -s "$D/t01.submitted" ] || exit 0
+    action=finish_xml; t=session; phase=partial;;
   check) [ -f "$D/observer_armed" ] && [ -s "$D/session.meta" ] || exit 1; echo REPORT_INIT_OK; exit 0;;
   start) t=t01; phase=initial_keyword_submitted
     if [ -e "$D/t01.submitted" ]; then
@@ -80,11 +84,12 @@ case "$action" in
     fi
     F="$D/$stem"
     if [ -f "$F.xml.ready" ]; then exit 0; fi
-    stamp=$(now); smono=$(mono); xml=FAILED
+    stamp=$(now); smono=$(mono); xml=FAILED; dump_timeout=7s
+    if [ "$action" = final_dump ] && [ "$phase" = partial ]; then dump_timeout=5s; fi
     for i in 1 2 3; do
       rm -f "$F.xml.tmp"
-      if command -v timeout >/dev/null 2>&1; then timeout 7s uiautomator dump "$F.xml.tmp" >/dev/null 2>&1
-      elif command -v toybox >/dev/null 2>&1; then toybox timeout 7s uiautomator dump "$F.xml.tmp" >/dev/null 2>&1
+      if command -v timeout >/dev/null 2>&1; then timeout "$dump_timeout" uiautomator dump "$F.xml.tmp" >/dev/null 2>&1
+      elif command -v toybox >/dev/null 2>&1; then toybox timeout "$dump_timeout" uiautomator dump "$F.xml.tmp" >/dev/null 2>&1
       else break; fi
       if [ -s "$F.xml.tmp" ] && grep -q '<hierarchy' "$F.xml.tmp" && grep -q '</hierarchy>' "$F.xml.tmp"; then
         if mv "$F.xml.tmp" "$F.xml" && publish "$stem.xml"; then xml=OK; break; fi
@@ -241,6 +246,12 @@ export async function stopConversationObserver(d:LeasedDevice,id:string){
   const root=installRoot(id);
   await d.assertOwned();
   await shell(d,'sh '+root+'/dispatch.sh '+id+' stop 2>/dev/null || true',10000);
+}
+
+/** A provider-confirmed terminal task can skip its final RPA step if a required selector fails. */
+export async function recoverConversationXml(d:LeasedDevice, attempt:string, deadline:number) {
+  const root=installRoot(attempt);
+  await adbShellOnce(d, 'sh '+root+'/dispatch.sh '+attempt+' recover_xml',deadline);
 }
 
 /** Called only after recorder exit, verified R2 writes and persistence of the terminal point snapshot. */
