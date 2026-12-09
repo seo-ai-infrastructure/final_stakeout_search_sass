@@ -2,6 +2,7 @@
 // Gamma-Poisson conjugate update + grid rollup after a completed scan.
 
 import { db as prisma } from "@stakeout/db";
+import { CONVERSATION_SURFACE } from "@stakeout/core/conversationCapture";
 
 const N0 = 8; // prior strength in equivalent scans
 
@@ -10,7 +11,7 @@ export async function processForecastAfterScan(scanId: string) {
     where: { id: scanId },
     include: { pins: true },
   });
-  if (!scan || scan.status !== "COMPLETED") return;
+  if (!scan || scan.status !== "COMPLETED" || scan.completedPins !== scan.totalPins || scan.targetType === CONVERSATION_SURFACE) return;
 
   const completedPins = scan.pins.filter((p) => p.status === "COMPLETED");
   if (completedPins.length === 0) return;
@@ -26,9 +27,11 @@ export async function processForecastAfterScan(scanId: string) {
   for (const pin of completedPins) {
     const history = await prisma.gridPin.findMany({
       where: {
-        scan: { campaignId: scan.campaignId, keyword: scan.keyword },
+        scan: { userId: scan.userId, campaignId: scan.campaignId, keyword: scan.keyword, targetType: scan.targetType, status: "COMPLETED", completedAt: { lte: asOf } },
         rowIdx: pin.rowIdx,
         colIdx: pin.colIdx,
+        lat: pin.lat,
+        lng: pin.lng,
         status: "COMPLETED",
       },
       orderBy: { updatedAt: "asc" },

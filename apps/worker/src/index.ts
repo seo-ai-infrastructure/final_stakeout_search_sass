@@ -53,6 +53,7 @@ import { mobileProvider, voidmobUsage } from '@stakeout/core/voidmob';
 import { voidmobLogin, voidmobLoginNote } from './voidmobLogin';
 import { claimProxyProbe, clearProxyOutage, noteProxyOutage, proxyOutageSince } from './proxyOutage';
 import { startOfficeWorker } from './office';
+import { maybeForecast } from './forecastTrigger';
 
 function formatErr(e: unknown) {
   if (e instanceof Error) {
@@ -113,7 +114,8 @@ async function execute(job: Job, token?: string) {
       if (owner?.role !== 'ADMIN' || pin.scan.creditsCharged !== 0 || !(CONVERSATION_PILOT_COUNTS as readonly number[]).includes(pin.scan.totalPins)) throw new Error('CONVERSATION_CANARY_ONLY');
     }
     if (pin.scan.targetType === 'desktop_aimode') {
-      await settlePin(pin.id, { data: await measureDesktop(pin) });
+      const completedScanId = await settlePin(pin.id, { data: await measureDesktop(pin) });
+      if (completedScanId) await maybeForecast(completedScanId);
       return;
     }
     // One explicit, free, admin-owned Apple point can compare ordinary failed transport.
@@ -348,8 +350,9 @@ async function execute(job: Job, token?: string) {
       const result = await Promise.race([run, cap]).finally(() => clearTimeout(capTimer));
       if (!released) await d.assertOwned();
       if (comparisonReceipt) Object.assign(result.proxyMeta, { networkComparison: comparisonReceipt });
-      await settlePin(pin.id, { data: result });
+      const completedScanId = await settlePin(pin.id, { data: result });
       await recordDeviceOutcome(d.imageId, null).catch(() => {});
+      if (completedScanId) await maybeForecast(completedScanId);
     } catch (e) {
       pinError = e;
       if (pin.scan.targetType !== CONVERSATION_SURFACE && !/^ADMIN_RESIDENTIAL_/.test(failureCode(e)) && !appleStillFitting(pin.scan.targetType, failureCode(e)))
