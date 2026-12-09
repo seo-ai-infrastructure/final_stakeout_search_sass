@@ -1,15 +1,19 @@
 import {db,Prisma} from '@stakeout/db';
 import {computeDynamics,matchingGrid,fleetSummary,DYNAMICS_MODEL,DAY,type Dynamics,type DynamicsScan} from './searchDynamics';
+import {computeCompetitorMomentum} from './competitorMomentum';
 const surfaces=['mobile_chrome','mobile_google','mobile_maps'];
 const pins={id:true,rowIdx:true,colIdx:true,lat:true,lng:true,status:true,rankFound:true,hasAiOverview:true,targetCitedInAi:true,proxyMeta:true,insights:true} as const;
 const select={id:true,userId:true,campaignId:true,keyword:true,targetBusiness:true,targetKgmid:true,targetPlaceId:true,targetDomain:true,targetType:true,trackAiOverviews:true,network:true,gridSize:true,spacingKm:true,totalPins:true,completedPins:true,failedPins:true,status:true,completedAt:true,pins:{where:{status:'COMPLETED'},select:pins}} as const;
 type Scan=Prisma.GridScanGetPayload<{select:typeof select}>;
 const eligible=(s:Scan):s is Scan&DynamicsScan=>s.status==='COMPLETED'&&s.completedAt!==null&&s.failedPins===0&&s.completedPins===s.totalPins&&s.pins.length===s.totalPins&&s.totalPins>0;
 function same(a:Scan,b:Scan){return a.userId===b.userId&&a.campaignId===b.campaignId&&a.keyword===b.keyword&&a.targetBusiness===b.targetBusiness&&a.targetKgmid===b.targetKgmid&&a.targetPlaceId===b.targetPlaceId&&a.targetDomain===b.targetDomain&&a.targetType===b.targetType&&a.network===b.network&&a.trackAiOverviews===b.trackAiOverviews&&a.gridSize===b.gridSize&&a.spacingKm===b.spacingKm;}
-async function calculate(s:Scan&DynamicsScan){
+async function comparableHistory(s:Scan&DynamicsScan){
  const earlier=await db.gridScan.findMany({where:{userId:s.userId,campaignId:s.campaignId,keyword:s.keyword,targetType:s.targetType,network:s.network,gridSize:s.gridSize,spacingKm:s.spacingKm,trackAiOverviews:s.trackAiOverviews,status:'COMPLETED',failedPins:0,completedAt:{lt:s.completedAt}},orderBy:{completedAt:'desc'},take:30,select});
- const previous=earlier.find(p=>eligible(p)&&same(p,s)&&matchingGrid(p,s));
- return computeDynamics(s,previous&&eligible(previous)?previous:null);
+ return earlier.filter((p):p is Scan&DynamicsScan=>eligible(p)&&same(p,s)&&matchingGrid(p,s));
+}
+async function calculate(s:Scan&DynamicsScan){
+ const earlier=await comparableHistory(s);
+ return computeDynamics(s,earlier[0]??null);
 }
 export async function persistScanDynamics(scanId:string,completedAt:string){
  const s=await db.gridScan.findUnique({where:{id:scanId},select});if(!s||!eligible(s)||s.completedAt.toISOString()!==completedAt||!surfaces.includes(s.targetType))return false;
@@ -21,9 +25,10 @@ export async function persistScanDynamics(scanId:string,completedAt:string){
 }
 export async function readScanDynamics(scanId:string,userId:string){
  const s=await db.gridScan.findFirst({where:{id:scanId,userId},select});if(!s)return null;
- if(!eligible(s)||!surfaces.includes(s.targetType))return {status:'unavailable' as const,surface:s.targetType,network:s.network,trackAi:s.trackAiOverviews,summary:null};
+ if(!eligible(s)||!surfaces.includes(s.targetType))return {status:'unavailable' as const,surface:s.targetType,network:s.network,trackAi:s.trackAiOverviews,summary:null,momentum:null};
  const existing=await db.scanDynamics.findFirst({where:{scanId,userId,asOfTimestamp:s.completedAt,modelVersion:DYNAMICS_MODEL},select:{summary:true}});
- return {status:'ready' as const,surface:s.targetType,network:s.network,trackAi:s.trackAiOverviews,summary:existing?existing.summary as unknown as Dynamics:await calculate(s)};
+ const earlier=await comparableHistory(s);
+ return {status:'ready' as const,surface:s.targetType,network:s.network,trackAi:s.trackAiOverviews,summary:existing?existing.summary as unknown as Dynamics:computeDynamics(s,earlier[0]??null),momentum:computeCompetitorMomentum(s,earlier)};
 }
 type Fleet=ReturnType<typeof fleetSummary>&{asOf:string};
 const cache=new Map<string,{expires:number;value:Promise<Fleet>}>();
