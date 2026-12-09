@@ -1,4 +1,7 @@
+import type { Metadata } from 'next';
 import { ClientKeywordForecastReport } from '@/components/ClientKeywordForecastReport';
+
+export const metadata: Metadata = { title: 'Stakeout Search Forecast Intelligence Report' };
 
 export default async function ForecastsPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;

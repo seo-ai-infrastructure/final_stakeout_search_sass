@@ -1,4 +1,4 @@
-# Client + Keyword Forecast Report
+# Stakeout Search Forecast Intelligence Report
 
 The main scan report keeps two compact outlooks: Local Top-3 visibility and overall AI visibility. Both read the same client/keyword market series as the dedicated `/forecasts` report. Scan measurement cards, map results and receipts remain tied to their original scan.
 
