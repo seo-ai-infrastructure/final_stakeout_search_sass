@@ -35,5 +35,11 @@ export function forecastLayout(start:number,anchor:number,end:number,left:number
  return {origin,x,historical};
 }
 
+/** Shared SVG frame and time mapping for the outlook and its aligned replay strip. */
+export function forecastPlotLayout(start:number,anchor:number,end:number,compact=false){
+ const width=compact?320:600,height=compact?78:235,left=compact?10:44,right=width-15,top=compact?5:24,bottom=height-(compact?17:35);
+ return {width,height,left,right,top,bottom,...forecastLayout(start,anchor,end,left,right,compact)};
+}
+
 /** Keep missing measurements as gaps, never connect them with an area fill. */
 export function splitMeasuredSegments(points:(XY|null)[]):XY[][]{const groups:XY[][]=[];let group:XY[]=[];for(const p of points){if(p===null||!Number.isFinite(p.x)||!Number.isFinite(p.y)){if(group.length)groups.push(group);group=[];}else group.push(p);}if(group.length)groups.push(group);return groups;}

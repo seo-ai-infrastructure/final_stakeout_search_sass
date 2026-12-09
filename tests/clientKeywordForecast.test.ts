@@ -261,3 +261,20 @@ test('walk-forward telemetry preserves measured folds and summary skips detailed
  const report=buildClientKeywordForecast(scope,inputs),v=report.validation!.top3_share![7];
  assert.equal(v.matched,5);assert.equal(v.eligibleDates,6);assert.equal(v.intervalTests,0);assert.equal(v.outerCoverage,null);assert.equal(v.folds[0].trainingDates,1);assert.equal(v.folds[0].matchedCells,3);assert.equal(v.folds[0].outcome-v.folds[0].origin,7*DAY);assert.equal(v.folds[0].lower,null);assert.equal(v.folds.at(-1)!.trainingDates,5);assert.ok(Math.abs(v.folds[0].baseline-v.folds[0].prediction)<=0.005+Number.EPSILON);assert.equal(buildClientKeywordForecast(scope,inputs,{includeHistorical:false}).validation,undefined);
 });
+
+test('replay training scan counts include only sources measured for the selected metric', () => {
+  const search = grid('tracked-search', 3, 0);
+  const maps = {...grid('maps-source', 3, 0), targetType: 'mobile_maps'};
+  const untracked = {...grid('untracked-search', 3, 0), trackAiOverviews: false};
+  const outcome = grid('tracked-outcome', 3, 7);
+  const report = buildClientKeywordForecast(scope, [search, maps, untracked, outcome]);
+  const aiFold = report.validation!.aio_visibility![7].folds[0];
+  const localFold = report.validation!.top3_share![7].folds[0];
+  assert.equal(aiFold.trainingDates, 1);
+  assert.equal(aiFold.trainingScans, 1);
+  assert.equal(localFold.trainingDates, 1);
+  assert.equal(localFold.trainingScans, 3);
+  assert.equal(aiFold.prediction, 0);
+  assert.equal(aiFold.actual, 0);
+  assert.equal(aiFold.matchedCells, 9);
+});

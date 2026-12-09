@@ -3,12 +3,13 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type {
   ClientKeywordCompetitor, ClientKeywordForecastReport as ForecastReport,
 } from '@stakeout/core/clientKeywordForecast';
 import type { ForecastSeriesMetric, GridForecastSeriesResponse } from '@stakeout/core/gridForecastSeries';
-import { GridForecastFan } from './GridForecastFan';
+import { GridForecastRangeNotes } from './GridForecastFan';
+import { ClientKeywordTrajectory } from './ClientKeywordTrajectory';
 import {monotonePath, splitMeasuredSegments} from './forecastChartGeometry';
 import {HistoricalMarketSnapshot} from './HistoricalMarketSnapshot';
 import {MarketForecastValidation} from './MarketForecastValidation';
@@ -38,10 +39,11 @@ const metricCopy: Record<ForecastSeriesMetric, string> = {
   avg_rank: 'Average observed position where the client was found. Lower is better.',
 };
 
-function ChartValues({ series }: { series: GridForecastSeriesResponse }) {
+function ChartValues({ series, children }: { series: GridForecastSeriesResponse; children?: ReactNode }) {
   const unit = series.meta.unit === 'rank' ? '' : '%';
   return <details className="ck-values">
     <summary>Exact values and forecast ranges</summary>
+    {children}
     <div className="ck-table-scroll"><table><caption>Observed market snapshots and modeled future outlook</caption><thead><tr><th scope="col">Date</th><th scope="col">Type</th><th scope="col">Value</th><th scope="col">Outer range</th><th scope="col">Inner range</th></tr></thead><tbody>
       {series.historical.map(point => <tr key={point.date}><th scope="row">{forecastDate(point.date)}</th><td>Observed</td><td>{forecastNumber(point.actual, unit)}</td><td>—</td><td>—</td></tr>)}
       {series.forecast.filter(point => point.horizonDays > 0).map(point => <tr key={point.horizonDays}><th scope="row">{forecastDate(point.date)}</th><td>{point.horizonDays}d {point.rangeKind === 'scenario' ? 'scenario' : 'outlook'}</td><td>{forecastNumber(point.q50, unit)}</td><td>{point.q10 != null && point.q90 != null ? `${forecastNumber(point.q10, unit)}–${forecastNumber(point.q90, unit)}` : point.scenarioLower != null && point.scenarioUpper != null ? `${forecastNumber(point.scenarioLower, unit)}–${forecastNumber(point.scenarioUpper, unit)}` : '—'}</td><td>{point.q25 != null && point.q75 != null ? `${forecastNumber(point.q25, unit)}–${forecastNumber(point.q75, unit)}` : '—'}</td></tr>)}
@@ -61,11 +63,13 @@ function MarketMetric({ report, metric, horizon, onHorizonChange }: { report: Fo
     {series ? <>
       <div className="ck-forecast-value"><strong>{forecastNumber(point?.q50, unit)}</strong><div><span>{horizon}-day modeled outlook</span><b>{signed(change, metric === 'avg_rank' ? ' positions' : ' pp')} from the market baseline</b></div></div>
       <div className="ck-observed-line"><span>Observed <strong>{forecastNumber(observed?.actual, unit)}</strong></span><span>Market baseline: {forecastDate(series.meta.anchorDate)}</span></div>
-      <GridForecastFan series={series} color={color} activeHorizon={horizon} />
+      <ClientKeywordTrajectory report={report} metric={metric} color={color} horizon={horizon} onHorizonChange={onHorizonChange} />
       <div className="ck-horizons">{horizons.map(days => <button type="button" key={days} className={days === horizon ? 'ck-current' : ''} aria-pressed={days===horizon} onClick={()=>onHorizonChange(days)}><span>{days} days</span><strong>{forecastNumber(series.forecast.find(value => value.horizonDays === days)?.q50, unit)}</strong></button>)}</div>
-      <div className="ck-metric-footnote"><span>{trend.snapshotCount} measured snapshot dates</span><span>{latestSnapshot?.metrics[metric].eligibleCells ?? 0} measured areas at the origin</span></div>
-      <p className="ck-muted">{trend.reason}</p>
-      <ChartValues series={series} />
+      <ChartValues series={series}>
+        <div className="ck-metric-footnote"><span>{trend.snapshotCount} measured snapshot dates</span><span>{latestSnapshot?.metrics[metric].eligibleCells ?? 0} measured areas at the origin</span></div>
+        <GridForecastRangeNotes series={series} />
+        <p className="ck-muted">{trend.reason}</p>
+      </ChartValues>
     </> : <div className="ck-empty"><strong>No eligible {metric === 'aio_visibility' ? 'AI visibility' : 'local ranking'} market series yet</strong><p>{trend.reason}</p><p>A market snapshot requires at least 3 measured locations for this metric on one date. Individual observations remain available in the evidence below.</p></div>}
   </section>;
 }
@@ -82,7 +86,7 @@ function CompetitorSpark({ competitor, metric, large = false, active = false }: 
   const points=history.map(point=>point[metric]===null?null:{x:x(point.date),y:y(point[metric]!)});
   const groups=splitMeasuredSegments(points);
   const change=metric==='top3Share'?competitor.top3Change:metric==='top10Share'?competitor.top10Change:competitor.aiNamedChange;
-  const color=metric==='aiNamedShare'?'#a855f7':large?'#f43f5e':change!==null&&change>0?'#34d399':change!==null&&change<0?'#fb7185':'#94a3b8';
+  const color=change!==null&&change>0?'#34d399':change!==null&&change<0?'#fb7185':metric==='aiNamedShare'?'#a855f7':'#94a3b8';
   const latest=points.at(-1);
   const mid=new Date(start+(end-start)/2).toISOString();
   return <svg viewBox={`0 0 ${width} ${height}`} className={large?'ck-competitor-chart':'ck-spark'} role="img" aria-label={`${competitor.name} observed ${metric==='aiNamedShare'?'named AI':metric==='top3Share'?'Top-3':'Top-10'} footprint history`}>
@@ -208,7 +212,7 @@ export function ClientKeywordForecastReport({ initialScanId = '', initialWindowD
       {latest?.sparseUpdate && <p className="ck-notice">The latest capture on {forecastDate(latest.date)} covers {latest.distinctLocationCount} {latest.distinctLocationCount === 1 ? 'location' : 'locations'}. This limited follow-up remains in the evidence. {Object.values(report.series).some(Boolean) ? 'Forecasts retain their last eligible market baseline, dated on each chart.' : 'A market forecast needs at least 3 measured locations on one snapshot date.'}</p>}
       <div className="ck-pooling-stats"><div><strong>{report.pooling.scanCount.toLocaleString()}</strong><span>pooled scans</span></div><div><strong>{report.pooling.pinCaptureCount.toLocaleString()}</strong><span>pin observations</span></div><div><strong>{report.pooling.distinctLocationCount.toLocaleString()}</strong><span>distinct locations</span></div><div><strong>{report.pooling.snapshotCount.toLocaleString()}</strong><span>capture dates</span></div></div>
       <div className="ck-outlook-heading"><div><h2>Historical actuals + forward outlook</h2><p>Observed shares are balanced across sampled areas. The forecast estimates movement within repeatedly measured areas.</p></div><div className="ck-switch" aria-label="Report forecast horizon">{horizons.map(days => <button key={days} type="button" aria-pressed={horizon === days} onClick={() => setHorizon(days)}>{days}d</button>)}</div></div>
-      <div className="ck-chart-grid"><MarketMetric report={report} metric="top3_share" horizon={horizon} onHorizonChange={setHorizon} /><MarketMetric report={report} metric="aio_visibility" horizon={horizon} onHorizonChange={setHorizon} /></div>
+      <div className="ck-chart-grid"><MarketMetric key={`top3:${scopeSignature}`} report={report} metric="top3_share" horizon={horizon} onHorizonChange={setHorizon} /><MarketMetric key={`aio:${scopeSignature}`} report={report} metric="aio_visibility" horizon={horizon} onHorizonChange={setHorizon} /></div>
       {report.series.avg_rank && <details className="ck-extra-metric"><summary>Average rank outlook · conditional on being found</summary><MarketMetric report={report} metric="avg_rank" horizon={horizon} onHorizonChange={setHorizon} /></details>}
       {report.validation&&<MarketForecastValidation key={`validation:${scopeSignature}`} report={report} horizon={horizon} onHorizonChange={setHorizon}/>}
       {report.historicalMarket&&<HistoricalMarketSnapshot key={`historical:${scopeSignature}`} data={report.historicalMarket} client={report.scope.clientName} keyword={report.scope.keyword}/>}
