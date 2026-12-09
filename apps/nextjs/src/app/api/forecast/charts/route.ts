@@ -1,5 +1,5 @@
-// Charts API — returns forecasts for the same campaign + keyword.
-// Requires the scan to exist. Add session/share-token ownership check as needed.
+// Charts API — campaign+keyword first, falls back to userId+keyword
+// so historical backfill data still shows.
 
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@stakeout/db';
@@ -14,17 +14,20 @@ export async function GET(req: NextRequest) {
   });
   if (!scan) return NextResponse.json({ error: 'not found' }, { status: 404 });
 
-  // TODO: verify session userId === scan.userId or valid share token
-  // For now we only return data for an existing scan (no open enumeration).
-
-  const forecasts = await db.forecast.findMany({
-    where: {
-      campaignId: scan.campaignId,
-      keyword: scan.keyword,
-    },
+  let forecasts = await db.forecast.findMany({
+    where: { campaignId: scan.campaignId, keyword: scan.keyword },
     orderBy: { asOfTimestamp: 'asc' },
     take: 60,
   });
+
+  // Fallback: same user + keyword (covers backfill rows with different campaignIds)
+  if (forecasts.length < 2) {
+    forecasts = await db.forecast.findMany({
+      where: { userId: scan.userId, keyword: scan.keyword },
+      orderBy: { asOfTimestamp: 'asc' },
+      take: 60,
+    });
+  }
 
   const points = forecasts.map((f) => ({
     date: f.asOfTimestamp.toISOString().slice(0, 10),
