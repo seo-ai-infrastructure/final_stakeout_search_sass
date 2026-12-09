@@ -1,24 +1,30 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import './forecast-charts.css';
 
 export function ForecastCharts({ scanId }: { scanId: string }) {
-  const [info, setInfo] = useState('loading…');
+  const [status, setStatus] = useState('starting');
+  const [body, setBody] = useState('');
 
   useEffect(() => {
-    fetch(`/api/forecast/charts?scanId=${scanId}`)
-      .then(r => r.json())
-      .then(data => {
-        setInfo(`points: ${data.points?.length ?? 0} | raw: ${JSON.stringify(data).slice(0, 180)}`);
+    setStatus('fetching');
+    fetch(`/api/forecast/charts?scanId=${encodeURIComponent(scanId)}`)
+      .then(async (r) => {
+        const text = await r.text();
+        setStatus(`status ${r.status}`);
+        setBody(text.slice(0, 300));
       })
-      .catch(e => setInfo('error: ' + e.message));
+      .catch((e) => {
+        setStatus('fetch error');
+        setBody(String(e));
+      });
   }, [scanId]);
 
   return (
-    <div className="report-forecast-charts" style={{ border: '1px solid #fbbf24', padding: '8px' }}>
-      <div style={{ fontSize: '12px', color: '#fbbf24' }}>DEBUG scanId={scanId}</div>
-      <div style={{ fontSize: '12px', color: '#e2e8f0' }}>{info}</div>
+    <div style={{ background: '#1e293b', color: '#f8fafc', padding: '12px', margin: '8px 0', fontFamily: 'monospace', fontSize: '12px', border: '2px solid #fbbf24' }}>
+      <div>SCAN: {scanId}</div>
+      <div>STATUS: {status}</div>
+      <div>BODY: {body || '(empty)'}</div>
     </div>
   );
 }
