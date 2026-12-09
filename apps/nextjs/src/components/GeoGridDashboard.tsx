@@ -1407,7 +1407,14 @@ export function GeoGridDashboard({
           {tab === 'inference' && <section className="report-standalone-panel">
 <div className="report-view-heading"><span className="report-section-number">07</span><div><h2>Inference</h2><p>Time-dependent forecasts, observed evidence and measured historical confidence.</p></div></div>{scan && !shared && <ForecastCharts
   scanId={scan.id} mode="full" horizonDays={forecastHorizon} onHorizonChange={setForecastHorizon}
-  onInspectReceipt={(lineage)=>{const point=scan.pins.find(p=>p.id===lineage.gridPinId);if(!point)return;setLineageTarget({lineage:{...lineage,rawJsonUrl:point.metaJsonUrl??undefined,jsonFile:point.metaJsonUrl?'Capture metadata':undefined}});}}
+  onInspectReceipt={(lineage)=>{
+    const point=scan.pins.find(p=>p.id===lineage.gridPinId);
+    if(!point)return;
+    setLineageTarget({
+      lineage:{...lineage,rawJsonUrl:point.metaJsonUrl??undefined,jsonFile:point.metaJsonUrl?'Capture metadata':undefined},
+      pin:{scanId:scan.id,rowIdx:point.rowIdx,colIdx:point.colIdx,lat:point.lat,lng:point.lng},
+    });
+  }}
   selectedPin={selected ? (() => { const pin = scan.pins.find(x => x.id === selected); return pin ? { rowIdx: pin.rowIdx, colIdx: pin.colIdx } : null; })() : null}
   onSelectPin={(coord) => { if (coord) { const pin = scan.pins.find(x => x.rowIdx === coord.rowIdx && x.colIdx === coord.colIdx); if (pin) select(pin.id); } }}
 />}</section>}

@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useId,useState} from 'react';
 import {InferenceMetricGroups} from './InferenceMetricGroups';
+import {toInferenceMetricSet} from './inferenceMetricAdapter';
 import type {ReceiptLineage} from './ForecastCharts';
 import type {TemporalMetric,Horizon} from '@stakeout/core/temporalForecast';
 type Row={rowIdx:number;colIdx:number;horizonDays:number;asOf:string;target:string;metrics:Record<string,TemporalMetric>;evidence:{scanIds:string[];gridPinId:string|null;evidenceSha256:string|null;capturedAt?:string|null}};
@@ -50,10 +51,6 @@ function Primary({row,rows,k,color}:{row:Row;rows:Row[];k:string;color:string}){
     <p className="tf-muted">{m.sampleScans===1||m.spanDays===0?'Cold start: holding the latest observation until repeat scans establish a trend. Forecast spread is not yet measured.':m.method==='persistence'?'Building confidence: additional time-separated scans are needed to estimate a trend.':'Damped trend projected from measured campaign history.'} {m.lastObservedAt!==null&&m.observed===null?'Last observed '+date(m.lastObservedAt)+'. ':''}{m.lower!=null&&m.upper!=null?'80% empirical interval: '+fmt(m.lower)+'–'+fmt(m.upper)+'.':''}</p>
   </section>;
 }
-function Detail({row,k}:{row:Row;k:string}){
-  const m=row.metrics[k];if(!m)return null;const unit=k==='localRank'||k==='ai_cardPosition'?'':'%';
-  return <div className="tf-detail"><span>{names[k]??k}</span><strong>{fmt(m.forecast,unit)}</strong><small>Observed {fmt(m.observed,unit)} · {m.sampleScans} scans</small></div>;
-}
 export function TemporalForecastCharts({scanId,horizonDays=7,mode='full',selectedPin,onSelectPin,onHorizonChange,onInspectReceipt}:{scanId:string;horizonDays?:Horizon;mode?:'summary'|'full';selectedPin?:{rowIdx:number;colIdx:number}|null;onSelectPin?:(pin:{rowIdx:number;colIdx:number}|null)=>void;onHorizonChange?:(h:Horizon)=>void;onInspectReceipt?:(lineage:ReceiptLineage)=>void}){
   const [data,setData]=useState<Data|null>(null),[error,setError]=useState(false);
   useEffect(()=>{let cancelled=false;let timer:ReturnType<typeof setTimeout>|undefined;setData(null);setError(false);async function read(){try{const r=await fetch('/api/forecast/temporal?'+new URLSearchParams({scanId,horizonDays:String(horizonDays)}),{cache:'no-store'});if(!r.ok)throw Error('unavailable');const next=await r.json() as Data;if(!cancelled){setData(next);setError(false);if(next.status==='pending')timer=setTimeout(read,15000);}}catch{if(!cancelled){setError(true);timer=setTimeout(read,30000);}}}void read();return()=>{cancelled=true;if(timer)clearTimeout(timer);};},[scanId,horizonDays]);
@@ -63,10 +60,36 @@ export function TemporalForecastCharts({scanId,horizonDays=7,mode='full',selecte
   const primary=['localTop3',...(data.aiSupported?['ai_overall']:[])].filter(k=>row.metrics[k]?.forecast!=null);
   return <div className="tf-container">
     <div className="tf-topline"><div><div className="tf-eyebrow">Forecast intelligence</div><h2>Predictive outlook</h2></div><div className="tf-horizon-switch" aria-label="Forecast horizon">{([7,14,30] as const).map(h=><button key={h} type="button" aria-pressed={h===horizonDays} onClick={()=>onHorizonChange?.(h)} disabled={!onHorizonChange}>{h}d</button>)}</div></div>
-    {data.status==='pending'&&<p className="tf-muted">Grid outlook computed from stored observations. Pin-level snapshots are being prepared.</p>}
+    {data.status==='pending'&&<p className="tf-muted">Grid outlook computed from stored observations. Saved pin-level forecasts are not yet available for this scan.</p>}
     <div className="tf-dual">{primary.map(k=><Primary key={k} row={row} rows={rows} k={k} color={k.startsWith('ai_')?'#a855f7':'#DE2529'}/>)}{!primary.includes('localTop3')&&<section className="tf-panel"><h3>Local ranking not measured</h3><p className="tf-muted">This origin has no local ranking results. AIO predictions are independent.</p></section>}{data.aiSupported&&!primary.includes('ai_overall')&&row.metrics.ai_trigger?.forecast!=null&&<Primary row={row} rows={rows} k="ai_trigger" color="#a855f7"/>}</div>
-    {mode==='full'&&<><div className="tf-dual">{primary.map(k=><Validation key={k} m={row.metrics[k]}/>)}</div><section className="tf-panel"><div className="tf-eyebrow">Observed evidence & model attribution</div><h3>What informs the forecast</h3><InferenceMetricGroups metrics={row.metrics}/><p className="tf-muted">The forecast is decomposed into the last observed baseline and measured time-trend adjustment. Causal ranking drivers and competitor breakout probabilities require separate validated evidence and are not asserted here.</p></section>
-    <section className="tf-panel"><div className="tf-eyebrow">Point intelligence</div><h3>Grid-level evidence</h3><div className="fc-pin-strip">{data.pins?.map(p=><button key={p.rowIdx+':'+p.colIdx} type="button" className={'fc-pin-chip '+(pin?.rowIdx===p.rowIdx&&pin?.colIdx===p.colIdx?'is-active':'')} onClick={()=>onSelectPin?.({rowIdx:p.rowIdx,colIdx:p.colIdx})}>R{p.rowIdx+1} · C{p.colIdx+1}</button>)}</div>{pin&&<><div className="tf-receipt-bar"><div><strong>R{pin.rowIdx+1} · C{pin.colIdx+1}</strong><small>{pin.evidence.scanIds.length} comparable scan receipts · Scan completed {new Date(pin.asOf).toLocaleString()}</small></div><code title={pin.evidence.evidenceSha256??undefined}>{pin.evidence.evidenceSha256?'sha256:'+pin.evidence.evidenceSha256.slice(0,12)+'…':'No bundle fingerprint recorded'}</code>{onInspectReceipt&&pin.evidence.gridPinId&&<button type="button" onClick={()=>onInspectReceipt({scanId,gridPinId:pin.evidence.gridPinId!,evidenceSha256:pin.evidence.evidenceSha256??undefined,capturedAt:pin.evidence.capturedAt??undefined})}>View receipt →</button>}</div><details className="tf-pin-details" key={pin.rowIdx+':'+pin.colIdx} open><summary>Point-level forecast signals</summary><InferenceMetricGroups metrics={pin.metrics}/></details></>}</section></>}
+    {mode==='full'&&<><div className="tf-dual">{primary.map(k=><Validation key={k} m={row.metrics[k]}/>)}</div><section className="tf-panel"><div className="tf-eyebrow">Observed evidence & model attribution</div><h3>What informs the forecast</h3><InferenceMetricGroups metrics={toInferenceMetricSet(row.metrics)} scopeLabel="Grid rollup"/><p className="tf-muted">The forecast is decomposed into the last observed baseline and measured time-trend adjustment. Causal ranking drivers and competitor breakout probabilities require separate validated evidence and are not asserted here.</p></section>
+    <section className="tf-panel">
+      <div className="tf-eyebrow">Point intelligence</div>
+      <h3>Pin-level evidence</h3>
+      <div className="fc-pin-strip">
+        {data.pins?.map(p=><button key={p.rowIdx+':'+p.colIdx} type="button" className={'fc-pin-chip '+(pin?.rowIdx===p.rowIdx&&pin?.colIdx===p.colIdx?'is-active':'')} onClick={()=>onSelectPin?.({rowIdx:p.rowIdx,colIdx:p.colIdx})}>R{p.rowIdx+1} · C{p.colIdx+1}</button>)}
+      </div>
+      {pin ? <>
+        <p className="tf-muted">
+          {pin.evidence.scanIds.length} comparable scan receipts · Scan completed {new Date(pin.asOf).toLocaleString()}
+          {!pin.evidence.evidenceSha256 && ' · No bundle fingerprint recorded'}
+        </p>
+        <details className="tf-pin-details" key={pin.rowIdx+':'+pin.colIdx} open>
+          <summary>Point-level forecast signals</summary>
+          <InferenceMetricGroups
+            metrics={toInferenceMetricSet(pin.metrics)}
+            scopeLabel={'R'+(pin.rowIdx+1)+' · C'+(pin.colIdx+1)}
+            receiptHashShort={pin.evidence.evidenceSha256 ? pin.evidence.evidenceSha256.slice(0,12)+'…' : null}
+            onInspectReceipt={onInspectReceipt && pin.evidence.gridPinId ? ()=>onInspectReceipt({
+              scanId,
+              gridPinId:pin.evidence.gridPinId!,
+              evidenceSha256:pin.evidence.evidenceSha256??undefined,
+              capturedAt:pin.evidence.capturedAt??undefined,
+            }) : undefined}
+          />
+        </details>
+      </> : <p className="tf-muted">Saved pin-level forecasts are not yet available for this scan. Observed results remain available in Evidence.</p>}
+    </section></>}
     <p className="tf-muted">Confidence reflects available comparable scans and measured target-date outcomes. Historical results are reconstructed from stored observations; interval coverage is not guaranteed.</p>
   </div>;
 }
