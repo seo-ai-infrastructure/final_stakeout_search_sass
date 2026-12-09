@@ -801,3 +801,24 @@ model ForecastLegacyArchive {
   archivedAt DateTime @default(now()) @db.Timestamptz(6)
   original Json
 }
+
+/// Independent AIO forecast per completed scan, horizon and point (-1,-1 = grid rollup).
+model AiForecast {
+  id String @id @default(cuid())
+  userId String
+  scanId String
+  campaignId String
+  keyword String
+  rowIdx Int
+  colIdx Int
+  horizonDays Int
+  asOfTimestamp DateTime
+  observed Json
+  metrics Json
+  sampleScans Int
+  modelVersion String
+  createdAt DateTime @default(now())
+  @@unique([scanId, rowIdx, colIdx, horizonDays])
+  @@index([userId, campaignId, asOfTimestamp])
+  @@index([scanId])
+}
