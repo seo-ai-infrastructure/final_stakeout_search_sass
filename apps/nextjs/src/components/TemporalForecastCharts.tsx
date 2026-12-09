@@ -31,6 +31,35 @@ function Trend({metric:m,rows,metricKey,color}:{metric:TemporalMetric;rows:Row[]
     <text x="42" y="194" className="tf-axis">{short(start)}</text><text x={fx} y="12" textAnchor="middle" className="tf-axis">Scan origin</text>
   </svg>;
 }
+// Overview is deliberately a small companion to the map, not a second full report.
+function CompactTrend({m,rows,k,color}:{m:TemporalMetric;rows:Row[];k:string;color:string}){
+  const history=m.history??[];
+  const future=rows.flatMap(r=>{const p=r.metrics[k];return p?.forecast==null?[]:[{time:new Date(r.target).getTime(),value:p.forecast,h:r.horizonDays,lower:p.lower,upper:p.upper}]}).sort((a,b)=>a.time-b.time);
+  if(!history.length)return null;
+  const last=history[history.length-1],start=history[0].time,finish=Math.max(last.time+1,...future.map(p=>p.time));
+  const x=(time:number)=>12+296*(time-start)/Math.max(1,finish-start),y=(value:number)=>57-.48*Math.max(0,Math.min(100,value));
+  const observed=history.map(p=>x(p.time)+','+y(p.value)).join(' ');
+  const projected=[x(last.time)+','+y(last.value),...future.map(p=>x(p.time)+','+y(p.value))].join(' ');
+  const band=future.length>0&&future.every(p=>p.lower!=null&&p.upper!=null);
+  return <svg className="tf-compact-svg" viewBox="0 0 320 78" role="img" aria-label={names[k]+' observed history and forecast outlook'}>
+    {[0,50,100].map(v=><line key={v} x1="12" x2="308" y1={y(v)} y2={y(v)} className="tf-gridline"/>)}
+    {band&&<polygon points={[x(last.time)+','+y(last.value),...future.map(p=>x(p.time)+','+y(p.upper!)),...future.slice().reverse().map(p=>x(p.time)+','+y(p.lower!))].join(' ')} fill={color} opacity=".14"/>}
+    <polyline points={observed} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round"/>
+    <circle cx={x(last.time)} cy={y(last.value)} r="3" fill={color}><title>{date(last.time)} · Observed {fmt(last.value)}</title></circle>
+    <polyline points={projected} fill="none" stroke={color} strokeWidth="1.8" strokeDasharray={m.method==='persistence'?'1 5':'4 4'} strokeLinecap="round"/>
+    {future.map(p=><g key={p.h}><circle cx={x(p.time)} cy={y(p.value)} r="2.6" fill="#15171b" stroke={color} strokeWidth="1.5"><title>{p.h} days · {fmt(p.value)}</title></circle><text x={x(p.time)} y="73" textAnchor="middle" className="tf-axis">{p.h}d</text></g>)}
+  </svg>;
+}
+function CompactPrimary({row,rows,k,color}:{row:Row;rows:Row[];k:string;color:string}){
+  const m=row.metrics[k];if(!m||m.forecast===null)return null;
+  return <section className="tf-panel tf-compact-panel" style={{'--tf-accent':color} as React.CSSProperties}>
+    <div className="tf-compact-main">
+      <div className="tf-compact-copy"><h3>{names[k]}</h3><div className="tf-compact-number"><strong>{fmt(m.forecast)}</strong><span>{row.horizonDays}d outlook</span></div><p>{m.maturity} · {m.sampleScans} {m.sampleScans===1?'scan':'scans'}{m.method==='persistence'?' · Persistence baseline':''}</p></div>
+      <CompactTrend m={m} rows={rows} k={k} color={color}/>
+    </div>
+    <div className="tf-compact-horizons">{[7,14,30].map(h=><span key={h} className={h===row.horizonDays?'tf-current':''}><span>{h}d</span><strong>{fmt(rows.find(r=>r.horizonDays===h)?.metrics[k]?.forecast)}</strong></span>)}</div>
+  </section>;
+}
 function Validation({m}:{m:TemporalMetric}){
   const v=m.validation,p=m.backtests??[];return <section className="tf-panel">
     <div className="tf-eyebrow">Forecast verification</div><h3>Rolling out-of-sample performance</h3><p className="tf-muted">Matched observations after the target date (up to {v.toleranceDays} day tolerance). Historical replay, not a record of previously issued forecasts.</p>
@@ -51,13 +80,18 @@ function Primary({row,rows,k,color}:{row:Row;rows:Row[];k:string;color:string}){
     <p className="tf-muted">{m.sampleScans===1||m.spanDays===0?'Cold start: holding the latest observation until repeat scans establish a trend. Forecast spread is not yet measured.':m.method==='persistence'?'Building confidence: additional time-separated scans are needed to estimate a trend.':'Damped trend projected from measured campaign history.'} {m.lastObservedAt!==null&&m.observed===null?'Last observed '+date(m.lastObservedAt)+'. ':''}{m.lower!=null&&m.upper!=null?'80% empirical interval: '+fmt(m.lower)+'–'+fmt(m.upper)+'.':''}</p>
   </section>;
 }
-export function TemporalForecastCharts({scanId,horizonDays=7,mode='full',selectedPin,onSelectPin,onHorizonChange,onInspectReceipt}:{scanId:string;horizonDays?:Horizon;mode?:'summary'|'full';selectedPin?:{rowIdx:number;colIdx:number}|null;onSelectPin?:(pin:{rowIdx:number;colIdx:number}|null)=>void;onHorizonChange?:(h:Horizon)=>void;onInspectReceipt?:(lineage:ReceiptLineage)=>void}){
+export function TemporalForecastCharts({scanId,horizonDays=7,mode='full',selectedPin,onSelectPin,onHorizonChange,onInspectReceipt,onOpenInference}:{scanId:string;horizonDays?:Horizon;mode?:'summary'|'full';selectedPin?:{rowIdx:number;colIdx:number}|null;onSelectPin?:(pin:{rowIdx:number;colIdx:number}|null)=>void;onHorizonChange?:(h:Horizon)=>void;onInspectReceipt?:(lineage:ReceiptLineage)=>void;onOpenInference?:()=>void}){
   const [data,setData]=useState<Data|null>(null),[error,setError]=useState(false);
   useEffect(()=>{let cancelled=false;let timer:ReturnType<typeof setTimeout>|undefined;setData(null);setError(false);async function read(){try{const r=await fetch('/api/forecast/temporal?'+new URLSearchParams({scanId,horizonDays:String(horizonDays)}),{cache:'no-store'});if(!r.ok)throw Error('unavailable');const next=await r.json() as Data;if(!cancelled){setData(next);setError(false);if(next.status==='pending')timer=setTimeout(read,15000);}}catch{if(!cancelled){setError(true);timer=setTimeout(read,30000);}}}void read();return()=>{cancelled=true;if(timer)clearTimeout(timer);};},[scanId,horizonDays]);
+  if(mode==='summary'&&(error||!data?.rollup))return <div className="tf-compact-placeholder"><span>Predictive outlook · {error?'Temporarily unavailable':data?.status==='unsupported'?'Not available for this surface':data?.status==='incomplete'?'Awaiting complete scan':'Preparing forecasts'}</span>{onOpenInference&&<button type="button" onClick={onOpenInference}>Open Inference →</button>}</div>;
   if(error)return <section className="tf-panel"><p className="tf-muted">Forecast could not be loaded. Retrying automatically.</p></section>;
   if(!data?.rollup)return <section className="tf-panel"><div className="tf-eyebrow">Predictive Search Intelligence</div><h3>{data?.status==='unsupported'?'Forecast not supported for this surface':data?.status==='incomplete'?'A fully completed scan is required':'Preparing forecast history'}</h3>{data?.observed&&<div className="tf-horizon-grid"><div><span>Observed local SoLV</span><strong>{fmt(data.observed.solv)}</strong></div><div><span>Observed AIO trigger</span><strong>{fmt(data.observed.aioTriggerRate)}</strong></div><div><span>Completed points</span><strong>{data.observed.completedPins}/{data.observed.totalPins}</strong></div></div>}<p className="tf-muted">{data?.status==='pending'?'Forecast history refreshes automatically. Observed results remain available.':''}</p></section>;
   const row=data.rollup,rows=data.horizons??[row],pin=(selectedPin?data.pins?.find(p=>p.rowIdx===selectedPin.rowIdx&&p.colIdx===selectedPin.colIdx):null)??data.pins?.[0];
   const primary=['localTop3',...(data.aiSupported?['ai_overall']:[])].filter(k=>row.metrics[k]?.forecast!=null);
+  if(mode==='summary')return <div className="tf-container tf-overview">
+    <div className="tf-topline"><h2>Predictive outlook</h2><div className="tf-compact-actions"><div className="tf-horizon-switch" aria-label="Forecast horizon">{([7,14,30] as const).map(h=><button key={h} type="button" aria-pressed={h===horizonDays} onClick={()=>onHorizonChange?.(h)} disabled={!onHorizonChange}>{h}d</button>)}</div>{onOpenInference&&<button type="button" className="tf-inference-link" onClick={onOpenInference}>Full analysis →</button>}</div></div>
+    <div className="tf-dual">{primary.map(k=><CompactPrimary key={k} row={row} rows={rows} k={k} color={k.startsWith('ai_')?'#a855f7':'#DE2529'}/>)}{!primary.includes('localTop3')&&<section className="tf-panel tf-compact-panel"><h3>Local ranking not measured</h3><p className="tf-muted">No local results recorded.</p></section>}{data.aiSupported&&!primary.includes('ai_overall')&&(row.metrics.ai_trigger?.forecast!=null?<CompactPrimary row={row} rows={rows} k="ai_trigger" color="#a855f7"/>:<section className="tf-panel tf-compact-panel"><h3>AI visibility not measured</h3></section>)}</div>
+  </div>;
   return <div className="tf-container">
     <div className="tf-topline"><div><div className="tf-eyebrow">Forecast intelligence</div><h2>Predictive outlook</h2></div><div className="tf-horizon-switch" aria-label="Forecast horizon">{([7,14,30] as const).map(h=><button key={h} type="button" aria-pressed={h===horizonDays} onClick={()=>onHorizonChange?.(h)} disabled={!onHorizonChange}>{h}d</button>)}</div></div>
     {data.status==='pending'&&<p className="tf-muted">Grid outlook computed from stored observations. Saved pin-level forecasts are not yet available for this scan.</p>}
