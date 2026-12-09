@@ -24,7 +24,7 @@ export async function readGridForecastSeries(scanId:string,userId:string,metric:
  AND s."campaignId"<>${scan.campaignId} AND lower(trim(s.keyword))=lower(trim(${scan.keyword})) AND s."targetType"=${scan.targetType} AND s.network=${scan.network}
  AND s."gridSize"=${scan.gridSize} AND s."spacingKm"=${scan.spacingKm} AND s."trackAiOverviews"=${scan.trackAiOverviews}
  AND s.status='COMPLETED' AND s."failedPins"=0 AND s."completedPins"=s."totalPins"
- AND COALESCE((f.metrics->${key}->>'sampleScans')::integer,0)>=2
+ AND COALESCE((f.metrics->(${key}::text)->>'sampleScans')::integer,0)>=2
  ORDER BY s."campaignId",f."asOfTimestamp" DESC LIMIT 200`;
  const candidates=peers.flatMap(peer=>{
   const ids=identities(peer),history=(peer.metrics as unknown as Record<string,TemporalMetric>)?.[key]?.history;

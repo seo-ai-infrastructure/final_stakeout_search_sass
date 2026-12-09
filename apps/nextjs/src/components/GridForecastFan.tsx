@@ -21,6 +21,7 @@ export function GridForecastFan({series,color,compact=false}:{series:GridForecas
   {(rank?[1,5,10,15,20]:[0,25,50,75,100]).map(v=><g key={v}><line x1={left} x2={right} y1={y(v)} y2={y(v)} className="tf-gridline"/>{!compact&&<text x={left-6} y={y(v)+3} textAnchor="end" className="tf-axis">{v}{unit}</text>}</g>)}
   {band('scenario','scenarioLower','scenarioUpper',.11)}
   {(['pooled_provisional','pooled_calibrated','campaign_calibrated'] as const).map(k=><g key={k}>{band(k,'q10','q90',.14)}{band(k,'q25','q75',.28)}</g>)}
+  {forecast.slice(1).map(p=>{const lo=p.q10??p.scenarioLower,hi=p.q90??p.scenarioUpper;return lo!==null&&hi!==null?<line key={'range'+p.horizonDays} x1={x(p.date)} x2={x(p.date)} y1={y(lo)} y2={y(hi)} stroke={p.rangeKind==='scenario'?'#9ca3af':color} strokeWidth="2" opacity=".4" strokeDasharray={p.rangeKind==='scenario'?'2 3':undefined}/>:null;})}
   <line x1={ax} x2={right} y1={y(anchor.q50)} y2={y(anchor.q50)} stroke="#a4acb8" opacity=".55" strokeDasharray="2 4"/>
   <line x1={ax} x2={ax} y1={top} y2={bottom} stroke="#a4acb8" opacity=".5" strokeDasharray="3 4"/>
   <polyline points={line(historicalLine)} fill="none" stroke={color} strokeWidth={compact?2:2.6} strokeLinejoin="round"/>

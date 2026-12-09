@@ -56,7 +56,7 @@ function CompactPrimary({row,rows,k,color,series}:{row:Row;rows:Row[];k:string;c
   const m=row.metrics[k];if(!m||m.forecast===null)return null;
   return <section className="tf-panel tf-compact-panel" style={{'--tf-accent':color} as React.CSSProperties}>
     <div className="tf-compact-main">
-      <div className="tf-compact-copy"><h3>{names[k]}</h3><div className="tf-compact-number"><strong>{fmt(m.forecast)}</strong><span>{row.horizonDays}d outlook</span></div><p>{m.maturity} · {m.sampleScans} {m.sampleScans===1?'scan':'scans'}{m.method==='persistence'?' · Persistence baseline':''}</p></div>
+      <div className="tf-compact-copy"><h3>{names[k]}</h3><div className="tf-compact-number"><strong>{fmt(m.forecast)}</strong><span>{row.horizonDays}d outlook</span></div><p>{m.maturity} · {m.sampleScans} {m.sampleScans===1?'scan':'scans'}{m.method==='persistence'?' · Persistence baseline':''}{series?' · '+(series.forecast.some(p=>p.rangeKind==='scenario')?'Sensitivity range':series.forecast.some(p=>p.rangeKind==='pooled_provisional')?'Provisional error range':'Empirical range'):''}</p></div>
       {series?<GridForecastFan series={series} color={color} compact/>:<CompactTrend m={m} rows={rows} k={k} color={color}/>}
     </div>
     <div className="tf-compact-horizons">{[7,14,30].map(h=><span key={h} className={h===row.horizonDays?'tf-current':''}><span>{h}d</span><strong>{fmt(rows.find(r=>r.horizonDays===h)?.metrics[k]?.forecast)}</strong></span>)}</div>
