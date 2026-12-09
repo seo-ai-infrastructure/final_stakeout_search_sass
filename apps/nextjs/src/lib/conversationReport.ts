@@ -14,7 +14,7 @@ export type ConversationScanSummary = { id: string; keyword: string; status: str
 export type ConversationReport = ConversationScanSummary & {
   targetBusiness: string;
   centerLat?:number;centerLng?:number;totalPins?:number;
-  pins: { id: string; rowIdx?:number;colIdx?:number;status: string; lat: number; lng: number; city: string; stateCode: string; lastError: string | null; assignedDeviceId?: string | null; deviceName?: string | null;
+  pins: { id: string; rowIdx?:number;colIdx?:number;status: string; lat: number; lng: number; city: string; stateCode: string; lastError: string | null;
     insights?: { conversation?: { prompts?: string[]; progress?: ConversationReportProgress } } | null }[];
 };
 export const TURN_STATES: Record<string,string> = {
