@@ -1,16 +1,12 @@
-// Temporary backfill. Requires BACKFILL_SECRET env var.
-// Returns 410 when the secret is not configured (disabled by default).
+// Backfill Forecast rows from completed scans, including AIO / OneBox / ad signals.
 
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@stakeout/db';
 
 export async function POST(req: NextRequest) {
   const expected = process.env.BACKFILL_SECRET;
-  if (!expected) {
-    return NextResponse.json({ error: 'backfill disabled' }, { status: 410 });
-  }
-  const secret = req.headers.get('x-backfill-secret');
-  if (secret !== expected) {
+  if (!expected) return NextResponse.json({ error: 'backfill disabled' }, { status: 410 });
+  if (req.headers.get('x-backfill-secret') !== expected) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
 
@@ -18,7 +14,7 @@ export async function POST(req: NextRequest) {
     where: { status: 'COMPLETED' },
     include: { pins: { where: { status: 'COMPLETED' } } },
     orderBy: { createdAt: 'desc' },
-    take: 100,
+    take: 200,
   });
 
   let created = 0;
@@ -26,12 +22,32 @@ export async function POST(req: NextRequest) {
     const existing = await db.forecast.count({ where: { scanId: scan.id } });
     if (existing > 0) continue;
 
-    const completed = scan.pins.filter(p => p.status === 'COMPLETED');
-    if (completed.length === 0) continue;
+    const pins = scan.pins.filter(p => p.status === 'COMPLETED');
+    if (!pins.length) continue;
 
-    const top3 = completed.filter(p => p.rankFound != null && p.rankFound <= 3).length;
-    const soLv = completed.length ? (top3 / completed.length) * 100 : 0;
-    const avgRank = completed.reduce((s, p) => s + (p.rankFound ?? 20), 0) / completed.length;
+    const n = pins.length;
+    const top3 = pins.filter(p => p.rankFound != null && p.rankFound <= 3).length;
+    const soLv = (top3 / n) * 100;
+    const avgRank = pins.reduce((s, p) => s + (p.rankFound ?? 20), 0) / n;
+
+    const aioPins = pins.filter(p => p.hasAiOverview).length;
+    const aioCited = pins.filter(p => p.targetCitedInAi).length;
+    const aioRate = (aioPins / n) * 100;
+    const aioCiteRate = (aioCited / n) * 100;
+
+    // OneBox / AI position from proxyMeta when present
+    let oneBox = 0;
+    let adPressure = 0;
+    for (const p of pins) {
+      const meta = p.proxyMeta as any;
+      if (meta?.aiPosition === 1 || meta?.aiLead) oneBox++;
+      if (meta?.finderShown === false) adPressure++; // rough proxy for heavy ads
+    }
+    const oneBoxRate = (oneBox / n) * 100;
+    const adRate = (adPressure / n) * 100;
+
+    // Simple blended Local Visibility Score
+    const lvs = soLv * 0.5 + aioCiteRate * 0.25 + oneBoxRate * 0.15 + (100 - adRate) * 0.1;
 
     await db.forecast.create({
       data: {
@@ -45,13 +61,24 @@ export async function POST(req: NextRequest) {
         lat: scan.centerLat,
         lng: scan.centerLng,
         asOfTimestamp: scan.completedAt ?? scan.createdAt,
-        features: { pins: completed.length, top3, avgRank },
-        receiptLineage: { scanIds: [scan.id], pinCount: completed.length },
-        soLvQ50: soLv,
+        features: {
+          pins: n,
+          top3,
+          avgRank,
+          aioRate,
+          aioCiteRate,
+          oneBoxRate,
+          adRate,
+          lvs,
+        },
+        receiptLineage: { scanIds: [scan.id], pinCount: n },
+        soLvQ50: lvs,
         baselineSoLv: soLv,
         baselineRank: avgRank,
         rankQ50: Math.round(avgRank),
-        modelVersion: 'v1-backfill',
+        aioProb: aioCiteRate / 100,
+        oneBoxProb: oneBoxRate / 100,
+        modelVersion: 'v1-backfill-lvs',
       },
     });
     created++;
