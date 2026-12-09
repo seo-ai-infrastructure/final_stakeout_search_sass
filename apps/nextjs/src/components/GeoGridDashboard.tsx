@@ -915,7 +915,7 @@ export function GeoGridDashboard({
       </div>
       </div>
       {tab !== 'organic' && <ReportMetricsStrip scan={scan} mode={tab === 'tracker' ? 'aio' : 'overview'} />}
-      {scan && tab !== 'organic' && <ForecastCharts scanId={scan.id} />}
+      {scan && tab !== 'organic' && <ForecastCharts scanId={scan.id} mode="summary" />}
       <div className="report-layout">
         <aside className="report-rail">
           <p className="report-rail-heading">Scan explorer</p>
@@ -1398,7 +1398,12 @@ export function GeoGridDashboard({
         )}
       />          </section>}
           {tab === 'ai' && <section className="report-standalone-panel"><div className="report-view-heading"><span className="report-section-number">05</span><div><h2>AI source intelligence</h2><p>Cited websites, source coverage, and the evidence behind each opportunity.</p></div></div><AiCitationsTab scan={scan} shared={shared} identifier={identifier} onOpenPin={(id) => { select(id); setTab('evidence'); }} /></section>}
-          {tab === 'inference' && <section className="report-standalone-panel"><div className="report-view-heading"><span className="report-section-number">07</span><div><h2>Inference</h2><p>Receipt-backed hierarchical Bayesian intervals, shrinkage pooling, and pin-level predictions.</p></div></div>{scan && <ForecastCharts scanId={scan.id} />}</section>}
+          {tab === 'inference' && <section className="report-standalone-panel"><div className="report-view-heading"><span className="report-section-number">07</span><div><h2>Inference</h2><p>Receipt-backed hierarchical Bayesian intervals, shrinkage pooling, and pin-level predictions.</p></div></div>{scan && <ForecastCharts
+  scanId={scan.id}
+  mode="full"
+  selectedPin={selected ? (() => { const pin = scan.pins.find(x => x.id === selected); return pin ? { rowIdx: pin.rowIdx, colIdx: pin.colIdx } : null; })() : null}
+  onSelectPin={(coord) => { if (coord) { const pin = scan.pins.find(x => x.rowIdx === coord.rowIdx && x.colIdx === coord.colIdx); if (pin) select(pin.id); } }}
+/>}</section>}
           {tab === 'evidence' && <section className="report-standalone-panel"><div className="report-view-heading"><span className="report-section-number">06</span><div><h2>Evidence & recordings</h2><p>The original capture and recorded results for every scan point.</p></div></div><EvidencePanel scan={scan} selected={selected} onSelect={select} shareToken={shared ? identifier : undefined} /></section>}
         </main>
       </div>
