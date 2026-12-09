@@ -15,7 +15,12 @@ export function safeLabLink(v:unknown,kind:'resource'|'meet'|'discord'='resource
 export function labText(v:unknown,max:number){return typeof v==='string'?v.trim().replace(/\r\n/g,'\n').slice(0,max):'';}
 export const labId=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
 export type LabAttachment={filename:string;size:number;contentType:string;sha256:string};
-export type LabEntry={file?:LabAttachment;id:string;title:string;body:string;author:string;createdAt:string;status?:string;hidden?:boolean;link?:string;startsAt?:string;duration?:number;kind?:string};
+export const LAB_ROOMS=[{id:'general',name:'General',description:'Mastermind questions and member conversation'},{id:'research',name:'Research & experiments',description:'Discuss evidence, hypotheses and results'},{id:'beta',name:'Beta tools & feedback',description:'Share testing observations and product questions'}] as const;
+export type LabRoom=typeof LAB_ROOMS[number]['id'];
+export function labRoom(v:unknown):LabRoom|null{return LAB_ROOMS.some(r=>r.id===v)?v as LabRoom:null;}
+export type LabChatMessage={id:string;body:string;author:string;createdAt:string;mine:boolean;hidden:boolean};
+export type LabChatView={room:LabRoom;admin:boolean;messages:LabChatMessage[];more:boolean};
+export type LabEntry={channel?:LabRoom;file?:LabAttachment;id:string;title:string;body:string;author:string;createdAt:string;status?:string;hidden?:boolean;link?:string;startsAt?:string;duration?:number;kind?:string};
 export type LabConfig={forecast:ReleaseMode;discordLink:string|null};
 export const defaultLabConfig:LabConfig={forecast:'public',discordLink:null};
 export type DiscordRequest={handle:string;status:'requested'|'approved'|'revoked';at:string};
