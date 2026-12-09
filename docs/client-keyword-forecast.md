@@ -68,3 +68,17 @@ The dedicated report includes a separate descriptive distribution of observed ou
 
 ## Walk-forward replay telemetry
 The dedicated forecast report exposes actual reconstructed folds for each metric and horizon, with expanding training dates, explicit origin, requested target, observed outcome, shared-area support, method, actual, model and persistence estimates, residuals and prior-only candidate intervals. Shared support is selected retrospectively using both endpoint observations, so these comparisons are not issued forecasts or a prospective validation claim. Cumulative signed errors are sums of percentage-point residuals, not summed visibility or call counts. Missing intervals remain null. The summary route omits the fold telemetry and reuses the existing replay computations for forecasts. No Poisson click-count model, exogenous feature inputs or reporting-delay assumptions are added.
+
+## Combined trajectory, regimes, and fold inspector
+
+The dedicated Local Top-3 and AI visibility cards align the historical trajectory, descriptive regime bands, and expanding replay folds with the same date-to-coordinate transform. Historical bands end at or before the metric's forecast origin; the sensitivity or empirical forecast cone begins at that origin. History and outlook retain their separate elapsed-time scales. Selecting a regime or replay fold exposes its actual dates, geographic support, and measured change or replay error in the inspector. Replay residual means **actual minus modeled** on the matched geographic support; it can differ from the charted whole-footprint actual at the same date.
+
+The optional `regimes` response field contains descriptive annotations for `top3_share` and `aio_visibility`. It is omitted from the compact summary response. Classification uses the actual per-metric cell observations:
+
+- **Expansion:** a 7×7 or 9×9 grid larger than the preceding eligible snapshot's largest grid enters, and the measured cell count increases. This identifies coverage change without attributing a ranking effect to the grid.
+- **Rank shock:** an absolute change greater than 15 percentage points across the same measured cells. Shared support must cover at least half of both snapshots and contain at least three cells, or all cells when the observed footprint is smaller.
+- **Plateau:** at least three observed snapshot dates whose visibility range is at most 2 percentage points on a common set of cells supporting the entire run. Adjacent small changes cannot hide cumulative drift. Sparse or unmeasured snapshot dates break the run.
+
+These annotations describe recorded observations, not causal explanations or estimated future states. Dates with no captured snapshot are not synthesized. Unsupported matched changes and unavailable replay errors remain unmeasured. Source grids and scans count only when they contribute to the selected metric.
+
+Presentation keeps detailed scenario definitions, repeated-cell explanations, and exact values in the forecast accordion. Historical citation roles start collapsed; card headers emphasize the median, with measured dates and capture counts together below the range. Competitor trajectories use the same positive/negative color meaning as their change badges.
