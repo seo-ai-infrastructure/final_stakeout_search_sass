@@ -119,13 +119,7 @@ export function ForecastCharts({
         const json = (await res.json()) as ForecastChartsResponse;
         if (!cancelled) {
           setData({
-            points: (json.points ?? []).map(p => ({
-              ...p,
-              forecast: (p.forecast ?? 0) * 100,
-              actual: (p.actual ?? 0) * 100,
-              lower: p.lower != null ? p.lower * 100 : undefined,
-              upper: p.upper != null ? p.upper * 100 : undefined,
-            })),
+            points: json.points ?? [],
             pins: json.pins ?? [],
             locked: json.locked ?? false,
           });
@@ -167,7 +161,7 @@ export function ForecastCharts({
   }
 
   if (!data.points.length) {
-    return <div className="report-forecast-chart-placeholder">Need at least 2 scans</div>;
+    return <div className="report-forecast-chart-placeholder">Forecast pending — no computed history yet</div>;
   }
 
   return (
@@ -281,7 +275,7 @@ function PosteriorIntervalsCard({ points }: { points: ConvergencePoint[] }) {
       const i = points.length - 1 - revIdx;
       return `${toXCenter(i).toFixed(1)},${toY(p.lower ?? p.actual).toFixed(1)}`;
     });
-    const poly = points.length > 1 ? `${upperCoords.join(' ')} ${lowerCoords.join(' ')}` : '';
+    const poly = points.length > 1 && points.every(p => p.lower != null && p.upper != null) ? `${upperCoords.join(' ')} ${lowerCoords.join(' ')}` : '';
     const outlierDots = points.filter(p => p.isOutlier).map(p => {
       const origIdx = points.findIndex(item => item.date === p.date);
       return { cx: toXCenter(Math.max(0, origIdx)), cy: toY(p.actual), label: `Observed` };
@@ -321,7 +315,7 @@ function PosteriorIntervalsCard({ points }: { points: ConvergencePoint[] }) {
         </svg>
         <div className="fc-legend">
           <span className="fc-legend-item"><i className="fc-swatch fc-swatch--bar" /> Observed</span>
-          <span className="fc-legend-item"><i className="fc-swatch fc-swatch--cone" /> 95% PI</span>
+          <span className="fc-legend-item"><i className="fc-swatch fc-swatch--cone" /> Q10–Q90 model band</span>
         </div>
       </div>
     </section>
@@ -340,7 +334,7 @@ function PointReceiptCard({
   const pooledPct = Math.round((pin.shrinkageWeight ?? 0.5) * 100);
   const rankBandText = formatRankBand(pin.rankQ10, pin.rankQ50, pin.rankQ90);
   const delta = formatBaselineDelta(pin.baselineRank, pin.rankQ50);
-  const solVText = pin.soLvQ50 != null ? `${Math.round(pin.soLvQ50 * 100)}%` : '—';
+  const solVText = pin.soLvQ50 != null ? `${Math.round(pin.soLvQ50)}%` : '—';
   const breakoutText = pin.competitorBreakoutProb != null ? `${Math.round(pin.competitorBreakoutProb * 100)}%` : '—';
 
   return (

@@ -65,7 +65,7 @@ export function ForecastPanel({ scanId, rowIdx, colIdx }: { scanId: string; rowI
         </div>
         <div>
           <div className="text-muted">SoLV</div>
-          <div className="font-mono">{forecast.soLvQ50 != null ? `${(forecast.soLvQ50 * 100).toFixed(0)}%` : "–"}</div>
+          <div className="font-mono">{forecast.soLvQ50 != null ? `${forecast.soLvQ50.toFixed(0)}%` : "–"}</div>
         </div>
         <div>
           <div className="text-muted">Breakout risk</div>

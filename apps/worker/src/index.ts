@@ -53,6 +53,8 @@ import { mobileProvider, voidmobUsage } from '@stakeout/core/voidmob';
 import { voidmobLogin, voidmobLoginNote } from './voidmobLogin';
 import { claimProxyProbe, clearProxyOutage, noteProxyOutage, proxyOutageSince } from './proxyOutage';
 import { startOfficeWorker } from './office';
+import { createScanForecastWorker } from './workers/scanForecastWorker';
+import { closeForecastQueue, reconcileScanForecasts } from '@stakeout/core/forecastQueue';
 
 function formatErr(e: unknown) {
   if (e instanceof Error) {
@@ -496,6 +498,21 @@ const deviceWorker = new Worker('stakeout-pins', execute, {
     stalledInterval: 300000,
     drainDelay: 60,
   });
+
+const forecastWorkerConnection = createRedisClient('worker:scan-forecasts');
+const forecastWorker = createScanForecastWorker(forecastWorkerConnection);
+let forecastReconciling = false;
+async function reconcileForecasts() {
+  if (forecastReconciling) return;
+  forecastReconciling = true;
+  try {
+    const queued = await reconcileScanForecasts();
+    if (queued) console.info('[forecast] reconciliation queued', queued);
+  } catch (error) { console.warn('[forecast] reconciliation failed', formatErr(error)); }
+  finally { forecastReconciling = false; }
+}
+const forecastTimer = setInterval(() => void reconcileForecasts(), 5 * 60_000);
+void reconcileForecasts();
 
 for (const w of [deviceWorker, cronWorker]) {
   w.on('error', (e) => console.error(w.name, formatErr(e)));
@@ -1108,9 +1125,10 @@ async function close() {
   if (closing) return;
   closing = true;
   clearInterval(timer);
+  clearInterval(forecastTimer);
   const running = held.size;
   console.log('[stop] asked to stop:', running, 'point(s) running; they get up to', Math.round(DRAIN_MS / 60000), 'minutes to finish, nothing new is started');
-  const finished = Promise.all([deviceWorker.close(), cronWorker.close(), officeWorker.then((worker) => worker?.close())]).then(() => true);
+  const finished = Promise.all([deviceWorker.close(), cronWorker.close(), forecastWorker.close(), officeWorker.then((worker) => worker?.close())]).then(() => true);
   const inTime = await Promise.race([finished, new Promise<boolean>((r) => setTimeout(() => r(false), DRAIN_MS))]).catch(() => false);
   if (inTime) {
     // Evidence still being pulled from phones already handed back.
@@ -1128,12 +1146,13 @@ async function close() {
 }
 
 async function shutDown() {
-  await Promise.all([pins.close(), schedules.close()]);
+  await Promise.all([pins.close(), schedules.close(), closeForecastQueue()]);
   await Promise.allSettled([
     queueConnection.quit(),
     wakeConnection.quit(),
     deviceWorkerConnection.quit(),
     cronWorkerConnection.quit(),
+    forecastWorkerConnection.quit(),
   ]);
   await db.$disconnect();
 }

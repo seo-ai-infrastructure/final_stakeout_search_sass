@@ -15,7 +15,8 @@ export interface CompletedPinObservation {
   geotargetScore?: number;
   schemaScore?: number;
   proximityScore?: number;
-  jsonFile: string;
+  jsonFile: string | null;
+  evidenceSha256?: string | null;
   deviceId?: string;
   carrier?: string;
   capturedAt?: string;
@@ -85,11 +86,11 @@ function normalQuantile(p: number): number {
   return ((((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q) / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
 }
 
-async function resolvePriorPool(userId: string, surface: string, intent: string): Promise<PriorHyperparameters> {
+async function resolvePriorPool(userId: string, surface: string, intent: string, asOfTimestamp: Date, horizonDays: number): Promise<PriorHyperparameters> {
   const n0 = 8;
   const label = `${intent.replace(/_/g, ' ')} prior`;
   const priorRows = await db.forecast.findMany({
-    where: { userId, rowIdx: -1, colIdx: -1 },
+    where: { userId, rowIdx: -1, colIdx: -1, horizonDays, asOfTimestamp: { lt: asOfTimestamp }, modelVersion: 'v1-gamma-poisson' },
     orderBy: { asOfTimestamp: 'desc' },
     take: 100,
     select: { soLvQ50: true, features: true },
@@ -122,16 +123,16 @@ function rankTopDrivers(pins: CompletedPinObservation[]): string[] {
 
 export async function computeAndPersistScanForecasts(payload: CompletedScanPayload) {
   const { userId, campaignId, scanId, keyword, targetBusiness, surface, intent, asOfTimestamp, horizonDays = 7, pins } = payload;
-  if (!pins.length) return { upsertedCount: 0 };
+  if (!pins.length) throw new Error('No local-rank observations');
 
-  const prior = await resolvePriorPool(userId, surface, intent);
+  const prior = await resolvePriorPool(userId, surface, intent, asOfTimestamp, horizonDays);
   const priorScanCount = await db.forecast.count({
     where: { userId, campaignId, keyword, horizonDays, rowIdx: -1, colIdx: -1, asOfTimestamp: { lt: asOfTimestamp } },
   });
   const k = priorScanCount + 1;
   const shrinkageWeight = Number((prior.n0 / (prior.n0 + k)).toFixed(4));
   const pinCount = pins.length;
-  const top3HitsInScan = pins.filter((p) => p.isTop3 || (p.rank !== null && p.rank <= 3)).length;
+  const top3HitsInScan = pins.filter((p) => p.isTop3 || (p.rank !== null && p.rank >= 1 && p.rank <= 3)).length;
   const observedTop3Rate = top3HitsInScan / pinCount;
   const priorCumulativeHits = priorScanCount * (prior.alpha0 / prior.beta0);
   const cumulativeHits = priorCumulativeHits + observedTop3Rate;
@@ -179,13 +180,13 @@ export async function computeAndPersistScanForecasts(payload: CompletedScanPaylo
     gridPinId: 'GRID_ROLLUP',
     pinCount,
     pinIds: pins.map((p) => p.gridPinId),
-    jsonFile: `${scanId}_grid_${pinCount}pins.json`,
+    jsonFile: null,
     sha256: sha256Hex(pins.map((p) => ({ id: p.gridPinId, rank: p.rank, aio: p.aioTriggered }))),
   };
 
   const upsertOps = [
     ...pins.map((pin) => {
-      const pinHit = pin.isTop3 || (pin.rank !== null && pin.rank <= 3) ? 1 : 0;
+      const pinHit = pin.isTop3 || (pin.rank !== null && pin.rank >= 1 && pin.rank <= 3) ? 1 : 0;
       const pinRate = clamp01(shrinkageWeight * postMeanRate + (1 - shrinkageWeight) * pinHit);
       const pinSoLv = Number((pinRate * 100).toFixed(2));
       const pinBaselineRank = pin.rank !== null && pin.rank > 0 ? pin.rank : UNRANKED_SENTINEL;
@@ -196,8 +197,7 @@ export async function computeAndPersistScanForecasts(payload: CompletedScanPaylo
         scanId,
         gridPinId: pin.gridPinId,
         jsonFile: pin.jsonFile,
-        deviceId: pin.deviceId ?? null,
-        carrier: pin.carrier ?? null,
+        evidenceSha256: pin.evidenceSha256 ?? null,
         capturedAt: pin.capturedAt ?? asOfTimestamp.toISOString(),
         rawJsonUrl: pin.rawJsonUrl ?? null,
         sha256: sha256Hex(pin.rawPayloadForHash ?? pin),
