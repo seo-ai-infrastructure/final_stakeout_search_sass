@@ -12,11 +12,11 @@ function Range({d,unit='percent',color='#DE2529'}:{d:Distribution;unit?:string;c
 }
 function Metric({m}:{m:HistoricalMetric}){
  const d=m.distribution;
- return <div className="mc-metric"><div className="dyn-heading"><strong>{m.label}</strong><span className="tf-muted">{d.days} dates</span></div><Range d={d} unit={m.unit} color={m.role||['trigger','visibility','readable'].includes(m.key)?'#a855f7':'#DE2529'}/><small>{m.denominator} · {d.pins} measured captures{d.days===1?' · one date, no spread':d.days===0?' · unmeasured':''}</small></div>;
+ return <div className="mc-metric"><div className="dyn-heading"><strong>{m.label}</strong><span className="tf-muted">{d.days} dates</span></div><Range d={d} unit={m.unit} color={m.role||['trigger','visibility'].includes(m.key)?'#a855f7':'#DE2529'}/><small>{m.denominator} · {d.pins} measured captures{d.days===1?' · one date, no spread':d.days===0?' · unmeasured':''}</small></div>;
 }
 export function HistoricalMarketSnapshot({data,client,keyword}:{data:Data;client:string;keyword:string}){
  const [rivalMetric,setRivalMetric]=useState<'top3'|'border'|'aiNamed'|'alongside'>('top3');
- const local=data.metrics.filter(m=>!m.role&&!['trigger','visibility','readable'].includes(m.key)),ai=data.metrics.filter(m=>!m.role&&['trigger','visibility','readable'].includes(m.key)),roles=data.metrics.filter(m=>m.role);
+ const local=data.metrics.filter(m=>!m.role&&!['trigger','visibility'].includes(m.key)),ai=data.metrics.filter(m=>!m.role&&['trigger','visibility'].includes(m.key)),roles=data.metrics.filter(m=>m.role);
  const rivals=[...data.rivals].filter(r=>(r[rivalMetric].mean??0)>0).sort((a,b)=>(b[rivalMetric].mean??0)-(a[rivalMetric].mean??0)||a.name.localeCompare(b.name)).slice(0,8);
  return <section className="tf-panel ck-montecarlo"><div className="ck-section-heading"><div><div className="tf-eyebrow">Historical market intelligence · receipt-backed</div><h2>Historical Market Snapshot (Monte Carlo)</h2></div><span className="ck-status">Not a future forecast</span></div>
  <div className="mc-scope"><strong>{client}</strong><span>{keyword}</span></div>

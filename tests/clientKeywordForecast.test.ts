@@ -250,7 +250,8 @@ test('parsed roles are conditional on known fields and ranked cards, not inferre
  const r=buildClientKeywordForecast(scope,[scan('parsed-mc',0,[p,pin('no-aio-mc',1)])],{includeRoles:true}).historicalMarket!;
  assert.equal(r.metrics.find(x=>x.key==='card1')!.distribution.p50,100);
  assert.equal(r.metrics.find(x=>x.key==='website')!.distribution.p50,null);
- assert.equal(r.metrics.find(x=>x.key==='presentNoCitation')!.distribution.p50,null);
- assert.equal(r.metrics.find(x=>x.key==='named')!.distribution.pins,1);
+ assert.deepEqual(r.metrics.filter(x=>['readable','card','inline','named','presentNoCitation'].includes(x.key)),[]);
+ assert.deepEqual(r.metrics.filter(x=>x.role).map(x=>x.key),['featured','listing','website','anyCitation','card1','card5','source1','source5']);
+ assert.equal(r.metrics.find(x=>x.key==='featured')!.distribution.pins,1);
  assert.equal(r.rivals.find(x=>x.key==='rival')!.alongside.p50,100);
 });

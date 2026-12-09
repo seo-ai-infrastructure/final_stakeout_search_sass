@@ -374,9 +374,6 @@ function historicalMarketSnapshot(snapshots:InternalSnapshot[],clientNames:Set<s
   const website=a.websiteCited==='verified'?true:a.websiteCited===false?false:null;
   switch(key){
    case 'featured':return flag(f!==undefined?Boolean(f):null);
-   case 'card':return flag(f!==undefined?f?.kind==='card':null);
-   case 'inline':return flag(f!==undefined?f?.kind==='inline':null);
-   case 'named':return flag(a.named);
    case 'listing':return flag(listing);
    case 'website':return flag(website);
    case 'anyCitation':return flag(listing===true||website===true?true:listing===false&&website===false?false:null);
@@ -384,7 +381,6 @@ function historicalMarketSnapshot(snapshots:InternalSnapshot[],clientNames:Set<s
    case 'card5':return f?.kind==='card'&&Number.isInteger(f.card_position)&&f.card_position>0?flag(f.card_position<=5):null;
    case 'source1':return typeof a.listingInSources==='number'&&a.listingInSources>0?flag(a.listingInSources===1):null;
    case 'source5':return typeof a.listingInSources==='number'&&a.listingInSources>0?flag(a.listingInSources<=5):null;
-   case 'presentNoCitation':return listing===null||website===null?null:flag(pinAi(r.pin).visible===true&&!listing&&!website);
    default:return null;
   }
  };
@@ -402,21 +398,16 @@ function historicalMarketSnapshot(snapshots:InternalSnapshot[],clientNames:Set<s
  add('averageRank','Average rank when found','Observed positions 1–20',r=>r.values.avg_rank,'rank');
  add('trigger','AIO trigger rate','AIO-capable tracked searches',r=>r.aiEligible?flag(r.pin.hasAiOverview):null);
  add('visibility','Overall AI visibility','Measured AIO-capable searches',r=>r.values.aio_visibility);
- add('readable','Role-aware AIO capture rate','Triggered AIO searches',r=>r.aiEligible&&r.pin.hasAiOverview?flag(presenceOf(r.pin)?.status==='parsed'):null);
  if(includeRoles){
   for(const [key,label,denominator] of [
    ['featured','Featured recommendation','Parsed AIOs with measured featured role'],
-   ['card','Featured card','Parsed AIOs with measured featured role'],
-   ['inline','Inline recommendation','Parsed AIOs with measured featured role'],
-   ['named','Named in answer prose','Parsed AIOs with measured naming'],
    ['listing','Google listing cited','Parsed AIOs with measured listing citation'],
    ['website','Verified website cited','Parsed AIOs with measured website citation'],
    ['anyCitation','Any verified citation','Parsed AIOs with known citation outcome'],
    ['card1','Featured card #1','Observed card positions'],
    ['card5','Featured card Top 5','Observed card positions'],
    ['source1','Listing source #1','Observed listing source positions'],
-   ['source5','Listing source Top 5','Observed listing source positions'],
-   ['presentNoCitation','Visible without verified citation','Parsed AIOs with both citation roles known']
+   ['source5','Listing source Top 5','Observed listing source positions']
   ])add(key,label,denominator,r=>role(r,key),'percent',true);
  }
  const rivals=new Map<string,string>();
