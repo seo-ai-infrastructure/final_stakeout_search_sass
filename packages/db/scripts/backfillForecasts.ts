@@ -5,7 +5,7 @@ import { enqueueScanForecast, closeForecastQueue, FORECAST_SURFACES } from '@sta
 
 async function main() {
   const scans = await db.gridScan.findMany({
-    where: { status: 'COMPLETED', completedAt: { not: null }, solv: { not: null }, failedPins: 0, targetType: { in: FORECAST_SURFACES } },
+    where: { status: 'COMPLETED', completedAt: { not: null }, failedPins: 0, targetType: { in: FORECAST_SURFACES } },
     orderBy: { completedAt: 'asc' }, select: { id: true },
   });
   let queued = 0;
