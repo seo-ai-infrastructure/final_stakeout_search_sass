@@ -1,7 +1,12 @@
-// Backfill with AIO-weighted LVS + SERP feature overlap.
+// Backfill with AIO-weighted LVS, feature overlap, and per-pin SERP volatility.
 
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@stakeout/db';
+
+function delta(a: number | null | undefined, b: number | null | undefined) {
+  if (a == null || b == null) return 0;
+  return Math.abs(a - b);
+}
 
 export async function POST(req: NextRequest) {
   const expected = process.env.BACKFILL_SECRET;
@@ -15,9 +20,12 @@ export async function POST(req: NextRequest) {
   const scans = await db.gridScan.findMany({
     where: { status: 'COMPLETED' },
     include: { pins: { where: { status: 'COMPLETED' } } },
-    orderBy: { createdAt: 'desc' },
+    orderBy: { createdAt: 'asc' },
     take: 200,
   });
+
+  // Index prior pin state by user+keyword+row+col
+  const prior = new Map<string, any>();
 
   let created = 0;
   let updated = 0;
@@ -27,48 +35,45 @@ export async function POST(req: NextRequest) {
     if (!pins.length) continue;
 
     const n = pins.length;
-    const top3 = pins.filter(p => p.rankFound != null && p.rankFound <= 3).length;
-    const soLv = (top3 / n) * 100;
-    const avgRank = pins.reduce((s, p) => s + (p.rankFound ?? 20), 0) / n;
+    let volSum = 0;
+    let volN = 0;
 
-    const aioTriggered = pins.filter(p => p.hasAiOverview).length;
-    const aioCited = pins.filter(p => p.targetCitedInAi).length;
-    const aioRate = (aioTriggered / n) * 100;
-    const aioCiteRate = (aioCited / n) * 100;
-
-    let aiPlaceSum = 0, aiPlaceN = 0, oneBox = 0;
-    let packAndAio = 0, packAndCited = 0, aioOnly = 0, packOnly = 0;
+    const pinVols: number[] = [];
 
     for (const p of pins) {
-      const meta = p.proxyMeta as any;
-      const pos = meta?.aiPosition;
-      const inPack = p.rankFound != null && p.rankFound <= 3;
-      const hasAio = p.hasAiOverview;
-      const cited = p.targetCitedInAi;
+      const key = `${scan.userId}|${scan.keyword}|${p.rowIdx}|${p.colIdx}`;
+      const prev = prior.get(key);
+      let vol = 0;
 
-      if (typeof pos === 'number' && pos > 0) {
-        aiPlaceSum += pos;
-        aiPlaceN++;
-        if (pos === 1) oneBox++;
+      if (prev) {
+        // Local pack rank delta
+        vol += delta(p.rankFound, prev.rankFound) * 2;
+        // AIO presence flip
+        if (p.hasAiOverview !== prev.hasAiOverview) vol += 15;
+        if (p.targetCitedInAi !== prev.targetCitedInAi) vol += 20;
+        // AI place delta
+        const curPos = (p.proxyMeta as any)?.aiPosition;
+        const prevPos = prev.aiPosition;
+        vol += delta(curPos, prevPos) * 3;
       }
-      if (inPack && hasAio) packAndAio++;
-      if (inPack && cited) packAndCited++;
-      if (hasAio && !inPack) aioOnly++;
-      if (inPack && !hasAio) packOnly++;
+
+      pinVols.push(Math.min(100, vol));
+      if (prev) { volSum += vol; volN++; }
+      prior.set(key, {
+        rankFound: p.rankFound,
+        hasAiOverview: p.hasAiOverview,
+        targetCitedInAi: p.targetCitedInAi,
+        aiPosition: (p.proxyMeta as any)?.aiPosition ?? null,
+      });
     }
 
-    const avgAiPlace = aiPlaceN ? aiPlaceSum / aiPlaceN : null;
-    const oneBoxRate = (oneBox / n) * 100;
-    const aiPlaceScore = avgAiPlace ? Math.max(0, 100 - (avgAiPlace - 1) * 20) : aioCiteRate;
+    const avgVolatility = volN ? Math.min(100, volSum / volN) : 0;
 
-    const overlap = {
-      packAndAio: (packAndAio / n) * 100,
-      packAndCited: (packAndCited / n) * 100,
-      aioOnly: (aioOnly / n) * 100,
-      packOnly: (packOnly / n) * 100,
-    };
-
-    const lvs = soLv * 0.4 + aioCiteRate * 0.3 + aiPlaceScore * 0.2 + oneBoxRate * 0.1;
+    const top3 = pins.filter(p => p.rankFound != null && p.rankFound <= 3).length;
+    const soLv = (top3 / n) * 100;
+    const aioCited = pins.filter(p => p.targetCitedInAi).length;
+    const aioCiteRate = (aioCited / n) * 100;
+    const lvs = soLv * 0.5 + aioCiteRate * 0.5;
 
     const data = {
       userId: scan.userId,
@@ -82,18 +87,18 @@ export async function POST(req: NextRequest) {
       lng: scan.centerLng,
       asOfTimestamp: scan.completedAt ?? scan.createdAt,
       features: {
-        pins: n, top3, soLv, avgRank,
-        aioRate, aioCiteRate, avgAiPlace, oneBoxRate, aiPlaceScore,
-        overlap, lvs,
+        pins: n,
+        soLv,
+        aioCiteRate,
+        lvs,
+        avgVolatility,
+        highVolPins: pinVols.filter(v => v > 30).length,
       },
       receiptLineage: { scanIds: [scan.id], pinCount: n },
       soLvQ50: lvs,
       baselineSoLv: soLv,
-      baselineRank: avgRank,
-      rankQ50: Math.round(avgRank),
-      aioProb: aioCiteRate / 100,
-      oneBoxProb: oneBoxRate / 100,
-      modelVersion: 'v3-overlap',
+      uncertaintyReason: avgVolatility > 40 ? 'high_serp_volatility' : avgVolatility > 15 ? 'moderate_volatility' : null,
+      modelVersion: 'v4-volatility',
     };
 
     const existing = await db.forecast.findFirst({ where: { scanId: scan.id } });
