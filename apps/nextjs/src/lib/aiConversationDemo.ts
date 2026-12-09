@@ -198,3 +198,19 @@ export function conversationDemoPoints(
     };
   });
 }
+
+/** Fixed pilot geometry identical to buildGrid(gridSize=3, spacingKm=1.60934).
+ * Center is point 05; all positions are row-major (north to south).
+ */
+export function conversationPilotPoints(center: Coordinate): ConversationPoint[] {
+  if(!Number.isFinite(center.lat)||!Number.isFinite(center.lng)||Math.abs(center.lat)>=85||Math.abs(center.lng)>180)
+    throw new RangeError('Choose a valid pilot center.');
+  const dy=(1.60934/6371)*180/Math.PI, dx=dy/Math.cos(center.lat*Math.PI/180);
+  return Array.from({length:9},(_,i)=>{
+    const lat=+(center.lat-(Math.floor(i/3)-1)*dy).toFixed(6);
+    const lng=+(center.lng+(i%3-1)*dx).toFixed(6);
+    return {id:'location-'+String(i+1).padStart(2,'0'),number:i+1,lat,lng,
+      role:i===4?'reference':'sample',label:i===4?'Area center':'3 × 3 grid point',
+      distanceMiles:distanceMiles(center,{lat,lng})};
+  });
+}

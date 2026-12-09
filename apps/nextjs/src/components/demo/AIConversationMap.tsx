@@ -311,7 +311,7 @@ export default function AIConversationMap(props: Props) {
     const instance = map.current;
     if (!ready || !instance || fallback) return;
     const now = current.current;
-    (instance.getSource('conversation-frame') as GeoJSONSource).setData(now.points.length === 1 ? { type: 'FeatureCollection', features: [] } : frame(now.center, now.radiusMiles, now.shape));
+    (instance.getSource('conversation-frame') as GeoJSONSource).setData((now.points.length === 1 || now.points.length === 9) ? { type: 'FeatureCollection', features: [] } : frame(now.center, now.radiusMiles, now.shape));
     const corners = [0, 90, 180, 270].map(bearing => destination(now.center, now.radiusMiles, bearing));
     const west = Math.min(...corners.map(point => point[0])), east = Math.max(...corners.map(point => point[0]));
     const south = Math.min(...corners.map(point => point[1])), north = Math.max(...corners.map(point => point[1]));
