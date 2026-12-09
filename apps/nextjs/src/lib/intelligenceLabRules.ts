@@ -20,6 +20,9 @@ export type LabRoom=typeof LAB_ROOMS[number]['id'];
 export function labRoom(v:unknown):LabRoom|null{return LAB_ROOMS.some(r=>r.id===v)?v as LabRoom:null;}
 export type LabChatMessage={id:string;body:string;author:string;createdAt:string;mine:boolean;hidden:boolean};
 export type LabChatView={room:LabRoom;admin:boolean;messages:LabChatMessage[];more:boolean};
+export const LAB_CONTENT_KINDS=['post','idea','feedback','meeting','resource'] as const;
+export type LabContentKind=typeof LAB_CONTENT_KINDS[number];
+export function labContentKind(value:unknown):LabContentKind|null{return LAB_CONTENT_KINDS.some(k=>k===value)?value as LabContentKind:null;}
 export type LabEntry={channel?:LabRoom;file?:LabAttachment;id:string;title:string;body:string;author:string;createdAt:string;status?:string;hidden?:boolean;link?:string;startsAt?:string;duration?:number;kind?:string};
 export type LabConfig={forecast:ReleaseMode;discordLink:string|null};
 export const defaultLabConfig:LabConfig={forecast:'public',discordLink:null};
