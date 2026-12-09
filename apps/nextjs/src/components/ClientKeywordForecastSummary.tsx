@@ -113,7 +113,7 @@ export function ClientKeywordForecastSummary({ scanId, horizonDays = 7, onHorizo
   const baselineLabel = anchorDates.length === 1 ? `Market baseline ${forecastDate(anchorDates[0])}` : anchorDates.length > 1 ? 'Market baseline dates shown per metric' : 'Awaiting a broader market snapshot';
   return <div className="tf-container tf-overview ck-summary">
     <div className="tf-topline"><div><h2>Client + keyword outlook</h2><p className="ck-summary-scope">{report.pooling.scanCount} scans · {report.pooling.gridSizes.map(size => `${size}×${size}`).join(', ')} · {baselineLabel}</p></div>
-      <div className="tf-compact-actions"><div className="tf-horizon-switch" aria-label="Forecast horizon">{([7, 14, 21, 30] as const).map(days => <button key={days} type="button" aria-pressed={days === selected} onClick={() => selectHorizon(days)}>{days}d</button>)}</div><Link className="tf-inference-link" href={href}>Full forecast report →</Link></div>
+      <div className="tf-compact-actions"><div className="tf-horizon-switch" aria-label="Forecast horizon">{([7, 14, 21, 30] as const).map(days => <button key={days} type="button" aria-pressed={days === selected} onClick={() => selectHorizon(days)}>{days}d</button>)}</div><Link className="tf-inference-link" href={href}>Forecast Intelligence Report →</Link></div>
     </div>
     <div className="tf-dual"><SummaryMetric report={report} metric="top3_share" horizon={selected} /><SummaryMetric report={report} metric="aio_visibility" horizon={selected} /></div>
     <p className="ck-summary-scope">All eligible client + keyword scans · All grid sizes, locations and capture networks pooled</p>
