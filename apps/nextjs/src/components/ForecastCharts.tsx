@@ -63,6 +63,8 @@ export interface ForecastChartsResponse {
   points: ConvergencePoint[];
   pins: PinForecastRecord[];
   locked?: boolean;
+  status?: 'ready' | 'pending' | 'no_local_results' | 'unsupported_surface' | 'incomplete_scan' | 'scan_in_progress';
+  observed?: { completedPins: number; totalPins: number; solv: number | null; aioTriggerRate: number | null; aioCitationRate: number | null };
 }
 
 export interface SelectedPinCoord {
@@ -109,12 +111,15 @@ export function ForecastCharts({
 
   useEffect(() => {
     let cancelled = false;
+    let poll: ReturnType<typeof setTimeout> | undefined;
+    let firstLoad = true;
     async function loadForecast() {
-      setLoading(true);
+      if (cancelled) return;
+      if (firstLoad) { setLoading(true); setData({ points: [], pins: [] }); }
       setError(null);
       try {
         const params = new URLSearchParams({ scanId, horizonDays: String(horizonDays) });
-        const res = await fetch(`/api/forecast/charts?${params.toString()}`);
+        const res = await fetch(`/api/forecast/charts?${params.toString()}`, { cache: 'no-store' });
         if (!res.ok) throw new Error(`Forecast API error (${res.status})`);
         const json = (await res.json()) as ForecastChartsResponse;
         if (!cancelled) {
@@ -122,16 +127,23 @@ export function ForecastCharts({
             points: json.points ?? [],
             pins: json.pins ?? [],
             locked: json.locked ?? false,
+            status: json.status,
+            observed: json.observed,
           });
+          if (json.status === 'pending' || json.status === 'scan_in_progress') poll = setTimeout(loadForecast, 15000);
         }
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Failed to load forecast data');
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Failed to load forecast data');
+          poll = setTimeout(loadForecast, 30000);
+        }
       } finally {
+        firstLoad = false;
         if (!cancelled) setLoading(false);
       }
     }
-    if (scanId) loadForecast();
-    return () => { cancelled = true; };
+    if (scanId) void loadForecast();
+    return () => { cancelled = true; if (poll) clearTimeout(poll); };
   }, [scanId, horizonDays]);
 
   const activePinRecord = useMemo(() => {
@@ -161,11 +173,35 @@ export function ForecastCharts({
   }
 
   if (!data.points.length) {
-    return <div className="report-forecast-chart-placeholder">Forecast pending — no computed history yet</div>;
+    const observed = data.observed;
+    const title = data.status === 'no_local_results' ? 'Local ranking forecast not applicable'
+      : data.status === 'unsupported_surface' ? 'Forecast not supported for this search surface'
+      : data.status === 'incomplete_scan' ? 'Forecast unavailable for incomplete scan'
+      : data.status === 'scan_in_progress' ? 'Scan in progress — forecast follows completion'
+      : 'Forecast queued — awaiting computed history';
+    const detail = data.status === 'no_local_results'
+      ? 'No local pack, finder or single-business ranking results were recorded. AI Overview results remain available below.'
+      : data.status === 'pending' || data.status === 'scan_in_progress' ? 'This panel checks for results automatically every 15 seconds.'
+      : 'The local ranking model requires an eligible, fully completed scan.';
+    const pct = (v: number | null | undefined) => v == null ? '—' : `${v.toFixed(1)}%`;
+    return (
+      <section className="fc-card">
+        <h3 className="fc-card-title">{title}</h3>
+        <p className="fc-card-subtitle">{detail}</p>
+        {observed && <dl className="fc-metrics-list">
+          <div className="fc-metric-row"><dt>Completed pins</dt><dd>{observed.completedPins} / {observed.totalPins}</dd></div>
+          <div className="fc-metric-row"><dt>Observed local SoLV</dt><dd>{pct(observed.solv)}</dd></div>
+          <div className="fc-metric-row"><dt>Observed AIO trigger rate</dt><dd>{pct(observed.aioTriggerRate)}</dd></div>
+          <div className="fc-metric-row"><dt>Observed AIO citation rate</dt><dd>{pct(observed.aioCitationRate)}</dd></div>
+        </dl>}
+      </section>
+    );
   }
 
   return (
     <div className={`fc-container fc-mode--${mode}`}>
+      {data.status === 'pending' && <p className="fc-card-subtitle">Showing computed campaign history. This scan is still queued; results refresh automatically.</p>}
+      {data.points.length === 1 && <p className="fc-card-subtitle">One computed scan available. More scans are needed to establish a trend.</p>}
       <div className="fc-charts-row">
         <CumulativeConvergenceCard points={data.points} />
         <PosteriorIntervalsCard points={data.points} />
@@ -208,7 +244,7 @@ function CumulativeConvergenceCard({ points }: { points: ConvergencePoint[] }) {
   const { forecastPath, actualPath, xLabels } = useMemo(() => {
     if (!points.length) return { forecastPath: '', actualPath: '', xLabels: [] as { x: number; label: string }[] };
     const denom = Math.max(points.length - 1, 1);
-    const toX = (idx: number) => pad.left + (idx / denom) * plotW;
+    const toX = (idx: number) => points.length === 1 ? pad.left + plotW / 2 : pad.left + (idx / denom) * plotW;
     const toY = (val: number) => pad.top + plotH - (Math.max(0, Math.min(100, val)) / 100) * plotH;
     const fPts = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${toX(i).toFixed(1)},${toY(p.forecast).toFixed(1)}`);
     const aPts = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${toX(i).toFixed(1)},${toY(p.actual).toFixed(1)}`);
@@ -238,6 +274,10 @@ function CumulativeConvergenceCard({ points }: { points: ConvergencePoint[] }) {
           })}
           {forecastPath && <path d={forecastPath} className="fc-line-forecast" fill="none" />}
           {actualPath && <path d={actualPath} className="fc-line-actual" fill="none" />}
+          {points.length === 1 && <>
+            <circle cx={pad.left + plotW / 2} cy={pad.top + plotH * (1 - Math.max(0, Math.min(100, points[0].forecast)) / 100)} r={4} className="fc-line-forecast" />
+            <circle cx={pad.left + plotW / 2} cy={pad.top + plotH * (1 - Math.max(0, Math.min(100, points[0].actual)) / 100)} r={4} className="fc-line-actual" />
+          </>}
           {xLabels.map((lbl, idx) => (
             <text key={`${lbl.label}-${idx}`} x={lbl.x} y={height - 6} textAnchor="middle" className="fc-axis-label">{lbl.label}</text>
           ))}
