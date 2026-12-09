@@ -40,6 +40,7 @@ export type ClientKeywordCompetitorPoint = {date: string; top3Share: number | nu
 export type ClientKeywordCompetitor = {
   key: string; name: string; top3Share: number | null; top10Share: number | null; aiNamedShare: number | null;
   top3Change: number | null; top10Change: number | null; aiNamedChange: number | null;
+  averageRank: number | null; rankMovement: number | null; rankComparedCells: number;
   asOf: string; comparisonStartDate: string | null;
   sharedCells: {top3: number; top10: number; aiNamed: number};
   history: ClientKeywordCompetitorPoint[];
@@ -115,6 +116,7 @@ function readPin(pin: ClientKeywordForecastPin, scan: ClientKeywordForecastScan,
       at.add(key); positions.set(result.pos, at);
     }
     for (const key of duplicates) ranks.delete(key);
+    for (const [key, result] of ranks) if (positions.get(result.rank)?.size !== 1) ranks.delete(key);
   }
   let rankDepth = 0;
   for (let rank = 1; rank <= 20; rank++) {
@@ -299,9 +301,10 @@ function buildSeries(scope: ClientKeywordForecastScope, snapshots: InternalSnaps
     historical, forecast};
 }
 
-type RivalMetric = 'top3' | 'top10' | 'aiNamed';
+type RivalMetric = 'top3' | 'top10' | 'aiNamed' | 'rank';
 function rivalValue(reading: Reading, key: string, metric: RivalMetric): number | null {
   if (metric === 'aiNamed') return reading.named === null ? null : Number(reading.named.has(key)) * 100;
+  if (metric === 'rank') return reading.ranks.get(key)?.rank ?? null;
   const depth = metric === 'top3' ? 3 : 10;
   if (reading.rankDepth < depth) return null;
   const rank = reading.ranks.get(key)?.rank;
@@ -316,7 +319,7 @@ function competitorRows(snapshots: InternalSnapshot[], clientNames: Set<string>)
     for (const [key, name] of reading.named ?? []) if (!clientNames.has(key)) rivals.set(key, name);
   }
   return [...rivals].map(([key, name]) => {
-    const values = snapshots.map(snapshot => Object.fromEntries((['top3', 'top10', 'aiNamed'] as const).map(metric => [metric, aggregate(snapshot.cells, reading => rivalValue(reading, key, metric))])) as Record<RivalMetric, ReturnType<typeof aggregate>>);
+    const values = snapshots.map(snapshot => Object.fromEntries((['top3', 'top10', 'aiNamed', 'rank'] as const).map(metric => [metric, aggregate(snapshot.cells, reading => rivalValue(reading, key, metric))])) as Record<RivalMetric, ReturnType<typeof aggregate>>);
     const latest = values[values.length - 1];
     const marketValue = (value: ReturnType<typeof aggregate>) => value.summary.eligibleLocations >= 3 ? value.summary.value : null;
     const comparison = (metric: RivalMetric) => {
@@ -326,7 +329,7 @@ function competitorRows(snapshots: InternalSnapshot[], clientNames: Set<string>)
       const common = [...baseline[metric].values.keys()].filter(cell => latest[metric].values.has(cell));
       return {delta: common.length ? round(mean(common.map(cell => latest[metric].values.get(cell)! - baseline[metric].values.get(cell)!))!) : null, cells: common.length};
     };
-    const top3 = comparison('top3'), top10 = comparison('top10'), aiNamed = comparison('aiNamed');
+    const top3 = comparison('top3'), top10 = comparison('top10'), aiNamed = comparison('aiNamed'), rank = comparison('rank');
     const seenEvidence = new Set<string>();
     const latestEvidence = snapshots[snapshots.length - 1].readings.filter(reading => {
       if (!reading.ranks.has(key) && !reading.named?.has(key)) return false;
@@ -335,6 +338,7 @@ function competitorRows(snapshots: InternalSnapshot[], clientNames: Set<string>)
     }).slice(0, 6).map(reading => ({scanId: reading.scanId, pinId: reading.pin.id, rowIdx: reading.pin.rowIdx, colIdx: reading.pin.colIdx}));
     return {key, name, top3Share: marketValue(latest.top3), top10Share: marketValue(latest.top10), aiNamedShare: marketValue(latest.aiNamed),
       top3Change: top3.delta, top10Change: top10.delta, aiNamedChange: aiNamed.delta,
+      averageRank: marketValue(latest.rank), rankMovement: rank.delta === null ? null : rank.delta === 0 ? 0 : -rank.delta, rankComparedCells: rank.cells,
       asOf: snapshots[snapshots.length - 1].snapshot.date, comparisonStartDate: snapshots.length > 1 ? snapshots[0].snapshot.date : null,
       sharedCells: {top3: top3.cells, top10: top10.cells, aiNamed: aiNamed.cells},
       history: values.map((point, index) => ({date: snapshots[index].snapshot.date, top3Share: marketValue(point.top3), top10Share: marketValue(point.top10), aiNamedShare: marketValue(point.aiNamed)})), latestEvidence};
@@ -404,5 +408,6 @@ export function buildClientKeywordForecast(scope: ClientKeywordForecastScope, sc
       'Future projections describe the latest observed footprint. They do not claim to measure unobserved portions of the market circle.',
       'Sensitivity ranges are explicit scenarios until non-overlapping future snapshot holdouts support empirical error intervals. Additional pin captures do not become extra time periods.',
       'Competitor changes compare the first and latest eligible dates on shared observed cells. AI naming is separate from verified citations.',
+      'Competitor average rank is conditional on an unambiguous captured organic position. Rank movement compares shared observed cells; positive movement means a lower, better position, and missing ranks are never assigned 20.',
     ]};
 }

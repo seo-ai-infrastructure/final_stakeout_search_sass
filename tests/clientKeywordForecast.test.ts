@@ -150,6 +150,27 @@ test('market clipping and source counts stay auditable without exposing raw pin 
   assert.deepEqual(empty.competitors, []);
 });
 
+test('competitor rank movement uses shared observed cells and never imputes missing or ambiguous ranks', () => {
+  const earlier = scan('rank-before', 0, [0, 1, 2].map(x => finder(pin(`rank-before-${x}`, x), 6)));
+  const ambiguous = finder(pin('rank-ambiguous', 7), 4);
+  const ambiguousInsights = ambiguous.insights as {finder: {name: string; pos: number; ad: boolean}[]};
+  ambiguousInsights.finder.push({name: 'Conflicting listing', pos: 4, ad: false});
+  const later = scan('rank-after', 7, [
+    ...[0, 1, 2].map(x => finder(pin(`rank-after-${x}`, x), 4)),
+    ...[3, 4, 5].map(x => finder(pin(`rank-expanded-${x}`, x), 1)),
+    finder(pin('rank-absent', 6), 99), ambiguous,
+  ], 5);
+  const rival = buildClientKeywordForecast(scope, [earlier, later]).competitors.find(item => item.key === 'rival')!;
+  assert.equal(rival.averageRank, 2.5);
+  assert.equal(rival.rankMovement, 2);
+  assert.equal(rival.rankComparedCells, 3);
+  const onlyTwo = scan('two-ranks', 7, [finder(pin('known-a', 0), 1), finder(pin('known-b', 1), 1), finder(pin('missing-c', 2), 99)]);
+  const insufficient = buildClientKeywordForecast(scope, [earlier, onlyTwo]).competitors.find(item => item.key === 'rival')!;
+  assert.equal(insufficient.averageRank, null);
+  assert.equal(insufficient.rankMovement, null);
+  assert.equal(insufficient.rankComparedCells, 0);
+});
+
 test('a later one-pin refresh remains evidence without replacing the market or competitor anchor', () => {
   const earlier = scan('market', 0, [0, 1, 2].map(x => finder(pin(`market-${x}`, x, 0, x === 0 ? 1 : 8), 2)), 3);
   const later = scan('refresh', 7, [pin('refresh-win', 0, 0, 1)], 3);

@@ -44,7 +44,7 @@ A metric needs at least three distinct measured locations on a date to establish
 - **Local Top-3:** percentage of eligible local-search observations with a tracked-business rank from 1 through 3. The existing local-rank/OneBox rules are retained. Explicit absence of a local results surface is unmeasured for this metric.
 - **Overall AI visibility:** the existing receipt-backed business-presence interpretation. A measured search with no AIO contributes zero; an AIO that was not readable remains unknown. Scans with AI tracking disabled do not contribute AI zeros.
 - **Average rank when found:** average measured rank between 1 and 20, conditional on the business being found. Not-found observations are not assigned an invented rank.
-- **Competitor footprints:** Top-3 and Top-10 absence requires a complete, unambiguous observed result prefix. Named-AIO footprint is separate from verified citations. First/latest changes use shared observed cells, and the comparison support and dates are shown.
+- **Competitor footprints:** Top-3 and Top-10 absence requires a complete, unambiguous observed result prefix. Named-AIO footprint is separate from verified citations. First/latest changes use shared observed cells, and the comparison support and dates are shown. Average rank is conditional on being found; rank movement compares observed ranks on shared cells, with positive values indicating improvement. Missing ranks are not assigned rank 20.
 
 Every metric uses its own eligible denominator. A capture count does not imply that every capture contains a parsed AIO or a complete competitor list.
 
