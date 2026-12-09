@@ -202,7 +202,11 @@ export async function runRpaSearch(opts: {
   const version = t.vars.find((v) => v.key === 'template_version')?.value;
   const ran = (taskId: string | null) => ({ taskId, templateId: t.id, templateName: t.name, templateVersion: version == null || version === '' ? null : String(version) });
   if (!t.keywordKey) throw new Error('RPA_NO_KEYWORD_VARIABLE in template ' + t.name + ' (set DUOPLUS_RPA_KEYWORD_KEY)');
-  const extra = opts.surface === 'conversation' ? conversationVars(opts.pinId, [opts.keyword, opts.vars?.turn_02_prompt, opts.vars?.turn_03_prompt, opts.vars?.turn_04_prompt]) : opts.vars;
+  if (opts.surface === 'conversation' && version !== opts.vars?.template_version)
+    throw new Error('CONVERSATION_TEMPLATE_CHANGED_DURING_SETUP');
+  const extra = opts.surface === 'conversation'
+    ? conversationVars(opts.pinId, [opts.keyword, opts.vars?.turn_02_prompt, opts.vars?.turn_03_prompt, opts.vars?.turn_04_prompt], validateConversationTemplate(t.vars))
+    : opts.vars;
   await duoplusPost('/api/v1/automation/addTask', {
     template_id: t.id,
     template_type: 2,

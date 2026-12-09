@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
-import { SAFE_ID, exactPrompts, CONVERSATION_VERSION } from '@stakeout/core/conversationCapture';
-import { shell, push } from './deviceShell';
+import { SAFE_ID, exactPrompts, CONVERSATION_VERSION, FINAL_XML_VERSION, type ConversationVersion } from '@stakeout/core/conversationCapture';
+import { adbShellOnce, shell, push } from './deviceShell';
 import type { LeasedDevice } from './duoplus';
 
 // Per-attempt installation, not a shared mutable script. No shell interpolation of prompts.
 export const CONVERSATION_DISPATCH = `#!/system/bin/sh
 P="$1"; action="$2"; t="$3"; phase="$4"
+V="$5"
 case "$P" in ''|*[!A-Za-z0-9_-]*) exit 1;; esac
 [ "$(printf %s "$P" | wc -c)" -le 96 ] || exit 1
 B="/sdcard/stakeout/$P"_conversation
@@ -13,13 +14,14 @@ S="/data/local/tmp/stakeout-conversation/$P"
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 mono() { cut -d' ' -f1 /proc/uptime 2>/dev/null || printf unknown; }
 if [ "$action" = init ]; then
+  case "$V" in ${CONVERSATION_VERSION}|${FINAL_XML_VERSION}) ;; *) exit 1;; esac
   [ ! -e "$B/current.txt" ] || exit 1
   mkdir -p "$B" || exit 1
   D="$B/run_$(date +%s)_$$"
   mkdir "$D" || exit 1
   printf 'timestamp_utc\\tuptime_seconds\\tturn\\tphase\\tevent\\n' > "$D/events.tsv" || exit 1
   printf 'screenshot_utc\\tscreenshot_uptime\\txml_utc\\txml_uptime\\tturn\\tphase\\tstem\\tpng\\txml\\n' > "$D/captures.tsv" || exit 1
-  printf 'schema=stakeout.conversation.raw.v2\\npin_id=%s\\nsurface=GOOGLE_APP\\nprepared_utc=%s\\nvideo_mode=worker\\ntemplate_version=conversation-google-native-1.8-video-first\\n' "$P" "$(now)" > "$D/session.meta" || exit 1
+  printf 'schema=stakeout.conversation.raw.v2\\npin_id=%s\\nsurface=GOOGLE_APP\\nprepared_utc=%s\\nvideo_mode=worker\\ntemplate_version=%s\\n' "$P" "$(now)" "$V" > "$D/session.meta" || exit 1
   { wm size; wm density; getprop ro.build.version.release; dumpsys package com.google.android.googlequicksearchbox | grep -m 1 'versionName='; } > "$D/device.meta" 2>/dev/null
   printf '%s\\n' "$D" > "$B/current.txt.tmp" && mv "$B/current.txt.tmp" "$B/current.txt" || exit 1
   echo REPORT_INIT_OK; exit 0
@@ -37,25 +39,46 @@ publish() {
   [ "$(printf %s "$hash" | wc -c)" -eq 64 ] || return 1
   printf '%s\\t%s\\t%s\\t%s\\n' "$(now)" "$hash" "$bytes" "$f" > "$D/$f.ready.tmp" && mv "$D/$f.ready.tmp" "$D/$f.ready"
 }
+modern=0
+if grep -qx 'template_version=${FINAL_XML_VERSION}' "$D/session.meta"; then
+  modern=1
+  case "$action" in check|start|stop|submitted|prompt|observed|finish_xml|final_dump) ;; *) exit 1;; esac
+fi
 case "$action" in
   check) [ -f "$D/observer_armed" ] && [ -s "$D/session.meta" ] || exit 1; echo REPORT_INIT_OK; exit 0;;
-  start) t=t01; phase=initial_keyword_submitted; [ ! -e "$D/t01.submitted" ] || exit 1
-    mark t01.submitted "$phase" && beat && touch "/sdcard/stakeout/$P.rec" || exit 1
+  start) t=t01; phase=initial_keyword_submitted
+    if [ -e "$D/t01.submitted" ]; then
+      [ "$modern" = 1 ] && [ ! -e "$D/conversation.done" ] || exit 1
+    else mark t01.submitted "$phase" || exit 1; fi
+    beat && touch "/sdcard/stakeout/$P.rec" || exit 1
     log SUBMITTED; sh "$0" "$P" prompt t01 || exit 1; echo REPORT_T1_SUBMITTED; exit 0;;
   stop) touch "$D/stop_recording"; exit $?;;
 esac
-case "$action" in finish) [ "$t" = session ] || exit 1;; *) case "$t" in t01|t02|t03|t04) ;; *) exit 1;; esac;; esac
+case "$action" in finish|finish_xml|final_dump) [ "$t" = session ] || exit 1;; *) case "$t" in t01|t02|t03|t04) ;; *) exit 1;; esac;; esac
 case "$phase" in *[!a-z0-9_]*) exit 1;; esac
 beat
 case "$action" in
-  submitted) mark "$t.submitted" "$phase" || exit 1; log SUBMITTED; sh "$0" "$P" prompt "$t" || exit 1;;
+  submitted)
+    if [ "$modern" = 1 ]; then
+      [ "$phase" = followup_submitted ] && [ ! -e "$D/conversation.done" ] || exit 1
+      case "$t" in t02) prev=t01;; t03) prev=t02;; t04) prev=t03;; *) exit 1;; esac
+      [ -s "$D/$prev.submitted" ] && [ -f "$D/$prev.prompt.txt.ready" ] || exit 1
+      [ -s "$D/$t.submitted" ] || mark "$t.submitted" "$phase" || exit 1
+    else mark "$t.submitted" "$phase" || exit 1; fi
+    log SUBMITTED; sh "$0" "$P" prompt "$t" || exit 1;;
   prompt) [ -f "$D/$t.submitted" ] || exit 1
     if [ ! -e "$D/$t.prompt.txt.ready" ]; then
       cp "$S/$t.prompt.txt" "$D/$t.prompt.txt.tmp" && mv "$D/$t.prompt.txt.tmp" "$D/$t.prompt.txt" && publish "$t.prompt.txt" || exit 1
     fi; log PROMPT_CONFIG_SAVED;;
-  xml)
+  xml|final_dump)
     # A single bounded dump at the turn boundary, following the Chrome retry pattern.
-    stem="$t"_0001_"$phase"; F="$D/$stem"
+    if [ "$action" = final_dump ]; then
+      [ "$t" = session ] && grep -qx 'template_version=${FINAL_XML_VERSION}' "$D/session.meta" || exit 1
+      stem=conversation_final
+    else
+      stem="$t"_0001_"$phase"
+    fi
+    F="$D/$stem"
     if [ -f "$F.xml.ready" ]; then exit 0; fi
     stamp=$(now); smono=$(mono); xml=FAILED
     for i in 1 2 3; do
@@ -97,6 +120,25 @@ case "$action" in
     mark "$t.terminal" "$status" && mark "$t.turn_ready" "$status" || exit 1
     log "$status"
     if [ "$action" = partial ]; then sh "$0" "$P" xml "$t" missing_or_blocked || true; touch "$D/stop_recording"; touch "/sdcard/stakeout/$P.done"; mark session_terminal PARTIAL && mark conversation.done PARTIAL || exit 1; fi;;
+  observed)
+    grep -qx 'template_version=${FINAL_XML_VERSION}' "$D/session.meta" || exit 1
+    [ "$phase" = reply_visible ] && [ ! -e "$D/conversation.done" ] && [ -s "$D/$t.submitted" ] && [ -f "$D/$t.prompt.txt.ready" ] || exit 1
+    case "$t" in t01) next=t02;; t02) next=t03;; t03) next=t04;; t04) next=none;; esac
+    [ ! -e "$D/$next.submitted" ] || exit 1
+    if [ ! -e "$D/$t.observed" ]; then mark "$t.observed" REPLY_VISIBLE && log REPLY_VISIBLE || exit 1; fi;;
+  finish_xml)
+    grep -qx 'template_version=${FINAL_XML_VERSION}' "$D/session.meta" || exit 1
+    case "$phase" in all_turns_reached|partial) ;; *) exit 1;; esac
+    [ ! -e "$D/conversation.done" ] || exit 0
+    status=PARTIAL
+    if sh "$0" "$P" final_dump session "$phase" && [ "$phase" = all_turns_reached ]; then
+      status=FINAL_XML_SAVED
+      for tt in t01 t02 t03 t04; do
+        [ -s "$D/$tt.submitted" ] && [ -f "$D/$tt.prompt.txt.ready" ] || status=PARTIAL
+      done
+    fi
+    touch "$D/stop_recording" && touch "/sdcard/stakeout/$P.done" && log "$status" &&
+      mark session_terminal "$status" && mark conversation.done "$status" || exit 1;;
   finish)
     status=PARTIAL
     if [ "$phase" = all_turns_reached ]; then
@@ -163,7 +205,7 @@ const installRoot=(id:string)=>{
   if(!SAFE_ID.test(id)||!/^[a-f0-9]{24}$/.test(id))throw Error('CONVERSATION_WORKER_ATTEMPT_REQUIRED');
   return '/data/local/tmp/stakeout-conversation/'+id;
 };
-export async function installConversationObserver(d:LeasedDevice,id:string,input:unknown,deadline:number){
+export async function installConversationObserver(d:LeasedDevice,id:string,input:unknown,deadline:number,version:ConversationVersion){
   const root=installRoot(id),prompts=exactPrompts(input);
   async function verifiedPush(path:string,contents:string){
     await d.assertOwned();await push(d,path,contents,'600');await d.assertOwned();
@@ -180,7 +222,7 @@ export async function installConversationObserver(d:LeasedDevice,id:string,input
     await verifiedPush(root+'/record.sh',CONVERSATION_RECORD);
     for(let i=0;i<4;i++)await verifiedPush(root+'/t0'+(i+1)+'.prompt.txt',prompts[i]);
     await d.assertOwned();
-    const init=await shell(d,'sh -n '+root+'/dispatch.sh && sh -n '+root+'/record.sh && sh '+root+'/dispatch.sh '+id+' init',20000);
+    const init=await shell(d,'sh -n '+root+'/dispatch.sh && sh -n '+root+'/record.sh && sh '+root+'/dispatch.sh '+id+' init session prepare '+version,20000);
     if(!init.split(/\r?\n/).includes('REPORT_INIT_OK'))throw Error('CONVERSATION_WORKER_INIT_FAILED');
     const max=Math.floor((deadline-Date.now())/1000);
     if(max<60)throw Error('CONVERSATION_INSUFFICIENT_TIME');
@@ -199,4 +241,11 @@ export async function stopConversationObserver(d:LeasedDevice,id:string){
   const root=installRoot(id);
   await d.assertOwned();
   await shell(d,'sh '+root+'/dispatch.sh '+id+' stop 2>/dev/null || true',10000);
+}
+
+/** Called only after recorder exit, verified R2 writes and persistence of the terminal point snapshot. */
+export async function cleanupConversationAttempt(d: LeasedDevice, attempt: string) {
+  const root = installRoot(attempt);
+  const base = '/sdcard/stakeout/' + attempt;
+  await adbShellOnce(d, 'rm -rf ' + root + ' ' + base + '_conversation && rm -f ' + base + '.rec ' + base + '.done', Date.now()+10000);
 }

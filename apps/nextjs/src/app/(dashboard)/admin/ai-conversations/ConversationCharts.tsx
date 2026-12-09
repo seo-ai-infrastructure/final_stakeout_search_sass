@@ -1,21 +1,91 @@
 'use client';
 import { aggregateObservations, type CandidateObservation } from '@stakeout/core/conversationObservations';
-import { reportTurns, turnCoverage, type ConversationReport } from '@/lib/conversationReport';
+import { FINAL_XML_NAME, FINAL_XML_VERSION } from '@stakeout/core/conversationCapture';
+import { reportTurns, turnCoverage, TURN_STATES, type ConversationReport } from '@/lib/conversationReport';
 import styles from './ConversationReport.module.css';
 
 export type ObservationSet = { names:string[]; observations:CandidateObservation[]; generatedAt:string };
 export const percent=(rate:number|null|undefined)=>rate==null?'—':Math.round(rate*100)+'%';
 const colors=['#f46b6e','#e8c665','#82b0c7','#b49ad5','#9ac5b0','#dcad8a','#a9b4c0','#b7c477'];
 
+type Point = ConversationReport['pins'][number];
+
+export function finalXmlReceipt(point?:Point) {
+  return point?.insights?.conversation?.progress?.artifacts.find(file=>file.name===FINAL_XML_NAME);
+}
+
+export function usesFinalXml(point?:Point) {
+  const conversation=point?.insights?.conversation;
+  return (conversation?.progress?.templateVersion??conversation?.templateVersion)===FINAL_XML_VERSION||!!finalXmlReceipt(point);
+}
+
+export function receiptObservation(data:ObservationSet|null, point:Point|undefined, turn:number) {
+  const sha=finalXmlReceipt(point)?.sha256;
+  if(!sha)return undefined;
+  return data?.observations.find(o=>o.pinId===point?.id&&o.turn===turn&&(o.finalXml?.sha256===sha||(o.state==='UNAVAILABLE'&&o.sha256===sha)));
+}
+
 export function CoverageChart({report,onTurn}:{report:ConversationReport|null;onTurn:(turn:number)=>void}){
   const rows=turnCoverage(report);
+  const modern=report?.pins.some(usesFinalXml);
+  const label=modern?'Reply observed':'Candidate saved';
   return <section className={styles.panel}>
     <div className={styles.panelHeading}><div><span className={styles.kicker}>CAPTURE PIPELINE</span><h3>Four turns. Every requested point.</h3></div><span className={styles.badge}>{report?.totalPins??report?.pins.length??0} points</span></div>
-    <div className={styles.captureBars}>{rows.map(r=><button key={r.turn} type="button" onClick={()=>onTurn(r.turn)} aria-label={'Select turn '+r.turn+': '+r.candidates+' candidates and '+r.submitted+' submitted out of '+r.total+' points'}>
-      <b>T{r.turn}</b><span className={styles.barTrack}><span className={styles.barSubmitted} style={{width:(r.total?r.submitted/r.total*100:0)+'%'}}/><span className={styles.barCandidate} style={{width:(r.total?r.candidates/r.total*100:0)+'%'}}/></span><strong>{r.candidates}<small> / {r.total}</small></strong>
-    </button>)}</div>
-    <div className={styles.legend}><span><i style={{background:'#DE2529'}}/>Candidate saved</span><span><i style={{background:'#b89b52'}}/>Submitted</span><span><i style={{background:'#2d363c'}}/>Not submitted</span></div>
-    <p className={styles.note}>Bars show captured candidates against requested points. A saved candidate remains unverified text.</p>
+    <div className={styles.captureBars}>{rows.map(r=>{
+      const live=modern?r.repliesObserved:r.candidates;
+      const captured=live+(modern?r.repliesArchived:0);
+      const description=modern?`${live} live reply checkpoints and ${r.repliesArchived} replies established from final XML`:`${live} saved candidates`;
+      return <button key={r.turn} type="button" onClick={()=>onTurn(r.turn)} aria-label={`Select turn ${r.turn}, ${description}, submitted at ${r.submitted} of ${r.total} ${r.total===1?'point':'points'}`}>
+        <b>T{r.turn}</b><span className={styles.barTrack}><span className={styles.barSubmitted} style={{width:(r.total?r.submitted/r.total*100:0)+'%'}}/>{modern&&r.repliesArchived>0&&<span className={styles.barCandidate} style={{width:(r.total?captured/r.total*100:0)+'%',background:'#82b0c7'}}/>}<span className={styles.barCandidate} style={{width:(r.total?live/r.total*100:0)+'%'}}/></span><strong>{captured}<small> / {r.total}</small></strong>
+      </button>;
+    })}</div>
+    <div className={styles.legend}><span><i style={{background:'#DE2529'}}/>{label}</span>{modern&&<span><i style={{background:'#82b0c7'}}/>Reply established from XML</span>}<span><i style={{background:'#b89b52'}}/>Submitted</span><span><i style={{background:'#2d363c'}}/>Not submitted</span></div>
+    <p className={styles.note}>{modern?'The total includes live reply checkpoints and additional replies identified later in the final XML. Only live checkpoints record the time of a reply.':'Bars show captured candidates against requested points. A saved candidate remains unverified text.'}</p>
+  </section>;
+}
+
+export function FinalXmlPointTable({report,point,data,receiptHref,onTurn}:{
+  report:ConversationReport; point:Point; data:ObservationSet|null; receiptHref:string|null; onTurn:(turn:number)=>void;
+}){
+  const pointNumber=report.pins.findIndex(p=>p.id===point.id)+1;
+  return <section className={styles.panel+' '+styles.tableScroll}>
+    <div className={styles.panelHeading}><div><span className={styles.kicker}>POINT {pointNumber}</span><h3>Replies in the final XML</h3></div>
+      {receiptHref&&<a className={styles.link} href={receiptHref} target="_blank" rel="noreferrer">Open final conversation XML</a>}
+    </div>
+    <table className={styles.table}><thead><tr><th>Turn / prompt</th><th>Phone checkpoint</th><th>Captured reply excerpt</th><th>Names seen in reply</th></tr></thead>
+      <tbody>{reportTurns(report,point.id).map(t=>{
+        const observation=receiptObservation(data,point,t.turn);
+        const readable=observation?.state==='XML_REPLY';
+        const names=readable?data?.names.filter((_,i)=>observation.mentions?.[i]===true):[];
+        return <tr key={t.turn}><th><button type="button" className={styles.link} onClick={()=>onTurn(t.turn)}>T{t.turn}</button><br/>{t.prompt??'Prompt unavailable'}</th>
+          <td>{TURN_STATES[t.state]??'Unknown'}
+            {t.submittedAt&&<small className={styles.cellNote}>Submitted {t.submittedAt}</small>}
+            {t.state==='REPLY_OBSERVED'&&t.terminalAt&&<small className={styles.cellNote}>Reply {t.terminalAt}</small>}
+            {t.exactPromptMatch!==null&&<small className={styles.cellNote}>{t.exactPromptMatch?'Exact prompt match':'Prompt mismatch'}</small>}
+          </td>
+          <td>{readable?(observation.finalXml?.excerpt??'Excerpt unavailable'):observation?.reason??(receiptHref?'Awaiting XML observations':'Final XML unavailable')}</td>
+          <td>{names?.length?names.join(', '):'Unknown'}</td>
+        </tr>;
+      })}</tbody>
+    </table><p className={styles.note}>The archive contains the app’s accessibility text after the last turn. A name is shown only when it appears in text attributable to that turn. Other mentions remain unknown.</p>
+  </section>;
+}
+
+export function FinalXmlMentions({report,data}:{report:ConversationReport|null;data:ObservationSet|null}){
+  const names=data?.names??(report?[report.targetBusiness]:[]);
+  const points=report?.pins??[];
+  return <section className={styles.panel+' '+styles.tableScroll}>
+    <h3>Names in captured replies</h3>
+    <table className={styles.table}><thead><tr><th>Name</th>{[1,2,3,4].map(t=><th key={t}>T{t}</th>)}</tr></thead>
+      <tbody>{names.map((name,index)=><tr key={name}><th>{name}</th>{[1,2,3,4].map(turn=>{
+        const seen=points.filter(point=>{
+          const observation=receiptObservation(data,point,turn);
+          return observation?.state==='XML_REPLY'&&observation.mentions?.[index]===true;
+        }).length;
+        const unknown=(report?.totalPins??points.length)-seen;
+        return <td key={turn}>{seen?`${seen} seen`:'Unknown'}{seen>0&&unknown>0&&<small className={styles.cellNote}>{unknown} unknown</small>}</td>;
+      })}</tr>)}</tbody>
+    </table><p className={styles.note}>Counts show points where the name appears in reply text attributable to the turn. Mentions remain unknown at every other point.</p>
   </section>;
 }
 
@@ -57,13 +127,16 @@ export function CaptureMatrix({report,pinId,turn,data,onSelect}:{report:Conversa
   return <section className={styles.panel}>
     <div className={styles.panelHeading}><div><span className={styles.kicker}>POINT × TURN</span><h3>Grid capture matrix</h3></div><span className={styles.note}>Select a cell to inspect its evidence</span></div>
     {report?.pins.length?<div className={styles.matrixGrid}>{report.pins.map((p,index)=><div className={styles.matrixPoint} key={p.id} data-selected={p.id===pinId}><div className={styles.matrixPointHead}><b>Point {String(index+1).padStart(2,'0')}</b><small>{p.status.toLowerCase()}</small></div><div className={styles.matrixCells}>{reportTurns(report,p.id).map(t=>{
-      const observation=data?.observations.find(o=>o.pinId===p.id&&o.turn===t.turn);
-      const mention=observation?.state==='READABLE_CANDIDATE'?observation.mentions?.[0]:undefined;
-      const symbol=mention===true?'YES':mention===false?'NO':t.state==='CANDIDATE_UNVERIFIED'?'C':t.submittedAt?'S':'—';
-      const label=mention===true?'Business name occurs in candidate':mention===false?'Business name absent from readable candidate':t.state==='CANDIDATE_UNVERIFIED'?'Candidate saved, text observation unavailable':t.submittedAt?'Submission recorded':'No submission recorded';
+      const modern=usesFinalXml(p);
+      const observation=modern?receiptObservation(data,p,t.turn):data?.observations.find(o=>o.pinId===p.id&&o.turn===t.turn);
+      const mention=observation?.state==='READABLE_CANDIDATE'||observation?.state==='XML_REPLY'?observation.mentions?.[0]:undefined;
+      const symbol=modern?(mention===true?'Seen':t.state==='REPLY_OBSERVED'?'R':t.state==='REPLY_ARCHIVED'?'A':t.submittedAt?'S':'—')
+        :mention===true?'YES':mention===false?'NO':t.state==='CANDIDATE_UNVERIFIED'?'C':t.submittedAt?'S':'—';
+      const label=modern?(mention===true?'Business name seen in captured reply text':t.state==='REPLY_OBSERVED'?'Reply observed, business mention unknown':t.state==='REPLY_ARCHIVED'?'Reply established from final XML, business mention unknown':t.submittedAt?'Submission recorded':'No submission recorded')
+        :mention===true?'Business name occurs in candidate':mention===false?'Business name absent from readable candidate':t.state==='CANDIDATE_UNVERIFIED'?'Candidate saved, text observation unavailable':t.submittedAt?'Submission recorded':'No submission recorded';
       return <button key={t.turn} type="button" data-state={mention===true?'mention':mention===false?'absent':t.state} aria-pressed={p.id===pinId&&t.turn===turn} aria-label={'Point '+(index+1)+', turn '+t.turn+': '+label} title={label+(observation?.reason?' · '+observation.reason:'')} onClick={()=>onSelect(p.id,t.turn)}><small>T{t.turn}</small><strong>{symbol}</strong></button>;
     })}</div></div>)}</div>:<p className={styles.note}>Select a run to inspect its requested points.</p>}
-    <div className={styles.legend}><span>YES / NO · literal name in readable text</span><span>C · candidate saved</span><span>S · submitted</span><span>— · not submitted</span></div>
+    <div className={styles.legend}>{report?.pins.some(usesFinalXml)&&<><span>Seen · business name in captured reply</span><span>R · live reply checkpoint</span><span>A · reply established from final XML</span><span>Business mentions are unknown for R and A</span></>}{!report?.pins.every(usesFinalXml)&&<><span>YES / NO · literal name in readable text</span><span>C · candidate saved</span></>}<span>S · submitted</span><span>— · not submitted</span></div>
   </section>;
 }
 

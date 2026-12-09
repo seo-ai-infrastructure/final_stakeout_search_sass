@@ -25,7 +25,7 @@ import { adminTestAttempts, isAdminResidentialTest, readResidentialReservation, 
 import { nextWebhookDue, sendDueWebhooks } from '@stakeout/core/webhooks';
 import { describeRpaTemplates, rpaTemplate, clearTemplateCache } from './rpa';
 import { getSettings } from '@stakeout/core/settings';
-import { CONVERSATION_SURFACE, CONVERSATION_VERSION } from '@stakeout/core/conversationCapture';
+import { CONVERSATION_SURFACE, supportedConversationVersion } from '@stakeout/core/conversationCapture';
 import { CONVERSATION_PILOT_COUNTS } from '@stakeout/core/conversationPilot';
 import { acquireDeviceLease, phoneFree, autoResumePhones, autoResumeSettings, recordDeviceOutcome, syncDuoPlusDevicePool, phonePowerStatus, ensureAdbWhitelist, readyPhoneCount, nightlyRestartTick, reopenAdb, restartStuckAtStart, restartStuckPhone, type LeasedDevice } from './duoplus';
 import { targetConcurrency } from '@stakeout/core/concurrency';
@@ -858,7 +858,7 @@ async function reportHealth() {
     appleTemplate,
   );
   const conversationTemplate = process.env.DUOPLUS_RPA_TEMPLATE_CONVERSATION?.trim() ? await template('conversation') : null;
-  const conversationReady = conversationTemplate?.version === CONVERSATION_VERSION && applePhones.some(d => phoneInScope(d.imageId) && transportFor(d) === 'adb');
+  const conversationReady = supportedConversationVersion(conversationTemplate?.version) && applePhones.some(d => phoneInScope(d.imageId) && transportFor(d) === 'adb');
   const mobileLow = trafficLow(mobileTraffic, Number(process.env.MOBILE_TRAFFIC_WARN_GB ?? 2));
   if (mobileLow && mobileTraffic) {
     // Metered mobile data (the overflow for the unlimited line) is running low: one email every 12 hours at most.

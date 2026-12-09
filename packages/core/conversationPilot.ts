@@ -1,4 +1,4 @@
-import { CONVERSATION_VERSION } from './conversationCapture';
+import { supportedConversationVersion } from './conversationCapture';
 import { conversationDemoPoints, CONVERSATION_SHAPES, type ConversationShape } from './conversationPlacement';
 import { adminTestPins } from './adminTest';
 import { buildGrid, InputError, market, type ScanSpec } from './grid';
@@ -45,7 +45,7 @@ type ConversationHealth = {
 export function conversationPilotReadiness(health: ConversationHealth | null, now = Date.now()) {
   const age = now - Date.parse(health?.at ?? '');
   const reason = !(Number.isFinite(age) && age >= -30_000 && age < 120_000) ? 'Worker heartbeat unavailable or stale.' :
-    health?.conversation?.version !== CONVERSATION_VERSION ? 'Conversation template version mismatch. Expected ' + CONVERSATION_VERSION + '.' :
+    !supportedConversationVersion(health?.conversation?.version) ? 'Conversation template version mismatch. Use a supported video-first or final-XML template.' :
     health?.conversation?.ready !== true ? 'No eligible ADB conversation device or template unavailable.' :
     !Boolean(health.mobileLanes || health.meteredForAll) ? 'No mobile data lane available.' : null;
   const ready = reason === null;

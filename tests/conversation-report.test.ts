@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evidenceCounts, reportTurns, turnArtifacts, turnCoverage, observationFingerprint, compareConversationReports, type ConversationReport } from '../apps/nextjs/src/lib/conversationReport';
+import { publicConversationInsights, evidenceCounts, reportTurns, turnArtifacts, turnCoverage, observationFingerprint, compareConversationReports, type ConversationReport } from '../apps/nextjs/src/lib/conversationReport';
 import { initialTurns, type ConversationReceipt } from '../packages/core/conversationCapture';
-const make=(id:string):ConversationReport=>({id,keyword:'test query',targetBusiness:'Example business',status:'FAILED',createdAt:'2026-12-08T00:00:00Z',pins:[{id:'pin',status:'FAILED',lat:28,lng:-81,city:'Example',stateCode:'FL',lastError:'NO_ATTEMPT_DIRECTORY',insights:{conversation:{prompts:['one','two','three','four']}}}]});
+const make=(id:string):ConversationReport=>({id,keyword:'test query',targetBusiness:'Example business',status:'FAILED',createdAt:'2026-12-08T00:00:00Z',pins:[{id:'pin',status:'FAILED',lat:28,lng:-81,city:'Example',stateCode:'FL',insights:{conversation:{prompts:['one','two','three','four']}}}]});
 test('missing evidence is not a negative semantic result and the planned chain is preserved',()=>{
  const r=make('a');assert.deepEqual(reportTurns(r).map(t=>t.prompt),['one','two','three','four']);
  assert.equal(evidenceCounts(r).files,0);assert.equal(evidenceCounts(r).candidates,0);
@@ -27,7 +27,7 @@ test('grid counts and selected-point counts cannot borrow a candidate from anoth
  r.pins.push({...make('empty').pins[0],id:'second',lat:29,insights:{conversation:{prompts:['one','two','three','four'],progress:{session:'capture',turns:initialTurns(['one','two','three','four']),artifacts:[receipt('t01_0001_capture.xml')],errors:[]}}}});
  assert.equal(evidenceCounts(r).candidates,1);assert.equal(evidenceCounts(r,'second').candidates,0);
  assert.equal(reportTurns(r,'second')[0].submittedAt,null);
- assert.deepEqual(turnCoverage(r)[0],{turn:1,total:16,submitted:1,candidates:1,completionXml:0});
+ assert.deepEqual(turnCoverage(r)[0],{turn:1,total:16,submitted:1,repliesArchived:0,repliesObserved:0,candidates:1,completionXml:0});
  r.pins[0].insights!.conversation!.progress!.artifacts.push(receipt('t01_0001_turn_complete.xml'));
  assert.equal(turnCoverage(r)[0].completionXml,1);
 });
@@ -49,4 +49,19 @@ test('matched grid retest compares every coordinate and every point chain',()=>{
  assert.equal(compareConversationReports(a,b).comparable,true);
  b.pins[1].lat=30;assert.equal(compareConversationReports(a,b).comparable,false);
  b.pins[1].lat=29;b.pins[1].insights!.conversation!.prompts![3]='changed';assert.equal(compareConversationReports(a,b).comparable,false);
+});
+
+test('report payload keeps receipt evidence and prevents operational error and device identifiers from reaching the client',()=>{
+ const hash='a'.repeat(64),when='2026-12-09T11:12:13Z',sentinel='test-private-adb-endpoint';
+ const turns=initialTurns(['one','two','three','four']);turns[0].candidateReview=sentinel;
+ const saved={debug:sentinel,conversation:{prompts:['one','two','three','four'],internal:sentinel,progress:{
+   turns,session:'TERMINAL',rawError:sentinel,device:sentinel,errors:[{file:sentinel,reason:sentinel}],
+   sessionTerminal:{at:when,state:sentinel},recordingTerminal:{reason:sentinel,completed:0,failed:1},
+   artifacts:[{name:'conversation_final.xml',at:when,sha256:hash,bytes:500,contentType:'application/xml',key:sentinel}],
+ }}};
+ const publicData=publicConversationInsights(saved);
+ assert.ok(!JSON.stringify(publicData).includes(sentinel));
+ assert.equal(publicData?.conversation?.progress?.errorCount,1);
+ assert.equal(publicData?.conversation?.progress?.artifacts[0].sha256,hash);
+ assert.equal(publicData?.conversation?.progress?.turns[0].prompt,'one');
 });

@@ -1,13 +1,13 @@
 import { PutObjectCommand } from '@aws-sdk/client-s3';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { db, type Prisma } from '@stakeout/db';
 import { bucket, r2 } from '@stakeout/core/r2';
-import { CONVERSATION_SURFACE, exactPrompts, conversationVars, CONVERSATION_VERSION } from '@stakeout/core/conversationCapture';
+import { CONVERSATION_SURFACE, exactPrompts, conversationVars, validateConversationTemplate, FINAL_XML_VERSION, isFinalXmlCaptureComplete, canCleanFinalXmlCapture } from '@stakeout/core/conversationCapture';
 import { CONVERSATION_PILOT_COUNTS } from '@stakeout/core/conversationPilot';
 import { createConversationCollector } from './conversationCollector';
 import { runRpaSearch, rpaTemplate } from './rpa';
 import { shell, pull, transportFor } from './deviceShell';
-import { installConversationObserver, stopConversationObserver } from './conversationObserver';
+import { cleanupConversationAttempt, installConversationObserver, stopConversationObserver } from './conversationObserver';
 import type { LeasedDevice } from './duoplus';
 import type { Pin, RunContext } from './mobile';
 
@@ -17,38 +17,50 @@ export async function runConversationCapture(p:Pin,d:LeasedDevice,run:RunContext
   const owner=await db.user.findUnique({where:{id:p.scan.userId},select:{role:true}});
   if(owner?.role!=='ADMIN'||!(CONVERSATION_PILOT_COUNTS as readonly number[]).includes(p.scan.totalPins)||p.scan.creditsCharged!==0)throw Error('CONVERSATION_CANARY_ONLY');
   if(transportFor(d)!=='adb')throw Error('CONVERSATION_NEEDS_ADB');
-  const raw=p.insights as {conversation?:{prompts?:unknown;plan?:Prisma.InputJsonValue}}|null;
+  const raw=p.insights as {conversation?:{prompts?:unknown;templateVersion?:unknown;plan?:Prisma.InputJsonValue}}|null;
   const prompts=exactPrompts(raw?.conversation?.prompts);
   const plan=raw?.conversation?.plan;
   if(prompts[0]!==p.scan.keyword)throw Error('CONVERSATION_KEYWORD_MISMATCH');
   // This is the only recorder in this execution path.
-  await rpaTemplate('conversation');
+  const version=validateConversationTemplate((await rpaTemplate('conversation')).vars);
+  const admittedVersion=raw?.conversation?.templateVersion;
+  if(admittedVersion!==undefined && admittedVersion!==version)throw Error('CONVERSATION_TEMPLATE_CHANGED_SINCE_ADMISSION');
   const attemptId=randomBytes(12).toString('hex');
   const deadline=run.capAt??Date.now()+720000;
   const actionDeadline=deadline-120000;
   if(actionDeadline-Date.now()<60000)throw Error('CONVERSATION_INSUFFICIENT_TIME');
   let taskEnded=false, taskFailed:unknown=null, collectorError:unknown=null, taskReceipt:Awaited<ReturnType<typeof runRpaSearch>>|null=null;
+  let canClean=false;
   const save=async(snapshot:ReturnType<ReturnType<typeof createConversationCollector>['snapshot']>)=>{
     await d.assertOwned();
-    await db.gridPin.updateMany({where:{id:p.id,status:'PENDING'},data:{
+    const saved=await db.gridPin.updateMany({where:{id:p.id,status:'PENDING',assignedDeviceId:d.imageId},data:{
       assignedDeviceId:d.imageId,
-      insights:{conversation:{prompts,...(plan?{plan}:{}),progress:snapshot}} as unknown as Prisma.InputJsonObject,
+      insights:{conversation:{prompts,templateVersion:version,...(plan?{plan}:{}),progress:snapshot}} as unknown as Prisma.InputJsonObject,
     }});
+    if(saved.count!==1)throw Error('CONVERSATION_POINT_NO_LONGER_PENDING');
   };
   const collector=createConversationCollector({
-    userId:p.scan.userId,scanId:p.scanId,pinId:p.id,attemptId,prompts,
+    userId:p.scan.userId,scanId:p.scanId,pinId:p.id,attemptId,prompts,version,
     location:{lat:p.lat,lng:p.lng,city:p.city,stateCode:p.stateCode},
     assertOwned:()=>d.assertOwned(),
     shell:c=>shell(d,c,7000),
     pull:(remote,local)=>pull(d,remote,local,18000),
-    put:async(key,Body,ContentType)=>{await r2().send(new PutObjectCommand({Bucket:bucket,Key:key,Body,ContentType}),{abortSignal:AbortSignal.timeout(12000)});},
+    put:async(key,Body,ContentType)=>{
+      const finalXml=version===FINAL_XML_VERSION;
+      const digest=finalXml?createHash('md5').update(Body).digest():null;
+      const result=await r2().send(new PutObjectCommand({Bucket:bucket,Key:key,Body,ContentType,
+        ...(digest?{ContentMD5:digest.toString('base64')}:{}),
+      }),{abortSignal:AbortSignal.timeout(12000)});
+      // Single-part R2 writes return an ETag for the exact bytes stored.
+      if(digest && result.ETag?.replace(/^"|"$/g,'')!==digest.toString('hex'))throw Error('CONVERSATION_UPLOAD_CHECKSUM_MISMATCH');
+    },
     progress:save,
   });
   await collector.prepare();
-  await installConversationObserver(d,attemptId,prompts,actionDeadline);
+  await installConversationObserver(d,attemptId,prompts,actionDeadline,version);
   const task=runRpaSearch({
     imageId:d.imageId,surface:'conversation',keyword:prompts[0],pinId:attemptId,
-    vars:conversationVars(attemptId,prompts),name:'stakeout-conversation-'+attemptId,
+    vars:conversationVars(attemptId,prompts,version),name:'stakeout-conversation-'+attemptId,
     timeoutMs:Math.max(1000,actionDeadline-Date.now()),
     onAdded:()=>void(run.marks.added=Date.now()),onStarted:()=>void(run.marks.started=Date.now()),
     stopCheck:async()=>{
@@ -69,15 +81,20 @@ export async function runConversationCapture(p:Pin,d:LeasedDevice,run:RunContext
     const recording=result.recordingTerminal;
     const videoCount=result.artifacts.filter(a=>a.contentType==='video/mp4').length;
     const turnXml=(turn:string)=>result.artifacts.some(a=>a.name===turn+'_0001_turn_complete.xml');
-    const complete=recording?.reason==='STOPPED'&&recording.failed===0&&recording.completed===videoCount&&result.turns.every(t=>turnXml(t.turn))&&!taskFailed&&!collectorError&&result.safeToRelease&&result.sessionTerminal?.state==='ALL_CANDIDATES_SAVED_UNVERIFIED'&&result.turns.every(t=>t.state==='CANDIDATE_UNVERIFIED'&&t.exactPromptMatch===true&&result.artifacts.some(a=>a.name===t.turn+'.copy_candidate.txt'))&&!!video&&!result.errors.length;
+    const taskSucceeded=!taskFailed&&!collectorError;
+    // finish() has awaited both the terminal R2 write and the pin's database update.
+    canClean=taskSucceeded && canCleanFinalXmlCapture(result);
+    const complete=version===FINAL_XML_VERSION
+      ? taskSucceeded && isFinalXmlCaptureComplete(result)
+      : recording?.reason==='STOPPED'&&recording.failed===0&&recording.completed===videoCount&&result.turns.every(t=>turnXml(t.turn))&&!taskFailed&&!collectorError&&result.safeToRelease&&result.sessionTerminal?.state==='ALL_CANDIDATES_SAVED_UNVERIFIED'&&result.turns.every(t=>t.state==='CANDIDATE_UNVERIFIED'&&t.exactPromptMatch===true&&result.artifacts.some(a=>a.name===t.turn+'.copy_candidate.txt'))&&!!video&&!result.errors.length;
     // Candidate evidence is useful even when the canary fails. No rank or conversion is assigned.
     if(!complete||!video)throw Error('CONVERSATION_CAPTURE_PARTIAL '+(taskFailed instanceof Error?taskFailed.message.split(' ')[0]:collectorError instanceof Error?collectorError.message.split(' ')[0]:'EVIDENCE_INCOMPLETE'));
     run.marks.bundle=Date.now();run.marks.stored=Date.now();run.marks.saved=Date.now();
     return {
       assignedDeviceId:d.imageId,rankFound:null,matchedDumpIdx:null,topCompetitors:[],
-      insights:{conversation:{prompts,...(plan?{plan}:{}),progress:result}} as unknown as Prisma.InputJsonObject,
+      insights:{conversation:{prompts,templateVersion:version,...(plan?{plan}:{}),progress:result}} as unknown as Prisma.InputJsonObject,
       hasAiOverview:false,targetCitedInAi:false,aiOverviewText:null,aiCitations:[],
-      proxyMeta:{...proof,conversation:{attemptId,templateVersion:CONVERSATION_VERSION,taskId:(taskReceipt as Awaited<ReturnType<typeof runRpaSearch>>|null)?.taskId??null,locationVerified:null,rank:'NOT_MEASURED'}} as Prisma.InputJsonObject,
+      proxyMeta:{...proof,conversation:{attemptId,templateVersion:version,taskId:(taskReceipt as Awaited<ReturnType<typeof runRpaSearch>>|null)?.taskId??null,locationVerified:null,rank:'NOT_MEASURED'}} as Prisma.InputJsonObject,
       videoUrl:video.key,dumpsTarUrl:null,metaJsonUrl:collector.prefix+'/progress.json',evidenceSha256:null,
     };
   }finally{
@@ -85,6 +102,9 @@ export async function runConversationCapture(p:Pin,d:LeasedDevice,run:RunContext
     // releases its lease at the point cap; prevent an uncertain task/recorder from
     // being immediately followed by another customer's scan on this device.
     await stopConversationObserver(d,attemptId).catch(()=>{});
+    if(canClean) await cleanupConversationAttempt(d,attemptId).catch(()=>{
+      console.warn('[conversation] Could not remove verified attempt files',attemptId);
+    });
     if(taskFailed||collectorError||!collector.snapshot().safeToRelease){
       const until = new Date(Date.now()+30*60000);
       await d.assertOwned().then(()=>db.devicePool.updateMany({where:{imageId:d.imageId,cooldownUntil:{lt:until}},data:{cooldownUntil:until}})).catch(()=>{});

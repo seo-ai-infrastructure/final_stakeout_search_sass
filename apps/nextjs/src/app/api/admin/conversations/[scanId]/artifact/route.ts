@@ -1,8 +1,8 @@
 import { db } from '@stakeout/db';
-import { signedRead, r2, bucket } from '@stakeout/core/r2';
-import { GetObjectCommand } from '@aws-sdk/client-s3';
-import { createHash } from 'node:crypto';
-import { CONVERSATION_SURFACE, ARTIFACT_NAME, SAFE_ID, type ConversationReceipt } from '@stakeout/core/conversationCapture';
+import { signedRead } from '@stakeout/core/r2';
+import { readConversationReceipt } from '@/lib/conversationReceipt';
+import { FINAL_XML_BYTE_LIMIT } from '@stakeout/core/conversationFinalXml';
+import { CONVERSATION_SURFACE, ARTIFACT_NAME, FINAL_XML_NAME, SAFE_ID, type ConversationReceipt } from '@stakeout/core/conversationCapture';
 import { InputError } from '@stakeout/core/grid';
 import { getAuthenticatedUser } from '@/lib/auth';
 import { errorResponse } from '@/lib/api';
@@ -23,15 +23,17 @@ export async function GET(req:Request,c:{params:Promise<{scanId:string}>}){
     const key='scans/'+scanId+'/conversation/'+pin.id+'/'+progress.attemptId+'/artifacts/'+name;
     const receipt=progress.artifacts?.find(a=>a.name===name&&a.key===key);
     if(!receipt)throw new InputError('Artifact unavailable.',404);
+    const expectedHash=new URL(req.url).searchParams.get('sha256');
+    if(expectedHash!==null && expectedHash!==receipt.sha256)throw new InputError('This receipt changed. Refresh the report.',409);
+    if(name===FINAL_XML_NAME){
+      const text=await readConversationReceipt(scanId,pin.id,progress.attemptId,receipt,FINAL_XML_BYTE_LIMIT);
+      return new Response(text,{headers:{'Content-Type':'text/plain; charset=utf-8','Content-Disposition':'inline; filename="conversation_final.xml"',
+        'X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
+    }
     if(new URL(req.url).searchParams.get('preview')==='1'){
-      if(!/^t0[1-4]\.copy_candidate\.txt$/.test(name)||receipt.bytes<=0||receipt.bytes>4*1024*1024)
-        throw new InputError('Only validated clipboard candidate text can be previewed.',400);
-      const object=await r2().send(new GetObjectCommand({Bucket:bucket,Key:key}),{abortSignal:AbortSignal.timeout(10000)});
-      if(object.ContentLength!==receipt.bytes||!object.Body)throw new InputError('Artifact length mismatch.',409);
-      const bytes=Buffer.from(await object.Body.transformToByteArray());
-      if(bytes.length!==receipt.bytes||createHash('sha256').update(bytes).digest('hex')!==receipt.sha256)
-        throw new InputError('Artifact fingerprint mismatch.',409);
-      return Response.json({name,text:new TextDecoder('utf-8',{fatal:true}).decode(bytes)},{headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
+      if(!/^t0[1-4]\.copy_candidate\.txt$/.test(name))throw new InputError('Only validated clipboard candidate text can be previewed.',400);
+      const text=await readConversationReceipt(scanId,pin.id,progress.attemptId,receipt,4*1024*1024);
+      return Response.json({name,text},{headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
     }
     return new Response(null,{status:302,headers:{Location:await signedRead(key),'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
   }catch(e){return errorResponse(e);}

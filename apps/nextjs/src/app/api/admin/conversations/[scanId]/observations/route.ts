@@ -1,52 +1,65 @@
 import { db } from '@stakeout/db';
-import { GetObjectCommand } from '@aws-sdk/client-s3';
-import { createHash } from 'node:crypto';
-import { r2,bucket } from '@stakeout/core/r2';
-import { CONVERSATION_SURFACE, SAFE_ID, type ConversationReceipt, type ConversationTurn } from '@stakeout/core/conversationCapture';
-import { analyzeCandidate, phraseKey, type CandidateObservation } from '@stakeout/core/conversationObservations';
+import { readConversationReceipt } from '@/lib/conversationReceipt';
+import { CONVERSATION_SURFACE, FINAL_XML_NAME, FINAL_XML_VERSION, TURN_IDS, type ConversationReceipt, type ConversationTurn } from '@stakeout/core/conversationCapture';
+import { analyzeCandidate, observeFinalXmlReply, phraseKey, type CandidateObservation } from '@stakeout/core/conversationObservations';
+import { FINAL_XML_BYTE_LIMIT, readFinalConversationXml } from '@stakeout/core/conversationFinalXml';
 import { InputError } from '@stakeout/core/grid';
 import { getAuthenticatedUser } from '@/lib/auth';
 import { errorResponse } from '@/lib/api';
-export const dynamic='force-dynamic';
-export const maxDuration=90;
-type Progress={attemptId?:string;turns?:ConversationTurn[];artifacts?:ConversationReceipt[]};
+export const dynamic = 'force-dynamic';
+export const maxDuration = 90;
+type Progress = { templateVersion?:string; attemptId?:string; turns?:ConversationTurn[]; artifacts?:ConversationReceipt[] };
+
+function missing(pinId:string, turn:number, reason:string, sha256:string|null=null): CandidateObservation {
+  return {pinId,turn,state:'UNAVAILABLE',reason,sha256,mentions:null,openingMentions:null,links:null};
+}
+async function finalObservations(scanId:string,pinId:string,p:Progress,names:string[]):Promise<CandidateObservation[]> {
+  const file = p.artifacts?.find(f=>f.name===FINAL_XML_NAME && f.contentType==='application/xml');
+  const turns = TURN_IDS.map(id=>p.turns?.find(t=>t.turn===id));
+  if (!file) return turns.map((_,i)=>missing(pinId,i+1,'Final XML has not been received'));
+  try {
+    const xml = await readConversationReceipt(scanId,pinId,p.attemptId,file,FINAL_XML_BYTE_LIMIT);
+    const rows = readFinalConversationXml(xml,turns.map(t=>t?.prompt??''));
+    return rows.map((row,i) => observeFinalXmlReply(pinId,i+1,turns[i],row,file.sha256,names));
+  } catch { return turns.map((_,i)=>missing(pinId,i+1,'Could not verify or read final XML',file.sha256)); }
+}
+
 export async function POST(req:Request,c:{params:Promise<{scanId:string}>}){
   try{
     const u=await getAuthenticatedUser();
     if(u.role!=='ADMIN')throw new InputError('Admins only.',403);
     const {scanId}=await c.params;
     const b=await req.json();
-    if(!Array.isArray(b.watchlist)||b.watchlist.length>7||b.watchlist.some((n:unknown)=>typeof n!=='string'||n.length>100||!phraseKey(n)))throw new InputError('Enter up to seven competitor names.');
+    if(!Array.isArray(b?.watchlist)||b.watchlist.length>7||b.watchlist.some((n:unknown)=>typeof n!=='string'||n.length>100||!phraseKey(n)))throw new InputError('Enter up to seven competitor names.');
     const scan=await db.gridScan.findFirst({where:{id:scanId,userId:u.id,targetType:CONVERSATION_SURFACE},select:{targetBusiness:true,pins:{orderBy:[{rowIdx:'asc'},{colIdx:'asc'}],select:{id:true,insights:true}}}});
     if(!scan||scan.pins.length>16)throw new InputError('Conversation unavailable.',404);
-    const names=[scan.targetBusiness,...b.watchlist.map((s:string)=>s.trim())].filter((name,i,all)=>all.findIndex(x=>phraseKey(x)===phraseKey(name))===i);
-    const jobs=scan.pins.flatMap(pin=>{
-      const progress=(pin.insights as {conversation?:{progress?:Progress}}|null)?.conversation?.progress;
-      return Array.from({length:4},(_,i)=>({pinId:pin.id,turn:i+1,progress}));
-    });
-    async function read(j:typeof jobs[number]):Promise<CandidateObservation>{
-      const t='t0'+j.turn,p=j.progress,files=p?.artifacts??[],turn=p?.turns?.find(x=>x.turn===t),receipt=files.find(x=>x.name===t+'.copy_candidate.txt');
-      const missing=(reason:string):CandidateObservation=>({pinId:j.pinId,turn:j.turn,state:'UNAVAILABLE',reason,sha256:receipt?.sha256??null,mentions:null,openingMentions:null,links:null});
-      if(!receipt||!turn?.submittedAt||turn.exactPromptMatch!==true||turn.state!=='CANDIDATE_UNVERIFIED')return missing('No matched submitted candidate');
-      if(turn.candidateReview!=='UNVERIFIED_CLIPBOARD_CANDIDATE')return missing('Candidate needs review');
-      if(!files.some(x=>x.name.startsWith(t+'_')&&x.name.endsWith('_turn_complete.xml')))return missing('No turn-completion UI XML');
-      if(!p?.attemptId||!SAFE_ID.test(p.attemptId)||!SAFE_ID.test(j.pinId)||!SAFE_ID.test(scanId))return missing('Invalid receipt scope');
-      const key='scans/'+scanId+'/conversation/'+j.pinId+'/'+p.attemptId+'/artifacts/'+receipt.name;
-      if(receipt.key!==key||!Number.isSafeInteger(receipt.bytes)||receipt.bytes<=0||receipt.bytes>262144)return missing('Receipt scope or size is invalid for analytics');
-      try{
-        const obj=await r2().send(new GetObjectCommand({Bucket:bucket,Key:key}),{abortSignal:AbortSignal.timeout(6000)});
-        if(!obj.Body||obj.ContentLength!==receipt.bytes)return missing('Receipt length mismatch');
-        const bytes=Buffer.from(await obj.Body.transformToByteArray());
-        if(bytes.length!==receipt.bytes||createHash('sha256').update(bytes).digest('hex')!==receipt.sha256)return missing('Receipt checksum mismatch');
-        const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
-        if(!text.trim())return missing('Empty candidate');
-        return {pinId:j.pinId,turn:j.turn,state:'READABLE_CANDIDATE',reason:null,sha256:receipt.sha256,...analyzeCandidate(text,names)};
-      }catch{return missing('Receipt read failed');}
+    const names:string[]=[scan.targetBusiness,...b.watchlist.map((s:string)=>s.trim())].filter((name,i,all)=>all.findIndex(x=>phraseKey(x)===phraseKey(name))===i);
+    const jobs: (()=>Promise<CandidateObservation[]>)[]=[];
+    for (const pin of scan.pins) {
+      const p=(pin.insights as {conversation?:{progress?:Progress}}|null)?.conversation?.progress;
+      if(p?.templateVersion===FINAL_XML_VERSION) {
+        // One bounded object read serves all four turns on this point.
+        jobs.push(()=>finalObservations(scanId,pin.id,p,names));
+        continue;
+      }
+      for(const [index,id] of TURN_IDS.entries()) jobs.push(async()=>{
+        const turn=index+1,files=p?.artifacts??[],record=p?.turns?.find(t=>t.turn===id),receipt=files.find(f=>f.name===id+'.copy_candidate.txt');
+        const unavailable=(reason:string)=>[missing(pin.id,turn,reason,receipt?.sha256??null)];
+        if(!receipt||!record?.submittedAt||record.exactPromptMatch!==true||record.state!=='CANDIDATE_UNVERIFIED')return unavailable('No matched submitted candidate');
+        if(record.candidateReview!=='UNVERIFIED_CLIPBOARD_CANDIDATE')return unavailable('Candidate needs review');
+        if(!files.some(x=>x.name.startsWith(id+'_')&&x.name.endsWith('_turn_complete.xml')))return unavailable('No turn-completion UI XML');
+        try {
+          const text=await readConversationReceipt(scanId,pin.id,p?.attemptId,receipt,262144);
+          if(!text.trim())return unavailable('Empty candidate');
+          return [{pinId:pin.id,turn,state:'READABLE_CANDIDATE',reason:null,sha256:receipt.sha256,...analyzeCandidate(text,names)}];
+        }catch{return unavailable('Receipt read failed');}
+      });
     }
     const observations:CandidateObservation[]=[];
-    // At most 64 candidates: eight bounded reads at once keeps even a failing
-    // object store within the request deadline without opening 64 connections.
-    for(let i=0;i<jobs.length;i+=8)observations.push(...await Promise.all(jobs.slice(i,i+8).map(read)));
+    for(let i=0;i<jobs.length;i+=8){
+      const batch=await Promise.all(jobs.slice(i,i+8).map(job=>job()));
+      observations.push(...batch.flat());
+    }
     return Response.json({names,observations,generatedAt:new Date().toISOString()},{headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
   }catch(e){return errorResponse(e);}
 }

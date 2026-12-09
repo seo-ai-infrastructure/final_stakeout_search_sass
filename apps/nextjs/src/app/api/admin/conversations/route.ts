@@ -6,7 +6,7 @@ import { createScan } from '@stakeout/core/scans';
 import { parseSpec, market, InputError } from '@stakeout/core/grid';
 import { requestKeyValid } from '@stakeout/core/requestKey';
 import { listsEnabled, prepareGridProxies } from '@stakeout/core/proxyLists';
-import { CONVERSATION_SURFACE, exactPrompts } from '@stakeout/core/conversationCapture';
+import { CONVERSATION_SURFACE, FINAL_XML_VERSION, isFinalXmlCaptureComplete, exactPrompts } from '@stakeout/core/conversationCapture';
 import { conversationPilotPlan, conversationPilotReadiness } from '@stakeout/core/conversationPilot';
 import { getAuthenticatedUser } from '@/lib/auth';
 import { errorResponse } from '@/lib/api';
@@ -61,18 +61,19 @@ export async function POST(req: Request) {
     try {
       const open=await db.gridScan.count({where:{userId:u.id,targetType:CONVERSATION_SURFACE,status:{in:['QUEUED','RUNNING','SCHEDULED']}}});
       if(open)throw new InputError('A conversation scan is already running.',409);
-      // A larger pilot is only available after this administrator has captured a real
-      // T1 candidate, a matching prompt and at least one video segment on the new recorder.
+      // A successful one-point capture must demonstrate the active recording protocol.
       if(pointCount>1){
-        const recent=await db.gridScan.findMany({where:{userId:u.id,targetType:CONVERSATION_SURFACE,totalPins:1,status:{in:['COMPLETED','PARTIAL','FAILED']}},orderBy:{createdAt:'desc'},take:20,select:{pins:{select:{insights:true}}}});
+        const recent=await db.gridScan.findMany({where:{userId:u.id,targetType:CONVERSATION_SURFACE,totalPins:1,status:{in:['COMPLETED','PARTIAL','FAILED']}},orderBy:{createdAt:'desc'},take:20,select:{status:true,pins:{select:{insights:true}}}});
         const proven=recent.some(r=>r.pins.some(p=>{
           const progress=(p.insights as {conversation?:{progress?:{turns?:{turn:string;exactPromptMatch:boolean|null;state:string}[];artifacts?:{name:string;contentType:string}[];recordingTerminal?:{reason:string}}}}|null)?.conversation?.progress;
+          if(worker.version===FINAL_XML_VERSION)
+            return r.status==='COMPLETED'&&isFinalXmlCaptureComplete(progress);
           const files=progress?.artifacts??[];
           return progress?.recordingTerminal?.reason==='STOPPED'&&progress.turns?.some(t=>t.turn==='t01'&&t.exactPromptMatch===true&&t.state==='CANDIDATE_UNVERIFIED')&&files.some(x=>x.name==='t01.copy_candidate.txt')&&files.some(x=>x.contentType==='video/mp4')&&files.some(x=>/^t01_.*\.xml$/.test(x.name));
         }));
         if(!proven)throw new InputError('A receipt-backed single-point test is required before starting a multi-point pilot.',409);
       }
-      const pins=plan.pins.map((pin,index)=>({...pin,insights:{conversation:{prompts,
+      const pins=plan.pins.map((pin,index)=>({...pin,insights:{conversation:{prompts,templateVersion:worker.version,
         plan:{pointCount,shape:plan.shape,radiusMiles:plan.radiusMiles,number:index+1}}}}));
       if(listsEnabled()){
         const {market:m}=await prepareGridProxies(market(spec.centerLat,spec.centerLng),pins.map(({city,stateCode})=>({city,stateCode})),spec.isps);
