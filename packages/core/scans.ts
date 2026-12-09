@@ -54,7 +54,8 @@ export async function createScan(
   const pins = templatePins ?? buildGrid(s),
     // The grid's centre point; a grid with skipped points still has it (it can never be skipped).
     mid = (s.gridSize - 1) / 2,
-    middle = pins.find((p) => p.rowIdx === mid && p.colIdx === mid) ?? pins[Math.floor((pins.length - 1) / 2)];
+    middle = (s.targetType === CONVERSATION_SURFACE ? pins.find((p) => p.lat === s.centerLat && p.lng === s.centerLng) : undefined)
+      ?? pins.find((p) => p.rowIdx === mid && p.colIdx === mid) ?? pins[Math.floor((pins.length - 1) / 2)];
   // One phone session per grid point, Scan Now or scheduled; a mobile-data point costs the admin
   // setting's price (1 by default). AI Overview tracking is part of every Chrome scan, not an add-on.
   const speed: Speed = opts?.speed === 'scheduled' ? 'scheduled' : 'now';

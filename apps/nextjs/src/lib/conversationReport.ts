@@ -14,7 +14,7 @@ export type ConversationScanSummary = { id: string; keyword: string; status: str
 export type ConversationReport = ConversationScanSummary & {
   targetBusiness: string;
   centerLat?:number;centerLng?:number;totalPins?:number;
-  pins: { id: string; rowIdx?:number;colIdx?:number;status: string; lat: number; lng: number; city: string; stateCode: string; lastError: string | null;
+  pins: { id: string; rowIdx?:number;colIdx?:number;status: string; lat: number; lng: number; city: string; stateCode: string; lastError: string | null; assignedDeviceId?: string | null; deviceName?: string | null;
     insights?: { conversation?: { prompts?: string[]; progress?: ConversationReportProgress } } | null }[];
 };
 export const TURN_STATES: Record<string,string> = {
@@ -52,6 +52,30 @@ export function evidenceCounts(report: ConversationReport | null, pinId?:string)
     files: a.length,
     errors: pins.reduce((n,p)=>n+(p.insights?.conversation?.progress?.errors.length??0),0),
   };
+}
+/** Coverage always uses the entire requested grid, including points with no receipts. */
+export function turnCoverage(report: ConversationReport | null) {
+  return Array.from({length:4},(_,i)=>{
+    const rows=(report?.pins??[]).map(p=>({turn:reportTurns(report,p.id)[i],files:p.insights?.conversation?.progress?.artifacts??[]}));
+    return {
+      turn:i+1,total:report?.totalPins??rows.length,
+      submitted:rows.filter(x=>!!x.turn.submittedAt).length,
+      candidates:rows.filter(x=>x.turn.state==='CANDIDATE_UNVERIFIED'&&x.files.some(a=>a.name==='t0'+(i+1)+'.copy_candidate.txt')).length,
+      completionXml:rows.filter(x=>x.files.some(a=>a.name.startsWith('t0'+(i+1)+'_')&&a.name.endsWith('_turn_complete.xml'))).length,
+    };
+  });
+}
+/** Candidate analytics refresh only when a receipt or its eligibility changes. */
+export function observationFingerprint(report: ConversationReport | null) {
+  return JSON.stringify([report?.id,...(report?.pins??[]).map(p=>{
+    const files=p.insights?.conversation?.progress?.artifacts??[];
+    return [p.id,reportTurns(report,p.id).map(t=>{
+      const prefix='t0'+t.turn,candidate=files.find(a=>a.name===prefix+'.copy_candidate.txt');
+      if(!candidate)return [null];
+      const completionXml=files.find(a=>a.name.startsWith(prefix+'_')&&a.name.endsWith('_turn_complete.xml'));
+      return [t.state,t.exactPromptMatch,t.candidateReview,t.submittedAt,candidate.sha256,completionXml?.sha256??null];
+    })];
+  })]);
 }
 /** Never compare an unrelated target, location or question chain as a matched retest. */
 export function compareConversationReports(current: ConversationReport, previous: ConversationReport) {

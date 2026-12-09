@@ -26,6 +26,7 @@ import { nextWebhookDue, sendDueWebhooks } from '@stakeout/core/webhooks';
 import { describeRpaTemplates, rpaTemplate, clearTemplateCache } from './rpa';
 import { getSettings } from '@stakeout/core/settings';
 import { CONVERSATION_SURFACE, CONVERSATION_VERSION } from '@stakeout/core/conversationCapture';
+import { CONVERSATION_PILOT_COUNTS } from '@stakeout/core/conversationPilot';
 import { acquireDeviceLease, phoneFree, autoResumePhones, autoResumeSettings, recordDeviceOutcome, syncDuoPlusDevicePool, phonePowerStatus, ensureAdbWhitelist, readyPhoneCount, nightlyRestartTick, reopenAdb, restartStuckAtStart, restartStuckPhone, type LeasedDevice } from './duoplus';
 import { targetConcurrency } from '@stakeout/core/concurrency';
 import { measureDesktop } from './desktop';
@@ -109,7 +110,7 @@ async function execute(job: Job, token?: string) {
   try {
     if (pin.scan.targetType === CONVERSATION_SURFACE) {
       const owner = await db.user.findUnique({ where: { id: pin.scan.userId }, select: { role: true } });
-      if (owner?.role !== 'ADMIN' || pin.scan.creditsCharged !== 0 || ![1,9].includes(pin.scan.totalPins)) throw new Error('CONVERSATION_CANARY_ONLY');
+      if (owner?.role !== 'ADMIN' || pin.scan.creditsCharged !== 0 || !(CONVERSATION_PILOT_COUNTS as readonly number[]).includes(pin.scan.totalPins)) throw new Error('CONVERSATION_CANARY_ONLY');
     }
     if (pin.scan.targetType === 'desktop_aimode') {
       await settlePin(pin.id, { data: await measureDesktop(pin) });
@@ -321,7 +322,7 @@ async function execute(job: Job, token?: string) {
     };
     try {
       if (pin.scan.targetType === CONVERSATION_SURFACE) {
-        const claimed = await db.gridPin.updateMany({ where: { id: pin.id, status: 'PENDING', startedAt: null }, data: { startedAt: new Date() } });
+        const claimed = await db.gridPin.updateMany({ where: { id: pin.id, status: 'PENDING', startedAt: null }, data: { startedAt: new Date(), assignedDeviceId: d.imageId } });
         if (claimed.count !== 1) throw new Error('CONVERSATION_ATTEMPT_USED');
       }
       if (comparisonReceipt) {
@@ -883,7 +884,7 @@ async function reportHealth() {
     // Under MOBILE_TRAFFIC_WARN_GB (2 GB unless set), or less than a day at today's pace.
     mobileTrafficLow: mobileLow,
     templates: { chrome: await template('chrome'), maps: await template('maps'), google: await template('google'), apple: appleTemplate },
-    conversation: { ready: conversationReady, version: conversationTemplate?.version ?? null, scope: 'admin-bounded-grid' },
+    conversation: { ready: conversationReady, version: conversationTemplate?.version ?? null, scope: 'admin-bounded-grid', supportedPointCounts: CONVERSATION_PILOT_COUNTS },
     appleMaps: {
       ...appleMaps,
       captureMode: appleMode ?? 'unsupported',

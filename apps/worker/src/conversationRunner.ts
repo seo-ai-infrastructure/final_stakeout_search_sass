@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { db, type Prisma } from '@stakeout/db';
 import { bucket, r2 } from '@stakeout/core/r2';
 import { CONVERSATION_SURFACE, exactPrompts, conversationVars, CONVERSATION_VERSION } from '@stakeout/core/conversationCapture';
+import { CONVERSATION_PILOT_COUNTS } from '@stakeout/core/conversationPilot';
 import { createConversationCollector } from './conversationCollector';
 import { runRpaSearch, rpaTemplate } from './rpa';
 import { shell, pull, transportFor } from './deviceShell';
@@ -14,10 +15,11 @@ const pause=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
 export async function runConversationCapture(p:Pin,d:LeasedDevice,run:RunContext,proof:object) {
   if(p.scan.targetType!==CONVERSATION_SURFACE)throw Error('CONVERSATION_WRONG_SURFACE');
   const owner=await db.user.findUnique({where:{id:p.scan.userId},select:{role:true}});
-  if(owner?.role!=='ADMIN'||![1,9].includes(p.scan.totalPins)||p.scan.creditsCharged!==0)throw Error('CONVERSATION_CANARY_ONLY');
+  if(owner?.role!=='ADMIN'||!(CONVERSATION_PILOT_COUNTS as readonly number[]).includes(p.scan.totalPins)||p.scan.creditsCharged!==0)throw Error('CONVERSATION_CANARY_ONLY');
   if(transportFor(d)!=='adb')throw Error('CONVERSATION_NEEDS_ADB');
-  const raw=p.insights as {conversation?:{prompts?:unknown}}|null;
+  const raw=p.insights as {conversation?:{prompts?:unknown;plan?:Prisma.InputJsonValue}}|null;
   const prompts=exactPrompts(raw?.conversation?.prompts);
+  const plan=raw?.conversation?.plan;
   if(prompts[0]!==p.scan.keyword)throw Error('CONVERSATION_KEYWORD_MISMATCH');
   // This is the only recorder in this execution path.
   await rpaTemplate('conversation');
@@ -30,7 +32,7 @@ export async function runConversationCapture(p:Pin,d:LeasedDevice,run:RunContext
     await d.assertOwned();
     await db.gridPin.updateMany({where:{id:p.id,status:'PENDING'},data:{
       assignedDeviceId:d.imageId,
-      insights:{conversation:{prompts,progress:snapshot}} as unknown as Prisma.InputJsonObject,
+      insights:{conversation:{prompts,...(plan?{plan}:{}),progress:snapshot}} as unknown as Prisma.InputJsonObject,
     }});
   };
   const collector=createConversationCollector({
@@ -73,7 +75,7 @@ export async function runConversationCapture(p:Pin,d:LeasedDevice,run:RunContext
     run.marks.bundle=Date.now();run.marks.stored=Date.now();run.marks.saved=Date.now();
     return {
       assignedDeviceId:d.imageId,rankFound:null,matchedDumpIdx:null,topCompetitors:[],
-      insights:{conversation:{prompts,progress:result}} as unknown as Prisma.InputJsonObject,
+      insights:{conversation:{prompts,...(plan?{plan}:{}),progress:result}} as unknown as Prisma.InputJsonObject,
       hasAiOverview:false,targetCitedInAi:false,aiOverviewText:null,aiCitations:[],
       proxyMeta:{...proof,conversation:{attemptId,templateVersion:CONVERSATION_VERSION,taskId:(taskReceipt as Awaited<ReturnType<typeof runRpaSearch>>|null)?.taskId??null,locationVerified:null,rank:'NOT_MEASURED'}} as Prisma.InputJsonObject,
       videoUrl:video.key,dumpsTarUrl:null,metaJsonUrl:collector.prefix+'/progress.json',evidenceSha256:null,
