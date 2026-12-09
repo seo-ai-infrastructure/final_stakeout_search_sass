@@ -1,5 +1,4 @@
-// Backfill with AIO-weighted Local Visibility Score.
-// Uses hasAiOverview, targetCitedInAi, and proxyMeta.aiPosition from GridPin.
+// Backfill with AIO-weighted LVS + SERP feature overlap.
 
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@stakeout/db';
@@ -37,24 +36,38 @@ export async function POST(req: NextRequest) {
     const aioRate = (aioTriggered / n) * 100;
     const aioCiteRate = (aioCited / n) * 100;
 
-    // AI place from proxyMeta when available
-    let aiPlaceSum = 0;
-    let aiPlaceN = 0;
-    let oneBox = 0;
+    let aiPlaceSum = 0, aiPlaceN = 0, oneBox = 0;
+    let packAndAio = 0, packAndCited = 0, aioOnly = 0, packOnly = 0;
+
     for (const p of pins) {
       const meta = p.proxyMeta as any;
       const pos = meta?.aiPosition;
+      const inPack = p.rankFound != null && p.rankFound <= 3;
+      const hasAio = p.hasAiOverview;
+      const cited = p.targetCitedInAi;
+
       if (typeof pos === 'number' && pos > 0) {
         aiPlaceSum += pos;
         aiPlaceN++;
         if (pos === 1) oneBox++;
       }
+      if (inPack && hasAio) packAndAio++;
+      if (inPack && cited) packAndCited++;
+      if (hasAio && !inPack) aioOnly++;
+      if (inPack && !hasAio) packOnly++;
     }
+
     const avgAiPlace = aiPlaceN ? aiPlaceSum / aiPlaceN : null;
     const oneBoxRate = (oneBox / n) * 100;
     const aiPlaceScore = avgAiPlace ? Math.max(0, 100 - (avgAiPlace - 1) * 20) : aioCiteRate;
 
-    // Local Visibility Score: Map 40% + AIO presence 30% + AI place 20% + OneBox 10%
+    const overlap = {
+      packAndAio: (packAndAio / n) * 100,
+      packAndCited: (packAndCited / n) * 100,
+      aioOnly: (aioOnly / n) * 100,
+      packOnly: (packOnly / n) * 100,
+    };
+
     const lvs = soLv * 0.4 + aioCiteRate * 0.3 + aiPlaceScore * 0.2 + oneBoxRate * 0.1;
 
     const data = {
@@ -69,16 +82,9 @@ export async function POST(req: NextRequest) {
       lng: scan.centerLng,
       asOfTimestamp: scan.completedAt ?? scan.createdAt,
       features: {
-        pins: n,
-        top3,
-        soLv,
-        avgRank,
-        aioRate,
-        aioCiteRate,
-        avgAiPlace,
-        oneBoxRate,
-        aiPlaceScore,
-        lvs,
+        pins: n, top3, soLv, avgRank,
+        aioRate, aioCiteRate, avgAiPlace, oneBoxRate, aiPlaceScore,
+        overlap, lvs,
       },
       receiptLineage: { scanIds: [scan.id], pinCount: n },
       soLvQ50: lvs,
@@ -87,7 +93,7 @@ export async function POST(req: NextRequest) {
       rankQ50: Math.round(avgRank),
       aioProb: aioCiteRate / 100,
       oneBoxProb: oneBoxRate / 100,
-      modelVersion: 'v2-aio-lvs',
+      modelVersion: 'v3-overlap',
     };
 
     const existing = await db.forecast.findFirst({ where: { scanId: scan.id } });
