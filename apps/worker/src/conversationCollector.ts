@@ -1,4 +1,4 @@
-/** The v1.6 device-to-worker handoff. The task's exact device lease is required
+/** The native conversation device-to-worker handoff. The task's exact device lease is required
  * for every remote read; the recorder belongs to this attempt, never the fleet.
  */
 import {createHash} from 'node:crypto';
@@ -8,14 +8,15 @@ import {join} from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {XMLValidator} from 'fast-xml-parser';
-import { ARTIFACT_NAME, SAFE_ID, TURN_IDS, advanceTurn, initialTurns, attemptDirectory, parseMarker, parseConversationReceipt, parseRecordingTerminal, type ConversationReceipt } from '@stakeout/core/conversationCapture';
+import { readFinalConversationXml } from '@stakeout/core/conversationFinalXml';
+import { FINAL_XML_NAME, FINAL_XML_VERSION, CONVERSATION_VERSION, type ConversationVersion, type TurnId, ARTIFACT_NAME, SAFE_ID, TURN_IDS, advanceTurn, initialTurns, attemptDirectory, parseMarker, parseConversationReceipt, parseRecordingTerminal, type ConversationReceipt } from '@stakeout/core/conversationCapture';
 
 const exec = promisify(execFile);
 const pause = (ms:number) => new Promise<void>(resolve => setTimeout(resolve,ms));
 const quote = (s:string) => "'" + s.replaceAll("'","'\\''") + "'";
 const wholeLines = (s:string) => s.slice(0,s.lastIndexOf('\n')+1);
 const LOGS = ['events.tsv','captures.tsv','video_segments.tsv','device.meta'] as const;
-const MARKS = [...TURN_IDS.flatMap(t => [t+'.submitted',t+'.candidate_ready',t+'.terminal',t+'.turn_ready']), 'session_terminal','conversation.done','recording_terminal'];
+const MARKS = [...TURN_IDS.flatMap(t => [t+'.submitted',t+'.observed',t+'.candidate_ready',t+'.terminal',t+'.turn_ready']), 'session_terminal','conversation.done','recording_terminal'];
 const sha = (b:Buffer) => createHash('sha256').update(b).digest('hex');
 
 export async function verifyConversationArtifact(local:string, receipt:ReturnType<typeof parseConversationReceipt>, probeVideo=true) {
@@ -45,7 +46,7 @@ export async function verifyConversationArtifact(local:string, receipt:ReturnTyp
 type Adapter = {
   userId:string; scanId:string; pinId:string; attemptId:string;
   location:{lat:number;lng:number;city:string;stateCode:string};
-  prompts:unknown; assertOwned():Promise<void>;
+  prompts:unknown; version?: ConversationVersion; assertOwned():Promise<void>;
   shell(command:string):Promise<string>;
   pull(remote:string,local:string):Promise<void>;
   put(key:string,data:Buffer|string,contentType:string):Promise<void>;
@@ -54,6 +55,7 @@ type Adapter = {
 };
 export type ConversationProgress = {
   schema:'stakeout.conversation.progress.v1'; attemptId:string; location:Adapter['location'];
+  templateVersion?:ConversationVersion; finalReplyMatched?:boolean; finalXmlMatchedTurns?:TurnId[];
   session:'AWAITING_SUBMISSION'|'RUNNING'|'TERMINAL';
   turns:ReturnType<typeof initialTurns>; sessionTerminal:ReturnType<typeof parseMarker>;
   recordingTerminal:ReturnType<typeof parseRecordingTerminal>;
@@ -66,17 +68,25 @@ export function createConversationCollector(a:Adapter) {
   // Under the existing scan retention/deletion prefix, never a public asset path.
   const prefix='scans/'+a.scanId+'/conversation/'+a.pinId+'/'+a.attemptId;
   const turns=initialTurns(a.prompts);
+  const version=a.version ?? CONVERSATION_VERSION;
+  const finalXmlMode=version===FINAL_XML_VERSION;
+  const expectedArtifact=(name:string)=>finalXmlMode
+    ? /^(?:conversation_final\.xml|t0[1-4]\.prompt\.txt|video_\d{3}\.mp4)$/.test(name)
+    : ARTIFACT_NAME.test(name) && name!==FINAL_XML_NAME;
+  let finalReplyMatched=false;
+  let finalXmlMatchedTurns:TurnId[]=[];
   const receipts=new Map<string,ConversationReceipt>(), errors=new Map<string,string>(), marks=new Map<string,string>(), logs=new Map<string,string>();
   let dir:string|null=null,prepared=false,busy=false,closed=false,lastProgress='';
   const cmd=async(c:string)=>{await a.assertOwned();const out=await a.shell(c);await a.assertOwned();return out};
   const cat=(path:string)=>cmd('cat '+quote(path)+' 2>/dev/null || true');
   const snapshot=():ConversationProgress=>({
-    schema:'stakeout.conversation.progress.v1',attemptId:a.attemptId,location:a.location,
+    schema:'stakeout.conversation.progress.v1',attemptId:a.attemptId,location:a.location,templateVersion:version,
+    ...(finalXmlMode?{finalReplyMatched,finalXmlMatchedTurns:[...finalXmlMatchedTurns]}:{}),
     session:closed?'TERMINAL':turns[0].submittedAt?'RUNNING':'AWAITING_SUBMISSION',
     turns:structuredClone(turns),sessionTerminal:parseMarker(marks.get('session_terminal')||''),
     recordingTerminal:parseRecordingTerminal(marks.get('recording_terminal')||''),
     artifacts:[...receipts.values()],errors:[...errors].map(([file,reason])=>({file,reason})),
-    safeToRelease:closed&&(!turns[0].submittedAt||!!parseRecordingTerminal(marks.get('recording_terminal')||'')),
+    safeToRelease:closed&&((!finalXmlMode&&!turns[0].submittedAt)||!!parseRecordingTerminal(marks.get('recording_terminal')||'')),
     deviceMetaStored:logs.has('device.meta'),
   });
   async function publish() {
@@ -101,7 +111,7 @@ export function createConversationCollector(a:Adapter) {
     // Validate the pointer before reading a file under it.
     if(!p.startsWith(base+'/')||!/^run_\d+_\d+$/.test(p.slice(base.length+1)))throw Error('CONVERSATION_INVALID_DIRECTORY');
     const meta=await cat(p+'/session.meta');
-    const verified=attemptDirectory(a.attemptId,p,meta);
+    const verified=attemptDirectory(a.attemptId,p,meta,version);
     await a.put(prefix+'/session.meta',meta,'text/plain');
     dir=verified;
     return true;
@@ -113,8 +123,13 @@ export function createConversationCollector(a:Adapter) {
       const i=line.indexOf('\t'), k=line.slice(0,i);
       if(i>0&&MARKS.includes(k))marks.set(k,line.slice(i+1));
     }
-    for(const turn of turns)for(const kind of ['submitted','candidate_ready','turn_ready'] as const)
-      advanceTurn(turn,kind,marks.get(turn.turn+'.'+kind)||'');
+    for(const turn of turns) {
+      const submitted=marks.get(turn.turn+'.submitted')??'';
+      const expected=turn.turn==='t01'?'initial_keyword_submitted':'followup_submitted';
+      if(!finalXmlMode || parseMarker(submitted)?.state===expected) advanceTurn(turn,'submitted',submitted);
+      if(finalXmlMode) advanceTurn(turn,'observed',marks.get(turn.turn+'.observed')??'');
+      else for(const kind of ['candidate_ready','turn_ready'] as const) advanceTurn(turn,kind,marks.get(turn.turn+'.'+kind)??'');
+    }
   }
   async function collect(name:string) {
     if(receipts.has(name))return;
@@ -130,6 +145,17 @@ export function createConversationCollector(a:Adapter) {
       }
       const key=prefix+'/artifacts/'+name;
       await a.assertOwned();await a.put(key,b,receipt.contentType);
+      await a.assertOwned();
+      if(finalXmlMode && name===FINAL_XML_NAME) {
+        // A valid hierarchy can still contain another screen or only some replies.
+        // Preserve its receipt even when it cannot demonstrate this conversation.
+        try {
+          const replies=readFinalConversationXml(b.toString('utf8'),turns.map(t=>t.prompt));
+          finalXmlMatchedTurns=TURN_IDS.filter((_,i)=>replies[i]?.bounded && replies[i].passages.length>0);
+          const last=replies[3];
+          finalReplyMatched=!!(last?.bounded && last.latest && last.passages.length);
+        } catch { finalXmlMatchedTurns=[]; finalReplyMatched=false; }
+      }
       receipts.set(name,{...receipt,key});errors.delete(name);
     }catch(e){
       if(e instanceof Error&&e.message.startsWith('DEVICE_LEASE'))throw e;
@@ -145,7 +171,7 @@ export function createConversationCollector(a:Adapter) {
       // Publish submission and turn status before any large screenshot or video transfer.
       await publish();
       const list=await cmd('ls -1 '+quote(dir!)+' 2>/dev/null || true');
-      const names=list.split(/\r?\n/).filter(n=>n.endsWith('.ready')).map(n=>n.slice(0,-6)).filter(n=>ARTIFACT_NAME.test(n)).filter(n=>!receipts.has(n))
+      const names=list.split(/\r?\n/).filter(n=>n.endsWith('.ready')).map(n=>n.slice(0,-6)).filter(expectedArtifact).filter(n=>!receipts.has(n))
         .sort((x,y)=>Number(x.startsWith('video_'))-Number(y.startsWith('video_'))||Number(!x.endsWith('.txt'))-Number(!y.endsWith('.txt'))||Number(errors.has(x))-Number(errors.has(y))||x.localeCompare(y));
       if(names.length+receipts.size>600)throw Error('ARTIFACT_COUNT_LIMIT');
       for(const n of names.slice(0,batch)){
@@ -166,13 +192,13 @@ export function createConversationCollector(a:Adapter) {
     }finally{busy=false}
   }
   async function finish(deadline:number) {
-    if(closed)return snapshot();
+    if(closed){await publish();return snapshot();}
     if(await bind()){
       await cmd('touch '+quote(dir!+'/stop_recording'));
       const until=Math.min(deadline-10000,Date.now()+22000);
       do {
         await readMarkers();
-        if(!turns[0].submittedAt||parseRecordingTerminal(marks.get('recording_terminal')||''))break;
+        if((!finalXmlMode && !turns[0].submittedAt)||parseRecordingTerminal(marks.get('recording_terminal')||''))break;
         await pause(500);
       }while(Date.now()<until);
       // Last retrieval pass after the recorder has stopped. Never certify missing files.
@@ -180,13 +206,33 @@ export function createConversationCollector(a:Adapter) {
       await poll(deadline,64);
       if(receipts.size>before&&Date.now()+60000<deadline)await poll(deadline,64);
       const done=parseMarker(marks.get('conversation.done')||'');
-      if(!done||!['ALL_CANDIDATES_SAVED_UNVERIFIED','PARTIAL'].includes(done.state))errors.set('session_terminal','NO_VALID_TERMINAL_MARKER');
-      if(turns[0].submittedAt&&!parseRecordingTerminal(marks.get('recording_terminal')||''))errors.set('recording_terminal','RECORDING_NOT_CONFIRMED_STOPPED');
+      const successState=finalXmlMode?'FINAL_XML_SAVED':'ALL_CANDIDATES_SAVED_UNVERIFIED';
+      if(!done || ![successState,'PARTIAL'].includes(done.state) || (finalXmlMode && parseMarker(marks.get('session_terminal')??'')?.state!==done.state))
+        errors.set('session_terminal','NO_VALID_TERMINAL_MARKER');
+      if((finalXmlMode || turns[0].submittedAt)&&!parseRecordingTerminal(marks.get('recording_terminal')||''))errors.set('recording_terminal','RECORDING_NOT_CONFIRMED_STOPPED');
       const list=await cmd('ls -1 '+quote(dir!)+' 2>/dev/null || true');
-      for(const filename of list.split(/\r?\n/).filter(s=>s.endsWith('.ready')).map(s=>s.slice(0,-6)).filter(s=>ARTIFACT_NAME.test(s)))if(!receipts.has(filename)&&!errors.has(filename))errors.set(filename,'ARTIFACT_NOT_RETRIEVED');
+      if(finalXmlMode) {
+        for(const filename of list.trim().split(/\r?\n/)) {
+          if((filename.endsWith('.tmp') || (/\.(?:mp4|xml|png|txt)$/.test(filename) && !receipts.has(filename)) ||
+              (filename.endsWith('.ready') && !expectedArtifact(filename.slice(0,-6)))) && !errors.has(filename))
+            errors.set(filename,'UNFINISHED_OR_UNSTORED_FILE');
+        }
+        // Logs may have grown after the last poll or been skipped near the deadline.
+        // Confirm their last bytes were acknowledged before removing originals.
+        for(const name of LOGS) {
+          const raw=await cat(dir!+'/'+name);
+          if(raw && raw!==logs.get(name)) errors.set(name,'FINAL_LOG_NOT_STORED');
+        }
+      }
+      for(const filename of list.split(/\r?\n/).filter(s=>s.endsWith('.ready')).map(s=>s.slice(0,-6)).filter(expectedArtifact))if(!receipts.has(filename)&&!errors.has(filename))errors.set(filename,'ARTIFACT_NOT_RETRIEVED');
     }else errors.set('session.meta','NO_ATTEMPT_DIRECTORY');
     closed=true;
-    for(const t of turns)if(t.state==='NOT_OBSERVED'||t.state==='SUBMITTED')t.state='UNKNOWN';
+    const archiveTime=receipts.get(FINAL_XML_NAME)?.at;
+    for(const t of turns) {
+      if(t.state==='SUBMITTED' && finalXmlMatchedTurns.includes(t.turn) && t.exactPromptMatch===true &&
+          t.submittedAt && archiveTime && t.submittedAt<=archiveTime) t.state='REPLY_ARCHIVED';
+      else if(t.state==='NOT_OBSERVED'||t.state==='SUBMITTED')t.state='UNKNOWN';
+    }
     await publish();
     return snapshot();
   }

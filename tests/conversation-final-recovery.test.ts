@@ -1,0 +1,34 @@
+import { strict as assert } from 'node:assert';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { CONVERSATION_DISPATCH } from '../apps/worker/src/conversationObserver';
+import { FINAL_XML_VERSION } from '../packages/core/conversationCapture';
+
+test('native task recovery saves a single partial archive only after the first submission', t => {
+  const temp = mkdtempSync(join(tmpdir(), 'conversation-recovery-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const attempt = '0123456789abcdef01234567';
+  const card = join(temp, 'card'), stage = join(temp, 'stage'), root = join(stage, attempt);
+  mkdirSync(root, { recursive: true });
+  const dispatch = join(root, 'dispatch.sh');
+  writeFileSync(dispatch, CONVERSATION_DISPATCH.replaceAll('/sdcard/stakeout', card).replaceAll('/data/local/tmp/stakeout-conversation', stage));
+  writeFileSync(join(root, 't01.prompt.txt'), 'First question?');
+  const dump = join(temp, 'uiautomator'), calls = join(temp, 'dumps');
+  writeFileSync(dump, '#!/bin/sh\necho called >> "$DUMP_LOG"\nprintf "<hierarchy><node/></hierarchy>" > "$2"\n');
+  chmodSync(dump, 0o700);
+  const env = { ...process.env, PATH: temp + ':' + process.env.PATH, DUMP_LOG: calls };
+  const run = (...args: string[]) => execFileSync('sh', [dispatch, attempt, ...args], { env });
+  run('init', 'session', 'prepare', FINAL_XML_VERSION);
+  const dir = readFileSync(join(card, attempt + '_conversation/current.txt'), 'utf8').trim();
+  run('recover_xml');
+  assert.equal(existsSync(calls), false);
+  run('start');
+  run('recover_xml');
+  run('recover_xml');
+  assert.equal(readFileSync(calls, 'utf8'), 'called\n');
+  assert.match(readFileSync(join(dir, 'conversation.done'), 'utf8'), /\tPARTIAL\n$/);
+  assert.ok(existsSync(join(dir, 'conversation_final.xml.ready')));
+});

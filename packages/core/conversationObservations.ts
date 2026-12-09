@@ -6,7 +6,23 @@ export function literalMention(text:string,name:string):boolean {
   const phrase=phraseKey(name);
   return !!phrase&&(' '+phraseKey(text)+' ').includes(' '+phrase+' ');
 }
-export type CandidateObservation={pinId:string;turn:number;state:'READABLE_CANDIDATE'|'UNAVAILABLE';reason:string|null;sha256:string|null;mentions:boolean[]|null;openingMentions:boolean[]|null;links:{url:string;domain:string}[]|null};
+export type CandidateObservation={pinId:string;turn:number;state:'READABLE_CANDIDATE'|'XML_REPLY'|'UNAVAILABLE';reason:string|null;sha256:string|null;mentions:(boolean|null)[]|null;finalXml?:{name:'conversation_final.xml';sha256:string;excerpt:string|null};openingMentions:boolean[]|null;links:{url:string;domain:string}[]|null};
+/**
+ * Report only literal positives in a scoped reply. Other mentions remain unknown
+ * because Android may unmount parts of an earlier answer in the final hierarchy.
+ */
+export function observeFinalXmlReply(
+  pinId:string, turn:number, submitted:{submittedAt:string|null;exactPromptMatch:boolean|null}|undefined,
+  reply:{bounded:boolean;passages:string[]}, sha256:string, names:string[],
+): CandidateObservation {
+  const finalXml: NonNullable<CandidateObservation['finalXml']> = {name:'conversation_final.xml',sha256,excerpt:null};
+  const base = {pinId,turn,sha256,finalXml,openingMentions:null,links:null};
+  if (!submitted?.submittedAt || submitted.exactPromptMatch!==true || !reply.bounded || !reply.passages.length)
+    return {...base,state:'UNAVAILABLE',reason:'No attributable reply text in the final XML',mentions:null};
+  const mentions = names.map(name => reply.passages.some(passage => literalMention(passage,name)) ? true : null);
+  const sample = reply.passages.find(passage => literalMention(passage,names[0])) ?? reply.passages[0];
+  return {...base,state:'XML_REPLY',reason:null,mentions,finalXml:{...finalXml,excerpt:Array.from(sample).slice(0,300).join('')}};
+}
 export function analyzeCandidate(text:string,names:string[]){
   // The opening passage is precisely 240 Unicode characters, not an assumed sentence boundary.
   const opening=Array.from(text).slice(0,240).join('');

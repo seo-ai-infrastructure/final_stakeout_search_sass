@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { aggregateObservations, observeFinalXmlReply } from '../packages/core/conversationObservations';
+import { readFinalConversationXml } from '../packages/core/conversationFinalXml';
+import { FINAL_XML_NAME, FINAL_XML_VERSION, initialTurns, type ConversationReceipt } from '../packages/core/conversationCapture';
+import { evidenceCounts, observationFingerprint, turnCoverage, type ConversationReport } from '../apps/nextjs/src/lib/conversationReport';
+
+const questions = ['Best local plumber?', 'Who offers same-day service?', 'What does it cost?', 'How can I book?'];
+const escape = (s:string)=>s.replaceAll('&','&amp;').replaceAll('"','&quot;');
+const node = (text:string, cls='android.widget.TextView', body='', pkg='com.google.android.googlequicksearchbox') =>
+  `<node package="${pkg}" class="${cls}" text="${escape(text)}" bounds="[6,48][150,48]">${body}</node>`;
+const reply = (q:string) => node('AI Mode reply for '+q);
+const end = (q:string) => node('More options for response: '+q,'android.widget.Button');
+const unknown = {matched:false, bounded:false, latest:false, passages:[]};
+const headingOnly = {...unknown, matched:true};
+const retained = (passages:string[],latest=false)=>({matched:true,bounded:true,latest,passages});
+const doc = (...elements:string[])=>'<hierarchy>'+elements.join('')+'</hierarchy>';
+
+test('one final XML can attribute multiple retained reply groups, including mounted offscreen text', () => {
+  const xml = doc(node('Unrelated Shop'),reply(questions[0]),node("Example Plumbing"),end(questions[0]),
+    node('Unrelated Shop'),reply(questions[3]),node('Ask anything'),
+    node('Stale query','android.widget.EditText',node("Do not read this query")),
+    node('Book online & compare services.'),end(questions[3]));
+  assert.deepEqual(readFinalConversationXml(xml,questions),[
+    retained(['Example Plumbing']), unknown, unknown, retained(['Book online & compare services.'],true),
+  ]);
+});
+
+test('exact own reply headings are distinct from readable answer evidence', () => {
+  const xml = doc(reply(questions[0]),node('Its answer could be incomplete'),reply('A different question'),
+    node('Do not borrow this answer'),end(questions[0]),node('AI Mode reply for '+questions[1],'android.widget.TextView','','foreign.app'),
+    node('AI Mode reply for '+questions[3]+'!'),reply(questions[2]),reply(questions[2]));
+  assert.deepEqual(readFinalConversationXml(xml,questions),[
+    headingOnly,unknown,unknown,unknown,
+  ]);
+  assert.deepEqual(readFinalConversationXml(doc(reply('same'),node('example'),end('same')),['same','same']),
+    [unknown,unknown]);
+  assert.throws(()=>readFinalConversationXml('<!DOCTYPE hierarchy>'+xml,questions));
+  assert.throws(()=>readFinalConversationXml('<hierarchy><node',questions));
+});
+
+test('terminal proof excludes incomplete, ambiguous, foreign, out-of-order and generating replies', () => {
+  const t4 = questions[3], final = [reply(t4),node('Book online.'),end(t4)];
+  const latest = (...items:string[]) => readFinalConversationXml(doc(...items),questions)[3];
+  assert.deepEqual(latest(...final),retained(['Book online.'],true));
+  assert.deepEqual(latest(reply(t4),node('Generating a response…')),headingOnly);
+  assert.deepEqual(latest(reply(t4),node('Thinking…'),end(t4)),retained([],true));
+  assert.deepEqual(latest(reply(t4),node('Incomplete response'),node('Generating…'),end(t4)),retained([],true));
+  assert.deepEqual(latest(reply(t4),node('Something went wrong. Try again.'),end(t4)),retained([],true));
+  assert.equal(latest(...final,reply('another question')).latest,false);
+  assert.equal(latest(reply('another question'),end('another question'),...final).latest,false);
+  assert.equal(latest(reply(questions[1]),end(questions[1]),reply(questions[0]),end(questions[0]),...final).latest,false);
+  assert.equal(latest(reply(questions[0]),reply(questions[0]),...final).latest,false);
+  assert.deepEqual(latest(reply(t4),node('AI Mode reply for a different question','android.view.View'),node('Wrong body'),end(t4)),headingOnly);
+  assert.deepEqual(latest(reply(t4),...final),unknown);
+});
+
+test('XML excerpts assert literal positives only, and always link back to their source checksum', () => {
+  const sha='f'.repeat(64), submitted={submittedAt:'2026-12-01',exactPromptMatch:true};
+  const row = observeFinalXmlReply('p',2,submitted,retained(['Compare several services.','Visit Local Plumbing.']),sha,['Local Plumbing','Other Co']);
+  assert.equal(row.state,'XML_REPLY');
+  assert.deepEqual(row.mentions,[true,null]);
+  assert.deepEqual(row.finalXml,{name:FINAL_XML_NAME,sha256:sha,excerpt:'Visit Local Plumbing.'});
+  assert.equal(row.openingMentions,null);
+  assert.equal(aggregateObservations([row],0).byTurn[1].readable,0);
+  for(const recorded of [undefined,{...submitted,exactPromptMatch:false}]) {
+    const missing=observeFinalXmlReply('p',2,recorded,retained(['Local Plumbing.']),sha,['Local Plumbing']);
+    assert.equal(missing.state,'UNAVAILABLE');
+    assert.equal(missing.mentions,null);
+    assert.equal(missing.finalXml?.sha256,sha);
+  }
+  const split=observeFinalXmlReply('p',2,submitted,retained(['Local','Plumbing']),sha,['Local Plumbing']);
+  assert.deepEqual(split.mentions,[null]);
+});
+
+test('final archive is one point receipt, distinct from observed turns or saved clipboard candidates', () => {
+  const receipt:ConversationReceipt={name:FINAL_XML_NAME,sha256:'a'.repeat(64),at:'2026-12-09T12:00:00Z',bytes:20,contentType:'application/xml',key:'test'};
+  const turns=initialTurns(questions);turns[3].state='REPLY_OBSERVED';turns[0].state='REPLY_ARCHIVED';
+  const report:ConversationReport={id:'run',status:'COMPLETED',createdAt:'2026-12-09',keyword:questions[0],targetBusiness:'Test',
+    pins:[{id:'p',status:'COMPLETED',lat:0,lng:0,city:'Test',stateCode:'FL',
+      insights:{conversation:{progress:{session:'TERMINAL',templateVersion:FINAL_XML_VERSION,turns,artifacts:[receipt],errors:[]}}}}]};
+  const counts=evidenceCounts(report);
+  assert.equal(counts.finalXml,1);assert.equal(counts.repliesObserved,1);assert.equal(counts.candidates,0);assert.equal(counts.repliesArchived,1);
+  assert.equal(turnCoverage(report)[3].repliesObserved,1);
+  const hash=observationFingerprint(report);receipt.sha256='b'.repeat(64);assert.notEqual(observationFingerprint(report),hash);
+});
