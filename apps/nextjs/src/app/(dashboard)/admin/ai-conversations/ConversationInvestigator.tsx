@@ -173,7 +173,7 @@ export default function ConversationInvestigator({ report, watchlist = [], onIns
           <div className={styles.result}>
             <div className={styles.metrics} role="status">
               <span><b>{investigation.readableTurns} / {investigation.totalPins * 4}</b> readable turns</span>
-              {investigation.finalXmlPoints>0 && <span><b>{investigation.finalXmlPoints}</b> points using final XML</span>}
+              {investigation.finalXmlPoints>0 && <span><b>{investigation.finalXmlPoints}</b> {investigation.finalXmlPoints === 1 ? 'point' : 'points'} using final XML</span>}
               {investigation.finalXmlPoints<investigation.totalPins && <span><b>{investigation.comparablePairs}</b> comparable text pairs</span>}
               {investigation.comparablePairs > 0 && (
                 <span><b>{investigation.lossCount}</b> lost {investigation.lossCount === 1 ? 'mention' : 'mentions'} in saved text</span>

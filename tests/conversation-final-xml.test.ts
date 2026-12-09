@@ -26,6 +26,47 @@ test('one final XML can attribute multiple retained reply groups, including moun
   ]);
 });
 
+test('rejoins native inline business buttons and preserved whitespace into the source sentence', () => {
+  const wrap=(...children:string[])=>node('','android.view.View',children.join(''));
+  const button=(text:string)=>node(text,'android.widget.Button');
+  const namedButton=(text:string)=>button('').replace('text=""','text="" content-desc="'+escape(text)+'"');
+  const xml=doc(reply(questions[3]),node('Check appointments for me'),node('I can help check availability.'),
+    wrap(node('Which providers','android.view.View'),node(" from the list would you like to contact (such as "),
+      button('North & East Repair'),node(', '),namedButton('Example 24-7'),node(', or '),button("Riverside’s Repair"),node(')')),
+    end(questions[3]));
+  const result=readFinalConversationXml(xml,questions)[3];
+  const sentence='Which providers from the list would you like to contact (such as North & East Repair, Example 24-7, or Riverside’s Repair)';
+  assert.deepEqual(result,retained(['I can help check availability.',sentence],true));
+  const observed=observeFinalXmlReply('p',4,{submittedAt:'2026-12-01',exactPromptMatch:true},result,'a'.repeat(64),
+    ["Riverside's Repair",'Example 24-7','North & East Repair','Another Provider']);
+  assert.deepEqual(observed.mentions,[true,true,true,null]);
+  assert.equal(observed.finalXml?.excerpt,sentence);
+});
+
+test('controls, standalone names, nested sources, and buttons across different parents cannot establish an inline mention', () => {
+  const button=(text:string,child='')=>node(text,'android.widget.Button',child);
+  const wrap=(...children:string[])=>node('','android.view.View',children.join(''));
+  const archive=(...children:string[])=>readFinalConversationXml(doc(reply(questions[3]),...children,end(questions[3])),questions)[3];
+  const controls=archive(node('Check appointments for me'),node('Sources'),button('Call Isolated Provider',node('Isolated Provider')),
+    button('Reviews for Isolated Provider'),button('Isolated Provider Menu'),button('Standalone Provider'),
+    node('Reviews for Isolated Provider','android.view.View',node('Isolated Provider')), node('Call Isolated Provider').replace('bounds=','clickable="true" bounds='),
+    wrap(node('Source-only Provider')).replace('bounds=','resource-id="app:id/sources_carousel" bounds='),node(', or '),node(')'));
+  assert.deepEqual(controls,retained([],true));
+  const nativeMenu=end(questions[3]).replace('bounds=','resource-id="app:id/menu_button" bounds=');
+  assert.deepEqual(readFinalConversationXml(doc(reply(questions[3]),node('A real reply.'),nativeMenu),questions)[3],
+    retained(['A real reply.'],true));
+  const lead=node('You could contact a provider (such as ');
+  const last=node(')');
+  const cases=[
+    [lead,button('Call Other Provider'),last], [lead,button('Other Provider reviews'),last],
+    [lead,button('Menu for Other Provider'),last], [lead,button('Source for Other Provider'),last],
+    [lead,button('Other Provider').replace('bounds=','content-desc="See reviews for Other Provider" bounds='),last],
+    [wrap(lead),wrap(button('Other Provider'),last)], [lead,node('Other Provider','android.widget.Button','','other.app'),last],
+    [lead,button('Other Provider'),node(', '),end(questions[3])],
+  ];
+  for(const elements of cases) assert.ok(!archive(...elements).passages.some(text=>text.includes('Other Provider')));
+});
+
 test('exact own reply headings are distinct from readable answer evidence', () => {
   const xml = doc(reply(questions[0]),node('Its answer could be incomplete'),reply('A different question'),
     node('Do not borrow this answer'),end(questions[0]),node('AI Mode reply for '+questions[1],'android.widget.TextView','','foreign.app'),
