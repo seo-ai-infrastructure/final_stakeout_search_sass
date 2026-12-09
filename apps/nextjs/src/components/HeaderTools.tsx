@@ -43,10 +43,10 @@ export function ClientSwitcher({ clients }: { clients: Client[] }) {
   const [q, setQ] = useState('');
   const [current, setCurrent] = useState('');
   useEffect(() => { setCurrent(new URLSearchParams(window.location.search).get('client') ?? ''); }, [pathname]);
-  const clientLabel = picked ? picked.name : `All clients (${clients.length})`;
   const selectedClientUrl = (key: string) => clientWorkspaceHref(pathname, key);
   const shown = useMemo(() => clients.filter((c) => !q.trim() || (c.name + ' ' + c.place).toLowerCase().includes(q.trim().toLowerCase())).slice(0, 40), [clients, q]);
   const picked = clients.find((c) => c.key === current);
+  const clientLabel = picked ? picked.name : `All clients (${clients.length})`;
   if (!clients.length) return null;
   return (
     <div className={styles.toolWrap} ref={ref}>
