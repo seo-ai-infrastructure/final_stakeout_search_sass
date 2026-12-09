@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import ConversationInvestigator, { ConversationInvestigatorEmpty } from './ConversationInvestigator';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { LayoutDashboard, Crosshair, Search, MapPin, ShieldCheck, Sparkles, UsersRound, Globe2, Video, RotateCcw, FileText, ChevronRight, Smartphone, Play, ArrowUpRight, SlidersHorizontal } from 'lucide-react';
@@ -38,6 +39,7 @@ async function jsonFetch(url:string,signal?:AbortSignal){
 export default function ConversationCanary({initialId=''}:{initialId?:string}){
   const router=useRouter();
   const [ready,setReady]=useState(false),[scans,setScans]=useState<ConversationScanSummary[]>([]);
+  const [listLoaded,setListLoaded]=useState(false);
   const [workerReason,setWorkerReason]=useState('Checking conversation worker readiness…');
   const [id,setId]=useState(initialId),[report,setReport]=useState<ConversationReport|null>(null);
   const [selectedPinId,setSelectedPinId]=useState(''),[supportedPoints,setSupportedPoints]=useState<number[]>([]),[pointCount,setPointCount]=useState(16),[radiusMiles,setRadiusMiles]=useState(5);
@@ -59,7 +61,7 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
     let active=true;let timer:ReturnType<typeof setTimeout>|undefined;const c=new AbortController();
     async function tick(){try{
       const x=await jsonFetch(api,c.signal);if(!active)return;
-      setReady(x.ready===true);setWorkerReason(typeof x.reason==='string'?x.reason:'');setSupportedPoints(Array.isArray(x.supportedPointCounts)?x.supportedPointCounts:[]);setScans(Array.isArray(x.scans)?x.scans:[]);setListError('');
+      setReady(x.ready===true);setWorkerReason(typeof x.reason==='string'?x.reason:'');setSupportedPoints(Array.isArray(x.supportedPointCounts)?x.supportedPointCounts:[]);setScans(Array.isArray(x.scans)?x.scans:[]);setListLoaded(true);setListError('');
       if(!selectedIdRef.current&&x.scans?.length){selectedIdRef.current=x.scans[0].id;setId(x.scans[0].id);setShowLaunch(false);}
     }catch(e){if(active){setReady(false);setWorkerReason('Worker status could not be refreshed.');setListError(e instanceof Error?e.message:'Worker status unavailable.');}}
     if(active)timer=setTimeout(tick,8000);}
@@ -175,6 +177,12 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
       <span className={styles.statusline} role="status">{loadError?'Showing last received report · update failed':reportOpen(report?.status)?'Live · updates every 3 seconds':report?'Stored evidence':'Awaiting report'}{lastUpdated&&' · updated '+new Date(lastUpdated).toLocaleTimeString()}</span>
     </div>
     {(listError||loadError)&&<p className={styles.warning} role="alert">{listError||loadError}</p>}
+    {report&&report.id===id&&<ConversationInvestigator key={report.id} report={report} watchlist={watchlist}
+      onInspectPoint={(point,selectedTurn)=>{
+      choosePoint(point,selectedTurn);setExecutive(false);setTab('overview');
+      requestAnimationFrame(()=>inspector.current?.scrollIntoView({behavior:'smooth',block:'center'}));
+    }}/>}
+    {listLoaded&&!id&&!scans.length&&!listError&&<ConversationInvestigatorEmpty/>}
     {showLaunch&&<section className={styles.panel} aria-label="Scan setup"><div className={styles.panelHeading}><div><span className={styles.kicker}>NEXT RUN</span><h3>Launch a conversation scan</h3></div>{report&&<button type="button" className="report-button" onClick={useCurrentSetup}>Use this business and question chain</button>}</div><p className={styles.note}>Choose 1, 9 or 16 points. The 16-point balanced layout uses the center plus 15 surrounding points; the map planner shows the exact locations. One active scan at a time.</p>
       <form className={styles.launchForm} onSubmit={e=>{e.preventDefault();void launch()}}><div className={styles.fieldGrid}>
         <label>Point count<select className={styles.select} value={pointCount} onChange={e=>setPointCount(Number(e.target.value))}>{[1,9,16].map(n=><option value={n} key={n}>{n} {n===1?'point':'points'}{!supportedPoints.includes(n)?' · worker not ready':''}</option>)}</select></label>
