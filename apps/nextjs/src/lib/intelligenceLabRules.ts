@@ -23,12 +23,14 @@ export type LabChatView={room:LabRoom;admin:boolean;messages:LabChatMessage[];mo
 export const LAB_CONTENT_KINDS=['post','idea','feedback','meeting','resource'] as const;
 export type LabContentKind=typeof LAB_CONTENT_KINDS[number];
 export function labContentKind(value:unknown):LabContentKind|null{return LAB_CONTENT_KINDS.some(k=>k===value)?value as LabContentKind:null;}
-export type LabEntry={channel?:LabRoom;file?:LabAttachment;id:string;title:string;body:string;author:string;createdAt:string;status?:string;hidden?:boolean;link?:string;startsAt?:string;duration?:number;kind?:string};
+export type LabEntry={archivedAt?:string;channel?:LabRoom;file?:LabAttachment;id:string;title:string;body:string;author:string;createdAt:string;status?:string;hidden?:boolean;link?:string;startsAt?:string;duration?:number;kind?:string};
+export function labContentVisible(entry:Pick<LabEntry,'hidden'|'archivedAt'>,admin:boolean){return !entry.archivedAt&&(admin||!entry.hidden);}
+export type LabArchivedEntry={contentKind:LabContentKind;entry:LabEntry;votes?:number};
 export type LabConfig={forecast:ReleaseMode;discordLink:string|null};
 export const defaultLabConfig:LabConfig={forecast:'public',discordLink:null};
 export type DiscordRequest={handle:string;status:'requested'|'approved'|'revoked';at:string};
 export type LabView={
  admin:boolean;expiresAt:string|null;config:LabConfig;meetings:LabEntry[];resources:LabEntry[];posts:LabEntry[];
  ideas:(LabEntry&{votes:number;voted:boolean})[];feedback:LabEntry[];discord:DiscordRequest|null;
- management?:{members:{email:string;name:string|null;until:string;revoked:boolean;discord:DiscordRequest|null}[];paidSeats:{email:string;tier:string;paidAt:string}[];reports:{id:string;kind:string;entryId:string;at:string}[];discordRequests:{email:string;request:DiscordRequest}[]};
+ management?:{archive:LabArchivedEntry[];archiveMore:boolean;members:{email:string;name:string|null;until:string;revoked:boolean;discord:DiscordRequest|null}[];paidSeats:{email:string;tier:string;paidAt:string}[];reports:{id:string;kind:string;entryId:string;at:string}[];discordRequests:{email:string;request:DiscordRequest}[]};
 };

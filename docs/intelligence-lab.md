@@ -18,3 +18,6 @@ The existing discussion records are presented in three moderated group rooms: Ge
 
 ## Content removal
 Lab administrators can hide/restore or permanently delete meetings, resources, experiments, feedback and group-chat messages, including reported entries. Deletion requires explicit confirmation and is restricted to known Lab content scopes and validated IDs; associated votes and moderation reports are removed. Uploaded Vault files are hidden first, their exact private R2 object is deleted, and then resource/file metadata is removed. A failed storage deletion remains hidden for retry. External linked resources, customer scans, user accounts and payments are not deleted by these actions. Downloads already saved by a member cannot be recalled. Backups follow normal storage retention.
+
+## Archive
+Administrators can archive Lab resources, experiments, meetings, feedback and chat messages without deleting content, files or votes. Archived items are excluded from ordinary lists, chat feeds, voting, member downloads and reporting actions. The administrator-only Archive view retains up to 200 items per content type. Restoring preserves prior hidden status. Permanent deletion remains separately confirmed. No archive action changes customer scans or external link targets.

@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {labContentVisible} from '../apps/nextjs/src/lib/intelligenceLabRules';
+test('archive excludes content from active lists for both members and admins, independent of hidden state',()=>{assert.equal(labContentVisible({},false),true);assert.equal(labContentVisible({hidden:true},false),false);assert.equal(labContentVisible({hidden:true},true),true);for(const admin of [true,false])assert.equal(labContentVisible({archivedAt:'2026-12-09T19:47:00Z'},admin),false);});
