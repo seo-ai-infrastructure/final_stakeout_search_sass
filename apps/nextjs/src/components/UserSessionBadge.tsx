@@ -166,7 +166,7 @@ export function UserSessionBadge({ initialUser, admin = false, readOnlyNavigatio
         currentBalance={user.creditBalance}
         onBalanceUpdated={(n) => setUser((u) => (u ? { ...u, creditBalance: n } : u))}
       />}
-      <Link href="/new-scan" className={styles.newScan}><Plus size={15} strokeWidth={2.6} aria-hidden="true" /><span>New scan</span></Link>
+      <Link href="/new-scan" className={styles.newScan} aria-label="New scan"><Plus size={15} strokeWidth={2.6} aria-hidden="true" /><span>New scan</span></Link>
       <div className={styles.menuWrap} ref={menuRef}>
         <button type="button" className={styles.menuButton} aria-haspopup="menu" aria-expanded={menuOpen} aria-label="Account menu" onClick={() => setMenuOpen((v) => !v)}>
           <span className={styles.avatar} aria-hidden="true">{(user.name || user.email).trim().charAt(0).toUpperCase()}</span>

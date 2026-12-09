@@ -43,6 +43,7 @@ export function ClientSwitcher({ clients }: { clients: Client[] }) {
   const [q, setQ] = useState('');
   const [current, setCurrent] = useState('');
   useEffect(() => { setCurrent(new URLSearchParams(window.location.search).get('client') ?? ''); }, [pathname]);
+  const clientLabel = picked ? picked.name : `All clients (${clients.length})`;
   const selectedClientUrl = (key: string) => clientWorkspaceHref(pathname, key);
   const shown = useMemo(() => clients.filter((c) => !q.trim() || (c.name + ' ' + c.place).toLowerCase().includes(q.trim().toLowerCase())).slice(0, 40), [clients, q]);
   const picked = clients.find((c) => c.key === current);
@@ -50,9 +51,9 @@ export function ClientSwitcher({ clients }: { clients: Client[] }) {
   return (
     <div className={styles.toolWrap} ref={ref}>
       <span className={styles.slash} aria-hidden="true">/</span>
-      <button type="button" className={styles.switcher} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+      <button type="button" className={styles.switcher} aria-label={`Switch client: ${clientLabel}`} title={clientLabel} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         {picked ? <span className={styles.dot} aria-hidden="true" /> : <Building2 size={14} aria-hidden="true" />}
-        <span className={styles.switcherName}>{picked ? picked.name : `All clients (${clients.length})`}</span>
+        <span className={styles.switcherName}>{clientLabel}</span>
         <ChevronDown size={14} aria-hidden="true" />
       </button>
       {open && (

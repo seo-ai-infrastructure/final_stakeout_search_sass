@@ -6,8 +6,6 @@
 .logout { color: #9ca7b6; }.logout svg { color: #7e8a9c; }
 .paid { position: fixed; left: 50%; top: 76px; z-index: 50; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 32px); padding: 13px 16px; border: 1px solid #534334; border-radius: 11px; background: #141920; color: #e7d7c8; box-shadow: 0 12px 35px #0006; font-size: 13px; line-height: 1.6; }.paid button { display: flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 28px; height: 28px; border: 0; border-radius: 6px; background: none; color: #aab4c1; cursor: pointer; }
 @media (max-width: 760px) { .identity, .logout span { display: none; }.logout { width: 34px; padding: 7px; }.session { gap: 7px; } }
-@media (max-width: 440px) { .points { padding: 7px; font-size: 10px; gap: 4px; }.points svg { width: 12px; height: 12px; }.session { gap: 5px; } }
-@media (max-width: 375px) { .unit { display: none; } }
 
 .newScan { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 13px; border-radius: 9px; background: #10b981; color: #03241a; font-size: 13px; font-weight: 700; line-height: 18px; text-decoration: none; white-space: nowrap; }
 .newScan:hover { background: #34d399; }
@@ -22,7 +20,14 @@
 .menuTag { margin-left: auto; font-size: 11px; color: #8d9aab; }
 .menuOut { margin-top: 2px; border-top: 1px solid #232b36; border-radius: 0 0 9px 9px; color: #9ca7b6; }
 .session :is(a, button):focus-visible { outline: 2px solid #ff945e; outline-offset: 3px; }
-@media (max-width: 440px) { .newScan span { display: none; }.newScan { padding: 0 10px; } }
+@media (max-width: 650px) {
+  .session { gap: 4px; }
+  .points { padding: 6px; font-size: 10px; gap: 3px; }
+  .points svg { width: 12px; height: 12px; }
+  .unit, .newScan span, .menuButton svg { display: none; }
+  .newScan { padding: 0 9px; }
+  .menuButton { padding: 4px; }
+}
 
 .points svg { color: #fbbf24; }
 .usage { width: 300px; padding: 14px; gap: 0; }
