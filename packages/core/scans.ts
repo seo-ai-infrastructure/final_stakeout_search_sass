@@ -144,6 +144,7 @@ export async function settlePin(
 ) {
   // Set when this point was the scan's last: the scan it finished.
   let finished: string | null = null;
+  let completedScanId: string | null = null;
   await db.$transaction(
     async (tx) => {
       const pin = await tx.gridPin.findUniqueOrThrow({
@@ -201,6 +202,7 @@ export async function settlePin(
             completedAt: new Date(), status: scan.failedPins ? (scan.completedPins ? 'PARTIAL' : 'FAILED') : 'COMPLETED',
             arp: null, atrp: null, solv: null, aioTriggerRate: null, aioCitationRate: null,
           } });
+          if (!scan.failedPins && scan.completedPins === scan.totalPins) completedScanId = scan.id;
           return;
         }
         const completed = await tx.gridPin.findMany({
@@ -227,6 +229,7 @@ export async function settlePin(
         // The Office event and its dispatch intents commit with these exact terminal results.
         await recordOfficeScanFinalized(tx, finalizedScan);
         finished = scan.id;
+        if (finalizedScan.status === 'COMPLETED' && finalizedScan.completedPins === finalizedScan.totalPins) completedScanId = scan.id;
       }
     },
     { timeout: 20000 },
@@ -235,6 +238,8 @@ export async function settlePin(
   // Scale and up: the scan's summary to the account's webhook address (sent by the worker, with retries).
   if (finished) await queueScanWebhook(finished).catch((e) => console.warn('[webhook] not queued:', (e as Error).message));  // A $1 pocket test: its buyer is emailed that the video is ready, or refunded when it failed.
   if (finished && (await db.gridScan.findUnique({ where: { id: finished }, select: { requestKey: true } }))?.requestKey?.startsWith('pocket:')) await nudgePocket();
+  // Only the transaction settling the final successful pin returns a scan ID.
+  return completedScanId;
 }
 
 /** A scan that finished with many points failed (not stopped by its owner): one email to the admins. */
