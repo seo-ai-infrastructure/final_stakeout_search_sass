@@ -74,8 +74,7 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
   return <><header className={styles.header}>
     <div className={styles.bar}>
       <Link href={productHref('/scans', activeClient)} className={styles.brand} aria-label="Stakeout Search: scans" onClick={() => setMenuOpen(false)}>
-        <img src="/brand/stakeout-precision.svg" alt="" width={34} height={48} className={styles.brandMark} />
-        <span className={styles.wordmark} aria-hidden="true"><span>STAKEOUT</span><span className={styles.search}>{'SEARCH'.split('').map((letter) => <span key={letter}>{letter}</span>)}</span></span>
+        <img src="/brand/stakeout-header-3d.svg" alt="" width={159} height={43} className={styles.brandMark} />
       </Link>
       <ClientSwitcher clients={header.clients} />
       <nav className={styles.desktopNav} aria-label="Workspace">{renderLinks()}</nav>

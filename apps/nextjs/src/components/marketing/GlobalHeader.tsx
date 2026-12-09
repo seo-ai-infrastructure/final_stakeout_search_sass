@@ -21,8 +21,7 @@ export default function GlobalHeader({ current, cta, home }: { current?: string;
       <style dangerouslySetInnerHTML={{ __html: GLOBAL_HEADER_CSS }} />
       <div className="gh-in">
         <a className="gh-logo" href={home ? '#top' : '/'} aria-label="Stakeout Search home">
-          <img src="/brand/stakeout-mark.png" alt="" width={40} height={40} />
-          <span>Stakeout Search</span>
+          <img src="/brand/stakeout-header-3d.svg" alt="" width={159} height={43} />
         </a>
         <nav className="gh-nav gh-wide" aria-label="Main">
           {GLOBAL_HEADER_LINKS.filter((l) => !l.quiet).map((l) => (

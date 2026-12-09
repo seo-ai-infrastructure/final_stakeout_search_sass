@@ -9,9 +9,8 @@ html{scroll-padding-top:76px}
 .gh *{box-sizing:border-box}
 .gh a{text-decoration:none}
 .gh-in{max-width:1280px;margin:0 auto;padding:8px 32px;display:flex;align-items:center;justify-content:space-between;gap:16px}
-.gh-logo{display:flex;align-items:center;gap:10px;color:#eef2f7}
-.gh-logo img{width:40px;height:40px;display:block}
-.gh-logo span{font-family:"IBM Plex Sans Condensed","IBM Plex Sans",Inter,system-ui,sans-serif;font-size:18px;font-weight:600;letter-spacing:.01em;white-space:nowrap;color:#eef2f7}
+.gh-logo{display:flex;align-items:center;flex:none;min-height:44px}
+.gh-logo img{display:block;height:43px;width:auto}
 .gh-nav,.gh-side{display:flex;align-items:center;gap:4px}
 .gh-l{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;border-radius:8px;font-size:14px;font-weight:400;color:#9aa7b8;white-space:nowrap}
 .gh-l:hover,.gh-l[aria-current="page"]{color:#fff}
@@ -32,7 +31,7 @@ html{scroll-padding-top:76px}
 .gh-foot{padding:14px 16px 16px;display:flex;flex-direction:column}
 .gh-foot .gh-cta{min-height:48px;border-radius:12px;font-size:16px}
 .gh-foot>*{width:100%;justify-content:center;text-align:center;min-height:48px}
-@media (max-width:1200px){.gh-in{padding:8px 12px 8px 16px}.gh-wide{display:none!important}.gh-m{display:block}.gh-logo img{width:36px;height:36px}.gh-logo span{font-size:16px}}
+@media (max-width:1200px){.gh-in{padding:8px 12px 8px 16px}.gh-wide{display:none!important}.gh-m{display:block}.gh-logo img{height:36px}}
 `;
 
 /** Where the header's links go, in order. `quiet` ones show only in the phone menu. */
