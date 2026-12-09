@@ -21,17 +21,27 @@ export type LabRoom=typeof LAB_ROOMS[number]['id'];
 export function labRoom(v:unknown):LabRoom|null{return LAB_ROOMS.some(r=>r.id===v)?v as LabRoom:null;}
 export type LabChatMessage={id:string;body:string;author:string;createdAt:string;mine:boolean;hidden:boolean};
 export type LabChatView={room:LabRoom;admin:boolean;messages:LabChatMessage[];more:boolean};
-export const LAB_CONTENT_KINDS=['post','idea','feedback','meeting','resource'] as const;
+export const LAB_CONTENT_KINDS=['post','idea','feedback','meeting','resource','lesson','comment'] as const;
 export type LabContentKind=typeof LAB_CONTENT_KINDS[number];
 export function labContentKind(value:unknown):LabContentKind|null{return LAB_CONTENT_KINDS.some(k=>k===value)?value as LabContentKind:null;}
-export type LabEntry={archivedAt?:string;channel?:LabRoom;file?:LabAttachment;id:string;title:string;body:string;author:string;createdAt:string;status?:string;hidden?:boolean;link?:string;startsAt?:string;duration?:number;kind?:string};
+export type LabEntry={collection?:string;lessonOrder?:number;youtubeId?:string|null;resourceIds?:string[];revision?:string;lessonId?:string;archivedAt?:string;channel?:LabRoom;file?:LabAttachment;id:string;title:string;body:string;author:string;createdAt:string;status?:string;hidden?:boolean;link?:string;startsAt?:string;duration?:number;kind?:string};
 export function labContentVisible(entry:Pick<LabEntry,'hidden'|'archivedAt'>,admin:boolean){return !entry.archivedAt&&(admin||!entry.hidden);}
+export type LabLesson=LabEntry&{collection:string;lessonOrder:number;youtubeId:string|null;resourceIds:string[];revision:string};
+export type LabLessonComment=LabChatMessage;
+export type LabLessonComments={lessonId:string;admin:boolean;comments:LabLessonComment[];more:boolean};
+export function groupLabLessons(lessons:LabLesson[]){
+ const groups=new Map<string,{key:string;name:string;lessons:LabLesson[]}>();
+ for(const lesson of lessons){const key=lesson.collection.trim().replace(/\s+/g,' ').toLowerCase();const group=groups.get(key)??{key,name:lesson.collection,lessons:[]};group.lessons.push(lesson);groups.set(key,group);}
+ return [...groups.values()].sort((a,b)=>a.name.localeCompare(b.name)).map(g=>({...g,lessons:g.lessons.sort((a,b)=>a.lessonOrder-b.lessonOrder||a.title.localeCompare(b.title)||a.id.localeCompare(b.id))}));
+}
+export function labLessonOrder(value:unknown):number|null{if(typeof value!=='number'&&typeof value!=='string')return null;if(typeof value==='string'&&!value.trim())return null;const n=Number(value);return Number.isInteger(n)&&n>=1&&n<=999?n:null;}
+export function isLabLesson(entry:LabEntry):entry is LabLesson{return typeof entry.collection==='string'&&Boolean(entry.collection.trim())&&labLessonOrder(entry.lessonOrder)!==null&&(entry.youtubeId===null||typeof entry.youtubeId==='string'&&/^[\w-]{11}$/.test(entry.youtubeId))&&Array.isArray(entry.resourceIds)&&entry.resourceIds.every(labId)&&labId(entry.revision);}
 export type LabArchivedEntry={contentKind:LabContentKind;entry:LabEntry;votes?:number};
 export type LabConfig={forecast:ReleaseMode;discordLink:string|null;discordInvite:string|null};
 export const defaultLabConfig:LabConfig={forecast:'public',discordLink:null,discordInvite:null};
 export type DiscordRequest={handle:string;status:'requested'|'approved'|'revoked';at:string};
 export type LabView={
- admin:boolean;expiresAt:string|null;config:LabConfig;meetings:LabEntry[];resources:LabEntry[];posts:LabEntry[];
+ admin:boolean;expiresAt:string|null;config:LabConfig;meetings:LabEntry[];resources:LabEntry[];lessons:LabLesson[];posts:LabEntry[];
  ideas:(LabEntry&{votes:number;voted:boolean})[];feedback:LabEntry[];discord:DiscordRequest|null;
  management?:{archive:LabArchivedEntry[];archiveMore:boolean;members:{email:string;name:string|null;until:string;revoked:boolean;discord:DiscordRequest|null}[];paidSeats:{email:string;tier:string;paidAt:string}[];reports:{id:string;kind:string;entryId:string;at:string}[];discordRequests:{email:string;request:DiscordRequest}[]};
 };
