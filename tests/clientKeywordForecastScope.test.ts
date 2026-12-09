@@ -36,9 +36,20 @@ test('an overlapping scan is admitted but only its in-market pins contribute', (
 });
 
 test('forecast controls accept bounded report options and reject invalid input', () => {
-  assert.deepEqual(parseMarketForecastOptions(new URLSearchParams()), options);
+  assert.deepEqual(parseMarketForecastOptions(new URLSearchParams()), { radiusKm: 25, windowDays: 0 });
+  assert.deepEqual(parseMarketForecastOptions(new URLSearchParams('windowDays=0')), { radiusKm: 25, windowDays: 0 });
   assert.deepEqual(parseMarketForecastOptions(new URLSearchParams('radiusKm=50&windowDays=180')), { radiusKm: 50, windowDays: 180 });
   for (const input of ['radiusKm=Infinity', 'radiusKm=-1', 'windowDays=10000', 'windowDays=', 'radiusKm=1 OR 1=1']) {
     assert.equal(parseMarketForecastOptions(new URLSearchParams(input)), null);
   }
+});
+
+test('all-history scope admits older observations while finite windows and future guards still apply', () => {
+  const older = { ...anchor, completedAt: new Date('2024-06-01T16:00:00Z') };
+  const allHistory = { radiusKm: 25, windowDays: 0 };
+  assert.equal(belongsToForecastMarket(older, anchor, 'owner', {}, allHistory, now), true);
+  for (const windowDays of [90, 180, 365]) {
+    assert.equal(belongsToForecastMarket(older, anchor, 'owner', {}, { radiusKm: 25, windowDays }, now), false);
+  }
+  assert.equal(belongsToForecastMarket({ ...anchor, completedAt: new Date('2026-12-10T00:00:00Z') }, anchor, 'owner', {}, allHistory, now), false);
 });

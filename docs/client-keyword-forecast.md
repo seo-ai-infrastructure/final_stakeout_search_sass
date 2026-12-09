@@ -5,12 +5,12 @@ The main scan report keeps two compact outlooks: Local Top-3 visibility and over
 ## Routes
 
 - `GET /api/forecast/client-keyword` lists available client/keyword/market scopes for the authenticated account.
-- `GET /api/forecast/client-keyword?scanId=...&radiusKm=25&windowDays=365` returns the report. The selected scan identifies the client, exact keyword, market center and capture regime. Data extends to the latest completed matching scan, including newer scans than the selected source.
+- `GET /api/forecast/client-keyword?scanId=...&radiusKm=25&windowDays=0` returns the report. The selected scan identifies the client, exact keyword, market center and capture regime. Data extends to the latest completed matching scan, including newer scans than the selected source.
 - Add `view=summary` to skip scope discovery and omit source/competitor drill-down lists from the main report response.
-- `GET /api/forecast/client-keyword/evidence?scanId=...&sourceScanId=...&radiusKm=25&windowDays=365` reads the selected source's completed observations on demand.
-- `/forecasts?scanId=...&radiusKm=25&windowDays=365` is the authenticated report page. Its client, keyword, market, radius and history controls update the URL.
+- `GET /api/forecast/client-keyword/evidence?scanId=...&sourceScanId=...&radiusKm=25&windowDays=0` reads the selected source's completed observations on demand.
+- `/forecasts?scanId=...&radiusKm=25&windowDays=0` is the authenticated report page. Its client, keyword, market, radius and history controls update the URL.
 
-Supported radii are 10, 25 and 50 km. Supported history windows are 90, 180 and 365 days. Defaults are 25 km and 365 days. Unknown or unauthorized scans return 404; unauthenticated API requests return 401; malformed scope parameters return 400. Running scans return a pending response and the UI retries. Transient failures are reported without database details and are retried.
+Supported radii are 10, 25 and 50 km. Supported history windows are all available history (`windowDays=0`), 90, 180 and 365 days. Defaults are 25 km and all available history. The all-history setting has no rolling age cutoff; the source-count bounds below still apply. Unknown or unauthorized scans return 404; unauthenticated API requests return 401; malformed scope parameters return 400. Running scans return a pending response and the UI retries. Transient failures are reported without database details and are retried.
 
 ## Cohort boundaries
 

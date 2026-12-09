@@ -116,7 +116,7 @@ function MarketCompetitors({ report, onEvidence }: { report: ForecastReport; onE
   </section>;
 }
 
-export function ClientKeywordForecastReport({ initialScanId = '', initialRadiusKm = 25, initialWindowDays = 365 }: {
+export function ClientKeywordForecastReport({ initialScanId = '', initialRadiusKm = 25, initialWindowDays = 0 }: {
   initialScanId?: string; initialRadiusKm?: number; initialWindowDays?: number;
 }) {
   const router = useRouter();
@@ -200,7 +200,7 @@ export function ClientKeywordForecastReport({ initialScanId = '', initialRadiusK
       <label>Keyword<select value={selectedKeyword} onChange={event => { const option = clientOptions.find(value => normalized(value.keyword) === event.target.value); if (option) changeScope(option.scanId); }}><option value="" disabled>Choose a keyword</option>{keywords.map(([key, keyword]) => <option key={key} value={key}>{keyword}</option>)}</select></label>
       <label className="ck-market-control">Market & capture surface<select value={currentMarket} onChange={event => { const option = markets.find(value => marketKey(value) === event.target.value); if (option) changeScope(option.scanId); }}><option value="" disabled>Choose a market</option>{markets.map(option => <option key={marketKey(option)} value={marketKey(option)}>{marketLabel(option)}</option>)}</select></label>
       <label>Market radius<select value={radiusKm} onChange={event => changeScope(scanId, Number(event.target.value))}>{[10, 25, 50].map(value => <option key={value} value={value}>{value} km</option>)}</select></label>
-      <label>History window<select value={windowDays} onChange={event => changeScope(scanId, radiusKm, Number(event.target.value))}>{[90, 180, 365].map(value => <option key={value} value={value}>{value} days</option>)}</select></label>
+      <label>History window<select value={windowDays} onChange={event => changeScope(scanId, radiusKm, Number(event.target.value))}>{[0, 90, 180, 365].map(value => <option key={value} value={value}>{value === 0 ? 'All available history' : `${value} days`}</option>)}</select></label>
     </section>
     {error && <div role="alert" className="ck-notice ck-error">{error}</div>}
     {loading && <div className="ck-loading" role="status">Pooling completed scans and their market observations…</div>}
