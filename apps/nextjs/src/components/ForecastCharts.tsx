@@ -1,6 +1,5 @@
 // apps/nextjs/src/components/ForecastCharts.tsx
-// Top-of-report charts for hierarchical Bayesian forecasting.
-// Pure SVG — no extra dependencies.
+// Top-of-report charts with scan-count honesty badges.
 
 'use client';
 
@@ -16,8 +15,15 @@ type ChartPoint = {
   isOutlier?: boolean;
 };
 
+function badgeFor(n: number) {
+  if (n < 2) return null;
+  if (n < 10) return { text: `${n} scans · low scan count / pooled`, tone: 'amber' };
+  if (n < 20) return { text: `${n} scans · 7-day forecast actionable`, tone: 'blue' };
+  return { text: `${n} scans · intervals ready to share`, tone: 'green' };
+}
+
 function CumulativeChart({ points }: { points: ChartPoint[] }) {
-  if (points.length < 2) return <div className="report-forecast-chart-placeholder">No forecast data yet — charts will fill after the next scans</div>;
+  if (points.length < 2) return <div className="report-forecast-chart-placeholder">Need at least 2 scans</div>;
   const w = 320, h = 140, pad = 24;
   const max = Math.max(...points.flatMap(p => [p.forecast, p.actual]), 1);
   const x = (i: number) => pad + (i / (points.length - 1)) * (w - pad * 2);
@@ -39,7 +45,7 @@ function CumulativeChart({ points }: { points: ChartPoint[] }) {
 }
 
 function IntervalsChart({ points }: { points: ChartPoint[] }) {
-  if (!points.length) return <div className="report-forecast-chart-placeholder">No forecast data yet — charts will fill after the next scans</div>;
+  if (points.length < 2) return <div className="report-forecast-chart-placeholder">Need at least 2 scans</div>;
   const w = 320, h = 140, pad = 24;
   const max = Math.max(...points.map(p => p.upper ?? p.actual), 1);
   const barW = (w - pad * 2) / points.length;
@@ -80,8 +86,15 @@ export function ForecastCharts({ scanId }: { scanId: string }) {
 
   if (loading) return <div className="report-forecast-charts-loading">Loading forecasting charts…</div>;
 
+  const badge = badgeFor(points.length);
+
   return (
     <div className="report-forecast-charts">
+      {badge && (
+        <div className={`report-forecast-badge report-forecast-badge--${badge.tone}`}>
+          {badge.text}
+        </div>
+      )}
       <div className="report-forecast-chart">
         <h3>Cumulative Convergence</h3>
         <p className="report-forecast-chart-sub">Forecast vs. Actual Convergence to Local Top 3</p>
