@@ -4,9 +4,10 @@ import {db} from '@stakeout/db';
 import {InputError} from '@stakeout/core/grid';
 import {getSignedInUser} from './auth';
 import {isAgent} from './acting';
-import {grantActive,releaseAllowed,safeLabLink,labText,labId,defaultLabConfig,labRoom,labContentKind,labContentVisible,LAB_CONTENT_KINDS,type LabArchivedEntry,type LabContentKind,type LabRoom,type LabChatView,type LabGrant,type LabConfig,type LabEntry,type LabView,type DiscordRequest} from './intelligenceLabRules';
+import {youtubeIdOf} from './webinar';
+import {grantActive,releaseAllowed,safeLabLink,labText,labId,defaultLabConfig,labRoom,labContentKind,labContentVisible,LAB_CONTENT_KINDS,labLessonOrder,isLabLesson,type LabLessonComments,type LabArchivedEntry,type LabContentKind,type LabRoom,type LabChatView,type LabGrant,type LabConfig,type LabEntry,type LabView,type DiscordRequest} from './intelligenceLabRules';
 
-const S={member:'intelligence-lab-member',config:'intelligence-lab-config',meeting:'intelligence-lab-meeting',resource:'intelligence-lab-resource',post:'intelligence-lab-post',idea:'intelligence-lab-idea',vote:'intelligence-lab-vote',feedback:'intelligence-lab-feedback',report:'intelligence-lab-report',discord:'intelligence-lab-discord',rate:'intelligence-lab-rate'} as const;
+const S={member:'intelligence-lab-member',config:'intelligence-lab-config',meeting:'intelligence-lab-meeting',resource:'intelligence-lab-resource',lesson:'intelligence-lab-lesson',comment:'intelligence-lab-lesson-comment',post:'intelligence-lab-post',idea:'intelligence-lab-idea',vote:'intelligence-lab-vote',feedback:'intelligence-lab-feedback',report:'intelligence-lab-report',discord:'intelligence-lab-discord',rate:'intelligence-lab-rate'} as const;
 type Row={key:string;value:string};
 type User=Awaited<ReturnType<typeof getSignedInUser>>;
 function decode<T>(row:Row|undefined):T|null{try{return row?JSON.parse(row.value) as T:null;}catch{return null;}}
@@ -53,6 +54,10 @@ async function deleteContent(admin:boolean,kind:LabContentKind,id:string){
  await db.$transaction([
   db.$executeRaw`DELETE FROM "Kept" WHERE scope=${scope} AND key=${id}`,
   db.$executeRaw`DELETE FROM "Kept" WHERE scope=${S.report} AND split_part(key,':',1)=${id}`,
+  ...(kind==='lesson'?[
+   db.$executeRaw`DELETE FROM "Kept" WHERE scope=${S.report} AND split_part(key,':',1) IN (SELECT key FROM "Kept" WHERE scope=${S.comment} AND value::jsonb->>'lessonId'=${id})`,
+   db.$executeRaw`DELETE FROM "Kept" WHERE scope=${S.comment} AND value::jsonb->>'lessonId'=${id}`
+  ]:[]),
   ...(kind==='idea'?[db.$executeRaw`DELETE FROM "Kept" WHERE scope=${S.vote} AND split_part(key,':',1)=${id}`]:[]),
   ...(kind==='resource'&&entry.file?[db.$executeRaw`DELETE FROM "Kept" WHERE scope='intelligence-lab-file' AND key=${id}`]:[])
  ]);
@@ -63,15 +68,15 @@ async function throttle(userId:string){
 }
 export async function labView():Promise<LabView>{
  const v=await requireMember();
- const [settings,meetings,resources,posts,ideas,feedback,discord,votes]=await Promise.all([
-  config(),entries(S.meeting),entries(S.resource),entries(S.post),entries(S.idea),entries(S.feedback),get<DiscordRequest>(S.discord,v.user.id),
+ const [settings,meetings,resources,lessons,posts,ideas,feedback,discord,votes]=await Promise.all([
+  config(),entries(S.meeting),entries(S.resource),entries(S.lesson),entries(S.post),entries(S.idea),entries(S.feedback),get<DiscordRequest>(S.discord,v.user.id),
   db.$queryRaw<{idea:string;count:bigint;voted:boolean}[]>`SELECT split_part(key,':',1) AS idea,count(*) AS count,bool_or(split_part(key,':',2)=${v.user.id}) AS voted FROM "Kept" WHERE scope=${S.vote} GROUP BY 1`
  ]);
  const byIdea=new Map(votes.map(r=>[r.idea,r]));
  const show=(e:StoredEntry)=>labContentVisible(e,v.admin);
  const view:LabView={admin:v.admin,expiresAt:v.grant?.until??null,
   config:{...settings,discordLink:v.admin||discord?.status==='approved'?settings.discordLink:null},
-  meetings:meetings.filter(show).sort((a,b)=>String(a.startsAt).localeCompare(String(b.startsAt))).map(publicEntry),resources:resources.filter(show).map(publicEntry),
+  meetings:meetings.filter(show).sort((a,b)=>String(a.startsAt).localeCompare(String(b.startsAt))).map(publicEntry),resources:resources.filter(show).map(publicEntry),lessons:lessons.filter(show).map(publicEntry).filter(isLabLesson),
   posts:posts.filter(show).map(publicEntry),ideas:ideas.filter(show).map(e=>({...publicEntry(e),votes:Number(byIdea.get(e.id)?.count??0),voted:byIdea.get(e.id)?.voted??false})).sort((a,b)=>b.votes-a.votes),
   feedback:feedback.filter(e=>show(e)&&(v.admin||e.ownerId===v.user.id)).map(publicEntry),discord};
  if(v.admin){
@@ -144,6 +149,25 @@ export async function labAction(b:Record<string,unknown>){
   const discordInvite=b.discordInvite===undefined?(await config()).discordInvite:b.discordInvite?safeLabLink(b.discordInvite,'discord-invite'):null;
   if(b.discordInvite&&!discordInvite)throw new InputError('Use a valid HTTPS discord.gg server invitation.');
   await put(S.config,'all',{forecast:b.forecast,discordLink,discordInvite});
+ }else if(action==='lesson-save'){
+  adminOnly(v.admin);
+  const title=required(b.title,120,'Lesson title'),collection=required(b.collection,100,'Collection').replace(/\s+/g,' '),order=labLessonOrder(b.lessonOrder);
+  if(order===null)throw new InputError('Lesson order must be a whole number from 1 to 999.');
+  if(typeof b.youtube!=='string'||typeof b.published!=='boolean')throw new InputError('Enter a YouTube link or leave it blank and choose publication status.');
+  const video=b.youtube.trim(),youtubeId=video?youtubeIdOf(video):null;
+  if(video&&!youtubeId)throw new InputError('That does not look like a YouTube video link.');
+  if(!Array.isArray(b.resourceIds)||b.resourceIds.length>25||!b.resourceIds.every(labId))throw new InputError('Select up to 25 valid Vault resources.');
+  const resourceIds=[...new Set(b.resourceIds as string[])];
+  const selected=await Promise.all(resourceIds.map(id=>get<StoredEntry>(S.resource,id)));
+  if(selected.some(e=>!e||e.archivedAt))throw new InputError('One of the selected resources is no longer available.');
+  const old=b.id===undefined?null:labId(b.id)?await get<StoredEntry>(S.lesson,b.id):null;
+  if(b.id!==undefined&&(!old||!isLabLesson(old)||old.archivedAt))throw new InputError('Lesson unavailable.',404);
+  if(old&&old.revision!==b.revision)throw new InputError('This lesson changed. Reload before editing.',409);
+  const entry:StoredEntry={...(old??make(title,'')),title,body:labText(b.body,12000),collection,lessonOrder:order,youtubeId,resourceIds,revision:randomUUID(),hidden:!b.published};
+  if(old){
+   const changed=await db.$executeRaw`UPDATE "Kept" SET value=${JSON.stringify(entry)},"updatedAt"=now() WHERE scope=${S.lesson} AND key=${entry.id} AND value::jsonb=${JSON.stringify(old)}::jsonb`;
+   if(!changed)throw new InputError('This lesson changed. Reload before editing.',409);
+  }else await put(S.lesson,entry.id,entry);
  }else if(action==='meeting'||action==='resource'){
   adminOnly(v.admin);
   const entry=make(required(b.title,120,'Title'),labText(b.body,4000));
@@ -218,4 +242,52 @@ export async function labChatAction(room:LabRoom,b:Record<string,unknown>){
   }
  }else throw new InputError('Unknown chat action.');
  return labChatView(room);
+}
+
+/** Read the lesson and its discussion only after active Lab membership is checked. */
+async function lessonForComments(id:string,admin:boolean){
+ if(!labId(id))throw new InputError('Lesson unavailable.',404);
+ const lesson=await get<StoredEntry>(S.lesson,id);
+ if(!lesson||!isLabLesson(lesson)||!labContentVisible(lesson,admin))throw new InputError('Lesson unavailable.',404);
+ return lesson;
+}
+export async function labLessonComments(id:string):Promise<LabLessonComments>{
+ const v=await requireMember();
+ await lessonForComments(id,v.admin);
+ const raw=await db.$queryRaw<Row[]>`SELECT key,value FROM "Kept" WHERE scope=${S.comment} AND value::jsonb->>'lessonId'=${id}
+   AND coalesce(value::jsonb->>'archivedAt','')=''
+   AND (${v.admin} OR coalesce(value::jsonb->>'hidden','false')<>'true')
+   ORDER BY value::jsonb->>'createdAt' DESC,key DESC LIMIT 101`;
+ const comments=raw.slice(0,100).flatMap(row=>{
+  const e=decode<StoredEntry>(row);if(!e||!labId(e.id)||e.lessonId!==id||typeof e.body!=='string'||!Number.isFinite(Date.parse(e.createdAt)))return [];
+  return [{id:e.id,body:e.body,author:e.author||'Lab member',createdAt:e.createdAt,mine:e.ownerId===v.user.id,hidden:Boolean(e.hidden)}];
+ }).reverse();
+ return {lessonId:id,admin:v.admin,comments,more:raw.length>100};
+}
+export async function labLessonCommentAction(lessonId:string,b:Record<string,unknown>){
+ const v=await requireMember();
+ await lessonForComments(lessonId,v.admin);
+ if(!v.admin)await throttle(v.user.id);
+ if(b.action==='send'){
+  const entry:StoredEntry={id:randomUUID(),title:'Lesson comment',body:required(b.body,1800,'Comment'),author:author(v.user,v.admin),ownerId:v.user.id,createdAt:new Date().toISOString(),lessonId};
+  // Lock the parent while inserting. A lesson delete cannot leave an orphaned comment.
+  const changed=await db.$executeRaw`INSERT INTO "Kept"(scope,key,value,"updatedAt")
+    SELECT ${S.comment},${entry.id},${JSON.stringify(entry)},now()
+    FROM "Kept" AS lesson WHERE lesson.scope=${S.lesson} AND lesson.key=${lessonId}
+    AND coalesce(lesson.value::jsonb->>'archivedAt','')='' AND (${v.admin} OR coalesce(lesson.value::jsonb->>'hidden','false')<>'true') FOR SHARE`;
+  if(!changed)throw new InputError('Lesson unavailable.',404);
+ }else if(['report','hide','restore','archive','delete'].includes(String(b.action))){
+  if(!labId(b.id))throw new InputError('Invalid comment.');
+  const e=await get<StoredEntry>(S.comment,b.id);
+  if(!e||e.lessonId!==lessonId||!labContentVisible(e,v.admin))throw new InputError('Comment unavailable.',404);
+  if(b.action==='report'){
+   if(e.hidden)throw new InputError('Comment unavailable.',404);
+   await put(S.report,e.id+':'+v.user.id,{entryId:e.id,kind:'comment',at:new Date().toISOString()});
+  }else{
+   adminOnly(v.admin);
+   if(b.action==='delete'){if(b.confirm!==true)throw new InputError('Confirm deletion.');await deleteContent(v.admin,'comment',e.id);}
+   else{if(b.action==='archive')e.archivedAt=new Date().toISOString();else e.hidden=b.action==='hide';await updateEntry(S.comment,e);}
+  }
+ }else throw new InputError('Unknown comment action.');
+ return labLessonComments(lessonId);
 }

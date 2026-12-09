@@ -9,6 +9,7 @@ import { INSPECTOR_PAGE } from '@/lib/aiInspector';
 import { gaPurchase, goPay } from '@/lib/ga';
 import type { CourseLesson, CourseView } from '@/lib/courseContent';
 import CourseDescription, { LessonResources } from './CourseDescription';
+import CourseVideoPlayer from './CourseVideoPlayer';
 import './marketing.css';
 
 /**
@@ -143,16 +144,7 @@ export default function DeadWebinarCourse() {
         {view && view.state === 'open' && now && (
           <section className={wrap + ' flex flex-wrap items-start gap-5'}>
             <div className="min-w-0 flex-[999_1_560px]">
-              <div className="relative aspect-video overflow-hidden rounded-[14px] border border-white/[0.12] bg-[#05070b]">
-                {now.youtubeId ? (
-                  <iframe key={now.youtubeId} src={`https://www.youtube-nocookie.com/embed/${now.youtubeId}?rel=0`} title={'Video ' + now.n + ': ' + now.title} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen className="absolute inset-0 h-full w-full border-0" />
-                ) : (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center">
-                    <p className="text-xl font-bold">Coming soon</p>
-                    <p className={'max-w-sm text-[15px] ' + muted}>This video is being recorded. It appears here as soon as it is ready.</p>
-                  </div>
-                )}
-              </div>
+              <CourseVideoPlayer youtubeId={now.youtubeId} title={'Video '+now.n+': '+now.title} emptyText="This video is being recorded. It appears here as soon as it is ready." />
               <h2 className="mt-[18px] text-2xl font-bold leading-snug">{now.n}. {now.title}</h2>
               <CourseDescription text={now.description ?? now.blurb} className="mt-3" />
               <LessonResources lesson={now.n} resources={now.resources ?? []} />
