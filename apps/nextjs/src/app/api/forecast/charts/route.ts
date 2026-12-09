@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
   const scanId = searchParams.get('scanId');
   const horizonDays = Number(searchParams.get('horizonDays') ?? 7);
 
-  if (!scanId) return NextResponse.json({ error: 'scanId required' }, { status: 400 });
+  if (!scanId || ![7, 14, 30].includes(horizonDays)) return NextResponse.json({ error: 'Valid scanId and horizonDays required' }, { status: 400 });
 
   let userId: string;
   try {
@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
 
   const ent = await getForecastEntitlement(userId);
 
-  let history = await db.forecast.findMany({
+  const history = await db.forecast.findMany({
     where: {
       userId,
       campaignId: scan.campaignId,
@@ -38,43 +38,20 @@ export async function GET(req: NextRequest) {
       rowIdx: -1,
       colIdx: -1,
     },
-    orderBy: { asOfTimestamp: 'asc' },
+    orderBy: { asOfTimestamp: 'desc' },
     take: 30,
   });
 
-  let points = history.map((f) => ({
+  // Forecast and observed SoLV are stored in percentage points (0–100).
+  // Do not substitute actual scans for missing model predictions.
+  const points = history.reverse().filter(f => f.soLvQ50 != null && f.baselineSoLv != null).map(f => ({
     date: f.asOfTimestamp.toISOString().slice(0, 10),
-    forecast: f.soLvQ50 ?? 0,
-    actual: f.baselineSoLv ?? f.soLvQ50 ?? 0,
-    lower: ent.locked ? undefined : (f.soLvQ10 ?? f.soLvQ50 ?? 0),
-    upper: ent.locked ? undefined : (f.soLvQ90 ?? f.soLvQ50 ?? 0),
+    forecast: f.soLvQ50!,
+    actual: f.baselineSoLv!,
+    lower: ent.locked ? undefined : f.soLvQ10 ?? undefined,
+    upper: ent.locked ? undefined : f.soLvQ90 ?? undefined,
     isOutlier: Boolean(f.uncertaintyReason),
   }));
-
-  if (points.length < 2) {
-    const scans = await db.gridScan.findMany({
-      where: {
-        userId,
-        campaignId: scan.campaignId,
-        keyword: scan.keyword,
-        status: { in: ['COMPLETED', 'PARTIAL'] },
-      },
-      select: { id: true, createdAt: true, solv: true, completedAt: true },
-      orderBy: { createdAt: 'asc' },
-      take: 30,
-    });
-
-    points = scans
-      .filter((s) => s.solv != null)
-      .map((s) => ({
-        date: (s.completedAt ?? s.createdAt).toISOString().slice(0, 10),
-        forecast: s.solv ?? 0,
-        actual: s.solv ?? 0,
-        lower: ent.locked ? undefined : Math.max(0, (s.solv ?? 0) - 0.1),
-        upper: ent.locked ? undefined : Math.min(1, (s.solv ?? 0) + 0.1),
-        isOutlier: false,
-      }));
-  }
 
   const pins = await db.forecast.findMany({
     where: { scanId, userId, horizonDays, rowIdx: { gte: 0 } },
@@ -83,8 +60,8 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     points,
-    pins: ent.locked ? [] : pins,
+    pins: ent.locked ? [] : pins.map(p => { const { deviceId: _device, ...lineage } = (p.receiptLineage ?? {}) as Record<string, unknown>; return { ...p, receiptLineage: lineage }; }),
     locked: ent.locked,
-    source: history.length >= 2 ? 'forecast' : 'scans',
+    source: points.length ? 'forecast' : 'pending',
   });
 }
