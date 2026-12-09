@@ -50,3 +50,14 @@ export async function readVaultFile(id:string){
  if(data.length!==file.size||createHash('sha256').update(data).digest('hex')!==file.sha256||vaultFileType(file.filename,data)!==file.contentType)throw new InputError('Resource failed its integrity check.',503);
  return new Response(new Uint8Array(data),{headers:{'Content-Type':file.contentType,'Content-Length':String(data.length),'Content-Disposition':attachmentDisposition(file.filename),'Cache-Control':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex','Referrer-Policy':'no-referrer'}});
 }
+
+/** Delete only an immutable object belonging to this exact Vault entry. Metadata is removed
+ * by the caller after storage confirms deletion. Safe to retry when object is already absent. */
+export async function deleteVaultObject(id:string){
+ if(!(await intelligenceLabAccess()).admin)throw new InputError('Admins only.',403);
+ if(!labId(id))throw new InputError('Resource unavailable.',404);
+ const file=await record<StoredFile>(fileScope,id);
+ const storageBucket=process.env.COURSE_R2_BUCKET_NAME?.trim()||bucket;
+ if(!file||file.id!==id||file.bucket!==storageBucket||!file.objectKey.startsWith('intelligence-lab/vault/'+id+'/')||!labId(file.objectKey.slice(('intelligence-lab/vault/'+id+'/').length)))throw new InputError('File storage record could not be verified. Resource remains hidden.',409);
+ await r2().send(new DeleteObjectCommand({Bucket:file.bucket,Key:file.objectKey}));
+}

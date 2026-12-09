@@ -1,0 +1,3 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {labContentKind,labId} from '../apps/nextjs/src/lib/intelligenceLabRules';
+test('deletion is limited to explicit Lab content types',()=>{for(const k of ['post','idea','feedback','meeting','resource'])assert.equal(labContentKind(k),k);for(const k of ['member','config','payment','scan','discord','__proto__','constructor','toString',null,{}])assert.equal(labContentKind(k),null);});
+test('deletion requires an exact UUID, not a storage path or arbitrary account key',()=>{assert.equal(labId('12345678-1234-1234-1234-123456789012'),true);assert.equal(labId('scans/client'),false);assert.equal(labId('../file'),false);});

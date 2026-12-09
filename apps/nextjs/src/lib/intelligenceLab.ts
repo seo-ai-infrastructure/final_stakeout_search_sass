@@ -4,7 +4,7 @@ import {db} from '@stakeout/db';
 import {InputError} from '@stakeout/core/grid';
 import {getSignedInUser} from './auth';
 import {isAgent} from './acting';
-import {grantActive,releaseAllowed,safeLabLink,labText,labId,defaultLabConfig,labRoom,type LabRoom,type LabChatView,type LabGrant,type LabConfig,type LabEntry,type LabView,type DiscordRequest} from './intelligenceLabRules';
+import {grantActive,releaseAllowed,safeLabLink,labText,labId,defaultLabConfig,labRoom,labContentKind,type LabContentKind,type LabRoom,type LabChatView,type LabGrant,type LabConfig,type LabEntry,type LabView,type DiscordRequest} from './intelligenceLabRules';
 
 const S={member:'intelligence-lab-member',config:'intelligence-lab-config',meeting:'intelligence-lab-meeting',resource:'intelligence-lab-resource',post:'intelligence-lab-post',idea:'intelligence-lab-idea',vote:'intelligence-lab-vote',feedback:'intelligence-lab-feedback',report:'intelligence-lab-report',discord:'intelligence-lab-discord',rate:'intelligence-lab-rate'} as const;
 type Row={key:string;value:string};
@@ -31,7 +31,32 @@ function when(v:unknown){if(typeof v!=='string'||!/^\d{4}-\d\d-\d\dT/.test(v)||!
 function author(user:User,admin:boolean){return admin?'Lab team':labText(user.name,60)||'Lab member';}
 type StoredEntry=LabEntry&{ownerId:string};
 function publicEntry(e:StoredEntry):LabEntry{const {ownerId:_private,...rest}=e;return rest;}
+const contentScope=(kind:LabContentKind)=>S[kind];
 const entries=async(scope:string)=> (await rows(scope)).flatMap(r=>{const v=decode<StoredEntry>(r);return v&&labId(v.id)&&typeof v.title==='string'&&typeof v.body==='string'?[v]:[];});
+/** Only existing content is edited; a concurrent delete cannot resurrect it. */
+async function updateEntry(scope:string,e:StoredEntry){
+ const updated=await db.$executeRaw`UPDATE "Kept" SET value=${JSON.stringify(e)},"updatedAt"=now() WHERE scope=${scope} AND key=${e.id}`;
+ if(!updated)throw new InputError('This item has been deleted.',404);
+}
+async function deleteContent(admin:boolean,kind:LabContentKind,id:string){
+ adminOnly(admin);
+ const scope=contentScope(kind),entry=await get<StoredEntry>(scope,id);
+ if(!entry||entry.id!==id)throw new InputError('Not available.',404);
+ // Remove uploaded vault objects only through the validated, Lab-specific helper.
+ // If storage fails, the item remains hidden and can be retried by an admin.
+ if(kind==='resource'&&entry.file){
+  entry.hidden=true;
+  await updateEntry(scope,entry);
+  const {deleteVaultObject}=await import('./intelligenceLabFiles');
+  await deleteVaultObject(id);
+ }
+ await db.$transaction([
+  db.$executeRaw`DELETE FROM "Kept" WHERE scope=${scope} AND key=${id}`,
+  db.$executeRaw`DELETE FROM "Kept" WHERE scope=${S.report} AND split_part(key,':',1)=${id}`,
+  ...(kind==='idea'?[db.$executeRaw`DELETE FROM "Kept" WHERE scope=${S.vote} AND split_part(key,':',1)=${id}`]:[]),
+  ...(kind==='resource'&&entry.file?[db.$executeRaw`DELETE FROM "Kept" WHERE scope='intelligence-lab-file' AND key=${id}`]:[])
+ ]);
+}
 async function throttle(userId:string){
  const updated=await db.$queryRaw<{key:string}[]>`INSERT INTO "Kept"(scope,key,value,"updatedAt") VALUES(${S.rate},${userId},'1',now()) ON CONFLICT(scope,key) DO UPDATE SET "updatedAt"=now() WHERE "Kept"."updatedAt" < now()-interval '2 seconds' RETURNING key`;
  if(!updated.length)throw new InputError('Please wait a moment before another submission.',429);
@@ -48,7 +73,7 @@ export async function labView():Promise<LabView>{
   config:{...settings,discordLink:v.admin||discord?.status==='approved'?settings.discordLink:null},
   meetings:meetings.filter(show).sort((a,b)=>String(a.startsAt).localeCompare(String(b.startsAt))).map(publicEntry),resources:resources.filter(show).map(publicEntry),
   posts:posts.filter(show).map(publicEntry),ideas:ideas.filter(show).map(e=>({...publicEntry(e),votes:Number(byIdea.get(e.id)?.count??0),voted:byIdea.get(e.id)?.voted??false})).sort((a,b)=>b.votes-a.votes),
-  feedback:feedback.filter(e=>v.admin||e.ownerId===v.user.id).map(publicEntry),discord};
+  feedback:feedback.filter(e=>v.admin||(!e.hidden&&e.ownerId===v.user.id)).map(publicEntry),discord};
  if(v.admin){
   const [grants,requests,reports,paid]=await Promise.all([rows(S.member,1000),rows(S.discord,1000),rows(S.report,500),
     db.$queryRaw<{email:string;tier:string;paidAt:Date}[]>`SELECT email,tier,paid_at AS "paidAt" FROM lab_seats WHERE paid_at IS NOT NULL AND email IS NOT NULL ORDER BY paid_at DESC LIMIT 300`.catch(()=>[])]);
@@ -127,15 +152,19 @@ export async function labAction(b:Record<string,unknown>){
    if(b.link){const link=safeLabLink(b.link);if(!link)throw new InputError('Use a valid HTTPS or site resource link.');entry.link=link;}
   }
   await put(action==='meeting'?S.meeting:S.resource,entry.id,entry);
+ }else if(action==='delete'){
+  adminOnly(v.admin);const kind=labContentKind(b.kind);
+  if(!kind||!labId(b.id)||b.confirm!==true)throw new InputError('Confirm deletion of a valid Lab item.');
+  await deleteContent(v.admin,kind,b.id);
  }else if(action==='moderate'){
   adminOnly(v.admin);
-  const kinds={post:S.post,idea:S.idea,feedback:S.feedback,meeting:S.meeting,resource:S.resource};
-  const scope=kinds[b.kind as keyof typeof kinds];
-  if(!scope||!labId(b.id))throw new InputError('Invalid item.');
+  const kind=labContentKind(b.kind);
+  if(!kind||!labId(b.id))throw new InputError('Invalid item.');
+  const scope=contentScope(kind);
   const e=await get<StoredEntry>(scope,b.id);if(!e)throw new InputError('Not available.',404);
   if(typeof b.hidden==='boolean')e.hidden=b.hidden;
   if(b.status!==undefined){if(!['open','planned','running','results','closed','resolved'].includes(String(b.status)))throw new InputError('Invalid status.');e.status=String(b.status);}
-  await put(scope,e.id,e);
+  await updateEntry(scope,e);
  }else throw new InputError('Unknown action.');
  return labView();
 }
@@ -161,15 +190,17 @@ export async function labChatAction(room:LabRoom,b:Record<string,unknown>){
  if(b.action==='send'){
   const entry:StoredEntry={id:randomUUID(),title:'Discussion',body:required(b.body,1800,'Message'),author:author(v.user,v.admin),ownerId:v.user.id,createdAt:new Date().toISOString(),channel:room};
   await put(S.post,entry.id,entry);
- }else if(b.action==='report'||b.action==='hide'||b.action==='restore'){
+ }else if(b.action==='report'||b.action==='hide'||b.action==='restore'||b.action==='delete'){
   if(!labId(b.id))throw new InputError('Invalid message.');
   const e=await get<StoredEntry>(S.post,b.id);
   if(!e||(e.channel??'general')!==room||e.hidden&&!v.admin)throw new InputError('Message unavailable.',404);
   if(b.action==='report'){
    if(e.hidden)throw new InputError('Message unavailable.',404);
    await put(S.report,e.id+':'+v.user.id,{entryId:e.id,kind:'post',at:new Date().toISOString()});
+  }else if(b.action==='delete'){
+   adminOnly(v.admin);if(b.confirm!==true)throw new InputError('Confirm deletion of the message.');await deleteContent(v.admin,'post',e.id);
   }else{
-   adminOnly(v.admin);e.hidden=b.action==='hide';await put(S.post,e.id,e);
+   adminOnly(v.admin);e.hidden=b.action==='hide';await updateEntry(S.post,e);
   }
  }else throw new InputError('Unknown chat action.');
  return labChatView(room);
