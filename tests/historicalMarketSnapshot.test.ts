@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {resampleHistorical,HISTORICAL_DRAWS} from '../packages/core/historicalMarketSnapshot';
+const d=(value:number|null,pins=9)=>({value,eligibleObservations:pins,eligibleLocations:pins});
+test('resampling gives equal date weight regardless of pin count, and is deterministic',()=>{const a=resampleHistorical([d(0,81),d(100,9)]);assert.equal(a.mean,50);assert.equal(a.p10,0);assert.equal(a.p90,100);assert.equal(a.pins,90);assert.equal(a.draws,HISTORICAL_DRAWS);assert.deepEqual(a,resampleHistorical([d(0,81),d(100,9)]));});
+test('unsupported measurements do not become zero; one day has no historical spread',()=>{const a=resampleHistorical([d(null),d(73)]);assert.equal(a.days,1);assert.equal(a.p50,73);assert.equal(a.p10,null);assert.equal(a.p90,null);assert.equal(a.pins,9);assert.equal(resampleHistorical([d(null)]).draws,0);assert.equal(resampleHistorical([d(null)]).p50,null);});

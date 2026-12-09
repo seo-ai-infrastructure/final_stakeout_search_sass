@@ -233,3 +233,24 @@ test('all supported surfaces and distant coordinates contribute, but Maps does n
  assert.equal(r.series.top3_share!.historical.length,3);assert.equal(r.series.aio_visibility!.historical.length,2);
  assert.equal(r.snapshots[1].metrics.aio_visibility.value,null);
 });
+
+test('historical snapshot includes observed ranks and tracked AIO only, with role access gated',()=>{
+ const a=scan('mc-a',0,[pin('mc-1',0,0,1),pin('mc-2',1,0,5),pin('mc-3',2,0,10)]);
+ const b=scan('mc-b',7,[pin('mc-4',0,0,5),pin('mc-5',1,0,5),pin('mc-6',2,0,5)],3,{targetType:'mobile_maps'});
+ const r=buildClientKeywordForecast(scope,[a,b]);const m=r.historicalMarket!;
+ assert.equal(m.scanCount,2);assert.equal(m.pinCount,6);assert.equal(m.days,2);
+ assert.equal(m.metrics.find(x=>x.key==='trigger')!.distribution.days,1);
+ assert.equal(m.metrics.find(x=>x.key==='trigger')!.distribution.p50,0);
+ assert.equal(m.metrics.find(x=>x.key==='near')!.distribution.p90,100);
+ assert.equal(m.metrics.some(x=>x.role),false);
+ assert.equal(buildClientKeywordForecast(scope,[a,b],{includeHistorical:false}).historicalMarket,null);
+});
+test('parsed roles are conditional on known fields and ranked cards, not inferred from names',()=>{
+ const p={...pin('parsed-mc',0),hasAiOverview:true,insights:{v:1,ai:{shown:true,named:['Target','Rival'],presence:{status:'parsed',featured:{kind:'card',card_position:1},named:true,listingCitedAsSource:false,websiteCited:null}}}};
+ const r=buildClientKeywordForecast(scope,[scan('parsed-mc',0,[p,pin('no-aio-mc',1)])],{includeRoles:true}).historicalMarket!;
+ assert.equal(r.metrics.find(x=>x.key==='card1')!.distribution.p50,100);
+ assert.equal(r.metrics.find(x=>x.key==='website')!.distribution.p50,null);
+ assert.equal(r.metrics.find(x=>x.key==='presentNoCitation')!.distribution.p50,null);
+ assert.equal(r.metrics.find(x=>x.key==='named')!.distribution.pins,1);
+ assert.equal(r.rivals.find(x=>x.key==='rival')!.alongside.p50,100);
+});

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthenticatedUser } from '@/lib/auth';
+import {getSettings} from '@stakeout/core/settings';
 import { listClientKeywordForecastOptions, readClientKeywordForecast } from '@stakeout/core/clientKeywordForecastStore';
 import { parseMarketForecastOptions } from '@stakeout/core/clientKeywordForecastScope';
 
@@ -17,8 +18,9 @@ export async function GET(req: NextRequest) {
   try {
     if (!scanId) return reply({ status: 'select_scope', ...(await listClientKeywordForecastOptions(user.id)) });
     const summary = params.get('view') === 'summary';
+    const includeRoles=!summary&&(user.role==='ADMIN'||(await getSettings().catch(()=>null))?.aiFlagsForCustomers===true);
     const [result, discovery] = await Promise.all([
-      readClientKeywordForecast(scanId, user.id, options),
+      readClientKeywordForecast(scanId, user.id, options,{includeHistorical:!summary,includeRoles}),
       summary ? Promise.resolve({ options: [], notices: [] as string[] }) : listClientKeywordForecastOptions(user.id),
     ]);
     if (result.status === 'not_found') return reply({ error: 'Not found.' }, 404);

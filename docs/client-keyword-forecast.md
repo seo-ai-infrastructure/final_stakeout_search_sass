@@ -61,3 +61,7 @@ Until those gates pass, future `q10/q25/q75/q90` values remain null. Separate `s
 ## Compatibility
 
 The pre-existing `/api/forecast/series` endpoint remains available for strictly comparable scan-grid series. Its stored history is now revalidated against live ownership, identity, configuration, completion and timestamps. The main scan overview uses the new pooled client/keyword endpoint instead. The existing scan receipt API remains the only path to capture metadata.
+
+## Historical market snapshot (Monte Carlo)
+
+The dedicated report includes a separate descriptive distribution of observed outcomes. For each metric, 2,500 deterministic draws resample complete eligible daily spatially weighted rollups with replacement. Dates receive equal weight, not raw pin counts; missing fields are excluded independently per metric. P10/P50/P90 describe variation among observed dates, not an interval for future rankings or uncertainty of the mean. A single eligible date reports its observed value and no between-date spread. Sparse dates remain descriptive evidence. Role-aware AIO metrics retain the existing customer permission gate; ranking positions are used only when explicitly measured. Competitor names and cited domains are reported separately. The overview does not run the Monte Carlo calculation. No stored forecasts or capture data are changed.
