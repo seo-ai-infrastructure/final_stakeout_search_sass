@@ -237,6 +237,7 @@ export function investigateConversation(
   let nextStep = 'Review a pair of saved texts alongside the screen receipts to check how the business was described.';
   if (loss) nextStep = `Review both texts at point ${loss.point}, T${loss.turn - 1} and T${loss.turn}, including alternate names. To test repeatability, repeat that point with the same question chain.`;
   else if (reportOpen(report.status) && gap) nextStep = 'Reopen the investigation when the active scan finishes and more receipts are available.';
+  else if (gap?.xmlExcerpt) nextStep = `Inspect point ${gap.point} at T${gap.turn}. Compare the retained reply with the recording to check whether the business was named.`;
   else if (gap) nextStep = `Inspect point ${gap.point} at T${gap.turn}. If its receipts cannot resolve the missing answer, rerun that point with the same question chain.`;
   else if (finalPoints.length) nextStep = 'Open the XML beside a reply and compare its retained passage with the captured conversation.';
   else if (!findings.length) nextStep = 'There are no captured points available to investigate.';
