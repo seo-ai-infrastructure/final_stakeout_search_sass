@@ -1410,8 +1410,11 @@ export function GeoGridDashboard({
   onInspectReceipt={(lineage)=>{
     const point=scan.pins.find(p=>p.id===lineage.gridPinId);
     if(!point)return;
+    const receiptUrl=point.metaJsonUrl
+      ? point.metaJsonUrl+(point.metaJsonUrl.includes('?')?'&':'?')+'format=receipt'
+      : undefined;
     setLineageTarget({
-      lineage:{...lineage,rawJsonUrl:point.metaJsonUrl??undefined,jsonFile:point.metaJsonUrl?'Capture metadata':undefined},
+      lineage:{...lineage,rawJsonUrl:receiptUrl,jsonFile:receiptUrl?'Capture metadata':undefined},
       pin:{scanId:scan.id,rowIdx:point.rowIdx,colIdx:point.colIdx,lat:point.lat,lng:point.lng},
     });
   }}

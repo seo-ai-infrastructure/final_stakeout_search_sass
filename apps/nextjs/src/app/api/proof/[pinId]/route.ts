@@ -70,15 +70,17 @@ export async function GET(
     }
     if (!objectKey.startsWith('scans/' + pin.scanId + '/'))
       throw new InputError('Proof unavailable.', 404);
-    // A customer's receipt is rebuilt from the stored record with only what a receipt states. The
-    // full record (which also describes the run itself) is served to admins alone.
-    if (kind === 'meta' && !admin) {
+    // Report drawers request the safe receipt directly from this authenticated origin, including
+    // for admins. Full admin metadata downloads still use the existing signed storage redirect.
+    // Customers always receive only the explicit receipt fields.
+    const receiptFormat = p.get('format') === 'receipt';
+    if (kind === 'meta' && (!admin || receiptFormat)) {
       const obj = await r2().send(new GetObjectCommand({ Bucket: bucket, Key: objectKey }));
       const full = JSON.parse(await obj.Body!.transformToString());
       return new Response(JSON.stringify(customerReceipt(full, pin), null, 2), {
         headers: {
           'Content-Type': 'application/json',
-          'Content-Disposition': `attachment; filename="stakeout-receipt-${pin.rowIdx + 1}-${pin.colIdx + 1}.json"`,
+          'Content-Disposition': `${receiptFormat ? 'inline' : 'attachment'}; filename="stakeout-receipt-${pin.rowIdx + 1}-${pin.colIdx + 1}.json"`,
           'Cache-Control': 'private, no-store',
         },
       });
