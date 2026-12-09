@@ -843,3 +843,17 @@ model TemporalForecast {
   @@index([userId, campaignId, asOfTimestamp])
   @@index([scanId])
 }
+
+/// Observed search dynamics, separate from uncalibrated forecast probabilities.
+model ScanDynamics {
+  id String @id @default(cuid())
+  scanId String
+  userId String
+  asOfTimestamp DateTime
+  modelVersion String
+  summary Json
+  createdAt DateTime @default(now())
+  @@unique([scanId, asOfTimestamp, modelVersion])
+  @@index([userId, asOfTimestamp])
+  @@index([asOfTimestamp, modelVersion])
+}
