@@ -4,7 +4,7 @@ import {db} from '@stakeout/db';
 import {InputError} from '@stakeout/core/grid';
 import {getSignedInUser} from './auth';
 import {isAgent} from './acting';
-import {grantActive,releaseAllowed,safeLabLink,labText,labId,defaultLabConfig,type LabGrant,type LabConfig,type LabEntry,type LabView,type DiscordRequest} from './intelligenceLabRules';
+import {grantActive,releaseAllowed,safeLabLink,labText,labId,defaultLabConfig,labRoom,type LabRoom,type LabChatView,type LabGrant,type LabConfig,type LabEntry,type LabView,type DiscordRequest} from './intelligenceLabRules';
 
 const S={member:'intelligence-lab-member',config:'intelligence-lab-config',meeting:'intelligence-lab-meeting',resource:'intelligence-lab-resource',post:'intelligence-lab-post',idea:'intelligence-lab-idea',vote:'intelligence-lab-vote',feedback:'intelligence-lab-feedback',report:'intelligence-lab-report',discord:'intelligence-lab-discord',rate:'intelligence-lab-rate'} as const;
 type Row={key:string;value:string};
@@ -69,6 +69,7 @@ export async function labAction(b:Record<string,unknown>){
  if(action==='post'||action==='idea'||action==='feedback'){
   const scope=action==='post'?S.post:action==='idea'?S.idea:S.feedback;
   const entry=make(action==='post'?'Discussion':required(b.title,120,'Title'),required(b.body,action==='post'?1800:4000,'Message'));
+  if(action==='post')entry.channel=labRoom(b.channel)??'general';
   if(action!=='post')entry.status='open';
   if(action==='feedback')entry.kind= b.kind==='bug'?'bug':'suggestion';
   await put(scope,entry.id,entry);
@@ -137,4 +138,39 @@ export async function labAction(b:Record<string,unknown>){
   await put(scope,e.id,e);
  }else throw new InputError('Unknown action.');
  return labView();
+}
+
+/** Group-chat reads use a small, independent payload and recheck membership each time.
+ * Legacy discussion posts belong to General. No user IDs or emails leave this endpoint.
+ */
+export async function labChatView(room:LabRoom):Promise<LabChatView>{
+ const v=await requireMember();
+ const raw=await db.$queryRaw<Row[]>`SELECT key,value FROM "Kept" WHERE scope=${S.post}
+   AND coalesce(value::jsonb->>'channel','general')=${room}
+   AND (${v.admin} OR coalesce(value::jsonb->>'hidden','false')<>'true')
+   ORDER BY value::jsonb->>'createdAt' DESC,key DESC LIMIT 101`;
+ const messages=raw.slice(0,100).flatMap(row=>{
+   const e=decode<StoredEntry>(row);if(!e||!labId(e.id)||typeof e.body!=='string'||!Number.isFinite(Date.parse(e.createdAt)))return [];
+   return [{id:e.id,body:e.body,author:e.author||'Lab member',createdAt:e.createdAt,mine:e.ownerId===v.user.id,hidden:Boolean(e.hidden)}];
+ }).reverse();
+ return {room,admin:v.admin,messages,more:raw.length>100};
+}
+export async function labChatAction(room:LabRoom,b:Record<string,unknown>){
+ const v=await requireMember();
+ if(!v.admin)await throttle(v.user.id);
+ if(b.action==='send'){
+  const entry:StoredEntry={id:randomUUID(),title:'Discussion',body:required(b.body,1800,'Message'),author:author(v.user,v.admin),ownerId:v.user.id,createdAt:new Date().toISOString(),channel:room};
+  await put(S.post,entry.id,entry);
+ }else if(b.action==='report'||b.action==='hide'||b.action==='restore'){
+  if(!labId(b.id))throw new InputError('Invalid message.');
+  const e=await get<StoredEntry>(S.post,b.id);
+  if(!e||(e.channel??'general')!==room||e.hidden&&!v.admin)throw new InputError('Message unavailable.',404);
+  if(b.action==='report'){
+   if(e.hidden)throw new InputError('Message unavailable.',404);
+   await put(S.report,e.id+':'+v.user.id,{entryId:e.id,kind:'post',at:new Date().toISOString()});
+  }else{
+   adminOnly(v.admin);e.hidden=b.action==='hide';await put(S.post,e.id,e);
+  }
+ }else throw new InputError('Unknown chat action.');
+ return labChatView(room);
 }

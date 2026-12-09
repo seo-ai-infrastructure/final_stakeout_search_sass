@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {LAB_ROOMS,labRoom} from '../apps/nextjs/src/lib/intelligenceLabRules';
+test('chat permits only defined member group rooms',()=>{assert.deepEqual(LAB_ROOMS.map(r=>r.id),['general','research','beta']);for(const r of LAB_ROOMS)assert.equal(labRoom(r.id),r.id);for(const v of [null,'private','admin','general:other',{},'GENERAL'])assert.equal(labRoom(v),null);});
