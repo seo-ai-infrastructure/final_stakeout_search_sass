@@ -9,3 +9,6 @@ The full Forecast Intelligence report and full client-keyword/evidence routes re
 Discord: configure a real discord.com/channels/server/channel URL and create a private member role on the server. Members submit their username privately. Admins verify and assign/revoke roles in Discord, then mark the request. Website grants, expiry and revocation do not automatically change Discord roles. No bot credentials or server permissions are configured by this PR. Review role membership on expiration/revocation. Keep meetings and channel links private; do not publish client-sensitive material.
 
 No fake dates, links or paid memberships are seeded.
+
+## Private Vault downloads
+Admin uploads of original PDF or XLSX files (up to 3 MiB) are written to the existing private course/artifact R2 storage, under unique object keys. Entries retain filename, type, size and SHA-256; storage coordinates are kept separately server-side. The download route rechecks active individual membership and visibility on every request, returns an attachment with private no-store headers, and verifies bytes against the stored digest. No file bytes enter public assets or the GitHub repository. Hiding a resource disables member downloads. Admin upload is same-origin and role-checked; use the existing private R2 bucket configuration.
