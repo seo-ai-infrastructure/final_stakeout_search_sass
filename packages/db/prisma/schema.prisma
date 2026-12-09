@@ -747,36 +747,50 @@ model PocketTest {
   @@index([cardFingerprint])
 }
 
+/// One forecast row per business × query × grid point × as-of scan.
+/// rowIdx/colIdx = -1 for grid-wide rollup rows used by the top charts.
 model Forecast {
-  id               String   @id @default(cuid())
-  userId           String
-  scanId           String
-  campaignId       String
-  keyword          String
-  targetBusiness   String
-  rowIdx           Int
-  colIdx           Int
-  lat              Float
-  lng              Float
-  horizonDays      Int      @default(7)
-  asOfTimestamp    DateTime
-  features         Json
-  receiptLineage   Json
-  rankQ10          Int?
-  rankQ50          Int?
-  rankQ90          Int?
-  soLvQ50          Float?
-  aioProb          Float?
-  oneBoxProb       Float?
+  id                     String   @id @default(cuid())
+  userId                 String
+  scanId                 String
+  campaignId             String
+  keyword                String
+  targetBusiness         String
+  rowIdx                 Int
+  colIdx                 Int
+  lat                    Float
+  lng                    Float
+
+  horizonDays            Int      @default(7)
+  asOfTimestamp          DateTime
+
+  features               Json
+  receiptLineage         Json
+
+  rankQ10                Int?
+  rankQ50                Int?
+  rankQ90                Int?
+  soLvQ10                Float?
+  soLvQ50                Float?
+  soLvQ90                Float?
+  aioProb                Float?
+  oneBoxProb             Float?
   competitorBreakoutProb Float?
-  topDrivers       Json?
-  baselineMethod   String?
-  baselineRank     Float?
-  baselineSoLv     Float?
-  uncertaintyReason String?
-  modelVersion     String   @default("v1-quantile")
-  createdAt        DateTime @default(now())
-  @@index([userId, keyword, createdAt])
+  topDrivers             Json?
+
+  baselineMethod         String?
+  baselineRank           Float?
+  baselineSoLv           Float?
+
+  scanCountInPool        Int      @default(1)
+  shrinkageWeight        Float    @default(0.5)
+  priorSurfaceLabel      String?
+  uncertaintyReason      String?
+  modelVersion           String   @default("v1-gamma-poisson")
+
+  createdAt              DateTime @default(now())
+
+  @@unique([scanId, keyword, rowIdx, colIdx, horizonDays])
+  @@index([userId, campaignId, keyword, rowIdx, colIdx, asOfTimestamp])
   @@index([scanId])
-  @@index([campaignId, rowIdx, colIdx])
 }

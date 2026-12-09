@@ -253,7 +253,7 @@ export function GeoGridDashboard({
     [googleOnShare, setGoogleOnShare] = useState<boolean | null>(null),
     [projected, project] = useState<CompetitorMarketStat | null>(null),
     [mapWarning, setMapWarning] = useState('');
-  const [tab, setTab] = useState<'overview' | 'tracker' | 'organic' | 'competitors' | 'ai' | 'evidence' | 'forecasting'>(initialTab);
+  const [tab, setTab] = useState<'overview' | 'tracker' | 'organic' | 'competitors' | 'ai' | 'evidence' | 'inference'>(initialTab);
   const [detailTab, setDetailTab] = useState<'competitors' | 'sources' | 'distribution' | 'neighborhoods' | 'summary'>('competitors');
   const [censusMetric, setCensusMetric] = useState<CensusMetric>(CENSUS_VINTAGE ? 'income' : 'off'),
     [censusLevel, setCensusLevel] = useState<CensusLevel>('auto'),
@@ -808,7 +808,7 @@ export function GeoGridDashboard({
     { key: 'competitors', label: 'Competitors', icon: UsersRound },
     { key: 'ai', label: 'AI sources', icon: Globe2 },
     { key: 'evidence', label: 'Evidence', icon: Video },
-    { key: 'forecasting', label: 'ML Forecasting', icon: Sparkles },
+    { key: 'inference', label: 'Inference', icon: Sparkles },
   ] as const;
   return (
     <div className="report-workspace">
@@ -1398,7 +1398,7 @@ export function GeoGridDashboard({
         )}
       />          </section>}
           {tab === 'ai' && <section className="report-standalone-panel"><div className="report-view-heading"><span className="report-section-number">05</span><div><h2>AI source intelligence</h2><p>Cited websites, source coverage, and the evidence behind each opportunity.</p></div></div><AiCitationsTab scan={scan} shared={shared} identifier={identifier} onOpenPin={(id) => { select(id); setTab('evidence'); }} /></section>}
-          {tab === 'forecasting' && <section className="report-standalone-panel"><div className="report-view-heading"><span className="report-section-number">07</span><div><h2>ML Forecasting</h2><p>Receipt-backed hierarchical Bayesian intervals and convergence.</p></div></div>{scan && <ForecastCharts scanId={scan.id} />}</section>}
+          {tab === 'inference' && <section className="report-standalone-panel"><div className="report-view-heading"><span className="report-section-number">07</span><div><h2>Inference</h2><p>Receipt-backed hierarchical Bayesian intervals, shrinkage pooling, and pin-level predictions.</p></div></div>{scan && <ForecastCharts scanId={scan.id} />}</section>}
           {tab === 'evidence' && <section className="report-standalone-panel"><div className="report-view-heading"><span className="report-section-number">06</span><div><h2>Evidence & recordings</h2><p>The original capture and recorded results for every scan point.</p></div></div><EvidencePanel scan={scan} selected={selected} onSelect={select} shareToken={shared ? identifier : undefined} /></section>}
         </main>
       </div>
