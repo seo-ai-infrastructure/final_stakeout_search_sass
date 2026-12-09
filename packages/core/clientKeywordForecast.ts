@@ -1,5 +1,6 @@
 import {aiForecastObservation, AI_FORECAST_SURFACES} from './aiForecast';
 import {pinAi,presenceOf} from './aiFlags';
+import {describeMarketValidation,type MarketReplayFold,type MarketValidation} from './marketValidation';
 import {HISTORICAL_DRAWS,resampleHistorical,type HistoricalMarketSnapshot,type HistoricalMetric,type DailyMeasurement} from './historicalMarketSnapshot';
 import {localRankOf, noLocalResults, oneBoxOf} from './localRank';
 import type {PinInsights} from './pinInsights';
@@ -57,6 +58,7 @@ export type ClientKeywordForecastReport = {
   competitors: ClientKeywordCompetitor[];
   sources: ClientKeywordForecastSource[];
   historicalMarket: HistoricalMarketSnapshot | null;
+  validation?: Partial<Record<ForecastSeriesMetric,Record<number,MarketValidation>>>;
   methodology: string[];
 };
 
@@ -208,10 +210,7 @@ const empiricalRadius = (errors: number[], probability: number) => {
   const sorted = [...errors].sort((a, b) => a - b);
   return sorted[Math.min(sorted.length - 1, Math.ceil((sorted.length + 1) * probability) - 1)];
 };
-type MarketBacktest = {
-  origin: number; outcome: number; prediction: number; actual: number; baseline: number; error: number; baselineError: number;
-  inner: number | null; outer: number | null; method: ClientKeywordTrend['method']; sameFootprint: boolean;
-};
+type MarketBacktest = MarketReplayFold;
 
 function backtests(history: InternalSnapshot[], metric: ForecastSeriesMetric, horizon: number): MarketBacktest[] {
   const observed = forecastSnapshots(history, metric);
@@ -236,7 +235,8 @@ function backtests(history: InternalSnapshot[], metric: ForecastSeriesMetric, ho
     tests.push({origin, outcome: Date.parse(later.snapshot.date), prediction, actual, baseline,
       error: Math.abs(actual - prediction), baselineError: Math.abs(actual - baseline),
       inner: empiricalRadius(errors, .5), outer: empiricalRadius(errors, .8), method: fit.method,
-      sameFootprint: common.length === before.size && common.length === after.size});
+      sameFootprint: common.length === before.size && common.length === after.size,
+      trainingFrom:Date.parse(observed[0].snapshot.date),trainingDates:i+1,trainingScans:observed.slice(0,i+1).reduce((n,s)=>n+s.snapshot.scanCount,0),matchedCells:common.length,originCells:before.size,outcomeCells:after.size,target});
     lastOutcome = Date.parse(later.snapshot.date);
   }
   return tests;
@@ -255,12 +255,12 @@ function calibratedRange(tests: MarketBacktest[], method: ClientKeywordTrend['me
       innerCoverage: round(innerCoverage), outerCoverage: round(outerCoverage), mae: round(mae), baselineMae: round(baselineMae)}};
 }
 
-function buildSeries(scope: ClientKeywordForecastScope, snapshots: InternalSnapshot[], metric: ForecastSeriesMetric, trend: ClientKeywordTrend): GridForecastSeriesResponse | null {
+function buildSeries(scope: ClientKeywordForecastScope, snapshots: InternalSnapshot[], metric: ForecastSeriesMetric, trend: ClientKeywordTrend, testsByHorizon:Record<number,MarketBacktest[]>): GridForecastSeriesResponse | null {
   const observed = forecastSnapshots(snapshots, metric);
   const latest = observed[observed.length - 1];
   if (!latest) return null;
   const actual = latest.snapshot.metrics[metric].value!, asOf = Date.parse(latest.snapshot.date), bounds = metricBounds(metric);
-  const replay = new Map(backtests(observed, metric, 7).filter(test => test.sameFootprint).map(test => [test.outcome, test]));
+  const replay = new Map(testsByHorizon[7].filter(test => test.sameFootprint).map(test => [test.outcome, test]));
   const historical = observed.map((point, index) => {
     const test = replay.get(Date.parse(point.snapshot.date));
     const lower = test?.outer == null ? null : clamp(test.prediction - test.outer, bounds);
@@ -276,7 +276,7 @@ function buildSeries(scope: ClientKeywordForecastScope, snapshots: InternalSnaps
     scenarioLower: actual, scenarioUpper: actual, rangeKind: 'anchor', calibration: null}];
   for (const horizon of SERIES_HORIZONS) {
     const center = projected(actual, trend.slopePerDay, horizon, bounds);
-    const calibration = calibratedRange(backtests(observed, metric, horizon), trend.method);
+    const calibration = calibratedRange(testsByHorizon[horizon], trend.method);
     // Explicit sensitivity assumptions are independent of grid size and capture count.
     const sensitivity = (metric === 'avg_rank' ? 1 : 5) * horizon / 7;
     forecast.push({date: new Date(asOf + horizon * DAY).toISOString(), horizonDays: horizon,
@@ -486,7 +486,9 @@ export function buildClientKeywordForecast(scope: ClientKeywordForecastScope, sc
   }
   const allReadings = prepared.flatMap(entry => entry.readings);
   const trends = Object.fromEntries(SERIES_METRICS.map(metric => [metric, fitTrend(snapshots, metric)])) as ClientKeywordForecastReport['trends'];
-  const series = Object.fromEntries(SERIES_METRICS.map(metric => [metric, buildSeries(scope, snapshots, metric, trends[metric])])) as ClientKeywordForecastReport['series'];
+  const testsByMetric=Object.fromEntries(SERIES_METRICS.map(metric=>[metric,Object.fromEntries(SERIES_HORIZONS.map(horizon=>[horizon,backtests(snapshots,metric,horizon)]))])) as Record<ForecastSeriesMetric,Record<number,MarketBacktest[]>>;
+  const series = Object.fromEntries(SERIES_METRICS.map(metric => [metric, buildSeries(scope, snapshots, metric, trends[metric],testsByMetric[metric])])) as ClientKeywordForecastReport['series'];
+  const validation=options.includeHistorical===false?undefined:Object.fromEntries(SERIES_METRICS.map(metric=>[metric,Object.fromEntries(SERIES_HORIZONS.map(h=>[h,describeMarketValidation(metric,h,forecastSnapshots(snapshots,metric).map(s=>Date.parse(s.snapshot.date)),testsByMetric[metric][h])]))])) as ClientKeywordForecastReport['validation'];
   const sources = prepared.map(({scan, time, readings}) => {
     const measured = metricAggregates(groupCells(readings));
     return {id: scan.id, completedAt: new Date(time).toISOString(), gridSize: scan.gridSize, network: scan.network ?? scope.network, targetType: scan.targetType, totalPins: scan.totalPins ?? scan.pins.length, pooledPins: readings.length,
@@ -498,7 +500,7 @@ export function buildClientKeywordForecast(scope: ClientKeywordForecastScope, sc
     snapshotCount: snapshots.length, gridSizes: [...new Set(prepared.map(entry => entry.scan.gridSize))].sort((a, b) => a - b), networks: [...new Set(prepared.map(entry => entry.scan.network ?? scope.network))].sort(), surfaces: [...new Set(prepared.map(entry => entry.scan.targetType))].sort(), weighting: 'equal_spatial_cell', snapshotWindow: 'utc_day'},
     snapshots: snapshots.map(point => point.snapshot), series, trends,
     competitors: options.includeHistorical===false?[]:competitorRows(snapshots,clientNames), sources,
-    historicalMarket: options.includeHistorical===false?null:historicalMarketSnapshot(snapshots,clientNames,options.includeRoles===true),
+    historicalMarket: options.includeHistorical===false?null:historicalMarketSnapshot(snapshots,clientNames,options.includeRoles===true),validation,
     methodology: [
       'All eligible Google Search and Maps scans for the same client and exact keyword are pooled, without a geographic radius, grid-size or network restriction. Source surface and network are retained. Changes in the mix of capture surfaces or networks may affect measured trends; AIO metrics use only supported, tracked AIO captures.',
       'Each UTC date is one market snapshot. Repeated captures are averaged at a location, then locations within fixed global equal-area cells; cells receive equal weight.',

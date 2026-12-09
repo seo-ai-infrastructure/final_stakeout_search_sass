@@ -11,6 +11,7 @@ import type { ForecastSeriesMetric, GridForecastSeriesResponse } from '@stakeout
 import { GridForecastFan } from './GridForecastFan';
 import {monotonePath, splitMeasuredSegments} from './forecastChartGeometry';
 import {HistoricalMarketSnapshot} from './HistoricalMarketSnapshot';
+import {MarketForecastValidation} from './MarketForecastValidation';
 import { ReceiptLineageDrawer, type ReceiptLineageTarget } from './ReceiptLineageDrawer';
 import {
   forecastDate, forecastMetricLabel, forecastNetwork, forecastNumber, forecastRangeLabel, forecastSurface,
@@ -209,6 +210,7 @@ export function ClientKeywordForecastReport({ initialScanId = '', initialWindowD
       <div className="ck-outlook-heading"><div><h2>Historical actuals + forward outlook</h2><p>Observed shares are balanced across sampled areas. The forecast estimates movement within repeatedly measured areas.</p></div><div className="ck-switch" aria-label="Report forecast horizon">{horizons.map(days => <button key={days} type="button" aria-pressed={horizon === days} onClick={() => setHorizon(days)}>{days}d</button>)}</div></div>
       <div className="ck-chart-grid"><MarketMetric report={report} metric="top3_share" horizon={horizon} onHorizonChange={setHorizon} /><MarketMetric report={report} metric="aio_visibility" horizon={horizon} onHorizonChange={setHorizon} /></div>
       {report.series.avg_rank && <details className="ck-extra-metric"><summary>Average rank outlook · conditional on being found</summary><MarketMetric report={report} metric="avg_rank" horizon={horizon} onHorizonChange={setHorizon} /></details>}
+      {report.validation&&<MarketForecastValidation key={scopeSignature} report={report} horizon={horizon} onHorizonChange={setHorizon}/>}
       {report.historicalMarket&&<HistoricalMarketSnapshot key={scopeSignature} data={report.historicalMarket} client={report.scope.clientName} keyword={report.scope.keyword}/>}
       <MarketCompetitors key={scopeSignature} report={report} onEvidence={openEvidence} />
       <section className="tf-panel ck-coverage"><div className="ck-section-heading"><div><div className="tf-eyebrow">Coverage & comparability</div><h2>What went into each market snapshot</h2></div><span className="ck-status">{report.scope.market.cellSizeKm} km spatial areas</span></div><p className="ck-muted">Multiple grids captured on the same UTC date form one snapshot. Repeated locations and dense coverage are balanced before calculating the market share. Added or missing areas are shown explicitly. Dates with fewer than 3 distinct measured locations remain evidence only.</p>
