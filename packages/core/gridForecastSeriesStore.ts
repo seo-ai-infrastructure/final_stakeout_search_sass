@@ -8,12 +8,23 @@ export async function readGridForecastSeries(scanId:string,userId:string,metric:
  const scan=await db.gridScan.findFirst({where:{id:scanId,userId},select:{id:true,userId:true,campaignId:true,keyword:true,targetBusiness:true,targetKgmid:true,targetPlaceId:true,targetDomain:true,targetType:true,network:true,gridSize:true,spacingKm:true,trackAiOverviews:true,totalPins:true,completedPins:true,failedPins:true,status:true,completedAt:true}});
  if(!scan)return {status:'not_found' as const};
  if(scan.status!=='COMPLETED'||!scan.completedAt||scan.failedPins||scan.completedPins!==scan.totalPins)return {status:'unavailable' as const,reason:'Scan not fully completed'};
- if(!['mobile_maps','mobile_chrome','mobile_google'].includes(scan.targetType)||(metric==='aio_visibility'&&!['mobile_chrome','mobile_google'].includes(scan.targetType)))return {status:'unavailable' as const,reason:'Metric not supported'};
+ if(!['mobile_maps','mobile_chrome','mobile_google'].includes(scan.targetType)||(metric==='aio_visibility'&&(!scan.trackAiOverviews||!['mobile_chrome','mobile_google'].includes(scan.targetType))))return {status:'unavailable' as const,reason:'Metric not supported'};
  const key=metricKey[metric],asOf=scan.completedAt.getTime(),bounds=metricBounds(metric);
  const row=await db.temporalForecast.findFirst({where:{scanId,userId,rowIdx:-1,colIdx:-1,horizonDays:7,modelVersion:TEMPORAL_MODEL,asOfTimestamp:scan.completedAt},select:{metrics:true}});
  const raw=row?.metrics??(await loadTemporalGridPreview(scanId,userId,scan.completedAt)).find(r=>r.horizonDays===7)?.metrics;
  const m=(raw as unknown as Record<string,TemporalMetric>|undefined)?.[key];
- if(!m?.history?.length||m.observed===null)return {status:'unavailable' as const,reason:'No current measured grid observation'};
+ if(!Array.isArray(m?.history)||!m.history.length||m.observed===null)return {status:'unavailable' as const,reason:'No current measured grid observation'};
+ // A persisted forecast may predate a scan edit/deletion or the stricter cohort rules.
+ // Revalidate its target history as well as its peers; a campaign ID alone does not
+ // establish that the same business and measurement regime were observed.
+ const targetIds=[...new Set(m.history.map(p=>p.scanId))];
+ const targetScans=await db.gridScan.findMany({where:{id:{in:targetIds},userId,status:'COMPLETED',failedPins:0,campaignId:scan.campaignId,targetType:scan.targetType,network:scan.network,gridSize:scan.gridSize,spacingKm:scan.spacingKm,trackAiOverviews:scan.trackAiOverviews},select:{id:true,keyword:true,targetBusiness:true,targetKgmid:true,targetPlaceId:true,targetDomain:true,completedAt:true,completedPins:true,totalPins:true,_count:{select:{pins:{where:{status:'COMPLETED'}}}}}});
+ const targetById=new Map(targetScans.map(s=>[s.id,s]));
+ const targetHistory=m.history.filter(p=>{
+  const s=targetById.get(p.scanId);
+  return s&&norm(s.keyword)===norm(scan.keyword)&&norm(s.targetBusiness)===norm(scan.targetBusiness)&&s.targetKgmid===scan.targetKgmid&&s.targetPlaceId===scan.targetPlaceId&&s.targetDomain===scan.targetDomain&&s.completedAt?.getTime()===p.time&&p.time<=asOf&&s.totalPins>0&&s.completedPins===s.totalPins&&s._count.pins===s.totalPins;
+ });
+ if(!targetHistory.some(p=>p.scanId===scanId&&p.time===asOf))return {status:'unavailable' as const,reason:'Latest observation unavailable'};
  const targetKeys=new Set(identities({business:scan.targetBusiness,kgmid:scan.targetKgmid,placeId:scan.targetPlaceId,domain:scan.targetDomain}));
  // Only matching owner and configuration, historical snapshots at or before the origin.
  // Aggregate errors, never expose peer histories, identities or individual residuals.
@@ -47,6 +58,6 @@ export async function readGridForecastSeries(scanId:string,userId:string,metric:
    pools[h]=list;
   }
  }
- const series=buildGridForecastSeries({campaignId:scan.campaignId,scanId,keyword:scan.keyword,targetBusiness:scan.targetBusiness,metric,gridSize:scan.totalPins},m.history,asOf,pools);
+ const series=buildGridForecastSeries({campaignId:scan.campaignId,scanId,keyword:scan.keyword,targetBusiness:scan.targetBusiness,metric,gridSize:scan.totalPins},targetHistory,asOf,pools);
  return series?{status:'ready' as const,series}:{status:'unavailable' as const,reason:'Latest observation unavailable'};
 }

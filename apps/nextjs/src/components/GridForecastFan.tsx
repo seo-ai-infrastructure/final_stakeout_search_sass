@@ -1,6 +1,6 @@
 'use client';
 import type {GridForecastSeriesResponse,ForwardForecastPoint} from '@stakeout/core/gridForecastSeries';
-const labels={scenario:'Sensitivity scenario (not a prediction interval)',pooled_provisional:'Provisional pooled error range',pooled_calibrated:'Pooled empirical error range',campaign_calibrated:'Campaign empirical error range',anchor:'Observed anchor'} as const;
+const labels={scenario:'Sensitivity scenario (not a prediction interval)',pooled_provisional:'Provisional pooled error range',pooled_calibrated:'Pooled empirical error range',campaign_calibrated:'Empirical error range',anchor:'Observed anchor'} as const;
 const fmt=(v:number,s:string)=>v.toFixed(1)+s;
 export function GridForecastFan({series,color,compact=false}:{series:GridForecastSeriesResponse;color:string;compact?:boolean}){
  const {meta,historical,forecast}=series,rank=meta.unit==='rank',unit=rank?'':'%',W=compact?320:600,H=compact?78:235,left=compact?10:44,right=W-15,top=compact?5:15,bottom=H-(compact?17:35);
@@ -16,7 +16,7 @@ export function GridForecastFan({series,color,compact=false}:{series:GridForecas
  const activeKinds=kinds.filter(k=>forecast.some(p=>p.rangeKind===k));
  const historicalLine=historical.map(p=>({date:p.date,v:p.actual}));
  return <div className={compact?'tf-fan-compact':'tf-fan'}>
- <svg className={compact?'tf-compact-svg':'tf-svg tf-fan-svg'} viewBox={'0 0 '+W+' '+H} role="img" aria-label="Observed grid history, persistence reference and forward forecast ranges">
+ <svg className={compact?'tf-compact-svg':'tf-svg tf-fan-svg'} viewBox={'0 0 '+W+' '+H} role="img" aria-label="Observed history, persistence reference and forward forecast ranges">
   <rect x={ax} y={top} width={Math.max(0,right-ax)} height={bottom-top} fill={color} opacity=".035"/>
   {(rank?[1,5,10,15,20]:[0,25,50,75,100]).map(v=><g key={v}><line x1={left} x2={right} y1={y(v)} y2={y(v)} className="tf-gridline"/>{!compact&&<text x={left-6} y={y(v)+3} textAnchor="end" className="tf-axis">{v}{unit}</text>}</g>)}
   {band('scenario','scenarioLower','scenarioUpper',.11)}
@@ -28,7 +28,7 @@ export function GridForecastFan({series,color,compact=false}:{series:GridForecas
   {historical.map(p=><circle key={p.scanId} cx={x(p.date)} cy={y(p.actual)} r={compact?2.4:4} fill={color}><title>{new Date(p.date).toISOString()} · observed {fmt(p.actual,unit)}</title></circle>)}
   <polyline points={line(forecast.map(p=>({date:p.date,v:p.q50})))} fill="none" stroke={color} strokeWidth={compact?1.8:2.5} strokeDasharray="5 4" strokeLinecap="round"/>
   {forecast.slice(1).map(p=><g key={p.horizonDays}><circle cx={x(p.date)} cy={y(p.q50)} r={compact?2.5:4} fill="#15171b" stroke={color} strokeWidth="1.5"><title>{p.horizonDays}d · {fmt(p.q50,unit)} · {labels[p.rangeKind]}{p.q10!==null&&p.q90!==null?' · '+fmt(p.q10,unit)+'–'+fmt(p.q90,unit):p.scenarioLower!==null&&p.scenarioUpper!==null?' · '+fmt(p.scenarioLower,unit)+'–'+fmt(p.scenarioUpper,unit):''}</title></circle><text x={x(p.date)} y={H-(compact?3:17)} textAnchor="middle" className="tf-axis">{p.horizonDays}d</text></g>)}
-  {!compact&&<><text x={left} y={H-3} className="tf-axis">{historical[0].date.slice(0,10)}</text><text x={ax} y={top+11} className="tf-axis" textAnchor={ax>right-100?'end':'start'}>Scan origin</text></>}
+  {!compact&&<><text x={left} y={H-3} className="tf-axis">{historical[0].date.slice(0,10)}</text><text x={ax} y={top+11} className="tf-axis" textAnchor={ax>right-100?'end':'start'}>Forecast origin</text></>}
  </svg>
  {!compact&&<div className="tf-fan-notes"><div className="tf-trend-legend"><span>Solid: observed</span><span>Dashed: model outlook</span><span>Dotted: persistence</span>{activeKinds.map(k=><span key={k}>{labels[k]}</span>)}</div>{activeKinds.includes('scenario')&&<p className="tf-muted">{meta.scenarioDefinition}</p>}{activeKinds.some(k=>k.startsWith('pooled'))&&<p className="tf-muted">Shaded pooled ranges are symmetric residual bands (outer 80%, inner 50% targets), not guaranteed coverage. Each horizon uses separate, same-workspace comparable business outcomes.</p>}</div>}
  </div>;
