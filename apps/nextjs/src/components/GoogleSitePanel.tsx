@@ -47,6 +47,8 @@ async function post<T>(body: unknown): Promise<T> {
 }
 const span = (r: Range) => `${shortDate(r.recent.from)} to ${shortDate(r.recent.to)}, against the ${r.days} days before`;
 
+const AI_OVERVIEW_PURPLE = '#a855f7';
+
 type AiSearchTotals = Pick<GscTotals, 'clicks' | 'impressions' | 'ctr'>;
 type AiSearchResult = { property: null } | {
   property: string; page: string | null; from: string | null; to: string;
@@ -73,8 +75,8 @@ function GoogleAiSearch({ website, scope, device, dateKey }: { website: string; 
       {d.from && !d.recent && <p className="text-sm text-slate-400">Google returned no rows for this selection.</p>}
       {d.recent && <>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <Tile label="AI Search clicks" value={d.recent.clicks} spark={d.days.map((x) => x.clicks)} />
-          <Tile label="AI Search impressions" value={d.recent.impressions} spark={d.days.map((x) => x.impressions)} />
+          <Tile label="AI Search clicks" value={d.recent.clicks} spark={d.days.map((x) => x.clicks)} sparkTone={AI_OVERVIEW_PURPLE} />
+          <Tile label="AI Search impressions" value={d.recent.impressions} spark={d.days.map((x) => x.impressions)} sparkTone={AI_OVERVIEW_PURPLE} />
           <Tile label="AI Search click rate" value={d.recent.ctr} digits={1} unit="%" />
         </div>
         {d.before && <p className="text-xs text-slate-400">Comparison ({d.beforeFrom} to {d.beforeTo}): {fmt(d.before.clicks)} clicks · {fmt(d.before.impressions)} impressions.</p>}
@@ -180,8 +182,8 @@ function SearchConsole({ website, host, businessName, dates, wholeSite, onUnlock
         <Segmented label="Which pages" value={scope} onChange={setScope} options={[['page', wholeSite ? 'Home page only' : 'The listing’s page'], ['site', 'Whole website']] as const} />
         <Segmented label="Device" value={device} onChange={setDevice} options={DEVICE} />
       </SectionHead>
-      <div className="space-y-2 rounded-xl border border-slate-800 p-3">
-        <button type="button" aria-expanded={showGoogleAi} onClick={() => setShowGoogleAi((on) => !on)} className="text-sm font-semibold text-sky-300">{showGoogleAi ? 'Hide' : 'Show'} Google AI Search traffic</button>
+      <div className="space-y-2 rounded-xl border border-purple-500/30 bg-purple-500/5 p-3">
+        <button type="button" aria-expanded={showGoogleAi} onClick={() => setShowGoogleAi((on) => !on)} className="rounded-sm text-sm font-semibold text-purple-300 hover:text-purple-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-400">{showGoogleAi ? 'Hide' : 'Show'} Google AI Search traffic</button>
         {showGoogleAi && <>
           <p className="text-xs text-slate-400">AI Overviews and AI Mode combined, from Google Search Console. Already included in overall Search totals. These figures do not identify calls or individual prompts.</p>
           <GoogleAiSearch key={JSON.stringify([website, scope, device, key])} website={website} scope={scope} device={device} dateKey={key} />
