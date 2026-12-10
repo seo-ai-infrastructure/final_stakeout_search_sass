@@ -3,9 +3,8 @@ import { ArrowRight, ArrowUpRight, Video, VideoOff } from 'lucide-react';
 import type { CandidateObservation } from '@stakeout/core/conversationObservations';
 import { sameBusinessName } from '@stakeout/core/locations';
 import { reportTurns, type ConversationReport } from '@/lib/conversationReport';
-import { conversationRankAppearance } from '@/lib/conversationRankMarker';
+import { conversationRankAppearance, conversationRankTextColor } from '@/lib/conversationRankMarker';
 import { conversationListRank, isTurnRecommendation, turnRankValue, type TurnRankValue } from '@/lib/conversationTurnRank';
-import { rankTextColor } from '@/lib/gridColumns';
 import { receiptObservation, type ObservationSet } from './ConversationCharts';
 import styles from './ConversationPointTurnReceipt.module.css';
 
@@ -73,7 +72,7 @@ export default function ConversationPointTurnReceipt({report,point,turn,data,loa
         {index > 0 && <ArrowRight size={12} aria-hidden="true"/>}
         <button type="button" aria-pressed={turn === step.turn} aria-label={'Turn ' + step.turn + ', ' + appearance.description}
           title={'Inspect turn ' + step.turn + ' · ' + appearance.description} onClick={() => onTurn(step.turn)}
-          style={{'--turn-color': appearance.fill, color: rankTextColor(appearance.fill)} as CSSProperties}>
+          style={{'--turn-color': appearance.fill, color: conversationRankTextColor(appearance.fill)} as CSSProperties}>
           <span>T{step.turn}</span><strong>{appearance.label}</strong>
         </button>
       </Fragment>)}

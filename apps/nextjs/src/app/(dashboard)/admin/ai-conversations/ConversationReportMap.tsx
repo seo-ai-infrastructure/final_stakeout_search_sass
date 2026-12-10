@@ -9,9 +9,8 @@ import '@/lib/mapWorker';
 import { Protocol } from 'pmtiles';
 import { CENSUS_VINTAGE, CENSUS_LAYERS, CENSUS_SOURCE_LABEL, METRICS, levelZoomRange, fillColor, fillOpacity, legend, declutterBasemap, quietBasemap, liftAboveShading, type CensusMetric } from '@/lib/censusLayer';
 import type { ConversationReport } from '@/lib/conversationReport';
-import { compactConversationPins, conversationMapInsets, conversationRankAppearance, paintConversationRankMarker, pointMatchesRankFilter, type ConversationRankFilter } from '@/lib/conversationRankMarker';
+import { CONVERSATION_RANK_SCALE, compactConversationPins, conversationRankTextColor, conversationMapInsets, conversationRankAppearance, paintConversationRankMarker, pointMatchesRankFilter, type ConversationRankFilter } from '@/lib/conversationRankMarker';
 import type { TurnRankValue } from '@/lib/conversationTurnRank';
-import { RANK_KEYS, RANK_SCALE, rankTextColor } from '@/lib/gridColumns';
 import styles from './ConversationReport.module.css';
 
 type Props = {
@@ -157,7 +156,7 @@ export default function ConversationReportMap(props:Props) {
     const name=description ? label+' · '+description : label;
     return <button type="button" key={key} aria-pressed={filter===key} aria-label={name+', '+count+' matching '+(count===1?'point':'points')}
       title={name} onClick={()=>setFilter(filter===key?null:{scanId:report.id,key})}>
-      {description ? <><b style={{backgroundColor:fill,color:rankTextColor(fill)}}>{label}</b>{description}</> : <><i style={{backgroundColor:fill}} aria-hidden="true"/>{label}</>}
+      {description ? <><b className={key==='recommended'?styles.recommendedKey:undefined} style={{backgroundColor:fill,color:conversationRankTextColor(fill)}}>{label}</b>{description}</> : <><i style={{backgroundColor:fill}} aria-hidden="true"/>{label}</>}
     </button>;
   };
   const mapLegend=(
@@ -168,7 +167,7 @@ export default function ConversationReportMap(props:Props) {
       </p>
       <div className={styles.legendGroup} role="group" aria-label="Ranked positions">
         <strong>Ranked positions</strong><div className={styles.legendChoices}>
-          {RANK_SCALE.map(([label,color],i)=>legendButton(RANK_KEYS[i],i===RANK_SCALE.length-1?'#21+':label,color))}
+          {CONVERSATION_RANK_SCALE.map(({key,label,fill})=>legendButton(key,label,fill))}
         </div>
       </div>
       <div className={styles.legendGroup} role="group" aria-label="Turn status">

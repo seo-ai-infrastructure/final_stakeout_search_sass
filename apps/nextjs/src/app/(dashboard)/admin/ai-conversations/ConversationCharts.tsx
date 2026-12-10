@@ -2,8 +2,7 @@
 import { aggregateObservations, phraseKey, type CandidateObservation } from '@stakeout/core/conversationObservations';
 import { FINAL_XML_NAME, FINAL_XML_VERSION } from '@stakeout/core/conversationCapture';
 import { reportTurns, turnCoverage, TURN_STATES, type ConversationReport } from '@/lib/conversationReport';
-import { rankTextColor } from '@/lib/gridColumns';
-import { conversationRankAppearance } from '@/lib/conversationRankMarker';
+import { CONVERSATION_RANK_SCALE, RECOMMENDED_GOLD, conversationRankAppearance, conversationRankTextColor } from '@/lib/conversationRankMarker';
 import { turnRankValue } from '@/lib/conversationTurnRank';
 import { ArrowUpRight, FileText } from 'lucide-react';
 import styles from './ConversationReport.module.css';
@@ -221,9 +220,18 @@ export function CaptureMatrix({report,pinId,turn,data,onSelect}:{report:Conversa
         :mention===true?'YES':mention===false?'NO':t.state==='CANDIDATE_UNVERIFIED'?'C':t.submittedAt?'S':'—';
       const label=modern?(mention===false?'Business not mentioned in the reviewed turn · 20+':appearance?.description ?? (mention===true?'Business name seen in retained reply text':status[1]))
         :mention===true?'Business name occurs in candidate':mention===false?'Business name absent from readable candidate':t.state==='CANDIDATE_UNVERIFIED'?'Candidate saved, text observation unavailable':t.submittedAt?'Submission recorded':'No submission recorded';
-      return <button key={t.turn} type="button" style={appearance?{backgroundColor:appearance.fill,color:rankTextColor(appearance.fill)}:undefined} data-state={appearance?'rank':mention===true?'mention':mention===false?'absent':t.state} aria-pressed={p.id===pinId&&t.turn===turn} aria-label={'Point '+(index+1)+', turn '+t.turn+': '+label} title={label+(observation?.reason?' · '+observation.reason:'')} onClick={()=>onSelect(p.id,t.turn)}><small>T{t.turn}</small><strong>{symbol}</strong></button>;
+      return <button key={t.turn} type="button" style={appearance?{backgroundColor:appearance.fill,color:conversationRankTextColor(appearance.fill)}:undefined} data-recommended={appearance?.label==='R'||undefined} data-state={appearance?'rank':mention===true?'mention':mention===false?'absent':t.state} aria-pressed={p.id===pinId&&t.turn===turn} aria-label={'Point '+(index+1)+', turn '+t.turn+': '+label} title={label+(observation?.reason?' · '+observation.reason:'')} onClick={()=>onSelect(p.id,t.turn)}><small>T{t.turn}</small><strong>{symbol}</strong></button>;
     })}</div></div>)}</div>:<p className={styles.note}>Select a run to inspect its requested points.</p>}
-    <div className={styles.legend}>{report?.pins.some(usesFinalXml)&&<><span>R · Lead recommendation</span><span>M · Named without a numbered rank</span><span># · Observed rank</span><span>20+ · Not found in the reviewed turn</span><span>Read · excerpt available, name unknown</span><span>Live / Saved · reply checkpoint</span></>}{!report?.pins.every(usesFinalXml)&&<><span>YES / NO · literal name in readable text</span><span>C · candidate saved</span></>}<span>S · submitted</span><span>— · not submitted</span></div>
+    <div className={styles.legend} aria-label="Capture matrix key">
+      {report?.pins.some(usesFinalXml)&&<>
+        <span><b className={styles.recommendedKey} style={{backgroundColor:RECOMMENDED_GOLD,color:conversationRankTextColor(RECOMMENDED_GOLD)}}>R</b>Lead recommendation</span>
+        {CONVERSATION_RANK_SCALE.map(({key,label,fill})=><span key={key}><i aria-hidden="true" style={{backgroundColor:fill}}/>{label}</span>)}
+        <span>M · Named without a numbered rank</span><span>20+ · Not found in the reviewed turn</span>
+        <span>Read · excerpt available, name unknown</span><span>Live / Saved · reply checkpoint</span>
+      </>}
+      {!report?.pins.every(usesFinalXml)&&<><span>YES / NO · literal name in readable text</span><span>C · candidate saved</span></>}
+      <span>S · submitted</span><span>— · not submitted</span>
+    </div>
   </section>;
 }
 

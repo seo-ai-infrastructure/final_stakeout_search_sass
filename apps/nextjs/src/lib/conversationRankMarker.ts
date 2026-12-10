@@ -1,5 +1,17 @@
-import { RANK_COLORS, rankColor, rankKey, rankTextColor, type RankKey } from './gridColumns';
+import { RANK_COLORS, RANK_KEYS, RANK_SCALE, rankKey, rankTextColor, type RankKey } from './gridColumns';
 import { conversationListRank, isTurnRecommendation, type TurnRankValue } from './conversationTurnRank';
+
+export const RECOMMENDED_GOLD = '#FACC15';
+const darkInk = '#090D16';
+export const CONVERSATION_RANK_COLORS = { ...RANK_COLORS, four: '#06B6D4', five: '#8B5CF6' };
+export const CONVERSATION_RANK_SCALE = RANK_KEYS.map((key, index) => ({
+  key, label: key === 'none' ? '#21+' : RANK_SCALE[index][0], fill: CONVERSATION_RANK_COLORS[key],
+}));
+
+export function conversationRankTextColor(fill: string) {
+  if (fill === RECOMMENDED_GOLD || fill === CONVERSATION_RANK_COLORS.four || fill === CONVERSATION_RANK_COLORS.five) return darkInk;
+  return rankTextColor(fill);
+}
 
 // One annular quarter, rotated clockwise from the upper left. The gaps keep both
 // the label and the colored face clear of the center glyph.
@@ -8,13 +20,13 @@ const labelCenters = [[24, 24], [56, 24], [56, 56], [24, 56]];
 
 export function conversationRankAppearance(value: TurnRankValue | undefined) {
   if (isTurnRecommendation(value)) return {
-    label: 'R', fill: '#88f2c2',
+    label: 'R', fill: RECOMMENDED_GOLD,
     description: 'recommended in the lead snippet' + (value.rank ? ', list rank #' + value.rank : ''),
   };
   if (value === 'absent') return { label: '20+', description: '20+, business not found in the reviewed turn', fill: RANK_COLORS.none };
   if (value === 'M') return { label: 'M', description: 'business named without a numbered rank', fill: '#397b9a' };
   if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) {
-    return { label: '#' + value, description: 'rank ' + value, fill: rankColor('COMPLETED', value) };
+    return { label: '#' + value, description: 'rank ' + value, fill: CONVERSATION_RANK_COLORS[rankKey('COMPLETED', value) ?? 'pending'] };
   }
   return { label: '—', description: 'rank unknown', fill: RANK_COLORS.pending };
 }
@@ -96,16 +108,16 @@ export function paintConversationRankMarker(
     const recommended = rank === 'R';
     group.append(svg('path', {
       ...shape, fill, 'fill-opacity': unknown || absent ? .35 : 1,
-      stroke: active ? '#fffaf2' : recommended ? '#c5ffe1' : absent ? '#ff918c' : '#ffffff',
+      stroke: active ? '#fffaf2' : recommended ? RECOMMENDED_GOLD : absent ? '#ff918c' : '#ffffff',
       'stroke-width': active ? 1.65 : unknown || absent ? .8 : 1, 'stroke-opacity': active || recommended ? 1 : unknown || absent ? .52 : .24,
       'stroke-linejoin': 'round', ...(unknown ? { 'stroke-dasharray': '2 2.5' } : {}),
     }));
     // The diamond remains identifiable when compact mode hides the text.
     if (recommended) group.append(svg('rect', {
       x: x - 7.5, y: y - 7.5, width: 15, height: 15, rx: 2,
-      transform: 'rotate(45 ' + x + ' ' + y + ')', fill: '#103e30',
+      transform: 'rotate(45 ' + x + ' ' + y + ')', fill, stroke: darkInk, 'stroke-width': 1.7,
     }));
-    const textColor = recommended ? '#ecfff5' : unknown ? '#aab8c2' : absent ? '#ffc3bd' : rankTextColor(fill);
+    const textColor = unknown ? '#aab8c2' : absent ? '#ffc3bd' : conversationRankTextColor(fill);
     group.append(label(rank, x, y, rank.length > 2 ? 10.4 : 11.8, textColor));
     graphic.append(group);
   });

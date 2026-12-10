@@ -40,6 +40,8 @@
 .matrixCells button {min-height:48px;border:1px solid #3c4850;border-radius:3px;background:#232c32;color:#9fadb5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;}
 .matrixCells button small {font-size:8px;font-weight:400;opacity:.8;}
 .matrixCells button strong {font-size:10px;font-weight:600;}
+.matrixCells button[data-recommended=true] small {opacity:1;}
+.matrixCells button[data-recommended=true] strong {font-size:14px;font-weight:700;}
 .matrixCells button[data-state=mention] {background:#4f2529;border-color:#b35357;color:#f7b1b4;}
 .matrixCells button[data-state=absent] {background:#29343d;border-color:#5c6d79;color:#cfdae0;}
 .matrixCells button[data-state=CANDIDATE_UNVERIFIED],.matrixCells button[data-state=SUBMITTED] {background:#393325;border-color:#8e7944;color:#e2c470;}
@@ -110,6 +112,7 @@
 .legendChoices button:focus-visible, .clearLegend:focus-visible { outline:2px solid white; outline-offset:1px; }
 .clearLegend { text-decoration:underline; }
 .legendChoices b { min-width:16px; padding:1px 3px; text-align:center; line-height:1.25; border-radius:3px; }
+.legend .recommendedKey,.legendChoices .recommendedKey { display:inline-grid;place-items:center; width:22px;height:22px;padding:0;line-height:1;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%); }
 .legendChoices i, .rankScale i { width:10px; height:10px; border:1px solid #ffffff42; border-radius:2px; }
 .rankScale span { display:inline-flex; align-items:center; gap:4px; }
 @media (max-width:760px) { .legendGroup {align-items:flex-start;flex-direction:column;} .legendChoices button,.clearLegend {min-height:32px;} }

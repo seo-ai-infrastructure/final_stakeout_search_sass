@@ -3,7 +3,7 @@
 import { ArrowUpRight, ChevronDown } from 'lucide-react';
 import { competitorCoverage, type CompetitorCoverageRow } from '@/lib/conversationCompetitorCoverage';
 import { reportTurns, type ConversationReport } from '@/lib/conversationReport';
-import { rankColor, rankTextColor } from '@/lib/gridColumns';
+import { conversationRankAppearance, conversationRankTextColor } from '@/lib/conversationRankMarker';
 import { receiptObservation, type ObservationSet } from './ConversationCharts';
 import styles from './ConversationCompetitorsAcrossPoints.module.css';
 
@@ -36,14 +36,14 @@ function BusinessRow({ row, readable, turn, onInspect }: {
       </summary>
       <ul className={styles.locations}>
         {row.locations.map(({id, number, location, evidence}) => {
-          const color = evidence.rank === null ? undefined : rankColor('COMPLETED', evidence.rank);
+          const color = evidence.rank === null ? undefined : conversationRankAppearance(evidence.rank).fill;
           const source = evidence.source === 'place_cards' ? 'Business card' :
             evidence.source === 'ordered_list' ? 'Numbered reply' : 'Mention in reply';
           return <li key={id}>
             <div className={styles.locationHead}>
               <button type="button" className={styles.inspect} aria-label={`Inspect point ${number}, turn ${turn}`}
                 onClick={() => onInspect(id, turn)}>Point {number} <ArrowUpRight size={13} aria-hidden="true"/></button>
-              {color ? <span className={styles.rank} style={{backgroundColor:color, color:rankTextColor(color)}}>#{evidence.rank}</span> :
+              {color ? <span className={styles.rank} style={{backgroundColor:color, color:conversationRankTextColor(color)}}>#{evidence.rank}</span> :
                 <span className={styles.mention}>Mention only</span>}
               <span className={styles.source}>{source}</span>
             </div>
