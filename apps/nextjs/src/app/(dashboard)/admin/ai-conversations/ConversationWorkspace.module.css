@@ -40,6 +40,10 @@
 .quote p {font-size:12px;color:#b4c0c8}
 .receiptLink {display:inline-flex;min-height:36px;gap:6px;font-size:12px;font-weight:600;color:var(--report-accent-ink)}
 .receiptLink:hover {text-decoration:underline;text-underline-offset:3px}
+.competitorScope { display:inline-flex; width:fit-content; gap:2px; padding:2px; border:1px solid var(--report-line); border-radius:5px; background:#13191b; }
+.competitorScope button { padding:6px 12px; min-height:36px; border:0; border-radius:3px; background:transparent; color:var(--report-muted); font-weight:550; font-size:13px; }
+.competitorScope button[aria-pressed=true] { background:var(--report-accent); color:white; }
+.competitorScope button:focus-visible { outline:2px solid white; outline-offset:2px; }
 .archiveIndex {margin-top:14px}
 .archiveIndex>summary {cursor:pointer;color:#e9f0f3;padding:10px 0;font-size:13px;font-weight:500}
 

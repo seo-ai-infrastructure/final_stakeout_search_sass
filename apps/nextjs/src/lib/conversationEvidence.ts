@@ -1,5 +1,5 @@
 import { FINAL_XML_NAME, FINAL_XML_VERSION, TURN_IDS, type ConversationReceipt, type ConversationTurn } from '@stakeout/core/conversationCapture';
-import { analyzeCandidate, observeFinalXmlReply, phraseKey, type CandidateObservation } from '@stakeout/core/conversationObservations';
+import { analyzeCandidate, knownConversationProviders, observeFinalXmlReply, phraseKey, type CandidateObservation } from '@stakeout/core/conversationObservations';
 import { FINAL_XML_BYTE_LIMIT, readFinalConversationXml } from '@stakeout/core/conversationFinalXml';
 import { InputError } from '@stakeout/core/grid';
 import type { InvestigatorScan } from './conversationScanAccess';
@@ -23,7 +23,9 @@ async function finalObservations(scanId:string,pinId:string,p:Progress,names:str
   }
   try {
     const rows = readFinalConversationXml(xml,turns.map(t=>t?.prompt??''));
-    return rows.map((row,i) => observeFinalXmlReply(pinId,i+1,turns[i],row,file.sha256,names));
+    const confirmed=rows.filter((row,i)=>row.bounded && turns[i]?.submittedAt && turns[i]?.exactPromptMatch===true);
+    const providers=knownConversationProviders(confirmed,names[0] ?? '');
+    return rows.map((row,i) => observeFinalXmlReply(pinId,i+1,turns[i],row,file.sha256,names,providers));
   } catch { return turns.map((_,i)=>missing(pinId,i+1,'The final XML could not be interpreted.',file.sha256)); }
 }
 
