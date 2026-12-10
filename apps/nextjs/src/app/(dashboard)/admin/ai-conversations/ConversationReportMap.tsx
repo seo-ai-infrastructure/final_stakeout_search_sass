@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import * as maplibregl from 'maplibre-gl';
 import type * as Leaflet from 'leaflet';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -14,6 +15,7 @@ import { RANK_KEYS, RANK_SCALE, rankTextColor } from '@/lib/gridColumns';
 import styles from './ConversationReport.module.css';
 
 type Props = {
+  legendHost?: HTMLElement|null;
   report: ConversationReport;
   pinId: string;
   activeTurn: number | null;
@@ -158,10 +160,7 @@ export default function ConversationReportMap(props:Props) {
       {description ? <><b style={{backgroundColor:fill,color:rankTextColor(fill)}}>{label}</b>{description}</> : <><i style={{backgroundColor:fill}} aria-hidden="true"/>{label}</>}
     </button>;
   };
-  return <div className="report-map-frame">
-    {fallback?<RasterReportMap {...view} onStatus={setRasterStatus}/>:<div ref={container} className="report-map-canvas" aria-label="Map of requested conversation scan locations"/>}
-    {fallback&&rasterStatus==='loading'&&<div className="report-map-warning" role="status">Loading 2D map…</div>}
-    {fallback&&rasterStatus==='error'&&<div className="report-map-warning" role="status">Map tiles are unavailable. Use the point selector and coordinates to inspect the scan.</div>}
+  const mapLegend=(
     <div className={styles.markerLegend} role="group" aria-label="Conversation rank key">
       <p className={styles.legendTop}><span><strong>{activeTurn ? 'Turn '+activeTurn : 'All turns'}</strong> · T1 starts at the upper left. Read clockwise.</span>
         <span role="status" aria-live="polite">{matchingCount(filter)} of {points.length} points</span>
@@ -183,6 +182,12 @@ export default function ConversationReportMap(props:Props) {
       {metric!=='off'&&!fallback&&censusReady&&!censusFailure&&<div className={styles.rankScale}><span>{METRICS[metric].label}</span>{legend(metric).map(x=><span key={x.label}><i style={{background:x.color}}/>{x.label}</span>)}<span>{CENSUS_SOURCE_LABEL} · area context only</span></div>}
       {metric!=='off'&&(fallback||!censusReady||censusFailure)&&<span>{fallback?'Census shading is unavailable on the 2D map.':'Demographic tiles unavailable or not yet loaded.'}</span>}
     </div>
+  );
+  return <div className="report-map-frame">
+    {fallback?<RasterReportMap {...view} onStatus={setRasterStatus}/>:<div ref={container} className="report-map-canvas" aria-label="Map of requested conversation scan locations"/>}
+    {fallback&&rasterStatus==='loading'&&<div className="report-map-warning" role="status">Loading 2D map…</div>}
+    {fallback&&rasterStatus==='error'&&<div className="report-map-warning" role="status">Map tiles are unavailable. Use the point selector and coordinates to inspect the scan.</div>}
+    {props.legendHost?createPortal(mapLegend,props.legendHost):mapLegend}
   </div>;
 }
 

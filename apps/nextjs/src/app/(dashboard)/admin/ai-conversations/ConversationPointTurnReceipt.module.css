@@ -1,24 +1,110 @@
-.receipt {min-width:0;margin:12px 0;color:var(--report-text);font-size:12px;line-height:1.5}
-.progression {display:grid;grid-template-columns:1fr auto 1fr auto 1fr auto 1fr;align-items:center;gap:3px;margin-bottom:12px}
-.progression>svg {color:#81949d}
-.progression button {display:grid;align-content:center;justify-items:center;gap:1px;min-width:0;min-height:46px;padding:3px;border:1px solid #405055;border-radius:6px;background:#171f24;color:#ecf2f4;cursor:pointer}
-.progression button[aria-pressed=true] {border-color:#bdcbd1;background:#2b383f}
-.progression button:focus-visible {outline:2px solid white;outline-offset:2px}
-.progression small {font-size:10px;color:#bac8d0}
-.progression strong {font-size:14px;padding-inline-start:4px;border-inline-start:3px solid;line-height:1.15}
-.progression strong[data-recommended] {color:#88f2c2}
-.turn,.competitors {padding:11px 12px;border:1px solid #3b484f;border-radius:6px;background:linear-gradient(120deg,#263138e8,#171f24ea)}
-.turn h4,.competitors h4 {margin:0 0 4px;font-weight:650;font-size:11px;color:#c4d2d9}
-.turn p,.competitors p,.turn blockquote,.competitors dd {margin:0;overflow-wrap:anywhere}
-.turn p,.competitors p {color:#b8c7ce}
-.turn .prompt {color:#f1f5f7;font-size:14px;white-space:pre-wrap}
-.turn .position {margin-top:6px;font-variant-numeric:tabular-nums}
-.turn h4:not(:first-child),.turn p+p,.competitors p+p {margin-top:10px}
-.turn blockquote {border-left:2px solid #88aaa0;padding-left:9px;white-space:pre-wrap;color:#e5ebed}
-.competitors {margin-top:7px}
-.competitors h4 {display:flex;gap:8px;justify-content:space-between;align-items:baseline}
-.competitors small {white-space:nowrap;font-weight:450}
-.competitors dl {margin:0}
-.competitors dl div+div {margin-top:5px}
-.competitors dt {color:#b9c9cc;font-size:11px}
-@media (max-width:760px) {.turn,.competitors {padding:10px}.progression {gap:5px}}
+.receipt {
+  min-width: 0;
+  margin-block: 8px 0;
+  color: #e9eff5;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.progression {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 3px;
+  align-items: center;
+  padding: 2px 1px 12px;
+  border-bottom: 1px solid #303b47;
+}
+.progression > svg { width: clamp(8px, .8vw, 12px); color: #84919e; }
+.progression button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .3em;
+  min-width: 0;
+  min-height: 28px;
+  padding: 3px 2px;
+  border: 1px solid color-mix(in srgb, var(--turn-color), #fff 24%);
+  border-radius: 999px;
+  background: var(--turn-color);
+  line-height: 1.2;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.progression button span { font-size: .9em; }
+.progression button strong { font-weight: 800; }
+.progression button[aria-pressed=true] { box-shadow: 0 0 0 2px #121b23, 0 0 0 3px #b5c6d1; }
+.progression button:focus-visible,.evidence summary:focus-visible,.video a:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+
+.timeline { margin: 14px 0 10px; padding: 0; list-style: none; }
+.timeline li {
+  position: relative;
+  margin: 0;
+  padding: 0 0 14px 19px;
+  overflow-wrap: anywhere;
+}
+.timeline li:last-child { padding-bottom: 0; }
+.timeline li:not(:last-child)::before {
+  position: absolute;
+  top: 9px;
+  bottom: -7px;
+  left: 5px;
+  width: 1px;
+  background: #3a4754;
+  content: '';
+}
+.timeline li::after {
+  position: absolute;
+  top: 4px;
+  left: 1px;
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--turn-color), #fff 35%);
+  border-radius: 50%;
+  background: var(--turn-color);
+  content: '';
+}
+.timeline li[aria-current=step]::after { box-shadow: 0 0 0 2px #15212a, 0 0 0 3px #8498a5; }
+.timeline h4,.competitors h4 { margin: 0; font-size: 12px; font-weight: 700; color: #eef3f7; }
+.timeline h4 span { color: #8a9ba8; }
+.timeline p,.timeline blockquote { margin: 3px 0 0; }
+.timeline .prompt { color: #ced9e1; white-space: pre-wrap; }
+.planned { margin-right: .3em; color: #b5c3cd; font-size: 10px; font-weight: 700; }
+.outcome { color: #e3eaf0; font-weight: 600; }
+.proof,.evidence blockquote { color: #b6c5d0; white-space: pre-wrap; }
+.proof::before { content: '“'; }
+.proof::after { content: '”'; }
+.missing { color: #a9b6c1; }
+.evidence { margin-top: 5px; }
+.evidence summary { width: fit-content; color: #bdcfde; cursor: pointer; }
+.evidence h5 { margin: 6px 0 2px; font-size: 11px; }
+.evidence blockquote { border-left: 2px solid #687c88; padding-left: 8px; }
+
+.competitors {
+  margin: 0 0 11px;
+  padding: 8px 10px;
+  border: 1px solid #37434e;
+  border-radius: 6px;
+  background: #1b242e;
+  overflow-wrap: anywhere;
+}
+.competitors h4 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 11px; }
+.competitors small { color: #b3c2cf; white-space: nowrap; font-size: 10px; font-weight: 500; }
+.competitors p,.competitors dl,.competitors dl div + div { margin: 4px 0 0; }
+.competitors p,.competitors dt { color: #bccad6; }
+.competitors dd { margin: 0; }
+
+.video { border-top: 1px solid #303b47; }
+.video a,.video > span { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; }
+.video a { color: #d6e4ee; text-decoration: none; font-weight: 600; }
+.video a:hover { color: #fff; text-decoration: underline; }
+.video > span { color: #a8b7c3; }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (max-width: 760px) {
+  .progression button { min-height: 34px; }
+  .video a { min-height: 44px; }
+}
