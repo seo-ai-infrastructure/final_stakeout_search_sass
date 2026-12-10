@@ -846,7 +846,8 @@ async function reportHealth() {
     return t ? { id: t.id, name: t.name, version: v == null || v === '' ? null : String(v), variables: t.vars.map((x) => x.key), keywordKey: t.keywordKey } : null;
   };
   const appleMode = appleCaptureMode();
-  const appleTemplate = appleMode === 'rpa' ? await template('apple') : null;
+  // Admins can inspect and re-read the saved DuoPlus template in every capture mode.
+  const appleTemplate = await template('apple');
   // Include phones that power saving will wake for a scan. Use the same transport decision as
   // capturePoint, rather than requiring environment values whose defaults already support ADB.
   const applePhones = await db.devicePool.findMany({
