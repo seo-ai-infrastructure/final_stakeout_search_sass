@@ -83,6 +83,24 @@ export function gscRequest(range: Range, f: GscFilters, dimension: GscDimension 
   };
 }
 
+export const GSC_AI_START = '2026-05-18';
+
+/** Same exact filters for both totals and the daily series; no query or position in AI scope. */
+export function gscAiRequest(range: Range, page: string | undefined, device: string | undefined, byDay = false) {
+  if (range.to < GSC_AI_START) return null;
+  const filters = gscFilters({ device }).filter((f) => f.dimension === 'device');
+  if (page) filters.push({ dimension: 'page', operator: 'equals', expression: page });
+  return {
+    startDate: range.from < GSC_AI_START ? GSC_AI_START : range.from,
+    endDate: range.to,
+    type: 'web',
+    scope: 'generativeAi',
+    dataState: 'final',
+    ...(byDay ? { dimensions: ['date'], rowLimit: 500 } : {}),
+    ...(filters.length ? { dimensionFilterGroups: [{ groupType: 'and', filters }] } : {}),
+  };
+}
+
 export type ExploreRow = { key: string; /** The second thing it is broken down by, when there are two. */ key2?: string; a: number; b: number; c: number | null; d?: number | null; wasA: number | null; /** Search Console: times shown in the range before (null when it was not there). */ wasB?: number | null };
 
 /** Search Console rows with each row's clicks in the range before (null when it was not there). */
