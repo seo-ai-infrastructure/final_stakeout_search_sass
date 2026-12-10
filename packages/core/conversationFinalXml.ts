@@ -65,9 +65,29 @@ function inlineEntitySentence(siblings:AndroidNode[], start:number): {body:strin
   return null;
 }
 
+// A styled word in a Google paragraph is commonly exposed as a View between
+// TextViews. Their raw labels include the actual separating spaces. Join only
+// neighboring passive leaves in that same paragraph and never supply a space.
+function styledParagraph(siblings:AndroidNode[], start:number, configured:string[]): {body:string;next:number}|null {
+  const parts:string[]=[];
+  for (let i=start; i<siblings.length; i++) {
+    const node=siblings[i];
+    if (node['@clickable']==='true' || node['@long-clickable']==='true') break;
+    const text=inlineFragment(node);
+    if (text===null || configured.includes(key(text))) break;
+    const previous=parts.at(-1);
+    if (previous!==undefined && (
+      /[.!?:;]\s*$/u.test(previous) || /[\r\n]\s*$/u.test(previous) || /^\s*[\r\n]/u.test(text)
+      || !(/[\t \u00a0]$/u.test(previous) || /^[\t \u00a0,.)?!]/u.test(text))
+    )) break;
+    parts.push(text);
+  }
+  return parts.length>1 ? {body:parts.join('').trim(),next:start+parts.length} : null;
+}
+
 function replyItems(nodes: AndroidNode[], configured: string[]): Item[] {
   const elements: Item[] = [];
-  const stack = [{siblings:nodes,index:0}];
+  const stack = [{siblings:nodes,index:0,paragraph:false}];
   while (stack.length) {
     const frame=stack[stack.length-1];
     if (frame.index>=frame.siblings.length) { stack.pop(); continue; }
@@ -82,7 +102,8 @@ function replyItems(nodes: AndroidNode[], configured: string[]): Item[] {
     if (!roles.length && (controlResource.test(resource) || labels.some(label => excludedControl.test(label.trim())) ||
         ((node.node?.length || node['@clickable']==='true') && labels.some(label => namedAction.test(label.trim()))))) continue;
     // A button can also repeat its label in descendant text nodes.
-    if (node.node?.length && cls!=='android.widget.Button') stack.push({siblings:node.node,index:0});
+    if (node.node?.length && cls!=='android.widget.Button') stack.push({siblings:node.node,index:0,
+      paragraph:native && cls==='android.view.View' && !resource && node['@clickable']!=='true'});
     if (!native) continue;
     if (roles.length) {
       const [match] = roles;
@@ -96,7 +117,8 @@ function replyItems(nodes: AndroidNode[], configured: string[]): Item[] {
       elements.push({position, pending:true});
       continue;
     }
-    const sentence=inlineEntitySentence(frame.siblings,index);
+    const sentence=inlineEntitySentence(frame.siblings,index)
+      ?? (frame.paragraph ? styledParagraph(frame.siblings,index,configured) : null);
     if (sentence) {
       elements.push({position,body:sentence.body});
       frame.index=sentence.next;
