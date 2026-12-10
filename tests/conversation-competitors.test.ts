@@ -171,6 +171,34 @@ test('lead shortlist qualifies each named provider and preserves the supporting 
   assert.equal(lead(node('For repairs, '),wrap('Valley Heating'),node(' is your top choice, while '),wrap('Harbor’s Heating'),node(' is temporarily closed.')).recommendation,undefined);
 });
 
+test('a lead with linked businesses inside a native highlight retains the quote and independent card position',()=>{
+  const highlight=group(node('[Highlight start]'),group(button('Valley Heating')),node(' or '),group(button(target)),node('[Highlight end]'));
+  const lead=group(node('I recommend starting with '),highlight,node(' for immediate service.'));
+  const cards=map()+card('Valley Heating')+card(target);
+  const [recommended]=observations(parse(reply(1,lead+cards)));
+  assert.deepEqual(recommended.recommendation,{excerpt:`I recommend starting with Valley Heating or ${target} for immediate service.`});
+  assert.equal(recommended.rank,2);
+  const [afterCards]=observations(parse(reply(1,cards+lead)));
+  assert.equal(afterCards.recommendation,undefined);
+  assert.equal(afterCards.rank,2);
+});
+
+test('a doubly wrapped native highlight qualifies before a provider comparison even when an unranked map intervenes',()=>{
+  const highlight=group(group(node('[Highlight start]'),node('Both heating contractors offer same-day service','android.view.View'),node('[Highlight end]')));
+  const lead=group(highlight,node(', with '),group(button(target)),node(' and '),group(button('Valley Heating')),node(' offering immediate 24/7 dispatch.'));
+  const bullet=(name:string)=>group(node('• ','android.view.View'),node(name,'android.view.View'),node(' (8 min drive): Offers same-day service.'));
+  const comparison=node('Same-Day Service Comparison')+node('','android.widget.ListView',bullet(target)+bullet('Valley Heating'));
+  const quote=`Both heating contractors offer same-day service, with ${target} and Valley Heating offering immediate 24/7 dispatch.`;
+  for(const list of [comparison,map()+comparison]) {
+    const [observed]=observations(parse(reply(1,lead+list)));
+    assert.deepEqual(observed.recommendation,{excerpt:quote});
+    assert.equal(observed.rank,undefined);
+  }
+  const [afterMap]=observations(parse(reply(1,map()+lead+comparison)));
+  assert.equal(afterMap.recommendation,undefined);
+  assert.equal(afterMap.rank,undefined);
+});
+
 test('a captured competitor list requires a single unambiguous provider list beginning at position one',()=>{
   const named=reply(1,map()+card('Oak Heating')+card(target)+card('Ash Heating'));
   const numbered=reply(2,node('1. Ash Heating\n2. Oak Heating'));
