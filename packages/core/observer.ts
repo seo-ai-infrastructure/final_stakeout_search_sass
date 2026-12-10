@@ -9,7 +9,7 @@
  * (the template failed or timed out), only the screen as it is now is kept, without scrolling.
  */
 export const OBSERVE_SH = `#!/system/bin/sh
-# observe v14
+# observe v15
 SCAN=$1; PIN=$2; MAXS=$3; RUN=$4; WAITREC=\${5:-0}; CAPTUREMODE=\${6:-rpa}
 [ -n "$MAXS" ] || MAXS=420
 TS=$(date +%s)
@@ -155,7 +155,12 @@ L=$((n-1))
 [ -f "$D/dump_0.xml" ] && cp "$D/dump_0.xml" "$D/serp.xml"
 [ -s "$D/serp_page.xml" ] && mv "$D/serp_page.xml" "$D/serp.xml"
 echo "dumps=$n" >> "$D/meta.txt"; echo "t_end=$(date +%s)" >> "$D/meta.txt"
-[ -s "$D/video.mp4" ] || exit 1
+if [ ! -s "$D/video.mp4" ]; then
+  # A refused Apple search can still have its original diagnostic screen even
+  # when Android could not record. This archive can never establish a result.
+  [ "$CAPTUREMODE" = apple_rpa ] && [ -s "$D/error.xml" ] &&
+    grep -qE '^(done_status=failed|surface_error=.+|blocked=.+)$' "$D/meta.txt" || exit 1
+fi
 # Pack the evidence exactly as run_pin.sh does: the worker pulls $RT/<scan>_<pin>.tar.gz.
 tar -czf "$D.tar.gz" -C "$RT" "$SCAN"_"$PIN" || exit 1
 echo done > "$D/status"

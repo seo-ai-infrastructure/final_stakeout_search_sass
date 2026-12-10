@@ -62,13 +62,16 @@ export async function readBundleFile(tgzPath: string, tag: string, dir: string) 
   const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
   const fingerprints: Record<string, string> = { 'raw.tar.gz': sha(raw) };
   for (const f of entries.sort()) fingerprints[f] = sha(await readFile(join(folder, f)));
+  const meta = entries.includes('meta.txt') ? await readFile(join(folder, 'meta.txt'), 'utf8') : '';
+  const xmlOnlyFailure = !entries.includes('video.mp4') && entries.includes('error.xml') &&
+    /^mode=apple_rpa$/m.test(meta) && /^(?:done_status=failed|surface_error=.+|blocked=.+)$/m.test(meta);
   return {
     raw,
     fingerprints,
     serp: entries.includes('serp.xml') ? await readFile(join(folder, 'serp.xml'), 'utf8') : null,
     aiCopy: entries.includes('aio_copy.txt') ? await readFile(join(folder, 'aio_copy.txt'), 'utf8') : null,
     finderTop: entries.includes('finder_top.xml') ? await readFile(join(folder, 'finder_top.xml'), 'utf8') : null,
-    meta: entries.includes('meta.txt') ? await readFile(join(folder, 'meta.txt'), 'utf8') : '',
+    meta,
     final: finalXml,
     // Numeric order: dump_10 must come after dump_9, not after dump_1.
     scroll: await Promise.all(
@@ -81,7 +84,7 @@ export async function readBundleFile(tgzPath: string, tag: string, dir: string) 
     /** The AI Overview as first shown, before "Show more". */
     aiInitial: entries.includes('aio_initial.xml') ? await readFile(join(folder, 'aio_initial.xml'), 'utf8') : null,
     flags: entries.includes('flags.txt') ? await readFile(join(folder, 'flags.txt'), 'utf8') : '',
-    video: await readFile(join(folder, 'video.mp4')),
+    video: xmlOnlyFailure ? Buffer.alloc(0) : await readFile(join(folder, 'video.mp4')),
   };
 }
 

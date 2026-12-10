@@ -37,6 +37,7 @@ import { put, uploadURL, uploaded } from '@stakeout/core/r2';
 import { captureEnded, captureStarted, duoplusPost, updatePhone, phonePowerStatus, type LeasedDevice } from './duoplus';
 import { pull, push, shell, transportFor } from './deviceShell';
 import { readBundle, readBundleFile } from './bundle';
+import { recoverAppleFailureBundle } from './appleFailureBundle';
 import { stateTimezone } from '@stakeout/core/fleetHealth';
 import { HUNT_FOOTER, SKIP_FOOTER_HUNT, locationKey, locationPathOf, nextLocationRuns, skipFooterHunt, withEvidence, type Evidence, type LocationRun, type Marks } from '@stakeout/core/runLog';
 import { parsePinXmlBundle, parseWebResults, screenDigest } from './xmlParser';
@@ -1243,6 +1244,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
   const rpaMode = (searchMode() === 'rpa' || Boolean(runner.execute)) && pullEvidence;
   const rpaSecs = Math.max(120, Number(process.env.RPA_TIMEOUT_SECONDS ?? 420));
   const surface = runner.surface;
+  const appleRpa = rpaMode && surface === 'apple' && !runner.execute;
   const tpl = rpaMode && !runner.execute ? await rpaTemplate(surface).catch(() => null) : null;
   // The AI Overview watch's result, kept for the capture built at the end of the point.
   let watched: AioWatchResult | null = null;
@@ -1325,22 +1327,38 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
     throw new Error('DEVICE_BUNDLE_TIMEOUT');
   }
 
+  async function linkAppleFailureReceipt(sha256: string) {
+    await db.gridPin.updateMany({
+      where: { id: p.id, status: 'PENDING' },
+      data: { dumpsTarUrl: tarKey, videoUrl: ev.video, evidenceSha256: sha256 },
+    }).catch((e) => console.warn('[evidence]', tag, 'failed Apple receipt not linked:', errMsg(e).slice(0, 120)));
+  }
+
   /**
    * After a failed template run: the recorder keeps the screen as it is now (no scrolling) and
    * packs up within seconds; the bundle and video are stored so an admin can see where it stopped.
    * Gives up after 30 s rather than hold the phone.
    */
-  async function salvageEvidence() {
+  async function salvageEvidence(reason: string) {
     const until = Date.now() + 30000;
-    for (;;) {
-      const status = (await shell(d, 'cat ' + shellQuote(folder + '/status') + ' 2>/dev/null').catch(() => '')).trim();
-      if (status === 'done') break;
-      if (Date.now() > until || (await scriptExitedWithoutResult())) return;
+    const isDone = async () => (await shell(d, 'cat ' + shellQuote(folder + '/status') + ' 2>/dev/null').catch(() => '')).trim() === 'done';
+    let complete = await isDone();
+    while (!complete && Date.now() < until) {
+      if (await scriptExitedWithoutResult()) {
+        complete = await isDone();
+        break;
+      }
       await sleep(2000);
+      complete = await isDone();
     }
     const local = join(dir, 'salvage.tgz');
-    await pull(d, folder + '.tar.gz', local, 90000);
-    await put(tarKey, await readFile(local), 'application/gzip');
+    if (complete) {
+      await pull(d, folder + '.tar.gz', local, 90000);
+    } else if (!appleRpa || !await recoverAppleFailureBundle(d, folder, tag, dir, local, reason)) {
+      return;
+    }
+    const raw = await readFile(local);
+    await put(tarKey, raw, 'application/gzip');
     ev.bundle = tarKey;
     try {
       const sb = await readBundleFile(local, tag, dir);
@@ -1355,7 +1373,8 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
     } catch {
       /* a bundle without its video still shows the screen */
     }
-    await shell(d, `rm -rf ${shellQuote(folder)} ${shellQuote(folder + '.tar.gz')} ${shellQuote(pidFile)}`).catch(() => {});
+    if (appleRpa) await linkAppleFailureReceipt(createHash('sha256').update(raw).digest('hex'));
+    if (complete) await shell(d, `rm -rf ${shellQuote(folder)} ${shellQuote(folder + '.tar.gz')} ${shellQuote(pidFile)}`).catch(() => {});
   }
 
   try {
@@ -1467,7 +1486,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
     }
     if (rpaError) {
       if (!/^(CANCELLED|DEVICE_LEASE)/.test(errMsg(rpaError)))
-        await salvageEvidence().catch((e) => console.warn('[evidence]', tag, 'not kept after a failed template:', errMsg(e).slice(0, 140)));
+        await salvageEvidence(errMsg(rpaError)).catch((e) => console.warn('[evidence]', tag, 'not kept after a failed template:', errMsg(e).slice(0, 140)));
       throw rpaError;
     }
   } else await sleep(30000);
@@ -1571,9 +1590,17 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
   // its video, so the report shows what the phone saw. A later successful retry replaces it.
   const keepRefusedEvidence = async () => {
     await keepVideo();
-    if (ev.video) await db.gridPin.update({ where: { id: p.id }, data: { dumpsTarUrl: tarKey, videoUrl: ev.video } }).catch(() => {});
+    if (appleRpa && ev.bundle) await linkAppleFailureReceipt(b.fingerprints['raw.tar.gz']);
+    else if (ev.video) await db.gridPin.update({ where: { id: p.id }, data: { dumpsTarUrl: tarKey, videoUrl: ev.video } }).catch(() => {});
   };
+  // The observer may have moved the on-phone failure marker into the archive
+  // before the worker inspected it. Its verdict still owns this Apple attempt.
+  const verdict = /^(?:surface_error|blocked)=(.*)$/m.exec(b.meta)?.[1]?.trim() || (/^done_status=failed/m.test(b.meta) ? 'template reported failure' : '');
   try {
+    if (appleRpa && verdict) {
+      await keepRefusedEvidence();
+      throw new Error('RPA_SURFACE_ERROR ' + verdict.slice(0, 160));
+    }
     if (
       /unusual traffic|not a robot|verify you are human/i.test(
         b.scroll.join(' '),
@@ -1639,7 +1666,6 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
     }
     // The template's own verdict, recorded by the recorder before cleanup: a failure marker
     // or a ".done" that says "failed" means this point has no trustworthy result.
-    const verdict = /^(?:surface_error|blocked)=(.*)$/m.exec(b.meta)?.[1]?.trim() || (/^done_status=failed/m.test(b.meta) ? 'template reported failure' : '');
     if (verdict) {
       await keepRefusedEvidence();
       throw new Error('RPA_SURFACE_ERROR ' + verdict.slice(0, 160));
