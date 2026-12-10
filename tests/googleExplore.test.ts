@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exploreRange, gaFilters, gaRequest, gaRows, gaTotals, gscFilters, gscRequest, gscRows } from '../packages/core/googleExplore';
+import { exploreRange, gaFilters, gaRequest, gaRows, gaTotals, gscAiRequest, gscFilters, gscRequest, gscRows } from '../packages/core/googleExplore';
 
 const today = new Date('2026-11-18T15:00:00Z');
 
@@ -221,4 +221,24 @@ test('a breakdown by two things at once, with each pair’s figure before', () =
   const cell = (a: string, b: string, n: number) => ({ dimensionValues: [{ value: a }, { value: b }], metricValues: [{ value: String(n) }, { value: '1' }, { value: '0' }] });
   const got = gaPairRows([cell('/book', 'gbp_listing', 12), cell('/', '', 4)], [cell('/book', 'gbp_listing', 7)], ['landingPagePlusQueryString', 'sessionCampaignName']);
   assert.deepEqual(got.map((r) => [r.key, r.key2, r.a, r.wasA]), [['/book', 'gbp_listing', 12, 7], ['/', '(not set)', 4, null]]);
+});
+
+test('AI Search keeps exact page and device on totals and daily series without changing overall Search', () => {
+  const dates = { from: '2026-05-10', to: '2026-05-24' };
+  const page = 'https://example.com/city/service';
+  const total = gscAiRequest(dates, page, 'mobile')!;
+  const daily = gscAiRequest(dates, page, 'mobile', true)!;
+  assert.equal(total.scope, 'generativeAi');
+  assert.equal(total.type, 'web');
+  assert.equal(total.dataState, 'final');
+  assert.equal(total.startDate, '2026-05-18');
+  assert.deepEqual(daily.dimensions, ['date']);
+  assert.deepEqual(total.dimensionFilterGroups, daily.dimensionFilterGroups);
+  assert.deepEqual(total.dimensionFilterGroups?.[0].filters, [
+    { dimension: 'device', operator: 'equals', expression: 'MOBILE' },
+    { dimension: 'page', operator: 'equals', expression: page },
+  ]);
+  assert.equal(gscAiRequest({ from: '2026-05-01', to: '2026-05-17' }, page, undefined), null);
+  assert.equal(gscAiRequest(dates, undefined, undefined)?.dimensionFilterGroups, undefined);
+  assert.equal('scope' in gscRequest(dates, {}, 'query'), false);
 });

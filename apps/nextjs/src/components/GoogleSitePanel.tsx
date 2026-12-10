@@ -47,8 +47,45 @@ async function post<T>(body: unknown): Promise<T> {
 }
 const span = (r: Range) => `${shortDate(r.recent.from)} to ${shortDate(r.recent.to)}, against the ${r.days} days before`;
 
+type AiSearchTotals = Pick<GscTotals, 'clicks' | 'impressions' | 'ctr'>;
+type AiSearchResult = { property: null } | {
+  property: string; page: string | null; from: string | null; to: string;
+  beforeFrom: string | null; beforeTo: string; recent: AiSearchTotals | null;
+  before: AiSearchTotals | null; days: { date: string; clicks: number; impressions: number }[];
+};
+
+function GoogleAiSearch({ website, scope, device, dateKey }: { website: string; scope: 'page' | 'site'; device: string; dateKey: string }) {
+  const [state, setState] = useState<{ data?: AiSearchResult; error?: boolean } | null>(null);
+  useEffect(() => {
+    let live = true;
+    post<AiSearchResult>({ source: 'gsc-ai', website, scope, device, ...JSON.parse(dateKey) })
+      .then((data) => { if (live) setState({ data }); })
+      .catch(() => { if (live) setState({ error: true }); });
+    return () => { live = false; };
+  }, [website, scope, device, dateKey]);
+  const d = state?.data;
+  return <>
+    {!state && <p role="status" className="text-sm text-slate-400">Loading AI Search data…</p>}
+    {state?.error && <p role="status" className="text-sm text-amber-300">Could not load Google AI Search data. Check the Search Console connection and try again.</p>}
+    {d?.property === null && <p className="text-sm text-slate-400">The connected account cannot see this Search Console property.</p>}
+    {d?.property && <>
+      {d.from ? <p className="text-xs text-slate-400">{d.from} to {d.to} (Pacific time) · {d.page ?? 'Whole website'}</p> : <p className="text-sm text-slate-400">Google provides these figures starting May 18, 2026.</p>}
+      {d.from && !d.recent && <p className="text-sm text-slate-400">Google returned no rows for this selection.</p>}
+      {d.recent && <>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <Tile label="AI Search clicks" value={d.recent.clicks} spark={d.days.map((x) => x.clicks)} />
+          <Tile label="AI Search impressions" value={d.recent.impressions} spark={d.days.map((x) => x.impressions)} />
+          <Tile label="AI Search click rate" value={d.recent.ctr} digits={1} unit="%" />
+        </div>
+        {d.before && <p className="text-xs text-slate-400">Comparison ({d.beforeFrom} to {d.beforeTo}): {fmt(d.before.clicks)} clicks · {fmt(d.before.impressions)} impressions.</p>}
+      </>}
+    </>}
+  </>;
+}
+
 /** Search Console for the page the listing links to (or the whole site): totals, a day-by-day line, top and rising searches. */
 function SearchConsole({ website, host, businessName, dates, wholeSite, onUnlock }: { website: string; host: string; businessName: string; dates: Dates; wholeSite?: boolean; onUnlock?: () => void }) {
+  const [showGoogleAi, setShowGoogleAi] = useState(false);
   const [scope, setScope] = useState<'page' | 'site'>(wholeSite ? 'site' : 'page');
   const [device, setDevice] = useState<(typeof DEVICE)[number][0]>('');
   const [d, setD] = useState<Gsc | null>(null);
@@ -143,6 +180,13 @@ function SearchConsole({ website, host, businessName, dates, wholeSite, onUnlock
         <Segmented label="Which pages" value={scope} onChange={setScope} options={[['page', wholeSite ? 'Home page only' : 'The listing’s page'], ['site', 'Whole website']] as const} />
         <Segmented label="Device" value={device} onChange={setDevice} options={DEVICE} />
       </SectionHead>
+      <div className="space-y-2 rounded-xl border border-slate-800 p-3">
+        <button type="button" aria-expanded={showGoogleAi} onClick={() => setShowGoogleAi((on) => !on)} className="text-sm font-semibold text-sky-300">{showGoogleAi ? 'Hide' : 'Show'} Google AI Search traffic</button>
+        {showGoogleAi && <>
+          <p className="text-xs text-slate-400">AI Overviews and AI Mode combined, from Google Search Console. Already included in overall Search totals. These figures do not identify calls or individual prompts.</p>
+          <GoogleAiSearch key={JSON.stringify([website, scope, device, key])} website={website} scope={scope} device={device} dateKey={key} />
+        </>}
+      </div>
       {inspect?.inspection && (() => {
         const i = inspect.inspection;
         const dot = (ok: boolean | null) => <span className={'mr-1.5 inline-block h-2 w-2 rounded-full ' + (ok === null ? 'bg-slate-600' : ok ? 'bg-emerald-400' : 'bg-amber-400')} aria-hidden />;
