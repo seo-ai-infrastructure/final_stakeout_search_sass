@@ -30,6 +30,15 @@ function StudyMeta({ b, date = true }: { b: Briefing; date?: boolean }) {
 }
 
 function StudyFigure({ b }: { b: Briefing }) {
+  if (b.slug === 'local-ai-visibility') return <figure className={s.aioFigure}>
+    <div className={s.figureHeading}><span>Own-site citation explicitly absent</span><span>Target-card appearances</span></div>
+    <div className={s.fraction}><strong>325</strong><span>/ 459</span></div>
+    <p className={s.figureMeaning}>target-card appearances with an absent own-website citation record</p>
+    <div className={s.proportion} role="img" aria-label="325 of 459 target-business card appearances had an explicitly absent own-website citation record, or 70.8 percent."><span style={{ width: `${325 / 459 * 100}%` }} /></div>
+    <div className={s.proportionLabels}><span><i />Explicitly absent</span><strong>70.8%</strong></div>
+    <figcaption>Selected majority-AIO archive. Of the same 459 card appearances, 95 had verified own-site citations and 39 remained unverified. <a href={studyHref(b) + '#methods'}>Read the methods and denominators</a>.</figcaption>
+  </figure>;
+
   if (b.slug === 'aio-position-zero') return <figure className={s.aioFigure}>
     <div className={s.figureHeading}><span>Business named in the opening</span><span>Chrome · AI Overview</span></div>
     <div className={s.fraction}><strong>319</strong><span>/ 889</span></div>
@@ -62,7 +71,9 @@ function FeaturedStudy({ b }: { b: Briefing }) {
         <a href={studyHref(b)} className={s.primaryLink}>Read the study</a>
         {b.slug === 'aio-position-zero'
           ? <a href={studyHref(b) + '#archive-explorer'} className={s.textLink}>Explore all 149 scans</a>
-          : <a href={studyHref(b) + '#forecast-benchmarks'} className={s.textLink}>Compare the benchmarks</a>}
+          : b.slug === 'huntington-call-click-forecast'
+            ? <a href={studyHref(b) + '#forecast-benchmarks'} className={s.textLink}>Compare the benchmarks</a>
+            : <a href={studyHref(b) + '#methods'} className={s.textLink}>Read the methods</a>}
       </div>
       {b.readMinutes && <p className={s.readTime}>About {b.readMinutes} minutes · Figures and methods included</p>}
     </div>
@@ -99,14 +110,15 @@ function WorkInProgress({ studies }: { studies: Briefing[] }) {
 }
 
 export function IntelligenceHub({ receipts, filter }: { receipts: number | null; filter: BriefingCategory | null }) {
-  const published = BRIEFINGS.filter(b => briefingStatus(b) === 'published');
   const shown = filter ? BRIEFINGS.filter(b => b.category === filter) : BRIEFINGS;
   const shownPublished = shown.filter(b => briefingStatus(b) === 'published');
   const shownPending = shown.filter(b => briefingStatus(b) === 'inprogress');
   const lead = shownPublished[0];
-  const latest = published.map(b => b.published).filter((date): date is string => Boolean(date)).sort().at(-1);
-  const archiveScope = filter !== 'predictive' && filter !== 'variance';
-  const scopeFacts = filter === 'predictive'
+  const archiveScope = lead?.slug === 'aio-position-zero';
+  const localAiScope = lead?.slug === 'local-ai-visibility';
+  const scopeFacts = localAiScope
+    ? lead.dataset!.slice(0, 3)
+    : filter === 'predictive'
     ? [['Target weeks', '63'], ['Test weeks', '16'], ['Office studied', '1']]
     : filter === 'variance'
       ? [['Published studies', String(shownPublished.length)], ['Study in progress', String(shownPending.length)]]
@@ -120,7 +132,7 @@ export function IntelligenceHub({ receipts, filter }: { receipts: number | null;
           <p className={s.eyebrow}>Stakeout / Research & field notes</p>
           <div className={s.mastheadGrid}>
             <div><h1>Search intelligence.<em>Open to inspection.</em></h1><p className={s.mastheadIntro}>Mobile search observations and local forecasting. The findings, the underlying evidence, and the limits of what each study can tell us.</p></div>
-            <div className={s.editionNote}><span className={s.editionLabel}>{archiveScope ? 'Inside the latest archive audit' : filter === 'predictive' ? 'Inside the forecasting study' : 'On the research desk'}</span><dl>{scopeFacts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>{archiveScope ? <p>Fixed archive window<span className={s.editionDate}><time dateTime="2026-11-07">November 7</time>–<time dateTime="2026-12-03">December 3, 2026</time></span></p> : latest && filter !== 'variance' ? <p>Published<time dateTime={latest}>{dateLabel(latest)}</time></p> : <p>Dataset being compiled. Findings will follow the completed analysis.</p>}</div>
+            <div className={s.editionNote}><span className={s.editionLabel}>{localAiScope ? 'Inside the latest study' : archiveScope ? 'Inside the AIO opening archive' : filter === 'predictive' ? 'Inside the forecasting study' : 'On the research desk'}</span><dl>{scopeFacts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>{archiveScope ? <p>Fixed archive window<span className={s.editionDate}><time dateTime="2026-11-07">November 7</time>–<time dateTime="2026-12-03">December 3, 2026</time></span></p> : lead?.published ? <p>Published<time dateTime={lead.published}>{dateLabel(lead.published)}</time></p> : <p>Dataset being compiled. Findings will follow the completed analysis.</p>}</div>
           </div>
         </header>
 

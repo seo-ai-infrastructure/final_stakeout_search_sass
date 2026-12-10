@@ -47,7 +47,7 @@ export type Briefing = {
   dataset?: [string, string][];
   /** The executive verdict: three short findings, once the data is in. */
   verdict?: string[];
-  /** The whole briefing is a page of its own, served from public/intelligence/<slug>/ (see next.config.mjs). */
+  /** The whole briefing has an explicit Next route rendering public/intelligence/<slug>/index.html. */
   external?: boolean;
   /** The body is its own component (components/marketing/briefings), for a briefing with charts and tables. */
   custom?: boolean;
@@ -58,6 +58,43 @@ export type Briefing = {
 };
 
 export const BRIEFINGS: Briefing[] = [
+  {
+    id: 'SI-005',
+    slug: 'local-ai-visibility',
+    category: 'surface',
+    title: 'Local AI Visibility: Business Inclusion, Display Order and Source Attribution',
+    shortTitle: 'Local AI visibility: inclusion, order and attribution',
+    standfirst: 'A descriptive analysis of 69 majority-AIO scans. Among 459 target-business card appearances, 325 (70.8%) had an explicitly absent own-website citation record; 39 remained unverified.',
+    author: 'Stakeout Search Intelligence',
+    readMinutes: 20,
+    methodLabel: 'Retrospective descriptive archive analysis',
+    methodSummary: 'Mobile Chrome scans qualified when AI Overviews appeared at more than half of completed pins and at least nine pins were completed. Business-card inclusion, display order, prose naming, website attribution and local placement are measured separately.',
+    sampleLabel: '69 primary scans · 1,782 completed captures · 1,650 AI Overviews',
+    keyFinding: '325 of 459 target-business card appearances (70.8%) had an explicitly absent own-website citation record. Another 95 had a verified citation and 39 remained unverified.',
+    toc: [
+      { id: 'abstract', label: 'Abstract' },
+      { id: 'methods', label: 'Methods & analytical subsets' },
+      { id: 'results', label: 'Results' },
+      { id: 'discussion', label: 'Measurement implications' },
+      { id: 'limitations', label: 'Limitations' },
+      { id: 'data-references', label: 'Evidence & references' },
+    ],
+    evidenceLinks: [
+      { label: 'Inspect the study methods', href: '/intelligence/local-ai-visibility#methods', description: 'Eligibility, analytical subsets, missingness and descriptive sensitivity analyses.' },
+      { label: 'Read the evidence and references', href: '/intelligence/local-ai-visibility#data-references', description: 'Data availability and the primary sources supporting the study context.' },
+    ],
+    question: 'How do business-card inclusion, displayed order, prose mentions, own-website citations and conventional local placement relate within archived mobile Google AI Overviews?',
+    spec: 'N = 69 primary scans · 1,782 completed captures · 1,650 AI Overviews',
+    published: '2026-12-10',
+    external: true,
+    dataset: [
+      ['Primary scans', '69'],
+      ['Completed captures', '1,782'],
+      ['AI Overview observations', '1,650'],
+      ['Readable business rosters', '973 from 41 scans'],
+      ['Parsed target-presence captures', '1,047 from 47 scans'],
+    ],
+  },
   {
     id: 'SI-001',
     slug: 'aio-position-zero',
