@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compactConversationPins, conversationMapInsets, conversationRankAppearance, pointMatchesRankFilter } from '../apps/nextjs/src/lib/conversationRankMarker';
+import { compactConversationPins, CONVERSATION_RANK_SCALE, conversationMapInsets, conversationRankAppearance, conversationRankTextColor, paintConversationRankMarker, pointMatchesRankFilter } from '../apps/nextjs/src/lib/conversationRankMarker';
 import { rankColor, RANK_COLORS } from '../apps/nextjs/src/lib/gridColumns';
 
-test('each measured turn uses its exact Chrome map color, including ranks past twenty', () => {
-  for (const rank of [1, 2, 3, 4, 5, 6, 7, 8, 9, 20, 21, 46]) {
+test('turns share the Chrome bands outside the Loop-specific fourth and fifth positions', () => {
+  for (const rank of [1, 2, 3, 6, 7, 8, 9, 20, 21, 46]) {
     assert.deepEqual(conversationRankAppearance(rank), {
       label: '#' + rank, description: 'rank ' + rank, fill: rankColor('COMPLETED', rank),
     });
@@ -21,6 +21,56 @@ test('each measured turn uses its exact Chrome map color, including ranks past t
   assert.equal(conversationRankAppearance({ kind:'recommendation', rank:2 }).description, 'recommended in the lead snippet, list rank #2');
   assert.notEqual(conversationRankAppearance('M').fill, conversationRankAppearance(1).fill);
   assert.deepEqual(conversationRankAppearance('absent'), { label: '20+', description: '20+, business not found in the reviewed turn', fill: RANK_COLORS.none });
+});
+
+test('gold recommendations and the cyan and violet rank bands agree with the Loop legend, independently of Chrome', () => {
+  const recommendation = conversationRankAppearance({kind:'recommendation',rank:4});
+  assert.equal(recommendation.fill.toUpperCase(), '#FACC15');
+  assert.equal(conversationRankTextColor(recommendation.fill).toUpperCase(), '#090D16');
+  assert.equal(recommendation.label, 'R');
+  assert.match(recommendation.description, /list rank #4/);
+
+  for (const [rank, loopFill, chromeFill] of [[4,'#06B6D4','#C6B100'], [5,'#8B5CF6','#F7C701']] as const) {
+    const position = conversationRankAppearance(rank);
+    assert.equal(position.label, '#' + rank);
+    assert.equal(position.fill.toUpperCase(), loopFill);
+    assert.equal(conversationRankTextColor(position.fill).toUpperCase(), '#090D16');
+    assert.equal(CONVERSATION_RANK_SCALE.find(band => band.label === position.label)?.fill, position.fill);
+    assert.equal(rankColor('COMPLETED', rank).toUpperCase(), chromeFill);
+  }
+});
+
+test('the marker paints its recommended quarter and outlined diamond gold and retains the independent ordinal', t => {
+  // The marker uses the same SVG in MapLibre and Leaflet. Record its DOM output without starting a map.
+  class MarkerNode {
+    constructor(readonly tag: string) {}
+    attributes = new Map<string,string>();
+    children: MarkerNode[] = [];
+    textContent = '';
+    setAttribute(key: string, value: string) { this.attributes.set(key, value); }
+    append(...nodes: MarkerNode[]) { this.children.push(...nodes); }
+    replaceChildren(...nodes: MarkerNode[]) { this.children = nodes; }
+    color(attribute: string) { return this.attributes.get(attribute)?.toUpperCase(); }
+  }
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  t.after(() => previous ? Object.defineProperty(globalThis, 'document', previous) : Reflect.deleteProperty(globalThis, 'document'));
+  Object.defineProperty(globalThis, 'document', {configurable: true, value: {createElementNS: (_namespace: string, name: string) => new MarkerNode(name)}});
+  const button = new MarkerNode('button');
+  paintConversationRankMarker(button as unknown as HTMLElement, 0, [{kind:'recommendation',rank:2}, 4, 5, 'M'], null, true);
+  const turns = button.children[0].children.filter(node => node.attributes.has('data-turn'));
+  const [first, fourth, fifth] = turns.map(group => group.children);
+  assert.equal(first.find(node => node.tag === 'path')?.color('fill'), '#FACC15');
+  const diamond = first.find(node => node.tag === 'rect');
+  assert.ok(diamond);
+  assert.equal(diamond.color('fill'), '#FACC15');
+  assert.match(diamond.attributes.get('transform') ?? '', /rotate\(45\b/);
+  assert.ok(diamond.attributes.get('stroke') && diamond.color('stroke') !== diamond.color('fill'));
+  const text = first.find(node => node.tag === 'text');
+  assert.equal(text?.color('fill'), '#090D16');
+  assert.equal(text?.textContent, 'R');
+  assert.equal(fourth.find(node => node.tag === 'path')?.color('fill'), '#06B6D4');
+  assert.equal(fifth.find(node => node.tag === 'path')?.color('fill'), '#8B5CF6');
+  assert.match(button.attributes.get('aria-label') ?? '', /Turn 1, recommended in the lead snippet, list rank #2/);
 });
 
 test('zoomed-out and crowded grids use compact pins; clearly separated nearby points keep their ranks legible', () => {

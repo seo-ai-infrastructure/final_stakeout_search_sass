@@ -40,6 +40,12 @@ function reply(pinId:string,turn:number,sha256:string,branchEvidence?:BranchEvid
 
 const evidence = (offers:BranchEvidence['offers'], signals:BranchEvidence['signals']=[]):BranchEvidence => ({offers,signals});
 
+const chartPath='apps/nextjs/src/app/(dashboard)/admin/ai-conversations/ConversationCharts.tsx';
+const {outputFiles}=buildSync({entryPoints:[chartPath],bundle:true,platform:'node',format:'cjs',jsx:'automatic',
+  write:false,tsconfig:'apps/nextjs/tsconfig.json',external:['react','react-dom','lucide-react'],outfile:'charts.js'});
+const charts={exports:{} as typeof import('../apps/nextjs/src/app/(dashboard)/admin/ai-conversations/ConversationCharts')};
+new Function('require','module','exports',outputFiles[0].text)(createRequire(import.meta.url),charts,charts.exports);
+
 test('reviewed absence follows the target, point, turn and current capture through the report views',()=>{
   const report=scan(point('A',hashA),point('B',hashB));
   const reviewed=(id:string,turn:number,sha:string):CandidateObservation=>({
@@ -56,11 +62,6 @@ test('reviewed absence follows the target, point, turn and current capture throu
   const reordered={names:[arc,fern],observations:[reviewed('A',1,hashA)]};
   assert.equal(buildConversationBranchReport(report,reordered).rows[0].targetNamed,null);
 
-  const chartPath='apps/nextjs/src/app/(dashboard)/admin/ai-conversations/ConversationCharts.tsx';
-  const {outputFiles}=buildSync({entryPoints:[chartPath],bundle:true,platform:'node',format:'cjs',jsx:'automatic',
-    write:false,tsconfig:'apps/nextjs/tsconfig.json',external:['react','react-dom','lucide-react'],outfile:'charts.js'});
-  const charts={exports:{} as typeof import('../apps/nextjs/src/app/(dashboard)/admin/ai-conversations/ConversationCharts')};
-  new Function('require','module','exports',outputFiles[0].text)(createRequire(import.meta.url),charts,charts.exports);
   const namesTable=renderToStaticMarkup(createElement(charts.exports.FinalXmlMentions,{report,data,onInspect(){}}));
   const [target,rival]=namesTable.split('<th scope="row">').slice(1);
   assert.match(target,/1 not mentioned/);
@@ -75,6 +76,23 @@ test('reviewed absence follows the target, point, turn and current capture throu
   const pointTable=renderToStaticMarkup(createElement(charts.exports.FinalXmlPointTable,{report,data,point:report.pins[0],receiptHref:null,onTurn(){}}));
   assert.equal(pointTable.split('was not mentioned in the reviewed turn').length-1,1);
   assert.match(pointTable,/Tracked-name mentions stay unknown/);
+});
+
+test('matrix cells and their key render matching recommendation, fourth-place and fifth-place colors',()=>{
+  const report=scan(point('A',hashA));
+  const observations=[2,4,5].map((rank,i)=>({...reply('A',i+1,hashA),mentions:[true],rank,
+    ...(i===0?{recommendation:{excerpt:'I recommend Fern Plumbing.'}}:{})}));
+  const data={names:[fern],generatedAt:at,observations};
+  const html=renderToStaticMarkup(createElement(charts.exports.CaptureMatrix,{report,data,pinId:'A',turn:1,onSelect(){}}));
+  const [cells,legend]=html.split('aria-label="Capture matrix key"');
+  assert.ok(legend);
+  const buttons=Array.from(cells.matchAll(/<button\b[\s\S]*?<\/button>/g),match=>match[0]);
+  for(const [turn, label, color] of [[1,'R','#FACC15'],[2,'#4','#06B6D4'],[3,'#5','#8B5CF6']] as const){
+    assert.match(buttons[turn-1],new RegExp(`background-color:${color};color:#090D16`, 'i'));
+    assert.ok(buttons[turn-1].includes(`<strong>${label}</strong>`));
+    assert.match(legend,new RegExp(`background-color:${color}[^>]*>(?:</i>)?${label}`, 'i'));
+  }
+  assert.match(buttons[0],/list rank #2/);
 });
 
 test('counts distinct reply turns and points even when several passages match the same branch', () => {

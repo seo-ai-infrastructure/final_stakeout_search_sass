@@ -42,7 +42,7 @@
 .turnHead>span {flex:none;color:var(--report-muted);font-size:11px;font-weight:600}
 .turnHead .rank {margin-left:auto;padding:2px 7px;border:1px solid var(--report-line);border-radius:4px;white-space:nowrap}
 .turnHead .rank[data-observed=true] {color:var(--report-text)}
-.turnHead .rank[data-recommended=true] {color:#103e30;background:#88f2c2;border-color:#88f2c2;font-weight:700}
+.turnHead .rank[data-recommended=true] {color:#090D16;background:#FACC15;border-color:#FACC15;font-weight:700}
 .turnHead h4 {margin:0;font-size:15px;line-height:1.45;font-weight:600}
 .list blockquote,.example blockquote {margin:8px 0 0;font-size:14px;line-height:1.58;white-space:pre-wrap}
 .list blockquote {border-left:2px solid var(--report-line);padding-left:12px}

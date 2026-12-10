@@ -3,7 +3,7 @@
 import { ArrowUpRight, ChevronDown } from 'lucide-react';
 import type { ObservedCompetitor } from '@stakeout/core/conversationObservations';
 import { reportTurns, type ConversationReport } from '@/lib/conversationReport';
-import { rankColor, rankTextColor } from '@/lib/gridColumns';
+import { conversationRankAppearance, conversationRankTextColor } from '@/lib/conversationRankMarker';
 import { receiptObservation, xmlReadState, type ObservationSet, type XmlReadState } from './ConversationCharts';
 import styles from './ConversationTurnCompetitors.module.css';
 
@@ -34,13 +34,13 @@ function unavailableText(state: XmlReadState, loading: boolean, failed: boolean)
 
 function CompetitorRow({ competitor }: { competitor: ObservedCompetitor }) {
   const ranked = competitor.rank !== null;
-  const color = ranked ? rankColor('COMPLETED', competitor.rank) : undefined;
+  const color = ranked ? conversationRankAppearance(competitor.rank).fill : undefined;
   return <li>
     <details className={styles.evidence}>
       <summary>
         <span className={styles.name}>{competitor.name}</span>
         {color
-          ? <span className={styles.position} style={{backgroundColor: color, color: rankTextColor(color)}} aria-label={'Observed rank '+competitor.rank}>#{competitor.rank}</span>
+          ? <span className={styles.position} style={{backgroundColor: color, color: conversationRankTextColor(color)}} aria-label={'Observed rank '+competitor.rank}>#{competitor.rank}</span>
           : <span className={styles.mention}>Mention only</span>}
         <ChevronDown className={styles.chevron} size={14} aria-hidden="true"/>
       </summary>
