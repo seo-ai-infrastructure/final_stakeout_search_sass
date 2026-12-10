@@ -7,6 +7,7 @@ export type AppleReportPin = {
   status: string;
   rankFound?: number | null;
   topCompetitors?: unknown;
+  appleListIssue?: AppleListIssue | null;
 };
 
 export type AppleRankObservation = {
@@ -18,35 +19,46 @@ export type AppleRankObservation = {
   detail: string;
 };
 
-function queryInSavedList(pin: AppleReportPin, keyword: string) {
-  const normalized = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');
-  return Boolean(keyword.trim() && Array.isArray(pin.topCompetitors) && pin.topCompetitors.some((name) => typeof name === 'string' && normalized(name) === normalized(keyword)));
-}
+type AppleListIssue = 'query' | 'error_page' | 'invalid';
+const normalized = (value: string) => value.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+const errorPageLabels = new Set([
+  'cannot complete request', 'secure connection failed', 'unable to connect',
+  'your current browser isn’t supported', "your current browser isn't supported",
+  'unsupported browser', 'server not found',
+]);
+const issueDetail: Record<AppleListIssue, string> = {
+  query: 'Saved list contains the search query; inspect the original recording',
+  error_page: 'The saved list contains a browser or Apple Maps error message',
+  invalid: 'The saved result list and ranking could not be verified',
+};
 
-function savedNames(pin: AppleReportPin, keyword = ''): string[] | null {
+/** A bad row invalidates the list. Removing it would shift every following rank. */
+export function appleListIssue(pin: AppleReportPin, keyword: string): AppleListIssue | null {
+  if (pin.appleListIssue) return pin.appleListIssue;
   const names = pin.topCompetitors;
-  // Do not drop malformed rows and renumber the remaining businesses into better positions.
-  if (!Array.isArray(names) || names.length > 25 || names.some((name) => typeof name !== 'string' || !name.trim())) return null;
-  // Early Apple captures could retain the search box as a business. Never turn that
-  // known malformed list into a measured absence or renumber the remaining rows.
-  if (queryInSavedList(pin, keyword)) return null;
-  return names as string[];
+  if (names == null) return null; // Legacy rank-only records have no list.
+  if (!Array.isArray(names) || names.length > 25 || names.some(name => typeof name !== 'string' || !name.trim())) return 'invalid';
+  const query = normalized(keyword);
+  const labels = (names as string[]).map(normalized);
+  if (query && labels.includes(query)) return 'query';
+  if (labels.some(name => errorPageLabels.has(name.replace(/[.!]$/, '')))) return 'error_page';
+  if (pin.rankFound != null && (!Number.isInteger(pin.rankFound) || pin.rankFound < 1 || pin.rankFound > names.length)) return 'invalid';
+  return null;
 }
 
 export function appleRankObservation(pin: AppleReportPin, keyword = ''): AppleRankObservation {
   const unknown = (detail: string): AppleRankObservation => ({ state: 'unavailable', rank: null, label: '—', depth: null, noResults: false, detail });
   if (pin.status !== 'COMPLETED') return unknown(pin.status === 'FAILED' ? 'Search failed; no confirmed ranking' : 'Search not completed');
-  const names = savedNames(pin, keyword);
-  if (queryInSavedList(pin, keyword)) return unknown('Saved list contains the search query; inspect the original recording');
-  const depth = names?.length ?? null;
+  const issue = appleListIssue(pin, keyword);
+  if (issue) return unknown(issueDetail[issue]);
+  const depth = Array.isArray(pin.topCompetitors) ? pin.topCompetitors.length : null;
   if (typeof pin.rankFound === 'number' && Number.isInteger(pin.rankFound) && pin.rankFound >= 1 && pin.rankFound <= 25) {
     return { state: 'ranked', rank: pin.rankFound, label: '#' + pin.rankFound, depth, noResults: false, detail: `Position ${pin.rankFound} in the captured Apple Maps results` };
   }
-  // Missing/malformed rank or missing list is not evidence that the business was absent.
-  if (pin.rankFound !== null || names === null) return unknown('Captured ranking unavailable');
+  if (pin.rankFound !== null || depth === null) return unknown('Captured ranking unavailable');
   return {
-    state: 'not_found', rank: null, label: 'NF', depth, noResults: names.length === 0,
-    detail: names.length ? 'Business not found in the captured Apple Maps results' : 'Apple Maps returned no results',
+    state: 'not_found', rank: null, label: 'NF', depth, noResults: depth === 0,
+    detail: depth ? 'Business not found in the captured Apple Maps results' : 'Apple Maps returned no results',
   };
 }
 
@@ -73,9 +85,9 @@ export function appleReportSummary(pins: readonly AppleReportPin[], keyword = ''
 /** Preserve the saved list's positions, and highlight only the authoritative saved rank. */
 export function appleCapturedResults(pin: AppleReportPin, keyword = ''): { position: number; name: string; isTarget: boolean }[] {
   if (pin.status !== 'COMPLETED') return [];
-  const names = savedNames(pin, keyword);
-  const rank = appleRankObservation(pin, keyword).rank;
-  return (names ?? []).map((name, index) => ({ position: index + 1, name, isTarget: rank === index + 1 }));
+  const observation = appleRankObservation(pin, keyword);
+  if (observation.state === 'unavailable' || !Array.isArray(pin.topCompetitors)) return [];
+  return (pin.topCompetitors as string[]).map((name, index) => ({ position: index + 1, name, isTarget: observation.rank === index + 1 }));
 }
 
 type ExportPin = AppleReportPin & {

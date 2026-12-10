@@ -1,15 +1,16 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Grid2X2, Map as MapIcon } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Grid2X2, Map as MapIcon, Scan as FitIcon } from 'lucide-react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import '@/lib/mapWorker';
 import { appleRankObservation } from '@/lib/appleMapsReport';
 import { APPLE_MAP_STYLE_URL, appleMapsBasemapStyle } from '@/lib/appleMapsBasemap';
 import type { GridPinData, GridScanData } from './GeoGridDashboard';
-import { AppleMaps2DMap } from './AppleMaps2DMap';
+import { AppleMaps2DMap, createAppleMapMarker } from './AppleMaps2DMap';
 import styles from './AppleMapsReport.module.css';
+import canvas from './AppleMapCanvas.module.css';
 
 export function applePointArea(pin: GridPinData) {
   const city = pin.city?.trim();
@@ -41,19 +42,23 @@ export function AppleMapsRankMap({ scan, selected, onSelect }: Props) {
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const [use2D, setUse2D] = useState(false);
+  const frameId=useId();
+  const [fitRequest,setFitRequest]=useState(0);
+  const [retry,setRetry]=useState(0);
   const [mode, setMode] = useState<'map' | 'grid'>('map');
   const located = useMemo(() => scan.pins.filter((pin) => Number.isFinite(pin.lat) && Number.isFinite(pin.lng) && Math.abs(pin.lat) <= 90 && Math.abs(pin.lng) <= 180), [scan.pins]);
   const available = useRef(located); available.current = located;
   const hasCoordinates = located.length > 0;
   const coordinateKey = JSON.stringify(located.map((pin) => [pin.id, pin.lat, pin.lng]));
-  const markerKey = JSON.stringify(located.map((pin) => [pin.id, pin.lat, pin.lng, pin.rowIdx, pin.colIdx, pin.city, pin.stateCode, pin.zip, appleRankObservation(pin, scan.keyword)]));
   const selectedRef = useRef(selected); selectedRef.current = selected;
   const fittedCoordinates = useRef('');
-  const rasterPoints = useMemo(() => located.map((pin) => ({
+  const mapPoints = useMemo(() => located.map((pin) => ({
     id: pin.id, lat: pin.lat, lng: pin.lng,
-    label: appleRankObservation(pin, scan.keyword).label,
+    label: appleRankObservation(pin, scan.keyword).label, cell:`R${pin.rowIdx+1} · C${pin.colIdx+1}`,
     tone: appleRankTone(pin, scan.keyword), description: pointDescription(pin, scan.keyword),
   })), [located, scan.keyword]);
+  const markerKey=JSON.stringify(mapPoints);
+  const pointData=useRef(mapPoints); pointData.current=mapPoints;
 
   useEffect(() => {
     if (use2D || !container.current || !available.current.length) return;
@@ -70,6 +75,7 @@ export function AppleMapsRankMap({ scan, selected, onSelect }: Props) {
         attributionControl: { compact: true }, cooperativeGestures: true,
       });
       instance.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+      instance.addControl(new maplibregl.ScaleControl({maxWidth:88,unit:'imperial'}),'bottom-left');
     } catch (error) {
       console.warn('[AppleMapsRankMap] initialization failed', error);
       setUse2D(true);
@@ -92,7 +98,7 @@ export function AppleMapsRankMap({ scan, selected, onSelect }: Props) {
     const timeout = window.setTimeout(() => {
       if (!loaded && !disposed) {
         console.warn('[AppleMapsRankMap] map load timed out after 12 seconds');
-        setFailed(true);
+        setUse2D(true);
       }
     }, 12000);
     const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => { if (!disposed) instance.resize(); });
@@ -108,29 +114,33 @@ export function AppleMapsRankMap({ scan, selected, onSelect }: Props) {
     const instance = map.current;
     if (!instance || !ready) return;
     markers.current.forEach(({ marker }) => marker.remove()); markers.current = [];
-    const bounds = new maplibregl.LngLatBounds();
-    for (const pin of available.current) {
-      bounds.extend([pin.lng, pin.lat]);
-      const button = document.createElement('button');
-      button.type = 'button'; button.className = styles.mapPin;
-      button.dataset.tone = appleRankTone(pin, scan.keyword);
-      button.textContent = appleRankObservation(pin, scan.keyword).label;
-      button.title = pointDescription(pin, scan.keyword);
-      button.setAttribute('aria-label', pointDescription(pin, scan.keyword));
-      button.setAttribute('aria-pressed', String(selectedRef.current === pin.id));
-      button.addEventListener('click', () => choose.current(pin.id));
-      const marker = new maplibregl.Marker({ element: button, anchor: 'center' }).setLngLat([pin.lng, pin.lat]).addTo(instance);
-      markers.current.push({ id: pin.id, marker, button });
+    for (const point of pointData.current) {
+      const button=createAppleMapMarker(point,selectedRef.current,id=>choose.current(id));
+      const marker=new maplibregl.Marker({element:button,anchor:'center'}).setLngLat([point.lng,point.lat]).addTo(instance);
+      markers.current.push({id:point.id,marker,button});
     }
+  }, [markerKey, ready]);
+
+  useEffect(() => {
+    const instance=map.current;
+    if (!instance || !ready || mode!=='map') return;
     instance.resize();
-    if (available.current.length && fittedCoordinates.current !== coordinateKey) {
-      instance.fitBounds(bounds, { padding: 55, maxZoom: 14, animate: false });
-      fittedCoordinates.current = coordinateKey;
-    }
-  }, [markerKey, coordinateKey, ready]);
+    const viewKey=coordinateKey+'|'+fitRequest;
+    if (!available.current.length || viewKey===fittedCoordinates.current) return;
+    const bounds=new maplibregl.LngLatBounds();
+    for (const pin of available.current) bounds.extend([pin.lng,pin.lat]);
+    instance.fitBounds(bounds,{padding:55,maxZoom:14,animate:false});
+    fittedCoordinates.current=viewKey;
+  }, [coordinateKey,fitRequest,ready,mode]);
 
   useEffect(() => { markers.current.forEach(({ id, button }) => button.setAttribute('aria-pressed', String(id === selected))); }, [selected, markerKey, ready]);
-  useEffect(() => { if (ready && mode === 'map') map.current?.resize(); }, [mode, ready]);
+
+  useEffect(() => {
+    const instance=map.current, point=available.current.find(p=>p.id===selected);
+    if (instance && point && !instance.getBounds().contains([point.lng,point.lat])) {
+      instance.panTo([point.lng,point.lat],{duration:0});
+    }
+  }, [selected]);
 
   const gridSize = Math.max(1, scan.gridSize);
   const pointsByCell = new Map(scan.pins.map((pin) => [`${pin.rowIdx}:${pin.colIdx}`, pin]));
@@ -138,15 +148,23 @@ export function AppleMapsRankMap({ scan, selected, onSelect }: Props) {
   const missingCoordinates = scan.pins.length - located.length;
   return <>
     <div className={styles.mapContext}>
-      <p>Where your business appeared in Apple Maps</p>
-      <div className={styles.viewToggle} role="group" aria-label="Rank map view">
-        <button type="button" onClick={() => setMode('map')} aria-pressed={mode === 'map' && !failed && hasCoordinates} disabled={failed || !hasCoordinates}><MapIcon size={13} aria-hidden="true" />Map</button>
-        <button type="button" onClick={() => setMode('grid')} aria-pressed={mode === 'grid' || failed || !hasCoordinates}><Grid2X2 size={13} aria-hidden="true" />Grid</button>
+      <p>{located.length} mapped search {located.length===1?'location':'locations'}</p>
+      <div className={canvas.tools}>
+        {!useGrid&&<button type="button" className={canvas.fit} aria-controls={frameId} onClick={()=>setFitRequest(n=>n+1)}>
+          <FitIcon size={15} aria-hidden="true"/> Fit points
+        </button>}
+        <div className={styles.viewToggle} role="group" aria-label="Rank map view">
+        <button type="button" aria-controls={frameId} onClick={()=>{
+          if(failed){setFailed(false);setReady(false);setRetry(v=>v+1);}
+          setMode('map');
+        }} aria-pressed={mode==='map'&&!failed&&hasCoordinates} disabled={!hasCoordinates}><MapIcon size={13} aria-hidden="true" />{failed?'Retry map':'Map'}</button>
+        <button type="button" aria-controls={frameId} onClick={() => setMode('grid')} aria-pressed={mode === 'grid' || failed || !hasCoordinates}><Grid2X2 size={13} aria-hidden="true" />Grid</button>
+        </div>
       </div>
     </div>
-    <div className={styles.mapFrame}>
-      {use2D ? <AppleMaps2DMap scanId={scan.id} points={rasterPoints} selected={selected} active={mode === 'map'} hidden={useGrid} onSelect={onSelect} onStatus={(status) => { setReady(status === 'ready'); setFailed(status === 'failed'); }} />
-        : <div ref={container} className={styles.mapCanvas + (useGrid ? ' ' + styles.mapHidden : '')} aria-label="Apple Maps rankings at the recorded search coordinates" aria-hidden={useGrid} />}
+    <div id={frameId} className={styles.mapFrame}>
+      {use2D ? <AppleMaps2DMap key={retry} fitRequest={fitRequest} scanId={scan.id} points={mapPoints} selected={selected} active={mode === 'map'} hidden={useGrid} onSelect={onSelect} onStatus={(status) => { setReady(status === 'ready'); setFailed(status === 'failed'); }} />
+        : <div ref={container} className={styles.mapCanvas+' '+canvas.geography + (useGrid ? ' ' + styles.mapHidden : '')} aria-label="Apple Maps rankings at the recorded search coordinates" aria-hidden={useGrid} />}
       <div className={styles.pointGridWrap + (!useGrid ? ' ' + styles.gridHidden : '')}>
         <p className={styles.gridDirection}>North <span>Rows run north to south · columns run west to east</span></p>
         <div className={styles.gridScroll}>
@@ -162,12 +180,12 @@ export function AppleMapsRankMap({ scan, selected, onSelect }: Props) {
         </div>
       </div>
     </div>
-    {failed && <p className={styles.mapNotice} role="status">The geographic map is unavailable. Every saved point remains available in the grid and point list.</p>}
+    {failed && <p className={styles.mapNotice} role="status">The basemap could not load. Select a point in the grid or retry the map.</p>}
     {!failed && !ready && hasCoordinates && mode === 'map' && <p className={styles.mapNotice} role="status">Loading the map. You can inspect the saved grid now.</p>}
     {missingCoordinates > 0 && <p className={styles.mapNotice}>{missingCoordinates} {missingCoordinates === 1 ? 'point without usable coordinates appears' : 'points without usable coordinates appear'} in the grid and point list.</p>}
     <div className={styles.legend} aria-label="Apple Maps rank legend">
       <span><i data-tone="top" /> #1–3</span><span><i data-tone="middle" /> #4–10</span><span><i data-tone="lower" /> #11–25</span><span><i data-tone="absent" /> NF · not found in captured results</span><span><i data-tone="unknown" /> — · ranking unavailable</span>
     </div>
-    <p className={styles.mapCaption}>Each point is a search location, not a business address. Select a point to review its saved results and recording.</p>
+    <p className={styles.mapCaption}>Markers show recorded search locations. Select a point to review its saved results and recording.</p>
   </>;
 }

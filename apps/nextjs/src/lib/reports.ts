@@ -4,6 +4,7 @@ import { getSettings } from '@stakeout/core/settings';
 import { siteFromScans } from '@/lib/businessSite';
 import { db, Prisma } from '@stakeout/db';
 import { ispLabel } from './ispLabel';
+import { appleReportPoint } from './appleReportPoint';
 import { InputError, metrics } from '@stakeout/core/grid';
 import { aiPositionOf, localRankOf, noLocalResults } from '@stakeout/core/localRank';
 import { lookupCensus, type PinCensus } from '@stakeout/core/censusLookup';
@@ -92,13 +93,36 @@ const reportSelect = {
   aioCitationRate: true,
   pins: { select: pinSelect, orderBy: [{ rowIdx: 'asc' }, { colIdx: 'asc' }] },
 } satisfies Prisma.GridScanSelect;
-/**
- * A scan's report. `admin` adds the link to each point's raw evidence bundle: that file shows how
- * a search is carried out, so only an admin may download it. Everyone else gets `hasBundle`.
- */
-export async function report(where: Prisma.GridScanWhereInput, opts: { admin?: boolean; hydrateCensus?: boolean } = {}) {
+type ReportOptions = { admin?: boolean; hydrateCensus?: boolean };
+
+async function loadReport(where: Prisma.GridScanWhereInput) {
   const found = await db.gridScan.findFirst({ where: { AND: [where, { targetType: { not: 'mobile_conversation' } }] }, select: reportSelect });
   if (!found) throw new InputError('Report unavailable.', 404);
+  return found;
+}
+
+/** Both the owner and share page return only evidence for the selected search surface. */
+export async function scanPageReport(where: Prisma.GridScanWhereInput, opts: ReportOptions = {}) {
+  const scan = await loadReport(where);
+  if (scan.targetType !== 'mobile_apple') return prepareReport(scan, where, opts);
+  const token = typeof where.shareToken === 'string' ? where.shareToken : null;
+  return {
+    id: scan.id, keyword: scan.keyword, targetBusiness: scan.targetBusiness, targetType: scan.targetType,
+    status: scan.status, createdAt: scan.createdAt, gridSize: scan.gridSize, spacingKm: scan.spacingKm,
+    city: scan.city, stateCode: scan.stateCode, network: scan.network,
+    centerLat: scan.centerLat, centerLng: scan.centerLng, totalPins: scan.totalPins,
+    completedPins: scan.completedPins, failedPins: scan.failedPins,
+    ...(!token ? { creditsCharged: scan.creditsCharged } : {}),
+    pins: scan.pins.map(pin => appleReportPoint(pin, scan.keyword, token, Boolean(opts.admin))),
+  };
+}
+
+/** Full scan model used by reports that aggregate search performance across scans. */
+export async function report(where: Prisma.GridScanWhereInput, opts: ReportOptions = {}) {
+  return prepareReport(await loadReport(where), where, opts);
+}
+
+async function prepareReport(found: Awaited<ReturnType<typeof loadReport>>, where: Prisma.GridScanWhereInput, opts: ReportOptions) {
   // The AI Overview's four flags (featured, named, listing cited, website cited): admins always see
   // them; customers once an admin turns them on. Until then a customer's pages get the points
   // without them, and read the AI Overview as before.

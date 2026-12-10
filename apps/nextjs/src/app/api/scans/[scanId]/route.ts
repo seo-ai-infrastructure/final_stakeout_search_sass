@@ -4,7 +4,7 @@ import { wakeWorker } from '@stakeout/core/wake';
 import { brandForUser } from '@stakeout/core/brands';
 import { randomBytes } from 'node:crypto';
 import { db } from '@stakeout/db';
-import { report } from '@/lib/reports';
+import { scanPageReport } from '@/lib/reports';
 import { setShareGoogle, shareGoogleOn } from '@/lib/visibilityReport';
 import { getAuthenticatedUser, readScope } from '@/lib/auth';
 import { errorResponse } from '@/lib/api';
@@ -42,10 +42,11 @@ export async function GET(_: Request, c: C) {
   try {
     const id = (await c.params).scanId,
       me = await getAuthenticatedUser(),
-      data = await report({ id, ...readScope(me) }, { admin: me.role === 'ADMIN' });
+      data = await scanPageReport({ id, ...readScope(me) }, { admin: me.role === 'ADMIN' });
     // An admin reading someone else's scan is told whose it is, so the page can say so.
     const owner = me.role === 'ADMIN' ? await db.gridScan.findUnique({ where: { id }, select: { userId: true, user: { select: { email: true } } } }) : null;
     if (owner && owner.userId !== me.id) return Response.json({ ...data, viewingFor: owner.user.email });
+    if (data.targetType === 'mobile_apple') return Response.json({ ...data, ...(me.role === 'ADMIN' ? { rerunFree: true } : {}) });
     return Response.json({ ...data, shareGoogle: await shareGoogleOn(id), bridge: await bridgeFor(id, me).catch(() => null), ...(me.role === 'ADMIN' ? { rerunFree: true } : {}) });
   } catch (e) {
     return errorResponse(e);

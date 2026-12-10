@@ -154,7 +154,7 @@
 .selectPrompt svg{color:var(--apple-accent-text);margin-bottom:17px}
 .selectPrompt h2{font-size:17px;font-weight:650;color:#27272f;margin:0 0 9px}
 .selectPrompt p{font-size:12px;line-height:1.65;margin:0}
-.tableScroll{max-width:100%;overflow-x:auto;border:1px solid #e0e0e9;border-radius:20px;background:#fff;box-shadow:0 4px 16px #20203a05}
+.tableScroll{position:relative;max-width:100%;overflow-x:auto;border:1px solid #e0e0e9;border-radius:20px;background:#fff;box-shadow:0 4px 16px #20203a05}
 .pointsTable{border-collapse:collapse;width:100%;font-size:11px;text-align:left;min-width:620px}
 .pointsTable thead{background:#f8f8fb;color:#646471}
 .pointsTable th,.pointsTable td{padding:14px 13px;border-bottom:1px solid #e8e8ef}
@@ -177,7 +177,9 @@
 @media(max-width:840px){.pointNavigation button{width:44px;height:44px}.viewToggle button{min-height:44px;min-width:56px}.mapCanvas :global(.maplibregl-ctrl-group button){width:44px;height:44px}.mapPin{width:44px;height:44px}.inspectButton,.textButton,.statusActions button{min-height:44px}.gridPoint{min-height:44px}}
 @media(prefers-reduced-motion:reduce){.root *{scroll-behavior:auto!important}}
 
+@page apple-maps-report { margin:12mm }
 @media print{
+  :global(body):has(.root),.root{page:apple-maps-report}
   :global(body):has(.root){background:#fff!important;color:#17232b!important}
   :global(body):has(.root) :global(header):not(.header),:global(body):has(.root) :global(nav[aria-label="Admin pages"]),:global(body):has(.root) :global(nav[aria-label="Workspace menu"]){display:none!important}
   .root{--apple-bg:#fff;--apple-panel:#fff;--apple-line:#c9d0d5;--apple-muted:#52616d;--apple-ink:#14202a;background:white!important;color:#14202a!important;padding:0;min-height:0;font-size:10pt;print-color-adjust:exact;-webkit-print-color-adjust:exact}
