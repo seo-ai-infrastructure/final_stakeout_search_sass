@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { FINAL_XML_VERSION } from '../packages/core/conversationCapture';
+import { conversationRerunQuote } from '../packages/core/conversationRerun';
+import { conversationHold, conversationRetryAmount, conversationRetryRefundReason } from '../packages/core/conversationRerunBilling';
+
+function scan() {
+  const keyword='Who repairs a boiler?',targetBusiness='Fern Heating';
+  const prompts=[keyword,'Who works tonight?','Compare their fees','Who should I call?'];
+  const pins=Array.from({length:16},(_,i)=>({
+    id:'p'+i,status:i<10?'COMPLETED':'FAILED',lat:28+i/100,lng:-82,updatedAt:new Date(1000),startedAt:i===15?null:new Date(0),
+    lastError:i<10?null:'capture failed',isRefunded:false,insights:{conversation:{prompts,templateVersion:FINAL_XML_VERSION}},
+  }));
+  return {id:'scan',status:'PARTIAL',keyword,targetBusiness,totalPins:16,failedPins:6,completedPins:10,creditsCharged:0,pins};
+}
+
+test('the standard mobile rate pays for four turns together, and covers only failed coordinates even on a free pilot',()=>{
+  const row=scan();
+  const quote=conversationRerunQuote(row,2);
+  assert.deepEqual(quote.pinIds,['p10','p11','p12','p13','p14','p15']);
+  assert.equal(quote.credits,12);
+  assert.equal(quote.perPin,2);
+  assert.equal(quote.templateVersion,FINAL_XML_VERSION);
+  assert.equal(conversationRerunQuote({...row,creditsCharged:12},2).credits,12);
+  assert.notEqual(conversationRerunQuote(row,1).quoteKey,quote.quoteKey);
+  const changed=structuredClone(row);
+  changed.pins[12].insights.conversation.prompts[2]='Different follow-up';
+  assert.notEqual(conversationRerunQuote(changed,2).quoteKey,quote.quoteKey);
+  for (const bad of [{...row,status:'RUNNING'},{...row,failedPins:5},{...row,pins:row.pins.slice(1)}])
+    assert.deepEqual(conversationRerunQuote(bad,2).pinIds,[]);
+  assert.deepEqual(conversationRerunQuote(row,0).pinIds,[]);
+});
+
+test('a refund uses the debit from this exact pin, attempt, owner and scan',async()=>{
+  const key='b'.repeat(64);
+  const hold=conversationHold('scan','pin','owner',key,3);
+  assert.equal(hold.amount,-3);
+  assert.equal(hold.externalEventId,'conversation-hold:pin:'+key);
+  assert.equal(conversationRetryRefundReason(key),'CONVERSATION_RETRY_REFUND_'+key);
+  const read = (data:unknown) => ({creditLedger:{findUnique:async()=>data}}) as unknown as Parameters<typeof conversationRetryAmount>[0];
+  assert.equal(await conversationRetryAmount(read(hold),'scan','pin','owner',key),3);
+  for (const invalid of [null,{...hold,amount:3},{...hold,scanId:'other'},{...hold,pinId:'other'},{...hold,userId:'other'},
+    {...hold,reason:'CONVERSATION_RETRY_HOLD_'+'a'.repeat(64)}])
+    assert.equal(await conversationRetryAmount(read(invalid),'scan','pin','owner',key),0);
+});

@@ -189,15 +189,20 @@ test('final and per-turn conversation XML stay on the owning admin’s authentic
   const captures = moduleWith('packages/core/conversationCapture.ts', {});
   const names = [captures.FINAL_XML_NAME, 't02_0001_turn_complete.xml'];
   const receipts = names.map(name => ({ name, key: 'scans/scan/conversation/pin/attempt/artifacts/' + name, sha256: 'a'.repeat(64) }));
+  const previous = receipts.map(file=>({...file,key:file.key.replace('/attempt/','/first/'),sha256:'b'.repeat(64)}));
   let role = 'ADMIN', reads = 0, lookups = 0;
   const route = moduleWith('apps/nextjs/src/app/api/admin/conversations/[scanId]/artifact/route.ts', {
     '@stakeout/core/conversationCapture': captures,
     '@stakeout/core/conversationFinalXml': { FINAL_XML_BYTE_LIMIT: 4 * 1024 * 1024 },
     '@stakeout/core/grid': { InputError },
+    '@/lib/conversationReport': moduleWith('apps/nextjs/src/lib/conversationReport.ts', {
+      '@stakeout/core/conversationCapture': captures, '@stakeout/core/rerun': moduleWith('packages/core/rerun.ts',{}),
+    }),
     '@stakeout/db': { db: { gridScan: { async findFirst({ where }: {where:unknown}) {
       lookups++;
       assert.deepEqual(where, { id: 'scan', userId: 'owner', targetType: captures.CONVERSATION_SURFACE });
-      return { pins: [{ id: 'pin', insights: { conversation: { progress: { attemptId: 'attempt', artifacts: receipts } } } }] };
+      return { pins: [{ id: 'pin', insights: { conversation: { progress: { attemptId: 'attempt', artifacts: receipts } },
+        conversationReruns: { retry: { progress: {attemptId:'first',artifacts:previous} } } } }] };
     } } } },
     '@/lib/auth': { getAuthenticatedUser: async () => ({ id: 'owner', role }) },
     '@/lib/conversationReceipt': { async readConversationReceipt() { reads++; return '<hierarchy/>'; } },
@@ -216,10 +221,13 @@ test('final and per-turn conversation XML stay on the owning admin’s authentic
     assert.equal(response.headers.get('content-disposition'), 'inline; filename="' + name + '"');
     assert.equal(await response.text(), '<hierarchy/>');
   }
+  assert.equal((await open(names[0]+'&attempt=first&sha256='+previous[0].sha256)).status,200);
+  assert.equal((await open(names[0]+'&attempt=first&sha256='+receipts[0].sha256)).status,409);
   role = 'CUSTOMER';
+  assert.equal((await open(names[0]+'&attempt=first')).status,403);
   for (const name of names) assert.equal((await open(name)).status, 403);
-  assert.equal(reads, names.length);
-  assert.equal(lookups, names.length);
+  assert.equal(reads, names.length+1);
+  assert.equal(lookups, names.length+2);
 });
 
 test('creating and resolving customer embeds both exclude the conversation scan surface', async () => {

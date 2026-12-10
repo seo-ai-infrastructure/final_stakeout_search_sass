@@ -4,6 +4,7 @@ import { InputError } from '@stakeout/core/grid';
 import { getAuthenticatedUser, getSignedInUser } from './auth';
 import type { ConversationReceipt } from '@stakeout/core/conversationCapture';
 import type { ConversationReport, ConversationReportProgress } from './conversationReport';
+import { conversationReportPinStatus } from './conversationReport';
 
 type Pin = ConversationReport['pins'][number];
 type Conversation = NonNullable<NonNullable<Pin['insights']>['conversation']>;
@@ -30,6 +31,6 @@ export async function loadOwnedConversationScan(scanId: string, options: {review
   if (!scan || scan.pins.length > 16) throw new InputError('Conversation unavailable.', 404);
   return {
     ...scan, createdAt: scan.createdAt.toISOString(),
-    pins: scan.pins.map(pin => ({...pin, insights: pin.insights as InvestigatorScan['pins'][number]['insights']})),
+    pins: scan.pins.map(pin => ({...pin, status:conversationReportPinStatus(pin.status), insights: pin.insights as InvestigatorScan['pins'][number]['insights']})),
   };
 }

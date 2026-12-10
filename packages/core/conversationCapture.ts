@@ -13,6 +13,11 @@ export const TURN_IDS = ['t01', 't02', 't03', 't04'] as const;
 export type TurnId = typeof TURN_IDS[number];
 export const PROMPT_KEYS = ['turn_01_prompt', 'turn_02_prompt', 'turn_03_prompt', 'turn_04_prompt'] as const;
 export const SAFE_ID = /^[A-Za-z0-9_-]{1,96}$/;
+/** Original jobs have no retry key. Retried jobs carry the identity of their accepted quote. */
+export function conversationRetryKey(insights: unknown): string | null {
+  const key = (insights as { conversation?: { retryKey?: unknown } } | null)?.conversation?.retryKey;
+  return typeof key === 'string' && /^[a-f0-9]{64}$/.test(key) ? key : null;
+}
 export const ARTIFACT_NAME = /^(?:conversation_final\.xml|t0[1-4]\.(?:prompt|copy_candidate)\.txt|t0[1-4]_\d{4}_[a-z0-9_]{1,72}\.(?:png|xml)|video_\d{3}\.mp4)$/;
 const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 

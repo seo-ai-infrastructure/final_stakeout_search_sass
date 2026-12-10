@@ -6,7 +6,7 @@ import { replayAioCaptures } from './aioReplay';
 import { aioBackfill } from './aioBackfill';
 import 'dotenv/config';
 import { Queue, Worker, DelayedError, UnrecoverableError, type Job } from 'bullmq';
-import { db } from '@stakeout/db';
+import { db, Prisma } from '@stakeout/db';
 import { registerStakeoutSchedule } from '@stakeout/core/scheduleHelper';
 import {
   redis,
@@ -25,7 +25,10 @@ import { adminTestAttempts, isAdminResidentialTest, readResidentialReservation, 
 import { nextWebhookDue, sendDueWebhooks } from '@stakeout/core/webhooks';
 import { describeRpaTemplates, rpaTemplate, clearTemplateCache } from './rpa';
 import { getSettings } from '@stakeout/core/settings';
-import { CONVERSATION_SURFACE, supportedConversationVersion } from '@stakeout/core/conversationCapture';
+import { CONVERSATION_SURFACE, conversationRetryKey, supportedConversationVersion } from '@stakeout/core/conversationCapture';
+import { CONVERSATION_RERUN_MARKER, CONVERSATION_RERUN_PENDING } from '@stakeout/core/rerun';
+import { conversationJobMatches, conversationMeasureJob, mayRunConversationPin, queueUnclaimedConversationRetry } from './conversationRetryJob';
+import { conversationRetryPaid } from '@stakeout/core/conversationRerunBilling';
 import { CONVERSATION_PILOT_COUNTS } from '@stakeout/core/conversationPilot';
 import { acquireDeviceLease, phoneFree, autoResumePhones, autoResumeSettings, recordDeviceOutcome, syncDuoPlusDevicePool, phonePowerStatus, ensureAdbWhitelist, readyPhoneCount, nightlyRestartTick, reopenAdb, restartStuckAtStart, restartStuckPhone, type LeasedDevice } from './duoplus';
 import { targetConcurrency } from '@stakeout/core/concurrency';
@@ -103,16 +106,20 @@ async function execute(job: Job, token?: string) {
     where: { id: job.data.pinId },
     include: { scan: true },
   });
-  if (!pin || pin.status !== 'PENDING') return;
+  if (!pin || (pin.status !== 'PENDING' && pin.status !== CONVERSATION_RERUN_PENDING)) return;
+  const fence = pin.scan.targetType === CONVERSATION_SURFACE
+    ? { conversationRetryKey: conversationRetryKey(pin.insights) } : undefined;
+  const expectedStatus = fence?.conversationRetryKey ? CONVERSATION_RERUN_PENDING : 'PENDING';
+  if (pin.status !== expectedStatus || (fence && (!conversationJobMatches(job.data, fence.conversationRetryKey) || pin.startedAt))) return;
   const residentialComparison = isAdminResidentialTest(pin.scan);
   let comparisonReceipt: ResidentialComparisonReceipt | null = null;
   let lanePoint = false;
   // This try went out on metered mobile data (the spill-over from a busy line).
   let onMetered = false;
   try {
-    if (pin.scan.targetType === CONVERSATION_SURFACE) {
+    if (fence) {
       const owner = await db.user.findUnique({ where: { id: pin.scan.userId }, select: { role: true } });
-      if (owner?.role !== 'ADMIN' || pin.scan.creditsCharged !== 0 || !(CONVERSATION_PILOT_COUNTS as readonly number[]).includes(pin.scan.totalPins)) throw new Error('CONVERSATION_CANARY_ONLY');
+      if (!(await mayRunConversationPin(pin,owner?.role,fence.conversationRetryKey,conversationRetryPaid))) throw new Error('CONVERSATION_CANARY_ONLY');
     }
     if (pin.scan.targetType === 'desktop_aimode') {
       await settlePin(pin.id, { data: await measureDesktop(pin) });
@@ -229,11 +236,11 @@ async function execute(job: Job, token?: string) {
       // No phone ready: look for (and set up) phones within ~30 s instead of waiting for the next 5-minute sync.
       if (lease.reason === 'NO_COMPATIBLE_DEVICE') syncSoon();
       if (lease.reason === 'NO_COMPATIBLE_DEVICE' && waited > NO_DEVICE_GRACE_MS) {
-        await settlePin(pin.id, { error: 'NO_COMPATIBLE_DEVICE' });
+        await settlePin(pin.id, { error: 'NO_COMPATIBLE_DEVICE' }, fence);
         return;
       }
       if (waited > 86400000) {
-        await settlePin(pin.id, { error: 'DEVICE_WAIT_TIMEOUT' });
+        await settlePin(pin.id, { error: 'DEVICE_WAIT_TIMEOUT' }, fence);
         return;
       }
       await job.moveToDelayed(
@@ -291,6 +298,7 @@ async function execute(job: Job, token?: string) {
       data: { startedAt: new Date() },
     });
     let pinError: unknown = null;
+    let claimLost = false;
     // This attempt's moments (for the timing record), and the early hand-back of the phone.
     const marks: Marks = {};
     const attemptStart = Date.now();
@@ -323,9 +331,15 @@ async function execute(job: Job, token?: string) {
       if (!closing) void Promise.resolve(phoneTails.get(d.imageId)).then(() => idleNow(d.imageId)).catch(() => {});
     };
     try {
-      if (pin.scan.targetType === CONVERSATION_SURFACE) {
-        const claimed = await db.gridPin.updateMany({ where: { id: pin.id, status: 'PENDING', startedAt: null }, data: { startedAt: new Date(), assignedDeviceId: d.imageId } });
-        if (claimed.count !== 1) throw new Error('CONVERSATION_ATTEMPT_USED');
+      if (fence) {
+        // A cancelled generation may still have a queued job or a phone arriving from a slow lease.
+        const claimed = await db.$executeRaw`UPDATE "GridPin" SET "startedAt"=NOW(), "assignedDeviceId"=${d.imageId}, "updatedAt"=NOW(), "lastError"=NULL
+          WHERE id=${pin.id} AND status=${expectedStatus} AND "startedAt" IS NULL
+            AND (insights#>>'{conversation,retryKey}') IS NOT DISTINCT FROM ${fence.conversationRetryKey}::text`;
+        if (claimed !== 1) {
+          claimLost = true;
+          return;
+        }
       }
       if (comparisonReceipt) {
         // Persistent, atomic one-attempt claim also covers stalled jobs and manual re-runs.
@@ -350,7 +364,7 @@ async function execute(job: Job, token?: string) {
       const result = await Promise.race([run, cap]).finally(() => clearTimeout(capTimer));
       if (!released) await d.assertOwned();
       if (comparisonReceipt) Object.assign(result.proxyMeta, { networkComparison: comparisonReceipt });
-      await settlePin(pin.id, { data: result });
+      await settlePin(pin.id, { data: result }, fence);
       await recordDeviceOutcome(d.imageId, null).catch(() => {});
     } catch (e) {
       pinError = e;
@@ -388,7 +402,7 @@ async function execute(job: Job, token?: string) {
           const until = new Date(Date.now() + 30 * 60000);
           await db.devicePool.updateMany({ where: { imageId: d.imageId, cooldownUntil: { lt: until } }, data: { cooldownUntil: until } }).catch(() => {});
         }
-        if (searched(pinError)) await restPhone(d.imageId).catch(() => {});
+        if (!claimLost && searched(pinError)) await restPhone(d.imageId).catch(() => {});
         held.delete(d.imageId);
         await d.release();
       }
@@ -404,7 +418,8 @@ async function execute(job: Job, token?: string) {
           seconds: Math.round((Date.now() - attemptStart) / 1000),
           ...(w ?? {}),
         };
-        await db.$executeRaw`UPDATE "GridPin" SET "proxyMeta" = jsonb_set(CASE WHEN jsonb_typeof("proxyMeta") = 'object' THEN "proxyMeta" ELSE '{}'::jsonb END, '{attempts}', (CASE WHEN jsonb_typeof("proxyMeta"->'attempts') = 'array' THEN "proxyMeta"->'attempts' ELSE '[]'::jsonb END) || ${JSON.stringify([entry])}::jsonb) WHERE id = ${pin.id} AND status = 'PENDING'`.catch((e) => console.warn('[attempts] not saved:', (e as Error).message));
+        await db.$executeRaw`UPDATE "GridPin" SET "proxyMeta" = jsonb_set(CASE WHEN jsonb_typeof("proxyMeta") = 'object' THEN "proxyMeta" ELSE '{}'::jsonb END, '{attempts}', (CASE WHEN jsonb_typeof("proxyMeta"->'attempts') = 'array' THEN "proxyMeta"->'attempts' ELSE '[]'::jsonb END) || ${JSON.stringify([entry])}::jsonb) WHERE id = ${pin.id} AND status = ${expectedStatus}
+          ${fence ? Prisma.sql`AND (insights#>>'{conversation,retryKey}') IS NOT DISTINCT FROM ${fence.conversationRetryKey}::text` : Prisma.empty}`.catch((e) => console.warn('[attempts] not saved:', (e as Error).message));
       }
       // Failed, or stopped at the time limit: its place in the mobile wave is given back, so one
       // stuck phone never keeps a wave from ending.
@@ -419,7 +434,7 @@ async function execute(job: Job, token?: string) {
     // A comparison cannot retry or consume another allowance. A one-use approved browser
     // setup failure also needs inspection, rather than retrying a possibly completed consent tap.
     if (pin.scan.targetType === CONVERSATION_SURFACE || residentialComparison || (isAppleScan(pin.scan.targetType) && /^(APPLE_FOCUS_|APPLE_CAPTURE_WRONG_ORIGIN)/.test(msg))) {
-      await settlePin(pin.id, { error: msg });
+      await settlePin(pin.id, { error: msg }, fence);
       throw new UnrecoverableError(msg);
     }
     // A proxy problem never fails a point: it goes back in the queue (no attempt used, nothing
@@ -581,36 +596,39 @@ async function reconcile() {
   const staleCutoff = new Date(Date.now() - 10 * 60000);
   const pending = await db.gridPin.findMany({
     where: {
-      status: 'PENDING',
+      status: { in: ['PENDING', CONVERSATION_RERUN_PENDING] },
       updatedAt: { lt: staleCutoff },
       scan: { status: 'RUNNING' },
     },
     orderBy: { updatedAt: 'asc' },
     take: 50,
-    select: { id: true, updatedAt: true, scan: true },
+    select: { id: true, status: true, startedAt: true, updatedAt: true, insights: true, scan: true },
   });
   for (const p of pending) {
-    const job = await pins.getJob(p.id);
-    if (!job)
-      await pins.add(
-        'measure',
-        { pinId: p.id },
-        { ...jobOptions, attempts: adminTestAttempts(p.scan), jobId: p.id },
-      );
-    else if ((await job.getState()) === 'failed') {
-      // A point put back to PENDING after its last attempt failed is a deliberate re-run:
-      // clear the old job and queue it again, instead of settling the old failure.
-      if (job.finishedOn && p.updatedAt.getTime() > job.finishedOn) {
-        await job.remove();
-        await pins.add('measure', { pinId: p.id }, { ...jobOptions, attempts: adminTestAttempts(p.scan), jobId: p.id });
-        console.log('[reconcile] re-running point', p.id);
-      } else
-        await settlePin(p.id, {
-          error: job.failedReason || 'WORKER_INTERRUPTED',
-        });
+    const conversation = p.scan.targetType === CONVERSATION_SURFACE;
+    const retryKey = conversation ? conversationRetryKey(p.insights) : null;
+    const {jobId, data} = conversationMeasureJob(p.id, retryKey);
+    const job = await pins.getJob(jobId);
+    if (!job) {
+      await pins.add('measure', data, { ...jobOptions, attempts: adminTestAttempts(p.scan), jobId });
+    } else {
+      const state = await job.getState();
+      if (retryKey && state === 'completed' && !p.startedAt) {
+        // A worker from before paid retries skipped the new pin status during a rolling deployment.
+        await queueUnclaimedConversationRetry(pins,p.id,retryKey,{ ...jobOptions, attempts:adminTestAttempts(p.scan) });
+      } else if (conversation && (state === 'failed' || state === 'completed')) {
+        // The job belongs to this exact generation. A terminal job cannot produce more evidence.
+        await settlePin(p.id, { error: job.failedReason || 'WORKER_INTERRUPTED' }, {conversationRetryKey:retryKey});
+      } else if (!conversation && state === 'failed') {
+        if (job.finishedOn && p.updatedAt.getTime() > job.finishedOn) {
+          await job.remove();
+          await pins.add('measure', data, { ...jobOptions, attempts: adminTestAttempts(p.scan), jobId });
+          console.log('[reconcile] re-running point', p.id);
+        } else await settlePin(p.id, {error:job.failedReason || 'WORKER_INTERRUPTED'});
+      }
     }
     await db.gridPin.updateMany({
-      where: { id: p.id, status: 'PENDING' },
+      where: { id: p.id, status: p.status, updatedAt: p.updatedAt },
       data: { updatedAt: new Date() },
     });
   }
@@ -902,7 +920,7 @@ async function reportHealth() {
     // Under MOBILE_TRAFFIC_WARN_GB (2 GB unless set), or less than a day at today's pace.
     mobileTrafficLow: mobileLow,
     templates: { chrome: await template('chrome'), maps: await template('maps'), google: await template('google'), apple: appleTemplate },
-    conversation: { ready: conversationReady, version: conversationTemplate?.version ?? null, scope: 'admin-bounded-grid', supportedPointCounts: CONVERSATION_PILOT_COUNTS },
+    conversation: { ready: conversationReady, rerunPins: true, version: conversationTemplate?.version ?? null, scope: 'admin-bounded-grid', supportedPointCounts: CONVERSATION_PILOT_COUNTS },
     appleMaps: {
       ...appleMaps,
       captureMode: appleMode ?? 'unsupported',
@@ -995,11 +1013,22 @@ function syncSoon() {
  */
 async function startReruns() {
   const asked = await db.gridPin.findMany({
-    where: { status: 'PENDING', lastError: RERUN_MARKER },
-    select: { id: true, scan: true },
+    where: { OR: [
+      { status: 'PENDING', lastError: RERUN_MARKER },
+      { status: CONVERSATION_RERUN_PENDING, lastError: CONVERSATION_RERUN_MARKER, startedAt: null },
+    ] },
+    select: { id: true, lastError: true, insights: true, scan: true },
     take: 50,
   });
   for (const p of asked) {
+    if (p.scan.targetType === CONVERSATION_SURFACE) {
+      const retryKey = conversationRetryKey(p.insights);
+      if (p.lastError !== CONVERSATION_RERUN_MARKER || !retryKey) continue;
+      // The retry marker is cleared by the atomic phone claim, rather than by this dispatcher.
+      await queueUnclaimedConversationRetry(pins,p.id,retryKey,{ ...jobOptions, attempts:adminTestAttempts(p.scan), lifo:true });
+      lastBusy = Date.now();
+      continue;
+    }
     const old = await pins.getJob(p.id);
     if (old) {
       if ((await old.getState()) === 'active') continue;

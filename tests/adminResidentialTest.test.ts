@@ -7,7 +7,10 @@ import {
   adminTestAttempts, adminTestNetwork, isAdminResidentialTest, readResidentialReservation,
   residentialComparisonReceipt, residentialReservationKey, reserveResidentialComparison,
 } from '../packages/core/adminResidentialTest';
-import { CONVERSATION_SURFACE } from '../packages/core/conversationCapture';
+import { Prisma } from '@prisma/client';
+import { CONVERSATION_RERUN_PENDING } from '../packages/core/rerun';
+import { conversationJobMatches, mayRunConversationPin } from '../apps/worker/src/conversationRetryJob';
+import { CONVERSATION_SURFACE, conversationRetryKey } from '../packages/core/conversationCapture';
 import { assertAdminTestReplay } from '../packages/core/adminTest';
 import { homeHasRoom } from '../packages/core/networkChoice';
 
@@ -93,8 +96,8 @@ const parsed = ts.createSourceFile('index.ts', workerSource, ts.ScriptTarget.Lat
 const executeSource = parsed.statements.find((n) => ts.isFunctionDeclaration(n) && n.name?.text === 'execute')!.getText(parsed);
 const executable = ts.transpileModule(executeSource + '\nmodule.exports = execute;', { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
 
-function workerHarness(options: { role?: string; comparison?: boolean; started?: boolean; conversation?: boolean } = {}) {
-  const point = { id: 'pin', scanId: 'scan', status: 'PENDING', rowIdx: 1, colIdx: 1, startedAt: options.started ? new Date() : null,
+function workerHarness(options: { role?: string; comparison?: boolean; started?: boolean; conversation?: boolean; retryKey?: string } = {}) {
+  const point = { id: 'pin', scanId: 'scan', status: options.retryKey ? CONVERSATION_RERUN_PENDING : 'PENDING', insights:{conversation:{retryKey:options.retryKey}}, rowIdx: 1, colIdx: 1, startedAt: options.started ? new Date() : null,
     scan: { ...scan, ...(options.comparison === false ? { requestKey: 'ordinary-scan' } : {}), ...(options.conversation ? { targetType: CONVERSATION_SURFACE, network: 'mobile', requestKey: 'conversation-canary' } : {}) } };
   const h = { ...health, at: new Date().toISOString(), traffic: { ...health.traffic, at: new Date().toISOString(), expires: '22.12.2099 23:59:59' } };
   const receipt = { ...residentialComparisonReceipt(h), budgetBefore: 388_723_829, budgetAfter: 328_723_829 };
@@ -119,7 +122,8 @@ function workerHarness(options: { role?: string; comparison?: boolean; started?:
   const module = { exports: null as any };
   const context = {
     module, console: { log() {}, warn() {} }, setTimeout, clearTimeout, Date, Promise, Error,
-    db, CONVERSATION_SURFACE, isAdminResidentialTest, residentialComparisonReceipt, residentialReservationKey, readResidentialReservation,
+    db, Prisma, CONVERSATION_SURFACE, CONVERSATION_RERUN_PENDING, conversationJobMatches, conversationRetryKey,
+    mayRunConversationPin, conversationRetryPaid:async()=>false, isAdminResidentialTest, residentialComparisonReceipt, residentialReservationKey, readResidentialReservation,
     redis: () => ({ get: async (key: string) => JSON.stringify(key === 'stakeout:health' ? h : receipt), set: noop }),
     listsEnabled: () => true, pinOutageKey: (p: any) => { routed.push(p.scan.network); if (options.comparison === false) throw new Error('TEST_ROUTE_ONLY'); return null; },
     listsForPin: async () => [], proxyPlace: () => ({ city: 'Huntington', stateCode: 'NY' }),
@@ -134,7 +138,7 @@ function workerHarness(options: { role?: string; comparison?: boolean; started?:
   };
   vm.runInNewContext(executable, context);
   const job = { data: { pinId: 'pin' }, timestamp: Date.now(), attemptsMade: 0, opts: { attempts: 3 }, updateData: noop };
-  return { execute: () => module.exports(job), point, settlements, routed, counts: () => ({ roleReads, captures, releases }), UnrecoverableError };
+  return { execute: (key?:string) => module.exports({...job,data:{...job.data,conversationRetryKey:key}}), point, settlements, routed, counts: () => ({ roleReads, captures, releases }), UnrecoverableError };
 }
 
 test('worker uses a fresh admin role and preserves ordinary phone mobile routing', async () => {
@@ -165,4 +169,17 @@ test('conversation capture requires an admin before any device action', async ()
   await assert.rejects(h.execute(), /CONVERSATION_CANARY_ONLY/);
   assert.deepEqual(h.counts(), { roleReads: 1, captures: 0, releases: 0 });
   assert.equal(h.settlements.length, 1);
+});
+
+
+test('worker ignores old jobs for a paid slot; its current generation requires a matching debit before any phone action',async()=>{
+  const key='a'.repeat(64);
+  const h=workerHarness({conversation:true,retryKey:key});
+  await h.execute();
+  await h.execute('b'.repeat(64));
+  assert.deepEqual(h.counts(),{roleReads:0,captures:0,releases:0});
+  assert.equal(h.settlements.length,0);
+  await assert.rejects(h.execute(key),/CONVERSATION_CANARY_ONLY/);
+  assert.deepEqual(h.counts(),{roleReads:1,captures:0,releases:0});
+  assert.equal(h.settlements.length,1);
 });
