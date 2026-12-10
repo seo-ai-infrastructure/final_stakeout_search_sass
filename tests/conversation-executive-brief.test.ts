@@ -37,13 +37,17 @@ test('customer brief renders only turn anchors, captured passages and verified r
     {...observed(2,hash,'Fern Plumbing is available tonight.'),
       branchEvidence:{signals:[],offers:[{text:'Would you like to compare prices?',branches:['price']}]}},
     {...observed(3,'b'.repeat(64),'Private stale excerpt'),rank:9},
+    {...observed(4,hash,'Customers can call the other provider.'),mentions:[null],absenceReviewKey:'c'.repeat(64),targetAbsenceVerified:true},
   ];
   const html=renderToStaticMarkup(createElement(component.exports.default,{
     report,data:{names:[name],observations,generatedAt:at},
   }));
   assert.match(html,/Observed rank #2/);
   assert.match(html,/Mention only<\/span>/);
-  assert.equal([...html.matchAll(/Rank unknown<\/span>/g)].length,2);
+  assert.equal([...html.matchAll(/Rank unknown<\/span>/g)].length,1);
+  assert.match(html,/Not mentioned<\/span>/);
+  assert.match(html,/Confirmed by reviewing the full turn recording/);
+  assert.ok(!html.includes('c'.repeat(64)));
   assert.match(html,/2\. Fern Plumbing/);
   assert.match(html,/Would you like to compare prices\?/);
   const links=[...html.matchAll(/\bhref="([^"]+)"/g)].map(match=>match[1]);

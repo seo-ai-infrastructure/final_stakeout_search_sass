@@ -76,7 +76,7 @@ export default function ConversationReportMap(props:Props) {
           const bounds=new maplibregl.LngLatBounds();
           for(const [index,point] of points.entries()){
             const el=pointButton(point.id,index,current);
-            markers.current.set(point.id,new maplibregl.Marker({element:el,anchor:'bottom'}).setLngLat([point.lng,point.lat]).addTo(m));
+            markers.current.set(point.id,new maplibregl.Marker({element:el,anchor:'center'}).setLngLat([point.lng,point.lat]).addTo(m));
             bounds.extend([point.lng,point.lat]);
           }
           if(points.length>1)m.fitBounds(bounds,{padding:70,maxZoom:13,duration:0});
@@ -147,7 +147,11 @@ export default function ConversationReportMap(props:Props) {
       <div className={styles.rankScale}>
         {RANK_SCALE.map(([label, color], index) => <span key={color}><i style={{backgroundColor:color}} aria-hidden="true"/>{index === RANK_SCALE.length-1 ? '#21+' : label}</span>)}
       </div>
-      <p><b>M</b> Mention without rank <span className={styles.keyDivider}>·</span> <b>—</b> Rank unknown</p>
+      <div className={styles.rankStates}>
+        <span><b>M</b> Mention without rank</span>
+        <span><b>○</b> Not mentioned</span>
+        <span><b>—</b> Rank unknown</span>
+      </div>
       {metric!=='off'&&!fallback&&censusReady&&!censusFailure&&<div className={styles.rankScale}><span>{METRICS[metric].label}</span>{legend(metric).map(x=><span key={x.label}><i style={{background:x.color}}/>{x.label}</span>)}<span>{CENSUS_SOURCE_LABEL} · area context only</span></div>}
       {metric!=='off'&&(fallback||!censusReady||censusFailure)&&<span>{fallback?'Census shading is unavailable on the 2D map.':'Demographic tiles unavailable or not yet loaded.'}</span>}
     </div>
@@ -203,7 +207,7 @@ function RasterReportMap(props:Props&{onStatus:(status:RasterStatus)=>void}){
     for(const [index,point] of points.entries()){
       const button=pointButton(point.id,index,current);
       L.DomEvent.disableClickPropagation(button);
-      // The zero-size Leaflet wrapper sits at the geo coordinate. Its button grows upward in either zoom state.
+      // The zero-size wrapper anchors the center of the circular button in either zoom state.
       L.marker([point.lat,point.lng],{icon:L.divIcon({className:styles.rasterMarker,html:button,iconSize:[0,0],iconAnchor:[0,0]}),keyboard:false,bubblingMouseEvents:false}).addTo(overlays);
       buttons.current.set(point.id,button);
     }

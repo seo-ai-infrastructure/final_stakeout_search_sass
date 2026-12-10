@@ -17,6 +17,7 @@ import '@fontsource/ibm-plex-sans/latin-400.css';
 import '@fontsource/ibm-plex-sans/latin-500.css';
 import '@fontsource/ibm-plex-sans/latin-600.css';
 import ConversationHeadline from './ConversationHeadline';
+import ConversationAbsenceReview from './ConversationAbsenceReview';
 import ConversationBrief from './ConversationBrief';
 import ConversationBranches from './ConversationBranches';
 import ConversationTurnCompetitors from './ConversationTurnCompetitors';
@@ -68,6 +69,7 @@ export default function ConversationCanary({initialId='', initialCompetitors=fal
   const [metric,setMetric]=useState<CensusMetric>('off');
   const [selectedArtifact,setSelectedArtifact]=useState(''),[playing,setPlaying]=useState('');
   const [candidateText,setCandidateText]=useState<string|null>(null),[candidateError,setCandidateError]=useState('');
+  const [reviewConflict, setReviewConflict] = useState(false);
   const [baselineId,setBaselineId]=useState(''),[baseline,setBaseline]=useState<ConversationReport|null>(null),[baselineError,setBaselineError]=useState('');
   const [prompts,setPrompts]=useState(['','','','']),[business,setBusiness]=useState(''),[lat,setLat]=useState(''),[lng,setLng]=useState('');
   const [busy,setBusy]=useState(false),[showLaunch,setShowLaunch]=useState(!initialId);
@@ -141,15 +143,24 @@ export default function ConversationCanary({initialId='', initialCompetitors=fal
     if(!id||!report||report.id!==id)return;
     if(!hasReceiptText){setObservations(null);setSettledAnalysis(null);return;}
     let active=true;const c=new AbortController();
-    fetch(api+'/'+encodeURIComponent(id)+'/observations',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({watchlist:JSON.parse(watchKey)}),signal:c.signal})
+    fetch(api+'/'+encodeURIComponent(id)+'/observations',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({watchlist:JSON.parse(watchKey),fingerprint}),signal:c.signal})
       .then(async response=>{
-        const value=await response.json();if(!response.ok)throw Error(value.error||'Evidence observations unavailable.');
+        const value=await response.json();
+        if (response.status === 409 && value.code === 'REPORT_CHANGED') {
+          const refreshed=await jsonFetch(api+'/'+encodeURIComponent(id),c.signal);
+          if (!active || selectedIdRef.current !== id) return;
+          setObservations(null);
+          if (observationFingerprint(refreshed) !== fingerprint) setReport(refreshed);
+          else setSettledAnalysis({requestKey,error:'The scan evidence changed. Retry the evidence check.'});
+          return;
+        }
+        if(!response.ok)throw Error(value.error||'Evidence observations unavailable.');
         if(active){setObservations({...value,sourceKey});setSettledAnalysis({requestKey,error:''});}
       }).catch(cause=>{
         if(active)setSettledAnalysis({requestKey,error:cause instanceof Error?cause.message:'Evidence observations unavailable.'});
       });
     return()=>{active=false;c.abort()};
-  },[id,sourceKey,requestKey,watchKey,hasReceiptText]);
+  },[id,sourceKey,requestKey,watchKey,hasReceiptText,fingerprint]);
   const selectedFiles=turnArtifacts(artifacts,turn),screens=selectedFiles.filter(a=>a.contentType==='image/png'),xmlFiles=selectedFiles.filter(a=>a.contentType==='application/xml');
   const screenshot=screens.find(a=>a.name===selectedArtifact)??screens.at(-1);
   const videoFiles=artifacts.filter(a=>a.contentType==='video/mp4'),candidate=selectedFiles.find(a=>a.name==='t0'+turn+'.copy_candidate.txt');
@@ -171,6 +182,13 @@ export default function ConversationCanary({initialId='', initialCompetitors=fal
     const turnAt=turn,idAt=id,pinAt=pinId,hashAt=candidate.sha256;
     try{const x=await jsonFetch(receiptUrl(candidate)+'&preview=1');if(selectedIdRef.current===idAt&&turnRef.current===turnAt&&pinRef.current===pinAt&&candidateHash.current===hashAt&&x.name==='t0'+turnAt+'.copy_candidate.txt')setCandidateText(x.text);}
     catch(e){if(selectedIdRef.current===idAt&&turnRef.current===turnAt&&pinRef.current===pinAt&&candidateHash.current===hashAt)setCandidateError(e instanceof Error?e.message:'Candidate unavailable.');}
+  }
+  useEffect(() => { setReviewConflict(false); }, [id, pinId, turn]);
+  function refreshAfterReview(scanId: string, reviewedPin: string, reviewedTurn: number, conflict = false) {
+    if (selectedIdRef.current !== scanId) return;
+    if (pinRef.current === reviewedPin && turnRef.current === reviewedTurn) setReviewConflict(conflict);
+    setObservations(null);
+    setAnalysisRefresh(value => value + 1);
   }
   function chooseRun(next:string){selectedIdRef.current=next;setId(next);setReport(null);setObservations(null);setSettledAnalysis(null);setSelectedPinId('');setTurn(1);setSpotlight(false);setExecutive(false);setTab(null);setShowLaunch(false);router.replace('/admin/ai-conversations'+(next?'?scanId='+encodeURIComponent(next):''));}
   function chooseTurn(t:number){setSpotlight(true);turnRef.current=t;setTurn(t);setSelectedArtifact('');setCandidateText(null);setCandidateError('');}
@@ -309,25 +327,33 @@ export default function ConversationCanary({initialId='', initialCompetitors=fal
             <div className={receiptStyles.pointHeading}><h3>{p ? `Point ${pointIndex+1} · Turn ${turn}` : `Turn ${turn}`}</h3></div>
             {p && <div className={ui.rankStrip} role="group" aria-label="Ranks at this point">
               {turns.map(t=>{
-                const { label, description, fill } = conversationRankAppearance(pointRanks?.[t.turn - 1]);
+                const rank = pointRanks?.[t.turn - 1];
+                const { label, description, fill } = conversationRankAppearance(rank);
                 return <button key={t.turn} type="button" aria-label={'Turn '+t.turn+', '+description} title={description} aria-pressed={turn===t.turn} onClick={()=>chooseTurn(t.turn)}>
-                  <span>T{t.turn}</span><b><i aria-hidden="true" style={{backgroundColor:fill}}/>{label}</b>
+                  <span>T{t.turn}</span><b>{rank !== 'absent' && <i aria-hidden="true" style={{backgroundColor:fill}}/>}{label}</b>
                 </button>;
               })}
             </div>}
             <p className={ui.question}>{selected.prompt??'No prompt received'}</p>
             {typeof pointRanks?.[turn - 1] === 'number' && <p className={styles.note}>{selectedObservation?.rankSource === 'place_cards' ? 'Business card position' : 'Numbered reply position'} · #{pointRanks[turn - 1]}</p>}
-            <dl className={ui.receiptFacts}><div><dt>Name in reply</dt><dd>{selectedObservation?.mentions?.[0]===true?'Present':selectedObservation?.mentions?.[0]===false&&!modernPoint?'Absent in candidate':observationsBusy?'Reading…':'Unknown'}</dd></div><div><dt>Capture</dt><dd>{TURN_STATES[selected.state]??'Unknown'}</dd></div></dl>
+            <dl className={ui.receiptFacts}><div><dt>Name in reply</dt><dd aria-live="polite">{pointRanks?.[turn-1]==='absent'?'Not mentioned':selectedObservation?.mentions?.[0]===true?'Present':selectedObservation?.mentions?.[0]===false&&!modernPoint?'Absent in candidate':observationsBusy?'Reading…':'Unknown'}</dd></div><div><dt>Capture</dt><dd>{TURN_STATES[selected.state]??'Unknown'}</dd></div></dl>
             {modernPoint&&<div className={ui.quote}>
               {selectedObservation?.state==='XML_REPLY'&&selectedObservation.finalXml?.excerpt&&<blockquote><Quote size={15}/><span>{selectedObservation.finalXml.excerpt}</span></blockquote>}
               {selectedObservation?.state==='UNAVAILABLE'&&<p>{selectedObservation.reason??'Reply text unavailable.'}</p>}
               {finalHref?<a className={ui.receiptLink} href={finalHref} target="_blank" rel="noreferrer"><FileText size={14}/>Open final conversation XML<ArrowUpRight size={14}/></a>:<p>Final XML unavailable for this point.</p>}
             </div>}
             <div className={receiptStyles.recording}>
-              {video?<video controls preload="metadata" key={pinId+':'+video.name} src={receiptUrl(video)}/>:screenshot?<img key={pinId+':'+screenshot.name+':'+screenshot.sha256} className={styles.previewImage} src={receiptUrl(screenshot)} alt={'Captured phone screenshot, turn '+turn}/>:<div className={receiptStyles.videoPlaceholder}><span className={receiptStyles.playIcon}><Play size={20}/></span><strong>{reportOpen(report?.status)?'Awaiting validated recording':'No validated recording available'}</strong></div>}
+              {video?<video controls preload="metadata" key={pinId+':'+video.name+':'+video.sha256} src={receiptUrl(video)}/>:screenshot?<img key={pinId+':'+screenshot.name+':'+screenshot.sha256} className={styles.previewImage} src={receiptUrl(screenshot)} alt={'Captured phone screenshot, turn '+turn}/>:<div className={receiptStyles.videoPlaceholder}><span className={receiptStyles.playIcon}><Play size={20}/></span><strong>{reportOpen(report?.status)?'Awaiting validated recording':'No validated recording available'}</strong></div>}
             </div>
             {(videoFiles.length>1||videoFiles.length>0&&screens.length>0)&&<><select className={styles.select+' '+styles.screenshotSelect} aria-label="Recording segment" value={playing==='screenshot'?'screenshot':video?.name??''} onChange={e=>setPlaying(e.target.value)}>{videoFiles.map(a=><option key={a.name} value={a.name}>{a.name}</option>)}{screens.length>0&&<option value="screenshot">Show archived screenshot</option>}</select><p className={styles.note}>Session recordings can span multiple turns.</p></>}
             {screens.length>1&&<select className={styles.select+' '+styles.screenshotSelect} aria-label="Screenshot" value={screenshot?.name??''} onChange={e=>{setSelectedArtifact(e.target.value);setPlaying('screenshot')}}>{screens.map(a=><option key={a.name} value={a.name}>{a.name}</option>)}</select>}
+            {reviewConflict && <p className={styles.warning} role="alert">The turn evidence changed before the review could be saved.</p>}
+            {modernPoint && videoFiles.length > 0 && !observationsBusy && !observationError &&
+              selectedObservation?.state === 'XML_REPLY' && selectedObservation.finalXml?.excerpt &&
+              selectedObservation.mentions?.[0] !== true && selectedObservation.rank == null && selectedObservation.absenceReviewKey &&
+              <ConversationAbsenceReview key={selectedObservation.absenceReviewKey} scanId={id} pinId={pinId} turn={turn}
+                target={report.targetBusiness} evidenceKey={selectedObservation.absenceReviewKey}
+                verified={pointRanks?.[turn-1] === 'absent'} onRefresh={refreshAfterReview}/>}
             {(modernReport || receiptOrigin === 'competition') && <button type="button" className={receiptStyles.receiptButton} onClick={returnToAnalysis}>
               {receiptOrigin === 'competition' ? <UsersRound size={14} aria-hidden="true"/> : <GitBranch size={14} aria-hidden="true"/>}
               {receiptOrigin === 'competition' ? 'Back to competitors' : receiptOrigin === 'branches' ? 'Back to branches' : 'Explore conversation branches'}<ChevronRight size={14}/>

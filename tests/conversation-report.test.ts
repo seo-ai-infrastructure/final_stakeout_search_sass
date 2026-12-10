@@ -65,3 +65,20 @@ test('report payload keeps receipt evidence and prevents operational error and d
  assert.equal(publicData?.conversation?.progress?.artifacts[0].sha256,hash);
  assert.equal(publicData?.conversation?.progress?.turns[0].prompt,'one');
 });
+
+
+test('review eligibility refreshes when the recording, prompt receipt, target or terminal state changes',()=>{
+  const report=make('review');
+  const recording={...receipt('video_001.mp4'),contentType:'video/mp4'};
+  const prompt=receipt('t03.prompt.txt');
+  const progress={session:'TERMINAL',turns:initialTurns(['one','two','three','four']),artifacts:[receipt('conversation_final.xml'),prompt,recording],
+    recordingTerminal:{reason:'STOPPED',completed:1,failed:0}};
+  report.pins[0].insights!.conversation!.progress=progress;
+  const keys=[observationFingerprint(report)];
+  recording.sha256='b'.repeat(64); keys.push(observationFingerprint(report));
+  prompt.sha256='c'.repeat(64); keys.push(observationFingerprint(report));
+  progress.recordingTerminal.failed=1; keys.push(observationFingerprint(report));
+  report.targetBusiness='Different company'; keys.push(observationFingerprint(report));
+  report.pins[0].status='COMPLETED'; keys.push(observationFingerprint(report));
+  assert.equal(new Set(keys).size,keys.length);
+});

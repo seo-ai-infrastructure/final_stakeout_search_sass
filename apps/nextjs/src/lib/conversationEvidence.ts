@@ -3,6 +3,7 @@ import { analyzeCandidate, knownConversationProviders, observeFinalXmlReply, phr
 import { FINAL_XML_BYTE_LIMIT, readFinalConversationXml } from '@stakeout/core/conversationFinalXml';
 import { InputError } from '@stakeout/core/grid';
 import type { InvestigatorScan } from './conversationScanAccess';
+import { applyAbsenceReview } from './conversationAbsenceReview';
 import { readConversationReceipt } from './conversationReceipt';
 
 type Progress = { templateVersion?:string; attemptId?:string; turns?:ConversationTurn[]; artifacts?:ConversationReceipt[] };
@@ -10,7 +11,8 @@ type Progress = { templateVersion?:string; attemptId?:string; turns?:Conversatio
 function missing(pinId:string, turn:number, reason:string, sha256:string|null=null): CandidateObservation {
   return {pinId,turn,state:'UNAVAILABLE',reason,sha256,mentions:null,openingMentions:null,links:null};
 }
-async function finalObservations(scanId:string,pinId:string,p:Progress,names:string[],read:typeof readConversationReceipt):Promise<CandidateObservation[]> {
+async function finalObservations(scan:InvestigatorScan,pin:InvestigatorScan['pins'][number],p:Progress,names:string[],read:typeof readConversationReceipt):Promise<CandidateObservation[]> {
+  const scanId=scan.id, pinId=pin.id;
   const file = p.artifacts?.find(f=>f.name===FINAL_XML_NAME && f.contentType==='application/xml');
   const turns = TURN_IDS.map(id=>p.turns?.find(t=>t.turn===id));
   if (!file) return turns.map((_,i)=>missing(pinId,i+1,'Final XML has not been received'));
@@ -25,7 +27,7 @@ async function finalObservations(scanId:string,pinId:string,p:Progress,names:str
     const rows = readFinalConversationXml(xml,turns.map(t=>t?.prompt??''));
     const confirmed=rows.filter((row,i)=>row.bounded && turns[i]?.submittedAt && turns[i]?.exactPromptMatch===true);
     const providers=knownConversationProviders(confirmed,names[0] ?? '');
-    return rows.map((row,i) => observeFinalXmlReply(pinId,i+1,turns[i],row,file.sha256,names,providers));
+    return rows.map((row,i) => applyAbsenceReview(scan,pin,observeFinalXmlReply(pinId,i+1,turns[i],row,file.sha256,names,providers),row));
   } catch { return turns.map((_,i)=>missing(pinId,i+1,'The final XML could not be interpreted.',file.sha256)); }
 }
 
@@ -43,7 +45,7 @@ export async function readConversationObservations(scan:InvestigatorScan,watchli
       const p=(pin.insights as {conversation?:{progress?:Progress}}|null)?.conversation?.progress;
       if(p?.templateVersion===FINAL_XML_VERSION) {
         // One bounded object read serves all four turns on this point.
-        jobs.push(()=>finalObservations(scanId,pin.id,p,names,read));
+        jobs.push(()=>finalObservations(scan,pin,p,names,read));
         continue;
       }
       for(const [index,id] of TURN_IDS.entries()) jobs.push(async()=>{

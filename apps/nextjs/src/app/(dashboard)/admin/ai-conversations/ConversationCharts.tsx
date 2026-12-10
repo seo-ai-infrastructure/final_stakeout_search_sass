@@ -2,6 +2,7 @@
 import { aggregateObservations, phraseKey, type CandidateObservation } from '@stakeout/core/conversationObservations';
 import { FINAL_XML_NAME, FINAL_XML_VERSION } from '@stakeout/core/conversationCapture';
 import { reportTurns, turnCoverage, TURN_STATES, type ConversationReport } from '@/lib/conversationReport';
+import { turnRankValue } from '@/lib/conversationTurnRank';
 import { ArrowUpRight, FileText } from 'lucide-react';
 import styles from './ConversationReport.module.css';
 import xmlStyles from './ConversationXmlEvidence.module.css';
@@ -11,6 +12,10 @@ export const percent=(rate:number|null|undefined)=>rate==null?'—':Math.round(r
 const colors=['#f46b6e','#e8c665','#82b0c7','#b49ad5','#9ac5b0','#dcad8a','#a9b4c0','#b7c477'];
 
 type Point = ConversationReport['pins'][number];
+
+function reviewedTargetAbsent(observation:CandidateObservation|undefined,firstName:string|undefined,target:string) {
+  return !!firstName&&phraseKey(firstName)===phraseKey(target)&&turnRankValue(observation)==='absent';
+}
 
 export function finalXmlReceipt(point?:Point) {
   return point?.insights?.conversation?.progress?.artifacts.find(file=>file.name===FINAL_XML_NAME);
@@ -86,6 +91,7 @@ export function FinalXmlPointTable({report,point,data,receiptHref,onTurn}:{
       const observation=receiptObservation(data,point,t.turn);
       const state=xmlReadState(point,observation);
       const names=state==='readable'?data?.names.filter((_,i)=>observation?.mentions?.[i]===true)??[]:[];
+      const absent=reviewedTargetAbsent(observation,data?.names[0],report.targetBusiness);
       return <li className={xmlStyles.turnRow} key={t.turn}>
         <div className={xmlStyles.prompt}><span className={xmlStyles.overline}>Turn {t.turn}</span><h4>{t.prompt??'Prompt unavailable'}</h4>
           <details className={xmlStyles.checkpoint}><summary>{TURN_STATES[t.state]??'Capture status unknown'}</summary>
@@ -97,7 +103,9 @@ export function FinalXmlPointTable({report,point,data,receiptHref,onTurn}:{
         <div className={xmlStyles.reply}>
           {state==='readable'?<>
             {observation?.finalXml?.excerpt&&<blockquote>{observation.finalXml.excerpt}</blockquote>}
-            {names.length?<p className={xmlStyles.names}><span>Named in reply</span> {names.join(' · ')}</p>:<p className={styles.note}>Tracked-name mentions stay unknown.</p>}
+            {names.length>0&&<p className={xmlStyles.names}><span>Named in reply</span> {names.join(' · ')}</p>}
+            {absent?<p className={styles.note}>{report.targetBusiness} was not mentioned in the reviewed turn.</p>:
+              !names.length&&<p className={styles.note}>Tracked-name mentions stay unknown.</p>}
           </>:<p className={xmlStyles.readState}>{readLabels[state]}</p>}
         </div>
         <button type="button" className={xmlStyles.action} onClick={()=>onTurn(t.turn)} aria-label={`Inspect turn ${t.turn} at point ${pointNumber}`}>
@@ -131,20 +139,26 @@ export function FinalXmlMentions({report,data,watchlist=[],onInspect}:{
         {total>1&&<small>{row.readable.length}/{total} readable</small>}</th>)}</tr></thead>
       <tbody>{names.map((name,index)=><tr key={name}><th scope="row">{name}</th>{turns.map(row=>{
         const seen=row.readable.filter(item=>item.observation?.mentions?.[index]===true);
-        const count=seen.length===1&&total===1?'Seen':seen.length+' seen';
-        if(seen.length&&onInspect){
-          return <td key={row.turn}>{seen.length===1?
-            <button type="button" className={xmlStyles.action} aria-label={`Inspect ${name} at point ${seen[0].number}, turn ${row.turn}`} onClick={()=>onInspect(seen[0].point.id,row.turn)}>{count}<ArrowUpRight aria-hidden="true" size={12}/></button>:
-            <details className={xmlStyles.matches}><summary aria-label={`Show ${seen.length} points mentioning ${name} at turn ${row.turn}`}>{count}</summary>{seen.map(item=><button type="button" key={item.point.id} className={xmlStyles.action} aria-label={`Inspect ${name} at point ${item.number}, turn ${row.turn}`} onClick={()=>onInspect(item.point.id,row.turn)}>Point {item.number}<ArrowUpRight aria-hidden="true" size={12}/></button>)}</details>}</td>;
+        const absent=index===0&&report?row.readable.filter(item=>reviewedTargetAbsent(item.observation,name,report.targetBusiness)):[];
+        if(seen.length||absent.length){
+          const unknown=row.readable.length-seen.length-absent.length;
+          return <td key={row.turn}>{[{matching:seen,label:'Seen'},{matching:absent,label:'Not mentioned'}].map(({matching,label})=>{
+            if(!matching.length)return null;
+            const count=total===1?label:matching.length+' '+label.toLowerCase();
+            if(!onInspect)return <strong key={label}>{count} </strong>;
+            const inspect=(item:typeof matching[number])=><button type="button" key={item.point.id} className={xmlStyles.action} aria-label={`Inspect ${name} at point ${item.number}, turn ${row.turn}`} onClick={()=>onInspect(item.point.id,row.turn)}>{matching.length===1?count:'Point '+item.number}<ArrowUpRight aria-hidden="true" size={12}/></button>;
+            return matching.length===1?inspect(matching[0]):
+              <details key={label} className={xmlStyles.matches}><summary aria-label={`${name} at turn ${row.turn}, ${count}`}>{count}</summary>{matching.map(inspect)}</details>;
+          })}{absent.length>0&&unknown>0&&<small>{unknown} unknown</small>}</td>;
         }
         const soleState=row.entries[0]?.state??'noArchive';
         const unreadLabel=row.entries.length&&row.entries.every(item=>item.state===soleState)
           ? ({unread:'Unread',noArchive:'No XML',failed:'Read failed',noExcerpt:'No excerpt',readable:'Unknown'} as const)[soleState]
           :row.unread?'Unread / unavailable':'Unavailable';
-        return <td key={row.turn}>{seen.length?<strong>{count}</strong>:row.readable.length?'Unknown':unreadLabel}</td>;
+        return <td key={row.turn}>{row.readable.length?'Unknown':unreadLabel}</td>;
       })}</tr>)}</tbody>
     </table></div>:<p className={styles.note}>Select a scan to see tracked names.</p>}
-    <p className={styles.note}>A name is confirmed when it appears in retained reply text. Other mentions stay unknown because the XML can omit parts of a reply.</p>
+    <p className={styles.note}>Seen means the name appeared in retained reply text. A full-turn recording review can confirm the tracked business was not mentioned.</p>
   </section>;
 }
 
@@ -188,21 +202,24 @@ export function CaptureMatrix({report,pinId,turn,data,onSelect}:{report:Conversa
     {report?.pins.length?<div className={styles.matrixGrid}>{report.pins.map((p,index)=><div className={styles.matrixPoint} key={p.id} data-selected={p.id===pinId}><div className={styles.matrixPointHead}><b>Point {String(index+1).padStart(2,'0')}</b><small>{p.status.toLowerCase()}</small></div><div className={styles.matrixCells}>{reportTurns(report,p.id).map(t=>{
       const modern=usesFinalXml(p);
       const observation=modern?receiptObservation(data,p,t.turn):data?.observations.find(o=>o.pinId===p.id&&o.turn===t.turn);
-      const mention=observation?.state==='READABLE_CANDIDATE'||observation?.state==='XML_REPLY'?observation.mentions?.[0]:undefined;
       const readState=modern?xmlReadState(p,observation):undefined;
+      const literal=observation?.state==='READABLE_CANDIDATE'||observation?.state==='XML_REPLY'?observation.mentions?.[0]:undefined;
+      const mention=modern&&literal!==true
+        ?(readState==='readable'&&reviewedTargetAbsent(observation,data?.names[0],report.targetBusiness)?false:undefined)
+        :literal;
       const status=readState==='readable'?['Read','Readable reply, business mention unknown']:
         readState==='unread'?['Unread','XML available, still unread']:
         readState==='failed'?['Error','Could not read the XML receipt']:
         readState==='noExcerpt'?['No text','No attributable reply excerpt']:
         t.state==='REPLY_OBSERVED'?['R','Live reply checkpoint, no XML receipt']:
         t.state==='REPLY_ARCHIVED'?['A','Reply archived, no XML receipt']:t.submittedAt?['S','Submission recorded']:['—','No submission recorded'];
-      const symbol=modern?(mention===true?'Seen':status[0])
+      const symbol=modern?(mention===true?'Seen':mention===false?'Absent':status[0])
         :mention===true?'YES':mention===false?'NO':t.state==='CANDIDATE_UNVERIFIED'?'C':t.submittedAt?'S':'—';
-      const label=modern?(mention===true?'Business name seen in retained reply text':status[1])
+      const label=modern?(mention===true?'Business name seen in retained reply text':mention===false?'Business not mentioned in the reviewed turn':status[1])
         :mention===true?'Business name occurs in candidate':mention===false?'Business name absent from readable candidate':t.state==='CANDIDATE_UNVERIFIED'?'Candidate saved, text observation unavailable':t.submittedAt?'Submission recorded':'No submission recorded';
       return <button key={t.turn} type="button" data-state={mention===true?'mention':mention===false?'absent':t.state} aria-pressed={p.id===pinId&&t.turn===turn} aria-label={'Point '+(index+1)+', turn '+t.turn+': '+label} title={label+(observation?.reason?' · '+observation.reason:'')} onClick={()=>onSelect(p.id,t.turn)}><small>T{t.turn}</small><strong>{symbol}</strong></button>;
     })}</div></div>)}</div>:<p className={styles.note}>Select a run to inspect its requested points.</p>}
-    <div className={styles.legend}>{report?.pins.some(usesFinalXml)&&<><span>Seen · business name found</span><span>Read · excerpt available, name unknown</span><span>R / A · live / archived checkpoint</span></>}{!report?.pins.every(usesFinalXml)&&<><span>YES / NO · literal name in readable text</span><span>C · candidate saved</span></>}<span>S · submitted</span><span>— · not submitted</span></div>
+    <div className={styles.legend}>{report?.pins.some(usesFinalXml)&&<><span>Seen · business name found</span><span>Absent · full turn reviewed</span><span>Read · excerpt available, name unknown</span><span>R / A · live / archived checkpoint</span></>}{!report?.pins.every(usesFinalXml)&&<><span>YES / NO · literal name in readable text</span><span>C · candidate saved</span></>}<span>S · submitted</span><span>— · not submitted</span></div>
   </section>;
 }
 

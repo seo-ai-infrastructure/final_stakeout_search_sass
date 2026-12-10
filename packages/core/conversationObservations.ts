@@ -12,7 +12,7 @@ export function literalMention(text:string,name:string):boolean {
   return !!phrase&&(' '+phraseKey(text)+' ').includes(' '+phrase+' ');
 }
 export type ObservedCompetitor={name:string;rank:number|null;source:'place_cards'|'ordered_list'|'mention';excerpt:string};
-export type CandidateObservation={competitors?:ObservedCompetitor[];pinId:string;turn:number;state:'READABLE_CANDIDATE'|'XML_REPLY'|'UNAVAILABLE';reason:string|null;readError?:'RECEIPT_READ_FAILED';sha256:string|null;rank?:number;rankSource?:'ordered_list'|'place_cards';mentions:(boolean|null)[]|null;branchEvidence?:BranchEvidence;finalXml?:{name:'conversation_final.xml';sha256:string;excerpt:string|null};openingMentions:boolean[]|null;links:{url:string;domain:string}[]|null};
+export type CandidateObservation={absenceReviewKey?:string;targetAbsenceVerified?:true;competitors?:ObservedCompetitor[];pinId:string;turn:number;state:'READABLE_CANDIDATE'|'XML_REPLY'|'UNAVAILABLE';reason:string|null;readError?:'RECEIPT_READ_FAILED';sha256:string|null;rank?:number;rankSource?:'ordered_list'|'place_cards';mentions:(boolean|null)[]|null;branchEvidence?:BranchEvidence;finalXml?:{name:'conversation_final.xml';sha256:string;excerpt:string|null};openingMentions:boolean[]|null;links:{url:string;domain:string}[]|null};
 /** Locate the whole match in original text, including NFKC-equivalent spellings. */
 function mentionExcerpt(text:string,name:string):string|null {
   const limit=300;

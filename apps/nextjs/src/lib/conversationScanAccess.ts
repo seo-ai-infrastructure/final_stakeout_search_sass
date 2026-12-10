@@ -1,26 +1,27 @@
 import { db } from '@stakeout/db';
 import { CONVERSATION_SURFACE, SAFE_ID } from '@stakeout/core/conversationCapture';
 import { InputError } from '@stakeout/core/grid';
-import { getAuthenticatedUser } from './auth';
+import { getAuthenticatedUser, getSignedInUser } from './auth';
 import type { ConversationReceipt } from '@stakeout/core/conversationCapture';
 import type { ConversationReport, ConversationReportProgress } from './conversationReport';
 
 type Pin = ConversationReport['pins'][number];
 type Conversation = NonNullable<NonNullable<Pin['insights']>['conversation']>;
 export type InvestigatorScan = Omit<ConversationReport,'pins'> & {
-  pins: (Omit<Pin,'insights'> & { insights?: {conversation?: Omit<Conversation,'progress'> & {
+  userId?: string;
+  pins: (Omit<Pin,'insights'> & { insights?: {conversationAbsenceReviews?: Record<string,{evidenceKey:string;reviewedBy:string;reviewedAt:string}>; conversation?: Omit<Conversation,'progress'> & {
     progress?: Omit<ConversationReportProgress,'artifacts'> & {artifacts:ConversationReceipt[]}
   }}|null })[];
 };
 
-export async function loadOwnedConversationScan(scanId: string): Promise<InvestigatorScan> {
-  const user = await getAuthenticatedUser();
+export async function loadOwnedConversationScan(scanId: string, options: {reviewAsIndividual?:boolean} = {}): Promise<InvestigatorScan & {userId:string}> {
+  const user = options.reviewAsIndividual ? await getSignedInUser() : await getAuthenticatedUser();
   if (user.role !== 'ADMIN') throw new InputError('Admins only.', 403);
   if (!SAFE_ID.test(scanId)) throw new InputError('Conversation unavailable.', 404);
   const scan = await db.gridScan.findFirst({
     where: { id: scanId, userId: user.id, targetType: CONVERSATION_SURFACE },
     select: {
-      id: true, keyword: true, targetBusiness: true, status: true, createdAt: true, totalPins: true,
+      id: true, userId: true, keyword: true, targetBusiness: true, status: true, createdAt: true, totalPins: true,
       pins: { orderBy: [{ rowIdx: 'asc' }, { colIdx: 'asc' }], select: {
         id: true, status: true, lat: true, lng: true, city: true, stateCode: true, insights: true
       } },

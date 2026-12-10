@@ -107,11 +107,14 @@ export function turnCoverage(report: ConversationReport | null) {
 }
 /** Candidate analytics refresh only when a receipt or its eligibility changes. */
 export function observationFingerprint(report: ConversationReport | null) {
-  return JSON.stringify([report?.id,...(report?.pins??[]).map(p=>{
-    const files=p.insights?.conversation?.progress?.artifacts??[];
+  return JSON.stringify([report?.id,report?.targetBusiness,report?.status,...(report?.pins??[]).map(p=>{
+    const progress=p.insights?.conversation?.progress;
+    const files=progress?.artifacts??[];
     const archive=files.find(a=>a.name===FINAL_XML_NAME);
-    if(archive) return [p.id, p.insights?.conversation?.progress?.attemptId, archive.sha256,
-      reportTurns(report,p.id).map(t=>[t.prompt,t.state,t.submittedAt,t.exactPromptMatch])];
+    if(archive) return [p.id, p.status, progress?.attemptId, archive.sha256, archive.bytes, archive.at,
+      progress?.session, progress?.sessionTerminal, progress?.recordingTerminal,
+      files.filter(a=>a.contentType==='video/mp4'||/^t0[1-4]\.prompt\.txt$/.test(a.name)).map(a=>[a.name,a.sha256,a.bytes,a.at]),
+      reportTurns(report,p.id).map(t=>[t.prompt,t.state,t.submittedAt,t.terminalAt,t.exactPromptMatch])];
     return [p.id,reportTurns(report,p.id).map(t=>{
       const prefix='t0'+t.turn,candidate=files.find(a=>a.name===prefix+'.copy_candidate.txt');
       if(!candidate)return [null];

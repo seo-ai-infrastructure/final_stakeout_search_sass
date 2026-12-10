@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {buildSync} from 'esbuild';
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
 import { buildConversationBranchReport } from '../apps/nextjs/src/lib/conversationBranchReport';
 import type { ConversationReport } from '../apps/nextjs/src/lib/conversationReport';
 import { CONVERSATION_VERSION, FINAL_XML_NAME, FINAL_XML_VERSION, initialTurns } from '../packages/core/conversationCapture';
@@ -35,6 +39,43 @@ function reply(pinId:string,turn:number,sha256:string,branchEvidence?:BranchEvid
 }
 
 const evidence = (offers:BranchEvidence['offers'], signals:BranchEvidence['signals']=[]):BranchEvidence => ({offers,signals});
+
+test('reviewed absence follows the target, point, turn and current capture through the report views',()=>{
+  const report=scan(point('A',hashA),point('B',hashB));
+  const reviewed=(id:string,turn:number,sha:string):CandidateObservation=>({
+    ...reply(id,turn,sha),mentions:[null,null],targetAbsenceVerified:true,absenceReviewKey:'c'.repeat(64),
+    finalXml:{name:FINAL_XML_NAME,sha256:sha,excerpt:'Other providers offer estimates.'},
+  });
+  const data={names:[fern,arc],generatedAt:at,observations:[
+    {...reviewed('A',1,hashA),mentions:[null,true]}, {...reviewed('B',1,hashB),targetAbsenceVerified:undefined},
+    reviewed('A',2,hashB), {...reviewed('A',3,hashA),mentions:[true,null]},
+    {...reviewed('A',4,hashA),mentions:[false,null],absenceReviewKey:undefined},
+  ]};
+  const {rows}=buildConversationBranchReport(report,data);
+  assert.deepEqual(rows.map(row=>row.targetNamed),[false,null,true,null,null,null,null,null]);
+  const reordered={names:[arc,fern],observations:[reviewed('A',1,hashA)]};
+  assert.equal(buildConversationBranchReport(report,reordered).rows[0].targetNamed,null);
+
+  const chartPath='apps/nextjs/src/app/(dashboard)/admin/ai-conversations/ConversationCharts.tsx';
+  const {outputFiles}=buildSync({entryPoints:[chartPath],bundle:true,platform:'node',format:'cjs',jsx:'automatic',
+    write:false,tsconfig:'apps/nextjs/tsconfig.json',external:['react','react-dom','lucide-react'],outfile:'charts.js'});
+  const charts={exports:{} as typeof import('../apps/nextjs/src/app/(dashboard)/admin/ai-conversations/ConversationCharts')};
+  new Function('require','module','exports',outputFiles[0].text)(createRequire(import.meta.url),charts,charts.exports);
+  const namesTable=renderToStaticMarkup(createElement(charts.exports.FinalXmlMentions,{report,data,onInspect(){}}));
+  const [target,rival]=namesTable.split('<th scope="row">').slice(1);
+  assert.match(target,/1 not mentioned/);
+  assert.match(target,/1 unknown/);
+  assert.match(target,/Inspect Fern Plumbing at point 1, turn 1/);
+  assert.match(rival,/Inspect Arc Plumbing at point 1, turn 1/);
+  assert.doesNotMatch(rival.split('</tbody>')[0],/not mentioned/i);
+  const matrix=renderToStaticMarkup(createElement(charts.exports.CaptureMatrix,{report,data,pinId:'A',turn:1,onSelect(){}}));
+  assert.match(matrix,/Point 1, turn 1: Business not mentioned in the reviewed turn/);
+  assert.match(matrix,/Point 1, turn 4: Readable reply, business mention unknown/);
+  assert.match(matrix,/Point 2, turn 1: Readable reply, business mention unknown/);
+  const pointTable=renderToStaticMarkup(createElement(charts.exports.FinalXmlPointTable,{report,data,point:report.pins[0],receiptHref:null,onTurn(){}}));
+  assert.equal(pointTable.split('was not mentioned in the reviewed turn').length-1,1);
+  assert.match(pointTable,/Tracked-name mentions stay unknown/);
+});
 
 test('counts distinct reply turns and points even when several passages match the same branch', () => {
   const report = scan(point('A',hashA), point('B',hashB));
