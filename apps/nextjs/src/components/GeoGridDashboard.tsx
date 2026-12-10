@@ -11,7 +11,7 @@ import { ReportAioTracker } from './ReportAioTracker';
 import { ReportOrganicTracker } from './ReportOrganicTracker';
 import { AppleMapsReport } from './AppleMapsReport';
 import type { AppleSessionFields } from '@/lib/appleMapsReport';
-import { reportLocalStyle, reportAiStyle, reportAioTriggered, REPORT_RANK_LEGEND, REPORT_MAP_COLORS } from '@/lib/reportMapStyle';
+import { reportLocalStyle, reportPackReading, reportPackStyle, reportAiStyle, reportAioTriggered, REPORT_RANK_LEGEND, REPORT_MAP_COLORS } from '@/lib/reportMapStyle';
 import './report-workspace.css';
 import { EvidencePanel } from './EvidencePanel';
 import { DeviceIntegrityBadge } from './integrity/DeviceIntegrityBadge';
@@ -38,7 +38,7 @@ import { buyingPower, nearWins, passesFilters, pointShares, NO_FILTERS, type Buy
 import EmbedReport from './EmbedReport';
 import { surfaceLabel } from '@stakeout/core/surfaces';
 import { gridColumns, rankColor, rankTextColor, RANK_SCALE, columnColor, COLUMN_SCALE, RANK_KEYS, rankKey, ADS_SCALE, adsColor, NA_COLOR, ONE_BOX_COLOR, type RankKey } from '../lib/gridColumns';
-import { oneBoxOf } from '@stakeout/core/localRank';
+import { isLocalPackSurface, oneBoxOf, packMetricRank, type PackRankReading } from '@stakeout/core/localRank';
 import { AI_TRIGGER_RING } from '../lib/aiMap';
 import '@fontsource/ibm-plex-sans/latin-400.css';
 import '@fontsource/ibm-plex-sans/latin-500.css';
@@ -100,12 +100,17 @@ function addCensusLayers(m: maplibregl.Map) {
 
 /** The 3D grid: one column per point (height = buying power, colour = rank), lit for depth. */
 /** Whether a pin stays lit: it passes the neighborhood filters, the rank-distribution band and the legend band. */
+type ReportRankBand = RankBucket['key'] | 'outside';
 function pinPasses(
   p: { status: string; census?: GridPinData['census'] },
   rank: number | null | undefined,
-  f: { bpFilters: BuyingPowerFilters; rankBand: RankBucket['key'] | null; legendBand: RankKey | null },
+  f: { bpFilters: BuyingPowerFilters; rankBand: ReportRankBand | null; legendBand: RankKey | null },
+  pack?: PackRankReading,
 ) {
-  return passesFilters(p.census, f.bpFilters) && (!f.rankBand || bandOf(rank) === f.rankBand) && (!f.legendBand || rankKey(p.status, rank) === f.legendBand);
+  const metricRank = pack ? packMetricRank(pack) : rank ?? null;
+  const matchesBand = f.rankBand === 'outside' ? pack?.kind === 'outside'
+    : !f.rankBand || (metricRank !== undefined && bandOf(metricRank) === f.rankBand);
+  return passesFilters(p.census, f.bpFilters) && matchesBand && (!f.legendBand || rankKey(p.status, rank) === f.legendBand);
 }
 
 /** A competitor's rank at every point, in the shape the map uses to show a business other than the target. */
@@ -166,6 +171,7 @@ export type GridPinData = AppleSessionFields & {
   stateCode: string;
   status: string;
   rankFound: number | null;
+  packRank?: PackRankReading;
   topCompetitors: string[] | null;
   hasAiOverview: boolean;
   targetCitedInAi: boolean;
@@ -291,12 +297,16 @@ export function GeoGridDashboard({
     [rerunBusy, setRerunBusy] = useState(false),
     [stopBusy, setStopBusy] = useState(false),
     // A rank band chosen in the Rank distribution card: pins outside it are dimmed on the map.
-    [rankBand, setRankBand] = useState<RankBucket['key'] | null>(null),
+    [rankBand, setRankBand] = useState<ReportRankBand | null>(null),
     [rerunNote, setRerunNote] = useState('');
   const container = useRef<HTMLDivElement>(null),
     map = useRef<maplibregl.Map | null>(null);
   const aiFocus = mapFocus?.kind === 'ai' ? mapFocus.key : null;
   const nearFocused = mapFocus?.kind === 'near-wins';
+  const packMap = mapMode === 'rank' && isLocalPackSurface(scan?.targetType);
+  function packReading(p: GridPinData) {
+    return reportPackReading(p, projected ? projected.pinRanks[p.id] ?? null : undefined);
+  }
   function focusPoints(next: MapFocus | null) {
     setMapFocus(next);
     if (next && selected && !includesMapPin(next, selected)) select(null);
@@ -491,16 +501,21 @@ export function GeoGridDashboard({
       pointShares(scan.pins),
       rankOf,
       scan.spacingKm,
-      (p) => !mapFocus && !pinPasses(byId.get(p.id)!, rankOf(p), { bpFilters, rankBand, legendBand }),
+      (p) => {
+        const point = byId.get(p.id)!;
+        return !mapFocus && !pinPasses(point, rankOf(point), { bpFilters, rankBand, legendBand }, packMap ? packReading(point) : undefined);
+      },
       (p) => includesMapPin(mapFocus, p.id),
     );
     for (const feature of fc.features) {
       const point = byId.get(feature.properties.id);
-      if (point && feature.properties.color !== '#1e293b') feature.properties.color = point.proxyMeta?.noLocal ? REPORT_MAP_COLORS.neutral : reportLocalStyle(point.status, rankOf(point)).fill;
+      if (!point || feature.properties.color === '#1e293b') continue;
+      feature.properties.color = packMap ? reportPackStyle(point.status, packReading(point)).fill
+        : point.proxyMeta?.noLocal ? REPORT_MAP_COLORS.neutral : reportLocalStyle(point.status, rankOf(point)).fill;
     }
     (m.getSource('grid-columns') as maplibregl.GeoJSONSource).setData(fc as never);
     m.setLayoutProperty('grid-columns', 'visibility', view3d && style3d === 'columns' ? 'visible' : 'none');
-  }, [scan, projected, bpFilters, rankBand, legendBand, mapFocus, mapReady, view3d, style3d]);
+  }, [scan, projected, bpFilters, rankBand, legendBand, mapFocus, mapReady, view3d, style3d, packMap]);
   // Entering 3D tilts and turns the camera; leaving it flattens the view. Only on the switch itself,
   // so changing the metric never undoes the angle a viewer chose.
   useEffect(() => {
@@ -589,7 +604,13 @@ export function GeoGridDashboard({
       let aiDetail: string | null = null;
       let combined: ReturnType<typeof combinedReading> | null = null;
       const ins = p.insights?.v === 1 ? p.insights : null;
-      if (p.status === 'COMPLETED' && mapMode === 'ai') {
+      const pack = packMap ? packReading(p) : undefined;
+      const packVisual = pack && reportPackStyle(p.status, pack);
+      if (packVisual) {
+        fill = packVisual.fill;
+        el.style.borderColor = packVisual.border;
+        text = packVisual.text;
+      } else if (p.status === 'COMPLETED' && mapMode === 'ai') {
         const place = aiPlaceOf(p, projected?.businessName ?? scan.targetBusiness);
         const visual = reportAiStyle(p, { position: place?.pos, projectedVisible: projected ? Boolean(projected.aiCitedPinIds[p.id]) : undefined });
         fill = visual.fill;
@@ -626,10 +647,10 @@ export function GeoGridDashboard({
       // unread answers get it too; the rank fill and number underneath stay untouched.
       el.style.boxShadow = aioTriggered && aiRing ? `0 0 0 4px ${AI_TRIGGER_RING}` : '';
       // A point where Google showed one business only: a gold outline, whoever holds it.
-      const solo = p.proxyMeta?.rankFrom === 'single_business' && mapMode === 'rank';
+      const solo = pack ? pack.kind === 'own_onebox' || pack.kind === 'other_onebox' : p.proxyMeta?.rankFrom === 'single_business' && mapMode === 'rank';
       el.style.outline = selected === p.id ? '2px solid #DE2529' : solo ? '2px solid #fde047' : '';
       el.style.outlineOffset = selected === p.id ? '6px' : solo ? '3px' : '';
-      el.style.opacity = (mapFocus || pinPasses(p, rank, { bpFilters, rankBand, legendBand })) && !(mapMode === 'combined' && recommendedOnly && combined?.kind !== 'ai') ? '1' : '0.25';
+      el.style.opacity = (mapFocus || pinPasses(p, rank, { bpFilters, rankBand, legendBand }, pack)) && !(mapMode === 'combined' && recommendedOnly && combined?.kind !== 'ai') ? '1' : '0.25';
       // What the page showed, in words (rank view): why a point is N/A or 1-Box rather than a rank.
       const shown =
         p.status !== 'COMPLETED' || projected
@@ -645,7 +666,7 @@ export function GeoGridDashboard({
                 : rank
                   ? 'Rank #' + rank + ' in the local results'
                   : 'Not found in the captured local results';
-      el.title = 'Pin ' + (p.rowIdx + 1) + ',' + (p.colIdx + 1) + ' · ' + (aiDetail ?? (combined ? combined.detail : shown)) + (aioTriggered && mapMode !== 'ai' ? ' · AI Overview triggered at this location' : '');
+      el.title = 'Pin ' + (p.rowIdx + 1) + ',' + (p.colIdx + 1) + ' · ' + (packVisual?.detail ?? aiDetail ?? (combined ? combined.detail : shown)) + (aioTriggered && mapMode !== 'ai' ? ' · AI Overview triggered at this location' : '');
       el.setAttribute('aria-label', el.title);
       el.onclick = () => select(p.id);
       return new maplibregl.Marker({ element: el })
@@ -663,7 +684,7 @@ export function GeoGridDashboard({
     return () => {
       markers.forEach((v) => v.remove());
     };
-  }, [scan, projected, bpFilters, rankBand, view3d, style3d, mapMode, legendBand, aiRing, mapFocus, recommendedOnly, pinStyle, selected]);
+  }, [scan, projected, bpFilters, rankBand, view3d, style3d, mapMode, legendBand, aiRing, mapFocus, recommendedOnly, pinStyle, selected, packMap]);
   // The winning radius, drawn around the business: how far out it holds the top 3.
   const radiusMiles = scan ? (winningRadius(scan.pins, { lat: scan.centerLat, lng: scan.centerLng })?.radius ?? null) : null;
   // Points where Google answered with one business and no map pack, and who holds them.
@@ -792,6 +813,7 @@ export function GeoGridDashboard({
       : null;
   const pinZip = pin?.census?.zcta ? describeArea('zcta', pin.census.zcta) : null;
   const completed = scan.pins.filter((p) => p.status === 'COMPLETED');
+  const packKinds = new Set(packMap ? completed.map((p) => packReading(p).kind) : []);
   const midpoint = scan.pins.find((p) => p.rowIdx === Math.floor(scan.gridSize / 2) && p.colIdx === Math.floor(scan.gridSize / 2));
   const market = [midpoint?.city, midpoint?.stateCode].filter(Boolean).join(', ');
   const reportDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York', timeZoneName: 'short' }).format(new Date(scan.createdAt));
@@ -1033,19 +1055,22 @@ export function GeoGridDashboard({
             {!view3d && (
               <div className="report-map-legend">
                 {mapMode === 'rank' &&
-                  REPORT_RANK_LEGEND.map(({key, label, color}) => (
-                    <button
-                      key={label}
-                      type="button"
-                      aria-pressed={rankBand === key}
-                      onClick={() => setRankBand(rankBand === key ? null : key)}
-                      title="Show only these points"
-                      className={'inline-flex items-center gap-1 rounded-md px-1.5 py-1 ' + (rankBand === key ? 'bg-slate-200 text-slate-950' : 'hover:bg-slate-800')}
-                    >
-                      <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: color }} />
-                      {label}
-                    </button>
-                  ))}
+                  REPORT_RANK_LEGEND.map(({key, label, color}) => {
+                    const band = packMap && key === 'absent' ? 'outside' : key;
+                    return (
+                      <button
+                        key={label}
+                        type="button"
+                        aria-pressed={rankBand === band}
+                        onClick={() => setRankBand(rankBand === band ? null : band)}
+                        title="Show only these points"
+                        className={'inline-flex items-center gap-1 rounded-md px-1.5 py-1 ' + (rankBand === band ? 'bg-slate-200 text-slate-950' : 'hover:bg-slate-800')}
+                      >
+                        <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: color }} />
+                        {band === 'outside' ? '20+ · No rank in captured list' : label}
+                      </button>
+                    );
+                  })}
                 {mapMode === 'combined' && (
                   <>
                     {pinStyle === 'split' && <span className="px-1.5 py-1"><span className="font-bold text-violet-300">Top half</span> AI Overview · <span className="font-bold text-emerald-300">bottom half</span> local results · <span className="font-bold">20+</span> not in the local results · <span className="font-bold">–</span> none on the page</span>}
@@ -1085,13 +1110,16 @@ export function GeoGridDashboard({
                     <span className="inline-block h-2.5 w-2.5 rounded-full bg-slate-700" style={{ boxShadow: `0 0 0 2px ${AI_TRIGGER_RING}` }} />
                     AI Overview triggered
                   </button>
-                {(mapMode === 'rank' || mapMode === 'ads') && !projected && scan.pins.some((x) => x.status === 'COMPLETED' && x.proxyMeta?.noLocal) && (
+                {(packMap ? packKinds.has('none') : (mapMode === 'rank' || mapMode === 'ads') && !projected && scan.pins.some((x) => x.status === 'COMPLETED' && x.proxyMeta?.noLocal)) && (
                   <span className="inline-flex items-center gap-1.5 px-1.5 py-1 text-slate-300" title="Not a bad result: Google showed no map pack at these points, so there is no local rank to win or lose. What counts here is the AI Overview: see AI place.">
                     <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: REPORT_MAP_COLORS.neutral }} />
                     – · No map pack
                   </span>
                 )}
-                {mapMode === 'rank' && soloPins.length > 0 && (
+                {packKinds.has('own_onebox') && <span className="inline-flex items-center gap-1.5 px-1.5 py-1"><span className="inline-block h-2.5 w-2.5 rounded-full border border-yellow-300" style={{ background: REPORT_MAP_COLORS.first }} />1-Box · Own panel</span>}
+                {packKinds.has('other_onebox') && <span className="inline-flex items-center gap-1.5 px-1.5 py-1"><span className="inline-block h-2.5 w-2.5 rounded-full border border-yellow-300" style={{ background: ONE_BOX_COLOR }} />NF · Another business’s panel</span>}
+                {packKinds.has('unknown') && <span className="inline-flex items-center gap-1.5 px-1.5 py-1"><b>?</b> Local rank unknown</span>}
+                {!packMap && mapMode === 'rank' && soloPins.length > 0 && (
                   <span className="inline-flex items-center gap-1.5 px-1.5 py-1 text-slate-300" title="Google answered with one business at these points">
                     <span className="inline-block h-2.5 w-2.5 rounded-full bg-slate-700" style={{ outline: '2px solid #fde047', outlineOffset: 2 }} />
                     Single-business result{soloPins.some((x) => x.rankFound !== 1) ? <> · <span className="inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ backgroundColor: ONE_BOX_COLOR }} /> 1-Box: another business held it</> : null}
@@ -1104,7 +1132,7 @@ export function GeoGridDashboard({
                   </span>
                 )}
                 {(() => {
-                  const lit = mapFocus ? mapPinsForFocus(scan.pins, mapFocus).length : scan.pins.filter((p) => pinPasses(p, projected ? projected.pinRanks[p.id] : p.rankFound, { bpFilters, rankBand, legendBand })).length;
+                  const lit = mapFocus ? mapPinsForFocus(scan.pins, mapFocus).length : scan.pins.filter((p) => pinPasses(p, projected ? projected.pinRanks[p.id] : p.rankFound, { bpFilters, rankBand, legendBand }, packMap ? packReading(p) : undefined)).length;
                   return lit < scan.pins.length ? (
                     <span className="rounded-md bg-amber-400/15 px-1.5 py-1 font-semibold text-amber-200">
                       Showing {lit} of {scan.pins.length} points
@@ -1119,10 +1147,10 @@ export function GeoGridDashboard({
                   <>
                     <p className="font-bold">Height = the point&apos;s share of this grid&apos;s buying power · column colour = local rank</p>
                     <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
-                      {REPORT_RANK_LEGEND.map(({label, color}) => (
+                      {REPORT_RANK_LEGEND.map(({key, label, color}) => (
                         <span key={label} className="inline-flex items-center gap-1">
                           <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: color }} />
-                          {label}
+                          {packMap && key === 'absent' ? '20+ · No rank in captured list' : label}
                         </span>
                       ))}
                     </div>
@@ -1141,7 +1169,7 @@ export function GeoGridDashboard({
           {mapWarning && <p className="report-map-warning" role="status">{mapWarning} Use the point receipt and evidence views to review this scan.</p>}
             </section>
             <div className="report-map-inspector">
-              <ReportPointInspector scan={scan} pin={pin ?? null} onSelect={(id) => { if (!includesMapPin(mapFocus, id)) restoreAllPoints(); select(id); }} onOpenEvidence={() => { openView('evidence'); requestAnimationFrame(() => document.querySelector('.report-content')?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }} shared={shared} shareToken={shared ? identifier : undefined} />
+              <ReportPointInspector scan={scan} pin={pin ?? null} localComparison={packMap && projected && pin ? { name: projected.businessName, rank: projected.pinRanks[pin.id] ?? null } : undefined} onSelect={(id) => { if (!includesMapPin(mapFocus, id)) restoreAllPoints(); select(id); }} onOpenEvidence={() => { openView('evidence'); requestAnimationFrame(() => document.querySelector('.report-content')?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }} shared={shared} shareToken={shared ? identifier : undefined} />
             </div>
             {tab === 'tracker' && <div className="report-map-tracker">
               <ReportAioTracker scan={scan} onSelectPoint={(id) => { select(id); document.querySelector('.report-map-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} onFocusPoints={(ids) => { focusPoints({ kind: 'ai', key: 'appeared', ids: new Set(ids) }); setMapMode('ai'); setRankBand(null); setLegendBand(null); project(null); document.querySelector('.report-map-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} />
@@ -1166,7 +1194,7 @@ export function GeoGridDashboard({
         )}
       />              </div>}
               {detailTab === 'sources' && <AiCoverageCard scan={scan} />}
-              {detailTab === 'distribution' && <RankDistributionCard scan={scan} band={rankBand} onBand={setRankBand} />}
+              {detailTab === 'distribution' && <RankDistributionCard scan={scan} band={rankBand === 'outside' ? null : rankBand} onBand={setRankBand} />}
               {detailTab === 'neighborhoods' && <div className="report-neighborhood-panel">
           {CENSUS_VINTAGE && (
             <div className="mt-3 space-y-2 rounded-lg border border-slate-800 bg-slate-900 p-3 text-sm">

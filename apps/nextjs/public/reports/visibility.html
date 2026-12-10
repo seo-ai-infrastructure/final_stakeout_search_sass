@@ -673,8 +673,11 @@ function reportSeries(scans) {
   }
   return [...groups.values()];
 }
-function readPin(x, isBusiness) {
-  const p = { ...x, first: x.first || [], sources: x.sources || [] };
+function isOtherLocalSurface(targetType) {
+  return Boolean(targetType) && targetType !== 'mobile_chrome' && targetType !== 'mobile_google';
+}
+function readPin(x, isBusiness, targetType) {
+  const p = { ...x, otherLocalSurface: isOtherLocalSurface(targetType), first: x.first || [], sources: x.sources || [] };
   // Appearance is evidence of Google's UI, never inferred from a stale rank, source or answer field.
   if (!p.aiShown) return { ...p, state: 'none', appeared: false, featured: null, named: false, listing: null, website: null, old: false, sources: [], aiFirst: [] };
   if (p.state === 'parsed') {
@@ -685,30 +688,77 @@ function readPin(x, isBusiness) {
   }
   return p;
 }
+function validPackRank(rank) {
+  if (!Number.isInteger(rank) || rank < 1) return { kind: 'unknown' };
+  return rank <= 20 ? { kind: 'ranked', rank } : { kind: 'outside' };
+}
+function packRankOf(p) {
+  // Other scan types keep their original rank range, marker labels and denominators.
+  if (p.otherLocalSurface) {
+    if (!p.pack) return { kind: 'none' };
+    if (p.oneBox === 'won') return { kind: 'own_onebox' };
+    if (p.oneBox === 'other') return { kind: 'legacy_panel' };
+    return p.rank == null ? { kind: 'legacy_miss' } : { kind: 'ranked', rank: p.rank };
+  }
+  if (p.packRank && p.packRank.kind !== 'ranked') return p.packRank;
+  if (p.packRank) return validPackRank(p.packRank.rank);
+  // Old report payloads defaulted pack to true and inferred "other" from a missing rank.
+  if (p.oneBox === 'won') return { kind: 'own_onebox' };
+  if (p.pack === false && !p.oneBox) return { kind: 'none' };
+  if (p.pack === true && !p.oneBox) return validPackRank(p.rank);
+  return { kind: 'unknown' };
+}
+function inLocalTopThree(reading) {
+  if (reading.kind === 'ranked') return reading.rank <= 3;
+  if (reading.kind === 'own_onebox') return true;
+  if (['outside', 'other_onebox', 'legacy_miss', 'legacy_panel'].includes(reading.kind)) return false;
+  return null;
+}
+function packTotals(scan) {
+  const totals = { points: 0, top3: 0, ones: 0, ranked: 0, rankSum: 0, outside: 0, legacyMiss: 0, oneBoxOther: 0, oneBoxWon: 0, arp: null };
+  for (const p of scan.pins) {
+    const reading = packRankOf(p);
+    const top3 = inLocalTopThree(reading);
+    if (top3 === null) continue;
+    totals.points++;
+    if (top3) totals.top3++;
+    if (reading.kind === 'outside') totals.outside++;
+    if (reading.kind === 'legacy_miss') totals.legacyMiss++;
+    if (reading.kind === 'other_onebox' || reading.kind === 'legacy_panel') totals.oneBoxOther++;
+    if (reading.kind === 'own_onebox') totals.oneBoxWon++;
+    const position = reading.kind === 'own_onebox' ? 1 : reading.rank;
+    if (Number.isFinite(position) && position >= 1) {
+      totals.ranked++;
+      totals.rankSum += position;
+      if (position === 1) totals.ones++;
+    }
+  }
+  if (totals.ranked) totals.arp = totals.rankSum / totals.ranked;
+  return totals;
+}
 function currentTotals(scans) {
   const totals = { points: 0, pack: 0, top3: 0, ranked: 0, rankSum: 0, ai: 0, read: 0, appeared: 0, featured: 0, named: 0, listing: 0, website: 0, possible: 0, unparsed: 0, legacy: 0 };
-  for (const scan of scans) for (const pin of scan.pins) {
-    totals.points++;
-    if (pin.pack) {
-      totals.pack++;
-      if (Number.isFinite(pin.rank) && pin.rank >= 1) {
-        totals.ranked++;
-        totals.rankSum += pin.rank;
-        if (pin.rank <= 3) totals.top3++;
-      }
+  for (const scan of scans) {
+    const local = packTotals(scan);
+    totals.pack += local.points;
+    totals.top3 += local.top3;
+    totals.ranked += local.ranked;
+    totals.rankSum += local.rankSum;
+    totals.points += scan.pins.length;
+    for (const pin of scan.pins) {
+      if (!pin.aiShown) continue;
+      totals.ai++;
+      if (pin.state === 'unparsed') totals.unparsed++;
+      if (pin.state === 'legacy') totals.legacy++;
+      if (pin.state !== 'parsed') continue;
+      totals.read++;
+      if (pin.featured || pin.named || pin.listing || pin.website === 'confirmed') totals.appeared++;
+      if (pin.featured) totals.featured++;
+      if (pin.named) totals.named++;
+      if (pin.listing) totals.listing++;
+      if (pin.website === 'confirmed') totals.website++;
+      if (pin.website === 'possible') totals.possible++;
     }
-    if (!pin.aiShown) continue;
-    totals.ai++;
-    if (pin.state === 'unparsed') totals.unparsed++;
-    if (pin.state === 'legacy') totals.legacy++;
-    if (pin.state !== 'parsed') continue;
-    totals.read++;
-    if (pin.featured || pin.named || pin.listing || pin.website === 'confirmed') totals.appeared++;
-    if (pin.featured) totals.featured++;
-    if (pin.named) totals.named++;
-    if (pin.listing) totals.listing++;
-    if (pin.website === 'confirmed') totals.website++;
-    if (pin.website === 'possible') totals.possible++;
   }
   return totals;
 }
@@ -863,7 +913,7 @@ function organicCsv(scans, snapshots, evidenceLink, origin) {
   }).join(',')).join('\n');
 }
 /* organic-report-data:end */
-const SCANS = DATA.scans.map((s) => ({ ...s, pins: s.pins.map((p) => readPin(p, me)) }));
+const SCANS = DATA.scans.map((s) => ({ ...s, pins: s.pins.map((p) => readPin(p, me, s.targetType)) }));
 SCANS.forEach((s) => {
   s.ai = s.pins.filter((p) => p.aiShown).length;
   s.packPoints = s.pins.filter((p) => p.pack).length;
@@ -1018,21 +1068,6 @@ function aiTotals(s) {
     bestAt: [...new Set(read.filter((p) => p.featured && p.featured.card === best).map(area))],
   };
 }
-function packTotals(s) {
-  const shown = s.pins.filter((p) => p.pack);
-  const ranked = shown.filter((p) => p.rank !== null);
-  return {
-    points: shown.length,
-    top3: ranked.filter((p) => p.rank <= 3).length,
-    ones: ranked.filter((p) => p.rank === 1).length,
-    ranked: ranked.length,
-    notFound: shown.filter((p) => p.rank === null && !p.oneBox).length,
-    oneBoxOther: shown.filter((p) => p.oneBox === 'other').length,
-    oneBoxWon: shown.filter((p) => p.oneBox === 'won').length,
-    arp: ranked.length ? ranked.reduce((a, p) => a + p.rank, 0) / ranked.length : null,
-  };
-}
-
 /* ---- Header & KPIs ---- */
 function header() {
   const brand = DATA.brand;
@@ -1068,7 +1103,7 @@ function kpis() {
   $('#snapshot-dates').innerHTML = `Latest scans captured<br><b>${esc(dayET(dates[0]) === dayET(dates[dates.length - 1]) ? dayET(dates[0]) : dayET(dates[0]) + ' – ' + dayET(dates[dates.length - 1]))}</b>`;
   const value = (wins, total) => total ? `<strong>${pct(wins, total)}<span>% · ${wins.toLocaleString('en-US')} / ${total.toLocaleString('en-US')}</span></strong>` : '<strong>—</strong>';
   $('#kpis').innerHTML = [
-    `<article class="card kpi"><span class="label">Local visibility · top 3</span>${value(t.top3, t.pack)}<p>Completed points where your business ranks in the top 3, divided by points with local results.</p><small>${t.pack ? `Average rank #${t.ranked ? (t.rankSum / t.ranked).toFixed(1) : '—'} where found. ${t.points - t.pack} points with no local results are excluded.` : 'No local results appeared in the current scans.'}</small></article>`,
+    `<article class="card kpi"><span class="label">Local visibility · top 3</span>${value(t.top3, t.pack)}<p>Completed points where your business ranks in the top 3, divided by points with local results.</p><small>${t.pack ? `Average rank #${t.ranked ? (t.rankSum / t.ranked).toFixed(1) : '—'} where found. ${t.points - t.pack} points without confirmed local results are excluded.` : 'No local results confirmed in the current scans.'}</small></article>`,
     `<article class="card kpi"><span class="label">AI Overview triggered</span>${value(t.ai, t.points)}<p>Completed searches where Google displayed an AI Overview.</p><small>Appearance of the AI Overview is separate from whether it includes your business.</small></article>`,
     `<article class="card kpi"><span class="label">Your business in the AIO</span>${value(t.appeared, t.read)}<p>Readable AI answers that feature, name or cite your business, counted once per answer.</p><small>${t.ai ? `${t.read} readable answers. ${t.unparsed} unreadable and ${t.legacy} earlier-format answers excluded.` : 'No AI Overview appeared. There are no AI answers to assess.'}</small></article>`,
     `<article class="card kpi"><span class="label">Website cited by AI</span>${value(t.website, t.read)}<p>Readable AI answers that cite your business website.</p><small>${DATA.website ? esc(DATA.website) : 'No website is saved on this business.'}${t.possible ? ` · ${t.possible} possible citations are not counted as confirmed.` : ''}</small></article>`,
@@ -1082,7 +1117,7 @@ function keywordTable() {
   $('#keyword-count').textContent = `${KEYWORDS.length} keywords · ${SERIES.length} grids`;
   $('#keyword-table').innerHTML = `<thead><tr><th>Keyword / market</th><th>Local visibility · top 3</th><th>AIO triggered</th><th>Business in AIO</th><th>Latest scan / history</th><th><span class="quiet">Evidence</span></th></tr></thead><tbody>${groups.slice(0, keywordRows).map((group) => {
     const scan = group.latest, totals = currentTotals([scan]);
-    return `<tr><td><span class="keyword-name">${esc(scan.kw)}</span><span class="context">${esc(seriesContext(scan))}</span></td><td>${measure(totals.top3, totals.pack, 'no local results')}${totals.ranked ? `<span class="context">Avg. #${(totals.rankSum / totals.ranked).toFixed(1)} where found</span>` : ''}</td><td>${measure(totals.ai, totals.points, 'no completed points')}</td><td>${measure(totals.appeared, totals.read, totals.ai ? 'no readable answers' : 'no AI Overview')}</td><td><span class="measure" style="font-size:11.5px">${esc(timeET(scan.at))}</span><span class="context">${group.runs.length} run${group.runs.length === 1 ? '' : 's'} · ${scan.pins.length} latest points</span></td><td><button type="button" class="open-scan" data-open-scan="${esc(scan.id)}">View map</button></td></tr>`;
+    return `<tr><td><span class="keyword-name">${esc(scan.kw)}</span><span class="context">${esc(seriesContext(scan))}</span></td><td>${measure(totals.top3, totals.pack, 'no confirmed local results')}${totals.ranked ? `<span class="context">Avg. #${(totals.rankSum / totals.ranked).toFixed(1)} where found</span>` : ''}</td><td>${measure(totals.ai, totals.points, 'no completed points')}</td><td>${measure(totals.appeared, totals.read, totals.ai ? 'no readable answers' : 'no AI Overview')}</td><td><span class="measure" style="font-size:11.5px">${esc(timeET(scan.at))}</span><span class="context">${group.runs.length} run${group.runs.length === 1 ? '' : 's'} · ${scan.pins.length} latest points</span></td><td><button type="button" class="open-scan" data-open-scan="${esc(scan.id)}">View map</button></td></tr>`;
   }).join('')}</tbody>`;
   $('#keyword-more').hidden = keywordRows >= groups.length;
   $('#keyword-more').textContent = `Show next ${Math.min(40, groups.length - keywordRows)} grids`;
@@ -1121,17 +1156,22 @@ function pick(kw, scan) {
   state.pin = p.find((x) => x.r === mid && x.c === mid) || p[0];
   render();
 }
+function packPinStyle(p) {
+  const { kind, rank } = packRankOf(p);
+  if (kind === 'legacy_miss') return { bg: 'var(--red)', bd: '#e07a68', txt: 'NF', tip: 'Not found in the map pack' };
+  if (kind === 'legacy_panel') return { bg: '#3a3f4b', bd: '#fde047', txt: '1-Box', tip: "Another firm's single-business panel (no map pack)", small: true };
+  if (kind === 'own_onebox') return { bg: 'var(--green)', bd: '#fde047', txt: '1-Box', tip: 'Its own single-business panel (no map pack)', small: true };
+  if (kind === 'other_onebox') return { bg: '#3a3f4b', bd: '#fde047', txt: 'NF', tip: 'Not found. Google showed another business’s OneBox and no map pack.' };
+  if (kind === 'outside') return { bg: 'var(--red)', bd: '#e07a68', txt: '20+', tip: '20+ · No rank recorded in the captured local pack' };
+  if (kind === 'none') return { bg: '#3c4853', bd: '#5d6b77', txt: '–', tip: 'No map pack here' };
+  if (kind !== 'ranked') return { bg: '#3c4853', bd: '#5d6b77', txt: '?', tip: 'Local pack rank unavailable', dash: true };
+  if (rank === 1) return { bg: 'var(--green)', bd: '#59c79c', txt: '1', tip: 'Map pack #1' };
+  if (rank <= 3) return { bg: '#3a8f6f', bd: '#7fd3b1', txt: String(rank), tip: 'Map pack #' + rank };
+  if (rank <= 10) return { bg: 'var(--amber)', bd: '#ecc06e', txt: String(rank), tip: 'Map pack #' + rank };
+  return { bg: 'var(--red)', bd: '#e07a68', txt: String(rank), tip: 'Map pack #' + rank };
+}
 function pinStyle(p) {
-  if (state.mode === 'rank') {
-    if (!p.pack) return { bg: '#3c4853', bd: '#5d6b77', txt: '–', tip: 'No map pack here' };
-    if (p.oneBox === 'won') return { bg: 'var(--green)', bd: '#fde047', txt: '1-Box', tip: 'Its own single-business panel (no map pack)', small: true };
-    if (p.oneBox === 'other') return { bg: '#3a3f4b', bd: '#fde047', txt: '1-Box', tip: "Another firm's single-business panel (no map pack)", small: true };
-    if (p.rank === null) return { bg: 'var(--red)', bd: '#e07a68', txt: 'NF', tip: 'Not found in the map pack' };
-    if (p.rank === 1) return { bg: 'var(--green)', bd: '#59c79c', txt: '1', tip: 'Map pack #1' };
-    if (p.rank <= 3) return { bg: '#3a8f6f', bd: '#7fd3b1', txt: String(p.rank), tip: 'Map pack #' + p.rank };
-    if (p.rank <= 10) return { bg: 'var(--amber)', bd: '#ecc06e', txt: String(p.rank), tip: 'Map pack #' + p.rank };
-    return { bg: 'var(--red)', bd: '#e07a68', txt: String(p.rank), tip: 'Map pack #' + p.rank };
-  }
+  if (state.mode === 'rank') return packPinStyle(p);
   if (!p.aiShown || p.state === 'none') return { bg: '#3c4853', bd: '#5d6b77', txt: '–', tip: 'No AI Overview triggered at this point' };
   if (p.state === 'unparsed') return { bg: '#2d3943', bd: '#f1c56a', txt: '?', tip: 'AI answer shown, but it couldn’t be read', dash: true };
   if (p.state === 'legacy') return { bg: p.old ? '#5f5285' : '#3a4650', bd: '#8d96a0', txt: p.old ? '✓' : '×', tip: p.old ? 'Earlier reading: named' : 'Earlier reading: not named', dash: true };
@@ -1151,9 +1191,23 @@ function pinStyle(p) {
 function legend() {
   const sw = (bg, bd, t, dash, sq) => `<span><i class="dot" style="width:12px;height:12px;background:${bg};border:2px ${dash ? 'dashed' : 'solid'} ${bd}${sq ? ';border-radius:3px' : ''}"></i>${t}</span>`;
   const pins = state.scan.pins, has = (f) => pins.some(f);
+  const packKey = () => {
+    const colors = [sw('var(--green)', '#59c79c', '#1'), sw('#3a8f6f', '#7fd3b1', '#2–3'), sw('var(--amber)', '#ecc06e', '#4–10')];
+    if (isOtherLocalSurface(state.scan.targetType)) {
+      return [...colors, sw('var(--red)', '#e07a68', 'Not found'), has((p) => p.oneBox === 'won') ? sw('var(--green)', '#fde047', '1-Box: its own panel') : '', has((p) => p.oneBox === 'other') ? sw('#3a3f4b', '#fde047', '1-Box: another firm’s panel') : '', sw('#3c4853', '#5d6b77', 'No map pack')].join('');
+    }
+    return [...colors,
+      sw('var(--red)', '#e07a68', '#11–20'),
+      sw('var(--red)', '#e07a68', '20+ · No rank recorded in the captured list'),
+      has((p) => packRankOf(p).kind === 'own_onebox') ? sw('var(--green)', '#fde047', '1-Box · Its own panel') : '',
+      has((p) => packRankOf(p).kind === 'other_onebox') ? sw('#3a3f4b', '#fde047', 'NF · Another business’s OneBox, no map pack') : '',
+      sw('#3c4853', '#5d6b77', '– · No map pack'),
+      has((p) => packRankOf(p).kind === 'unknown') ? sw('#3c4853', '#5d6b77', '? · Rank unavailable', true) : '',
+    ].join('');
+  };
   $('#legend').innerHTML =
     state.mode === 'rank'
-      ? [sw('var(--green)', '#59c79c', '#1'), sw('#3a8f6f', '#7fd3b1', '#2–3'), sw('var(--amber)', '#ecc06e', '#4–10'), sw('var(--red)', '#e07a68', 'Not found'), has((p) => p.oneBox === 'won') ? sw('var(--green)', '#fde047', '1-Box: its own panel') : '', has((p) => p.oneBox === 'other') ? sw('#3a3f4b', '#fde047', '1-Box: another firm’s panel') : '', sw('#3c4853', '#5d6b77', 'No map pack')].join('')
+      ? packKey()
       : [
           sw('var(--green)', '#7fd3b1', 'Featured upfront (card 1–3, ★ in the text)', false, true),
           sw('var(--amber)', '#ecc06e', 'Featured lower (card 4+ or after “Show more”)', false, true),
@@ -1175,8 +1229,11 @@ function focusLine() {
     return `<b>Google showed an AI answer at ${t.shown} of ${s.pins.length} points</b> and a map pack at ${s.packPoints}. ${biz} appeared in ${t.appeared} of the ${t.read} answers that could be read${t.featured ? `, featured at ${t.featured}${t.best ? ` (best: card #${t.best}, ${esc(t.bestAt.join(', '))})` : ''}` : ''}.${t.unparsed ? ` ${t.unparsed} couldn’t be read and ${t.unparsed > 1 ? 'are' : 'is'} left out.` : ''}${t.legacy ? ` ${t.legacy} show${t.legacy > 1 ? '' : 's'} only the earlier reading.` : ''}`;
   }
   const k = packTotals(s);
-  if (!k.points) return `<b>No map pack at any of the ${s.pins.length} points</b> in this scan: see the AI answer.`;
-  return `<b>Top 3 at ${k.top3} of ${k.points} points</b> that showed ${k.oneBoxOther || k.oneBoxWon ? 'a map pack or a single-business panel' : 'a map pack'} (#1 at ${k.ones})${k.arp !== null ? `; average rank #${k.arp.toFixed(1)} where found` : ''}, not found at ${k.notFound}.${k.oneBoxOther ? ` Another firm held Google's single-business panel at ${k.oneBoxOther}.` : ''}${s.ai ? ` An AI answer appeared at ${s.ai} point${s.ai > 1 ? 's' : ''}.` : ''}`;
+  if (!k.points) return `<b>No local results confirmed at any of the ${s.pins.length} points</b> in this scan.`;
+  const missingText = isOtherLocalSurface(s.targetType)
+    ? `Not found at ${k.legacyMiss}.${k.oneBoxOther ? ` Another firm held Google's single-business panel at ${k.oneBoxOther}.` : ''}`
+    : `${k.outside} marked <b>20+</b> (local pack shown, no rank recorded).${k.oneBoxOther ? ` ${k.oneBoxOther} marked <b>NF</b> (another business’s OneBox, no map pack).` : ''}`;
+  return `<b>Top 3 at ${k.top3} of ${k.points} points</b> that showed ${k.oneBoxOther || k.oneBoxWon ? 'a map pack or a single-business panel' : 'a map pack'} (#1 at ${k.ones})${k.arp !== null ? `; average rank #${k.arp.toFixed(1)} where found` : ''}. ${missingText}${s.ai ? ` An AI answer appeared at ${s.ai} point${s.ai > 1 ? 's' : ''}.` : ''}`;
 }
 function grid() {
   const s = state.scan, n = s.size, at = new Map(s.pins.map((p) => [p.r + ',' + p.c, p]));
@@ -1207,10 +1264,14 @@ function flagRow(on, labelText, det, maybe) {
   return `<div class="flag"><span class="tick ${maybe ? 'maybe' : on ? 'on' : 'off'}" aria-hidden="true">${maybe ? '?' : on ? '✓' : '–'}</span><span>${labelText}${det ? ` <span class="det">· ${det}</span>` : ''}<span class="sr-only" style="position:absolute;left:-9999px">${maybe ? ' (to confirm)' : on ? ' (yes)' : ' (no)'}</span></span></div>`;
 }
 function packText(p) {
-  if (!p.pack) return 'No map pack on this page';
-  if (p.oneBox === 'won') return '<b>Its own single-business panel</b> (Google showed one firm, no map pack)';
-  if (p.oneBox === 'other') return p.first[0] ? `<b>${esc(short(p.first[0]))}</b> held Google's single-business panel (no map pack)` : "Another firm's single-business panel (no map pack)";
-  return p.rank === null ? '<b>Not found</b> in the map pack' : `<b>#${p.rank}</b>`;
+  const { kind, rank } = packRankOf(p);
+  if (kind === 'own_onebox') return '<b>Its own single-business panel</b> (Google showed one firm, no map pack)';
+  if (kind === 'legacy_miss') return '<b>Not found</b> in the map pack';
+  if (kind === 'legacy_panel') return p.first[0] ? `<b>${esc(short(p.first[0]))}</b> held Google's single-business panel (no map pack)` : "Another firm's single-business panel (no map pack)";
+  if (kind === 'other_onebox') return p.first[0] ? `<b>NF</b> · ${esc(short(p.first[0]))} held Google's single-business panel (no map pack)` : "<b>NF</b> · Another firm's single-business panel (no map pack)";
+  if (kind === 'outside') return '<b>20+</b> · No rank recorded in the captured local pack';
+  if (kind === 'ranked') return `<b>#${rank}</b>`;
+  return packPinStyle(p).tip;
 }
 /* point-evidence-link:start */
 function pointEvidenceLink(link, pointId) {
@@ -1629,31 +1690,37 @@ function actions() {
     }
   }
   // 2. Where the map pack falls away.
-  const pack = [...CURRENT].filter((s) => s.packPoints > 0).sort((a, b) => b.pins.filter((p) => p.pack && (p.rank === null || p.rank >= 4)).length - a.pins.filter((p) => p.pack && (p.rank === null || p.rank >= 4)).length || newestFirst(a, b))[0];
-  if (pack) {
-    const shown = pack.pins.filter((p) => p.pack);
-    const strong = shown.filter((p) => p.rank !== null && p.rank <= 3), low = shown.filter((p) => p.rank === null || p.rank >= 4);
-    if (low.length) {
-      const tally = new Map();
-      shown.forEach((p) => {
-        const t = tally.get(area(p)) || { s: 0, w: 0 };
-        if (strong.includes(p)) t.s++;
-        if (low.includes(p)) t.w++;
-        tally.set(area(p), t);
-      });
-      const lowAreas = [...tally].filter(([, t]) => t.w > t.s).sort((a, b) => b[1].w - a[1].w).map(([a]) => a);
-      const strongAreas = [...tally].filter(([, t]) => t.s > t.w).sort((a, b) => b[1].s - a[1].s).map(([a]) => a);
-      // Where on the grid: the last row (south), the first column (west), and so on, when most weak points sit there.
-      const n = pack.size;
-      const edges = [['the southern row', (p) => p.r === n - 1], ['the western edge', (p) => p.c === 0], ['the northern row', (p) => p.r === 0], ['the eastern edge', (p) => p.c === n - 1]];
-      const where = n >= 3 ? edges.map(([name, f]) => [name, low.filter(f).length]).filter(([, k]) => k >= 2).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([name, k]) => `${name} (${k})`) : [];
-      out.push({
-        tag: 'Map pack edge',
-        title: `Hold the map pack into ${lowAreas.slice(0, 2).join(' & ') || 'the edge of the grid'}`,
-        body: `For “${pack.kw}” the firm is top 3 at ${strong.length} of ${shown.length} points with local results${strongAreas.length ? `, strongest in ${strongAreas.slice(0, 3).join(', ')}` : ''}. It falls to #4 or lower, out of the pack, or behind another firm's single panel at ${low.length} point${low.length > 1 ? 's' : ''}${where.length ? ': ' + where.join(' and ') : ''}. Start with the #4–6 points: compare the businesses shown ahead of you, improve the relevant service and profile evidence, then repeat the same locations.`,
-        ev: low.slice(0, 8).map((p) => ({ scan: pack.id, r: p.r, c: p.c, mode: 'rank', text: `${label(p)} ${p.oneBox === 'other' ? '1-Box' : p.rank === null ? 'NF' : '#' + p.rank}` })),
-      });
+  const weakGrids = CURRENT.map((scan) => {
+    const strong = [], low = [];
+    for (const p of scan.pins) {
+      const top3 = inLocalTopThree(packRankOf(p));
+      if (top3 === true) strong.push(p);
+      if (top3 === false) low.push(p);
     }
+    return { scan, strong, low };
+  }).sort((a, b) => b.low.length - a.low.length || newestFirst(a.scan, b.scan));
+  if (weakGrids[0]?.low.length) {
+    const { scan: pack, strong, low } = weakGrids[0];
+    const shown = [...strong, ...low];
+    const tally = new Map();
+    shown.forEach((p) => {
+      const t = tally.get(area(p)) || { s: 0, w: 0 };
+      if (strong.includes(p)) t.s++;
+      if (low.includes(p)) t.w++;
+      tally.set(area(p), t);
+    });
+    const lowAreas = [...tally].filter(([, t]) => t.w > t.s).sort((a, b) => b[1].w - a[1].w).map(([a]) => a);
+    const strongAreas = [...tally].filter(([, t]) => t.s > t.w).sort((a, b) => b[1].s - a[1].s).map(([a]) => a);
+    // Where on the grid: the last row (south), the first column (west), and so on, when most weak points sit there.
+    const n = pack.size;
+    const edges = [['the southern row', (p) => p.r === n - 1], ['the western edge', (p) => p.c === 0], ['the northern row', (p) => p.r === 0], ['the eastern edge', (p) => p.c === n - 1]];
+    const where = n >= 3 ? edges.map(([name, f]) => [name, low.filter(f).length]).filter(([, k]) => k >= 2).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([name, k]) => `${name} (${k})`) : [];
+    out.push({
+      tag: 'Map pack edge',
+      title: `Hold the map pack into ${lowAreas.slice(0, 2).join(' & ') || 'the edge of the grid'}`,
+      body: `For “${pack.kw}” the firm is top 3 at ${strong.length} of ${shown.length} points with local results${strongAreas.length ? `, strongest in ${strongAreas.slice(0, 3).join(', ')}` : ''}. It falls to #4 or lower, out of the pack, or behind another firm's single panel at ${low.length} point${low.length > 1 ? 's' : ''}${where.length ? ': ' + where.join(' and ') : ''}. Start with the #4–6 points: compare the businesses shown ahead of you, improve the relevant service and profile evidence, then repeat the same locations.`,
+      ev: low.slice(0, 8).map((p) => ({ scan: pack.id, r: p.r, c: p.c, mode: 'rank', text: `${label(p)} ${packCell(p)}` })),
+    });
   }
   // 3. The sites Google's AI reads most.
   const { counts: count, read, own } = citationTotals(aiRuns, isOwnSite);
@@ -1694,7 +1761,7 @@ function history() {
   const rows = order.slice(0, historyRows).map((s) => {
     const t = aiTotals(s), k = packTotals(s);
     const inAi = t.read ? `${t.appeared} / ${t.read}` : t.legacy ? `<span class="tag legacy">earlier reading</span> named at ${t.legacyNamed}` : '—';
-    return `<tr><td class="num" style="white-space:nowrap">${esc(timeET(s.at))}${CURRENT_IDS.has(s.id) ? '<br><span class="tag latest">latest for this grid</span>' : ''}</td><td><b>${esc(s.kw)}</b><span class="quiet" style="display:block;font-size:11px">${esc(seriesContext(s))}</span></td><td class="num">${s.pins.length}</td><td class="num">${k.points ? `${k.top3} / ${k.points} · ${pct(k.top3, k.points)}%` : '<span class="quiet" style="display:inline">no local results</span>'}</td><td class="num">${s.ai} / ${s.pins.length}</td><td class="num">${inAi}</td><td class="num">${t.read ? t.website : '—'}</td><td class="num">${t.unparsed ? `<span class="tag unparsed">${t.unparsed} unreadable</span>` : '—'}</td><td><button type="button" class="open-scan" data-open-scan="${esc(s.id)}">View map</button></td></tr>`;
+    return `<tr><td class="num" style="white-space:nowrap">${esc(timeET(s.at))}${CURRENT_IDS.has(s.id) ? '<br><span class="tag latest">latest for this grid</span>' : ''}</td><td><b>${esc(s.kw)}</b><span class="quiet" style="display:block;font-size:11px">${esc(seriesContext(s))}</span></td><td class="num">${s.pins.length}</td><td class="num">${k.points ? `${k.top3} / ${k.points} · ${pct(k.top3, k.points)}%` : '<span class="quiet" style="display:inline">no confirmed local results</span>'}</td><td class="num">${s.ai} / ${s.pins.length}</td><td class="num">${inAi}</td><td class="num">${t.read ? t.website : '—'}</td><td class="num">${t.unparsed ? `<span class="tag unparsed">${t.unparsed} unreadable</span>` : '—'}</td><td><button type="button" class="open-scan" data-open-scan="${esc(s.id)}">View map</button></td></tr>`;
   });
   $('#histtbl').innerHTML = `<thead><tr><th>Captured · Eastern time</th><th>Keyword / market</th><th>Points</th><th>Local top 3</th><th>AIO triggered</th><th>Business in AIO</th><th>Website cited</th><th>Couldn’t read</th><th>Evidence</th></tr></thead><tbody>${rows.join('')}</tbody>`;
   $('#history-count').textContent = `Showing ${Math.min(historyRows, SCANS.length)} of ${SCANS.length} available scans. All are included in the receipts and CSV.`;
@@ -1901,9 +1968,17 @@ function aiText(p) {
   if (p.website === 'possible') f.push('Possible website citation');
   return f.join(' · ') || '10+ · business not found in captured AIO (not rank #10)';
 }
-const packCell = (p) => (!p.pack ? 'no map pack' : p.oneBox === 'won' ? 'Own 1-Box' : p.oneBox === 'other' ? "Another firm's 1-Box" : p.rank === null ? 'Not found' : '#' + p.rank);
+function packCell(p) {
+  const { kind, rank } = packRankOf(p);
+  if (kind === 'ranked') return '#' + rank;
+  if (kind === 'own_onebox') return 'Own 1-Box';
+  if (kind === 'legacy_miss') return 'Not found';
+  if (kind === 'legacy_panel') return "Another firm's 1-Box";
+  if (kind === 'other_onebox') return 'NF · Another business’s OneBox';
+  return kind === 'outside' ? '20+' : packPinStyle(p).tip;
+}
 function receiptRows(scan) {
-  return `<div class="table-foot"><span>${esc(seriesContext(scan))}</span><button type="button" class="open-scan" data-open-scan="${esc(scan.id)}">View map &amp; recordings</button></div><div class="scroll"><table class="tbl"><thead><tr><th>Point</th><th>Area</th><th>Map pack</th><th>AIO triggered</th><th>Business in the AI answer</th></tr></thead><tbody>${scan.pins.map((p) => `<tr><td class="num"><button class="open-scan" type="button" data-open-scan="${esc(scan.id)}" data-open-r="${p.r}" data-open-c="${p.c}">${label(p)}</button></td><td>${esc(area(p))}</td><td class="num">${p.pack ? esc(packCell(p)) : '<span class="quiet" style="display:inline">no map pack</span>'}</td><td>${p.aiShown ? 'Yes' : 'No · –'}</td><td>${p.conflict ? `<span class="tag unparsed" title="The screen shows card #${p.conflict}; the answer read does not">check</span> ` : ''}${p.state === 'unparsed' ? '<span class="tag unparsed">Unreadable · ?</span>' : p.state === 'legacy' ? `<span class="tag legacy">earlier reading</span> ${p.old ? 'named' : 'not named'}` : esc(aiText(p))}</td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="table-foot"><span>${esc(seriesContext(scan))}</span><button type="button" class="open-scan" data-open-scan="${esc(scan.id)}">View map &amp; recordings</button></div><div class="scroll"><table class="tbl"><thead><tr><th>Point</th><th>Area</th><th>Map pack</th><th>AIO triggered</th><th>Business in the AI answer</th></tr></thead><tbody>${scan.pins.map((p) => `<tr><td class="num"><button class="open-scan" type="button" data-open-scan="${esc(scan.id)}" data-open-r="${p.r}" data-open-c="${p.c}">${label(p)}</button></td><td>${esc(area(p))}</td><td class="num">${esc(packCell(p))}</td><td>${p.aiShown ? 'Yes' : 'No · –'}</td><td>${p.conflict ? `<span class="tag unparsed" title="The screen shows card #${p.conflict}; the answer read does not">check</span> ` : ''}${p.state === 'unparsed' ? '<span class="tag unparsed">Unreadable · ?</span>' : p.state === 'legacy' ? `<span class="tag legacy">earlier reading</span> ${p.old ? 'named' : 'not named'}` : esc(aiText(p))}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function fillReceipt(detail) {
   const slot = detail.querySelector('.receipt-slot');

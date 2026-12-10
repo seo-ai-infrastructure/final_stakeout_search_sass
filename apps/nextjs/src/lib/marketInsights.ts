@@ -1,3 +1,4 @@
+import type { PackRankReading } from '@stakeout/core/localRank';
 import type { PinInsights } from '@stakeout/core/pinInsights';
 import { pinAi, readByFlags } from '@stakeout/core/aiFlags';
 import { isGoogleSource } from '@stakeout/core/googleSource';
@@ -6,6 +7,7 @@ import { pointShares, type BuyingPowerPin } from './buyingPower';
 
 /** Grid-wide insights for the report, from what each point stored (ranks, Census weights, insights). */
 export type InsightPin = BuyingPowerPin & {
+  packRank?: PackRankReading;
   /** The worker's own reading: the business is named in this point's AI Overview. */
   targetCitedInAi?: boolean | null;
   lat: number;

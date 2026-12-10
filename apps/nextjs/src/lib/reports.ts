@@ -6,10 +6,16 @@ import { db, Prisma } from '@stakeout/db';
 import { ispLabel } from './ispLabel';
 import { appleReportPoint } from './appleReportPoint';
 import { InputError, metrics } from '@stakeout/core/grid';
-import { aiPositionOf, localRankOf, noLocalResults } from '@stakeout/core/localRank';
+import { aiPositionOf, isLocalPackSurface, localRankOf, noLocalResults, packMetricRank, packRankReading, type PackRankReading } from '@stakeout/core/localRank';
 import { lookupCensus, type PinCensus } from '@stakeout/core/censusLookup';
 
 const CENSUS_VINTAGE = (process.env.CENSUS_VINTAGE || process.env.NEXT_PUBLIC_CENSUS_VINTAGE || '').trim();
+
+export function localMetricFields(pin: { rankFound: number | null; proxyMeta?: unknown; packRank?: PackRankReading }) {
+  if (!pin.packRank) return { rankFound: pin.rankFound, noLocal: (pin.proxyMeta as { noLocal?: boolean } | null)?.noLocal === true || noLocalResults(pin.proxyMeta) };
+  const rank = packMetricRank(pin.packRank);
+  return { rankFound: rank ?? null, noLocal: rank === undefined };
+}
 
 /**
  * Each point's Census neighborhood (block group, tract, ZIP), looked up once per data vintage
@@ -157,8 +163,11 @@ async function prepareReport(found: Awaited<ReturnType<typeof loadReport>>, wher
   // A point whose page had no map pack has no local rank (see core/localRank): its stored rank,
   // if any, is its place in the AI Overview. The scan's rank numbers are worked out again here
   // without those points, so reports saved before this rule read the same way as new ones.
-  const done = s.pins.filter((p) => p.status === 'COMPLETED');
-  const totals = done.length ? metrics(done.map((p) => ({ rankFound: p.rankFound, hasAiOverview: p.hasAiOverview, targetCitedInAi: p.targetCitedInAi, noLocal: noLocalResults(p.proxyMeta), aiUnknown: pinAi(p).state === 'unparsed' }))) : null;
+  const pins = s.pins.map(p => ({
+    ...p, ...(isLocalPackSurface(s.targetType) ? { packRank: packRankReading(p, s.targetBusiness) } : {}),
+  }));
+  const done = pins.filter((p) => p.status === 'COMPLETED');
+  const totals = done.length ? metrics(done.map((p) => ({ ...localMetricFields(p), hasAiOverview: p.hasAiOverview, targetCitedInAi: p.targetCitedInAi, aiUnknown: pinAi(p).state === 'unparsed' }))) : null;
   return {
     ...s,
     /** Whether this page reads the AI Overview by the four flags; `forCustomers`: whether customers see them too. */
@@ -167,7 +176,7 @@ async function prepareReport(found: Awaited<ReturnType<typeof loadReport>>, wher
     // (The AI citation rate too: an unread overview is left out of it, and corrected points count as they now read.)
     ...(totals ? { arp: totals.arp, atrp: totals.atrp, solv: totals.solv, aioCitationRate: totals.aioCitationRate } : {}),
     ...(borrowed ? { targetDomain: borrowed } : {}),
-    pins: s.pins.map((p) => {
+    pins: pins.map((p) => {
       const m = p.proxyMeta as Record<string, unknown> | null;
       const token =
         typeof where.shareToken === 'string' ? where.shareToken : null;

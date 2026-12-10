@@ -65,11 +65,11 @@ export function ReportVerdict({
   const sh = s.share;
   const v = verdictFor(s.completed ? sh.share : null);
   const tone = VERDICT[v.tone];
-  const noPack = s.completed > 0 && s.localPoints === 0;
+  const noLocalScore = s.completed > 0 && s.localPoints === 0;
   const delta = s.standard !== null && s.buyingPower !== null ? s.buyingPower - s.standard : null;
   const tiles: [string, string, string][] = [
-    ['Buying-Power SoLV', noPack ? '—' : num(s.buyingPower, '%'), noPack ? 'no map pack on this search' : delta === null ? 'needs neighborhood data' : Math.round(delta) === 0 ? 'same as SoLV' : `${delta > 0 ? '+' : ''}${delta.toFixed(0)} against SoLV`],
-    ['Average rank', num(s.avgRank, '', 1), !s.completed ? '—' : noPack ? `no map pack at ${s.completed} of ${s.completed}` : s.localPoints < s.completed ? `found at ${s.found} of ${s.localPoints} with a map pack` : `found at ${s.found} of ${s.completed}`],
+    ['Buying-Power SoLV', noLocalScore ? '—' : num(s.buyingPower, '%'), noLocalScore ? 'no scoreable local results' : delta === null ? 'needs neighborhood data' : Math.round(delta) === 0 ? 'same as SoLV' : `${delta > 0 ? '+' : ''}${delta.toFixed(0)} against SoLV`],
+    ['Average rank', num(s.avgRank, '', 1), !s.completed ? '—' : noLocalScore ? 'no scoreable local results' : s.localPoints < s.completed ? `found at ${s.found} of ${s.localPoints} with local results` : `found at ${s.found} of ${s.completed}`],
     ['Winning radius', s.radiusMiles === null ? (s.pageOneRadiusMiles === null ? '—' : s.pageOneRadiusMiles.toFixed(1) + ' mi') : s.radiusMiles.toFixed(1) + ' mi', s.radiusMiles === null ? (s.pageOneRadiusMiles === null ? 'top 3 holds this far out' : 'page one (AI Overview) holds this far out') : s.pageOneRadiusMiles !== null && s.pageOneRadiusMiles > s.radiusMiles + 0.05 ? `map pack · page one ${s.pageOneRadiusMiles.toFixed(1)} mi with the AI Overview` : 'map pack top 3 holds this far out'],
     ['Ads above you', num(s.adsAboveYou, '', 1), 'on average, per point'],
   ];
@@ -87,13 +87,13 @@ export function ReportVerdict({
               {sh.rule === 'page_one' ? (
                 <>
                   Upfront on page one at <span className="font-bold text-white">{sh.wins} of {sh.points} points</span> with local results
-                  {sh.wins > 0 ? <>: {sh.local.top3} in the map pack&rsquo;s top 3{sh.ai.onlyWins ? <>, {sh.ai.onlyWins} more from the AI Overview alone</> : null}.</> : '.'}
+                  {sh.wins > 0 ? <>: {sh.wins - sh.ai.onlyWins} in the map pack&rsquo;s top 3{sh.ai.onlyWins ? <>, {sh.ai.onlyWins} more from the AI Overview alone</> : null}.</> : '.'}
                   {s.pageOneBuyingPower !== null && sh.points > 0 ? <> By buying power: <span className="font-bold text-white">{num(s.pageOneBuyingPower, '%')}</span>.</> : null}
                 </>
               ) : (
                 <>
                   In the top 3 of what Google showed at <span className="font-bold text-white">{sh.wins} of {sh.points} points</span>
-                  {sh.wins > 0 ? <>: {sh.local.top3} in the map pack, {sh.ai.onlyWins} in the AI Overview.</> : '.'}
+                  {sh.wins > 0 ? <>: {sh.wins - sh.ai.onlyWins} in the map pack, {sh.ai.onlyWins} in the AI Overview.</> : '.'}
                 </>
               )}
               {sh.noLocalSurface || sh.unknown ? (
@@ -116,10 +116,10 @@ export function ReportVerdict({
               <dd className="text-right text-slate-200">
                 {sh.local.points ? (
                   <>
-                    <span className="font-bold text-white">{num(sh.local.solv, '%')}</span> · top 3 at {sh.local.top3} of {sh.local.points}{sh.local.points < s.completed ? ' with a map pack' : ''}, #1 at {sh.local.first}
+                    <span className="font-bold text-white">{num(sh.local.solv, '%')}</span> · top 3 at {sh.local.top3} of {sh.local.points}{sh.local.points < s.completed ? ' with local results' : ''}, #1 at {sh.local.first}
                   </>
                 ) : (
-                  <span className="font-semibold text-cyan-300">No map pack at any of {s.completed} points</span>
+                  <span className="font-semibold text-cyan-300">No scoreable local results across {s.completed} points</span>
                 )}
               </dd>
             </div>
@@ -237,7 +237,7 @@ export function RankDistributionCard({
     <div className={box + (s.leaders.length > 0 ? ' grid gap-6 md:grid-cols-2' : '')}>
       <div>
       <h2 className="text-sm font-bold text-white">Rank distribution</h2>
-      <p className="mt-1 text-xs text-slate-400">Select a band to show its points on the map.{s.localPoints < s.completed ? ` Counted over the ${s.localPoints} of ${s.completed} points that had a map pack.` : ''}</p>
+      <p className="mt-1 text-xs text-slate-400">Select a band to show its points on the map.{s.localPoints < s.completed ? ` Counted over the ${s.localPoints} of ${s.completed} points with scoreable local results.` : ''}</p>
       <div className="mt-4 flex h-12 w-full gap-0.5">
         {s.distribution.buckets
           .filter((b) => b.count > 0)
