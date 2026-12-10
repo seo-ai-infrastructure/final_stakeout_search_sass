@@ -44,6 +44,15 @@
 .competitorScope button { padding:6px 12px; min-height:36px; border:0; border-radius:3px; background:transparent; color:var(--report-muted); font-weight:550; font-size:13px; }
 .competitorScope button[aria-pressed=true] { background:var(--report-accent); color:white; }
 .competitorScope button:focus-visible { outline:2px solid white; outline-offset:2px; }
+.absenceReview { margin:10px 0; padding:3px 0; border-block:1px solid var(--report-line); color:var(--report-muted); font-size:12px; }
+.absenceReview summary { cursor:pointer; padding:8px 0; color:var(--report-text); }
+.absenceReview summary:focus-visible, .absenceReview input:focus-visible { outline:2px solid var(--report-accent-ink); outline-offset:2px; }
+.absenceReview label { display:flex; gap:8px; align-items:flex-start; cursor:pointer; line-height:1.5; }
+.absenceReview input { margin-top:3px; flex:none; accent-color:var(--report-accent); }
+.absenceReview button { min-height:36px; color:var(--report-accent-ink); text-align:start; font-weight:600; }
+.absenceReview button:disabled { color:var(--report-muted); opacity:.65; cursor:default; }
+.absenceReview p { color:#e4bc91; }
+.reviewed { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:2px 8px; }
 .archiveIndex {margin-top:14px}
 .archiveIndex>summary {cursor:pointer;color:#e9f0f3;padding:10px 0;font-size:13px;font-weight:500}
 

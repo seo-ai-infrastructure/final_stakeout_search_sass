@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFinalConversationXml } from '../packages/core/conversationFinalXml';
 import { observeFinalXmlReply } from '../packages/core/conversationObservations';
+import { turnRankValue } from '../apps/nextjs/src/lib/conversationTurnRank';
 
 const questions=['Who can service a boiler?','Who is open?','Who costs less?','Who can I call?'];
 const business='Harbor Heating', sha='a'.repeat(64);
@@ -16,6 +17,20 @@ const map=(prompt=questions[0],children=button('Expand map'))=>text('Map of '+pr
 const reply=(prompt:string,content:string)=>text('AI Mode reply for '+prompt)+content+button('More options for response: '+prompt);
 const doc=(...contents:string[])=>readFinalConversationXml('<hierarchy>'+contents.join('')+'</hierarchy>',questions);
 const analyze=(content:string)=>observeFinalXmlReply('p',1,submission,doc(reply(questions[0],content))[0],sha,[business]);
+
+test('only a verified whole-turn review can turn an unknown into an absence',()=>{
+  const partial=analyze(text('Other providers are available today.'));
+  const reviewed={...partial,absenceReviewKey:'b'.repeat(64),targetAbsenceVerified:true as const};
+  assert.equal(turnRankValue(partial),null);
+  assert.equal(turnRankValue({...partial,mentions:[false]}),null);
+  assert.equal(turnRankValue(reviewed),'absent');
+  assert.equal(turnRankValue({...reviewed,state:'READABLE_CANDIDATE'}),null);
+  assert.equal(turnRankValue({...reviewed,sha256:'c'.repeat(64)}),null);
+  assert.equal(turnRankValue({...reviewed,absenceReviewKey:undefined}),null);
+  assert.equal(turnRankValue({...reviewed,rank:2}),null);
+  assert.equal(turnRankValue({...reviewed,mentions:[true]}),'M');
+  assert.equal(turnRankValue({...reviewed,mentions:[true],rank:2}),2);
+});
 
 test('actual numbered subject positions, including offscreen high ranks, are bound to a point, turn, target and checksum',()=>{
   const first=reply(questions[0],text('1. Cedar Heat')+text('2. Harbor Heating – Same-day repairs.'));

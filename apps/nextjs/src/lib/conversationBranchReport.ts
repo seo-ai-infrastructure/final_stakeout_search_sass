@@ -2,6 +2,7 @@ import { classifyBranchText, type BranchId, type BranchQuote } from '@stakeout/c
 import { FINAL_XML_NAME, FINAL_XML_VERSION } from '@stakeout/core/conversationCapture';
 import { phraseKey, type CandidateObservation } from '@stakeout/core/conversationObservations';
 import { reportTurns, type ConversationReport } from './conversationReport';
+import { turnRankValue } from './conversationTurnRank';
 
 type EvidenceData = {names:string[]; observations:CandidateObservation[]};
 type Family = {id:BranchId; label:string; gbp:string; website:string; proof:string};
@@ -42,7 +43,7 @@ export type BranchTurnRow = {
   offers:BranchQuote[]; signals:BranchQuote[]; nextPrompt:string|null; nextBranches:BranchId[]; overlap:BranchId[];
   comparison:'overlap'|'different'|'unknown'|'last';
   evidenceState:'ready'|'notAnalyzed'|'unread'|'failed'|'noExcerpt'|'noArchive'|'legacy';
-  named:string[]; targetNamed:true|null; excerpt:string|null; xmlHref:string|null; sha256:string|null;
+  named:string[]; targetNamed:boolean|null; excerpt:string|null; xmlHref:string|null; sha256:string|null;
 };
 
 function distinctQuotes(quotes:BranchQuote[]):BranchQuote[] {
@@ -102,7 +103,8 @@ export function buildConversationBranchReport(report:ConversationReport|null,dat
       rows.push({
         pinId:point.id,pointNumber:index+1,...t,offers,signals,nextPrompt:next?.submittedPrompt??null,nextBranches,
         ...compareNext(!next,offers,nextBranches),evidenceState,named,
-        targetNamed:readable&&targetIndex>=0&&observation.mentions?.[targetIndex]===true?true:null,
+        targetNamed:readable&&targetIndex>=0&&observation.mentions?.[targetIndex]===true?true:
+          readable&&targetIndex===0&&turnRankValue(observation)==='absent'?false:null,
         excerpt:readable?observation.finalXml?.excerpt??null:null,xmlHref,sha256:file?.sha256??null,
       });
     }

@@ -88,7 +88,7 @@ function TurnTrace({ row, groups, business, onInspect, branchStatus }: {
           </div>
         </div>
         {!reading && <div className={styles.names}>
-          <span>{business || 'Tracked business'} · <strong>{row.targetNamed ? 'Named in retained reply' : 'Mention unknown'}</strong></span>
+          <span>{business || 'Tracked business'} · <strong>{row.targetNamed===true ? 'Named in retained reply' : row.targetNamed===false ? 'Not mentioned in the reviewed turn' : 'Mention unknown'}</strong></span>
           {competitors.length > 0 && <span>Watched names found · {competitors.join(', ')}</span>}
         </div>}
         {(hasExcerpt || signals.length > 0) && <details className={styles.more}>

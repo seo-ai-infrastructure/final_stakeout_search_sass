@@ -15,6 +15,7 @@ test('each measured turn uses its exact Chrome map color, including ranks past t
   }
   assert.equal(conversationRankAppearance('M').label, 'M');
   assert.notEqual(conversationRankAppearance('M').fill, conversationRankAppearance(null).fill);
+  assert.deepEqual(conversationRankAppearance('absent'), { label: '○', description: 'not mentioned', fill: 'none' });
 });
 
 test('zoomed-out and crowded grids use compact pins; clearly separated nearby points keep their ranks legible', () => {
@@ -23,4 +24,6 @@ test('zoomed-out and crowded grids use compact pins; clearly separated nearby po
   assert.equal(compactConversationPins(11, separated), true);
   assert.equal(compactConversationPins(13, [...separated, { x: 150, y: 42 }]), true);
   assert.equal(compactConversationPins(12, [{x: 0, y: 0}]), false);
+  assert.equal(compactConversationPins(12, [{x: 0, y: 0}, {x: 78, y: 0}]), true);
+  assert.equal(compactConversationPins(12, [{x: 0, y: 0}, {x: 62, y: 62}]), false);
 });

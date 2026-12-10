@@ -47,10 +47,11 @@ function receiptSummary(report:ConversationReport, data:ObservationSet|null){
           observation?.readError?'The saved text could not be verified.':'No verified reply is available for this turn.';
       }
       const positive=readable?names.filter((_,i)=>observation?.mentions?.[i]===true):[];
-      const targetMention = readable && targetIndex >= 0 ? observation?.mentions?.[targetIndex] ?? null : null;
+      const rank = modern && readable && targetIndex === 0 ? turnRankValue(observation) : null;
+      const targetMention = rank === 'absent' ? false : readable && targetIndex >= 0 ? observation?.mentions?.[targetIndex] ?? null : null;
       return {number:turn.turn,prompt:turn.prompt,readable,targetMention,
         names:positive,excerpt:modern&&readable?observation?.finalXml?.excerpt??null:null,description,hasSource:!!receipt,
-        rank:modern&&readable&&targetIndex===0?turnRankValue(observation):null};
+        rank};
     });
     return {point,hasArchive:!!archive,turns,modern};
   });
@@ -159,7 +160,7 @@ export default function ConversationBrief({report,data,branchStatus='ready'}:{re
         const additionalQuotes=[...new Set(branchQuotes)].filter(text=>text!==turn.excerpt&&text!==row?.offers[0]?.text);
         return <li key={turn.number} id={turnAnchor(index+1,turn.number)} tabIndex={-1}>
         <div className={styles.turnHead}><span>Turn {turn.number}</span><h4>{turn.prompt??'Prompt unavailable'}</h4>
-          <span className={styles.rank} data-observed={typeof turn.rank==='number'}>{typeof turn.rank==='number'?'Observed rank #'+turn.rank:turn.rank==='M'?'Mention only':'Rank unknown'}</span>
+          <span className={styles.rank} data-observed={typeof turn.rank==='number'}>{typeof turn.rank==='number'?'Observed rank #'+turn.rank:turn.rank==='M'?'Mention only':turn.rank==='absent'?'Not mentioned':'Rank unknown'}</span>
         </div>
         {turn.excerpt&&<blockquote>{turn.excerpt}</blockquote>}
         {modern&&<BriefFollowUp row={row} excerpt={turn.excerpt}/>}
@@ -169,7 +170,7 @@ export default function ConversationBrief({report,data,branchStatus='ready'}:{re
         {turn.description&&<p className={styles.note}>{modern&&hasArchive&&reading?'Reading retained reply…':modern&&hasArchive&&unavailable?'Reply analysis unavailable.':turn.description}</p>}
         {turn.readable&&<p className={styles.names}>{turn.names.length?
           <><strong>Named in {modern?'reply':'saved text'}</strong> {turn.names.join(' · ')}</>:
-          modern?'Tracked-name mentions remain unknown.':'No tracked name appears in the saved text.'}</p>}
+          turn.rank==='absent'?'Confirmed by reviewing the full turn recording.':modern?'Tracked-name mentions remain unknown.':'No tracked name appears in the saved text.'}</p>}
       </li>;})}</ol>
     </section>)}
   </article>;
