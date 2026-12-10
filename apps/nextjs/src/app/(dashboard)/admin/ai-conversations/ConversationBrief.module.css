@@ -47,3 +47,17 @@
   .note,.names,.coverage p,.link { font-size:9pt; }
   .link svg { display:none; }
 }
+.branchSummary {padding:18px 0 6px}
+.branchSummary h3 {margin:0 0 5px;font-size:17px;font-weight:600}
+.branchSummary p,.branchSummary small,.followUp p,.followUp span {color:var(--report-muted);font-size:12px;line-height:1.5}
+.branchSummary table {width:100%;border-collapse:collapse;margin:10px 0 3px;font-size:12px;font-variant-numeric:tabular-nums}
+.branchSummary th,.branchSummary td {text-align:right;padding:6px 3px;border-bottom:1px solid var(--report-line)}
+.branchSummary th {font-weight:500}
+.branchSummary tr>:first-child {text-align:left}
+.followUp {margin:9px 0 0}
+.followUp strong {font-size:12px;display:block}
+.followUp p {margin:6px 0 0}
+@media print {
+  .branchSummary {break-inside:avoid}
+  .branchSummary table,.branchSummary p,.branchSummary small,.followUp strong,.followUp p,.followUp span {font-size:9pt}
+}

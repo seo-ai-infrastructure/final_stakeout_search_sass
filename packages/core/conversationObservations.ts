@@ -1,3 +1,5 @@
+import { conversationBranchEvidence, type BranchEvidence } from './conversationBranches';
+
 /** Literal observations in an UNVERIFIED candidate, never an inferred recommendation. */
 export function phraseKey(value:string){
   return value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
@@ -6,7 +8,7 @@ export function literalMention(text:string,name:string):boolean {
   const phrase=phraseKey(name);
   return !!phrase&&(' '+phraseKey(text)+' ').includes(' '+phrase+' ');
 }
-export type CandidateObservation={pinId:string;turn:number;state:'READABLE_CANDIDATE'|'XML_REPLY'|'UNAVAILABLE';reason:string|null;readError?:'RECEIPT_READ_FAILED';sha256:string|null;mentions:(boolean|null)[]|null;finalXml?:{name:'conversation_final.xml';sha256:string;excerpt:string|null};openingMentions:boolean[]|null;links:{url:string;domain:string}[]|null};
+export type CandidateObservation={pinId:string;turn:number;state:'READABLE_CANDIDATE'|'XML_REPLY'|'UNAVAILABLE';reason:string|null;readError?:'RECEIPT_READ_FAILED';sha256:string|null;mentions:(boolean|null)[]|null;branchEvidence?:BranchEvidence;finalXml?:{name:'conversation_final.xml';sha256:string;excerpt:string|null};openingMentions:boolean[]|null;links:{url:string;domain:string}[]|null};
 /** Locate the whole match in original text, including NFKC-equivalent spellings. */
 function mentionExcerpt(text:string,name:string):string|null {
   const limit=300;
@@ -54,7 +56,8 @@ export function observeFinalXmlReply(
   const firstName = names.find((_,i)=>mentions[i]===true);
   const sample = firstName ? reply.passages.find(p=>literalMention(p,firstName))! : reply.passages[0];
   const excerpt = firstName ? mentionExcerpt(sample,firstName) : Array.from(sample).slice(0,300).join('');
-  return {...base,state:'XML_REPLY',reason:null,mentions,finalXml:{...finalXml,excerpt}};
+  return {...base,state:'XML_REPLY',reason:null,mentions,finalXml:{...finalXml,excerpt},
+    ...(/^[a-f0-9]{64}$/u.test(sha256) ? {branchEvidence:conversationBranchEvidence(reply.passages,names)} : {})};
 }
 export function analyzeCandidate(text:string,names:string[]){
   // The opening passage is precisely 240 Unicode characters, not an assumed sentence boundary.
