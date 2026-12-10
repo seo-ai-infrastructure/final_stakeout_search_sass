@@ -669,7 +669,7 @@ export function GeoGridDashboard({
       el.title = 'Pin ' + (p.rowIdx + 1) + ',' + (p.colIdx + 1) + ' · ' + (packVisual?.detail ?? aiDetail ?? (combined ? combined.detail : shown)) + (aioTriggered && mapMode !== 'ai' ? ' · AI Overview triggered at this location' : '');
       el.setAttribute('aria-label', el.title);
       el.onclick = () => select(p.id);
-      return new maplibregl.Marker({ element: el })
+      return new maplibregl.Marker({ element: el, opacity: packMap ? el.style.opacity : undefined })
         .setLngLat([p.lng, p.lat])
         .addTo(m);
     });
