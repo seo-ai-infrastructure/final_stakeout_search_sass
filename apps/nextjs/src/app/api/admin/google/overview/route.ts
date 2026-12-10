@@ -9,7 +9,7 @@ import { catalogFor } from '@/lib/billing';
 import { createHash } from 'node:crypto';
 import { redis } from '@stakeout/core/redis';
 import {
-  competingPages, exploreRange, gaCrossRequest, gaEventRows, gaEventsRequest, gaPairRequest, gaRequest, leadsBy, listingTags, gaRows, gaTotals, gscFilters, gscRequest, gscRows, pageOf, readInspection,
+  competingPages, exploreRange, gaCrossRequest, gaEventRows, gaEventsRequest, gaPairRequest, gaRequest, leadsBy, listingTags, gaRows, gaTotals, gscAiRequest, gscFilters, gscRequest, gscRows, pageOf, readInspection,
   type GaFilters, type GscFilters,
 } from '@stakeout/core/googleExplore';
 
@@ -114,6 +114,30 @@ export async function POST(req: Request) {
       });
       const wanted = new Set(top);
       return NextResponse.json({ source: 'gsc-compete', competing: competingPages((both.rows ?? []).filter((r) => wanted.has(r.keys?.[0] ?? '')).map((r) => ({ query: r.keys?.[0] ?? '', page: r.keys?.[1] ?? '', impressions: r.impressions ?? 0 })), page) });
+    }
+
+    if (b.source === 'gsc-ai') {
+      const website = String(b.website ?? '');
+      const page = pageOf(website);
+      if (!page) throw new InputError('This listing has no website.');
+      const pacificToday = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+      const range = exploreRange(b, new Date(pacificToday + 'T12:00:00Z'), 3);
+      if (typeof range === 'string') throw new InputError(range);
+      const sites = await google<{ siteEntry?: { siteUrl: string; permissionLevel?: string }[] }>(token, 'https://www.googleapis.com/webmasters/v3/sites');
+      const property = propertyFor(website, sites.siteEntry ?? []);
+      if (!property) return NextResponse.json({ property: null });
+      const at = b.scope === 'site' ? undefined : page;
+      const build = (r: typeof range.recent, byDay?: boolean) => gscAiRequest(r, at, text(b.device), byDay);
+      const requests = [build(range.recent), build(range.before), build(range.recent, true)];
+      const url = 'https://www.googleapis.com/webmasters/v3/sites/' + encodeURIComponent(property) + '/searchAnalytics/query';
+      const [now, was, daily] = await Promise.all(requests.map((request) => request ? google<{ rows?: GscRow[] }>(token, url, request) : null));
+      const total = (r: GscRow | undefined) => r ? { clicks: r.clicks ?? 0, impressions: r.impressions ?? 0, ctr: typeof r.ctr === 'number' ? round1(r.ctr * 100) : null } : null;
+      return NextResponse.json({
+        property, page: at ?? null, from: requests[0]?.startDate ?? null, to: range.recent.to,
+        beforeFrom: requests[1]?.startDate ?? null, beforeTo: range.before.to,
+        recent: total(now?.rows?.[0]), before: total(was?.rows?.[0]),
+        days: (daily?.rows ?? []).flatMap((row) => row.keys?.[0] ? [{ date: row.keys[0], clicks: row.clicks ?? 0, impressions: row.impressions ?? 0 }] : []),
+      }, { headers: { 'Cache-Control': 'private, no-store' } });
     }
 
     if (b.source === 'gsc') {
