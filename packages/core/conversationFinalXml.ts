@@ -3,7 +3,8 @@ import { parseCard } from './serpEvidence';
 import { nonProviderSection, numberMarker, orderedReplyLists, type OrderedReplyEntry } from './conversationRank';
 
 /** A final Android hierarchy can contain earlier replies, including offscreen text. */
-export type FinalXmlReply = { matched: boolean; bounded: boolean; latest: boolean; passages: string[]; orderedLists?: OrderedReplyEntry[][]; placeCards?: OrderedReplyEntry[] };
+export type LinkedProvider = {name:string; quote:string};
+export type FinalXmlReply = { matched: boolean; bounded: boolean; latest: boolean; passages: string[]; orderedLists?: OrderedReplyEntry[][]; placeCards?: OrderedReplyEntry[]; unrankedPlaceCards?: LinkedProvider[]; linkedProviders?: LinkedProvider[]; providerListNames?: string[]; competitorPassages?: string[] };
 export const FINAL_XML_BYTE_LIMIT = 4 * 1024 * 1024;
 const google = 'com.google.android.googlequicksearchbox';
 const numberedLabel=/^(?:#?[1-9]\d*[.)]|#[1-9]\d*|\([1-9]\d*\))(?=\s|$)/u;
@@ -13,7 +14,7 @@ const parser = new XMLParser({
 });
 type AndroidNode = { node?: AndroidNode[]; [attribute: `@${string}`]: string | undefined };
 type PlaceSignal = {kind:'map';prompt:string} | {kind:'expand'|'ambiguous'} | {kind:'card';name:string;quote:string};
-type Item = {place?:PlaceSignal;  position: number; boundary?: 'reply' | 'end' | 'ambiguous'; prompt?: string; body?: string; pending?: boolean; rankStop?:boolean; rankText?: {group:AndroidNode[]; index:number; text:string} };
+type Item = {place?:PlaceSignal; position: number; boundary?: 'reply' | 'end' | 'ambiguous'; prompt?: string; body?: string; linkedProviders?: string[]; prose?: boolean; pending?: boolean; rankStop?:boolean; rankText?: {group:AndroidNode[]; index:number; text:string} };
 const key = (value: string) => value.normalize('NFC').replace(/\s+/gu,' ').trim().toLowerCase();
 const role = /^(ai mode reply for |more options for response:\s*)(.+)$/iu;
 const pendingStatus = /^(?:(?:loading|generating(?: (?:a |your )?(?:answer|response))?|thinking|searching|still working)(?:[.\s…]*)|something went wrong[.!]?(?: (?:please )?try again[.!]?)?|couldn.t generate (?:a |an )?(?:response|answer)[.!]?)$/iu;
@@ -23,6 +24,14 @@ const excludedControl = /^(?:ai mode conversation:|you asked:|ask a follow.up|as
 // Require the introductory phrase, separators and end punctuation before treating
 // any button label as answer text. Standalone controls never establish a mention.
 const listIntro = /\p{L}.*\(\s*(?:such as|including|for example|e\.g\.?,?)\s+$/iu;
+// Contactable provider choices are businesses. A linked list of repairs, places or products is not.
+const providerNouns = /\b(?:business(?:es)?|compan(?:y|ies)|providers?|contractors?|plumbers?|lawyers?|attorneys?|firms?|agenc(?:y|ies)|technicians?|practices?|clinics?|professionals?|shops?|restaurants?|dealerships?|vendors?|specialists?)\b/iu;
+const providerHeading = new RegExp(
+  String.raw`^(?:(?:here (?:are|is)|these are|i recommend|you (?:can|could|may) (?:contact|try|call|hire|book|(?:request|get) (?:quotes|estimates) from)|call|contact|consider|choose)\s+)?`+
+  String.raw`(?:(?:top(?:[- ]rated)?|highly[- ]rated|recommended|reputable|local|nearby|available|best|trusted|several|some|other|the|following|a|an|\d{1,2})\s+)*`+
+  providerNouns.source+String.raw`(?:\(s\))?(?:\s+(?:in|near|around)\s+[^.?!:]{1,60})?\s*:?$`,'iu');
+const selectProvider = new RegExp(String.raw`^which\s+`+providerNouns.source+
+  String.raw`(?:\(s\))?\s+from (?:this|the) list\b.{0,55}\b(?:contact|call|hire|book)\s*$`,'iu');
 const listSeparator = /^\s*(?:,\s*(?:(?:and|or)\s+)?|(?:and|or)\s+)$/iu;
 const listEnd = /^\s*\)[.!?]?\s*$/u;
 const actionLabel = /^(?:call|dial|visit|navigate|directions|book|open|show|see|view|read|share|copy|check|source|review|menu|more options)\b|\b(?:reviews?|ratings?|sources?|directions|menu|website|more options|call now)\b/iu;
@@ -44,7 +53,7 @@ function inlineFragment(node:AndroidNode|undefined, button=false): string|null {
   return label;
 }
 
-function inlineEntitySentence(siblings:AndroidNode[], start:number): {body:string; next:number}|null {
+function inlineEntitySentence(siblings:AndroidNode[], start:number): {body:string; next:number; linkedProviders?:string[]}|null {
   let i=start;
   let body=inlineFragment(siblings[i]);
   if (!body) return null;
@@ -57,13 +66,17 @@ function inlineEntitySentence(siblings:AndroidNode[], start:number): {body:strin
     body+=continuation;
     i++;
   }
+  const lead=body.replace(/\(\s*(?:such as|including|for example|e\.g\.?,?)\s+$/iu,'').trim();
+  const providers=providerHeading.test(lead) || selectProvider.test(lead);
+  const names:string[]=[];
   while (++i<siblings.length) {
     const name=inlineFragment(siblings[i],true);
     const after=inlineFragment(siblings[i+1]);
     if (!name || !after) return null;
+    if(providers) names.push(name.trim());
     body+=name+after;
     i++;
-    if (listEnd.test(after)) return {body:body.trim(),next:i+1};
+    if (listEnd.test(after)) return {body:body.trim(),next:i+1,...(names.length?{linkedProviders:names}:{})};
     if (!listSeparator.test(after)) return null;
   }
   return null;
@@ -132,26 +145,33 @@ function placeSignal(node:AndroidNode, labels:string[]):PlaceSignal|undefined {
 }
 
 /** Native card order is distinct from an explicit numbered line and from Google star ratings. */
-function placeCardOrder(scope:Item[],prompt:string):OrderedReplyEntry[] {
+function placeCardOrder(scope:Item[],prompt:string):Pick<FinalXmlReply,'placeCards'|'unrankedPlaceCards'> {
   const signals:PlaceSignal[]=[];
   for(const item of scope) {
     if(item.rankStop) break;
     if(item.place) signals.push(item.place);
   }
-  if(signals.length<3 || signals[0].kind!=='map' || signals[0].prompt!==prompt || signals[1].kind!=='expand') return [];
+  if(signals.length<3 || signals[0].kind!=='map' || signals[0].prompt!==prompt || signals[1].kind!=='expand') return {};
   const cards:OrderedReplyEntry[]=[];
   const seen=new Set<string>();
+  let ambiguous=false;
   for(const signal of signals.slice(2)) {
-    if(signal.kind!=='card' || seen.has(key(signal.name))) return [];
+    if(signal.kind!=='card') {
+      ambiguous=true;
+      if(signal.kind==='map' || signal.kind==='expand') break;
+      continue;
+    }
+    if(seen.has(key(signal.name))) {ambiguous=true;continue;}
     seen.add(key(signal.name));
     cards.push({position:cards.length+1,name:signal.name,quote:signal.quote});
   }
-  return cards;
+  if(!cards.length) return {};
+  return ambiguous ? {unrankedPlaceCards:cards.map(({name,quote})=>({name,quote}))} : {placeCards:cards};
 }
 
 function replyItems(nodes: AndroidNode[], configured: string[]): Item[] {
   const elements: Item[] = [];
-  const stack = [{siblings:nodes,index:0,paragraph:false,rankable:true,inMap:false,numberedSibling:false}];
+  const stack = [{siblings:nodes,index:0,paragraph:false,rankable:true,inMap:false,answerProse:true,numberedSibling:false}];
   while (stack.length) {
     const frame=stack[stack.length-1];
     if (frame.index>=frame.siblings.length) { stack.pop(); continue; }
@@ -179,6 +199,7 @@ function replyItems(nodes: AndroidNode[], configured: string[]): Item[] {
     if (node.node?.length && cls!=='android.widget.Button') stack.push({siblings:node.node,index:0,
       paragraph:native && cls==='android.view.View' && !resource && node['@clickable']!=='true',
       inMap:frame.inMap || place?.kind==='map',numberedSibling:false,
+      answerProse:frame.answerProse && node['@clickable']!=='true' && node['@long-clickable']!=='true',
       rankable:frame.rankable && !frame.numberedSibling && !text && !place && native &&
         !labels.some(label=>numberedLabel.test(label)) && node['@clickable']!=='true'});
     // A nested list underneath a numbered heading describes that entry. Its local
@@ -197,17 +218,19 @@ function replyItems(nodes: AndroidNode[], configured: string[]): Item[] {
       elements.push({position, pending:true});
       continue;
     }
-    const sentence=inlineEntitySentence(frame.siblings,index)
+    const inline=inlineEntitySentence(frame.siblings,index);
+    const sentence=inline
       ?? (frame.paragraph ? styledParagraph(frame.siblings,index,configured) : null);
     if (sentence) {
-      elements.push({position,body:sentence.body});
+      elements.push({position,body:sentence.body,prose:frame.answerProse && !frame.inMap && (!inline || !!inline.linkedProviders),
+        linkedProviders:frame.answerProse && !frame.inMap ? inline?.linkedProviders : undefined});
       frame.index=sentence.next;
       continue;
     }
     const label = labels[0];
     if (label && ['android.widget.TextView', 'android.view.View'].includes(cls) &&
         !configured.includes(key(label)) && /[\p{L}\p{N}]/u.test(label) && !listSeparator.test(label)) {
-      elements.push({position, body: label.trim()});
+      elements.push({position, body:label.trim(), prose:frame.answerProse && !frame.inMap && !place && passiveHeading && !resource && !node.node?.length});
     }
   }
   return elements;
@@ -251,19 +274,44 @@ export function readFinalConversationXml(xml: string, prompts: readonly string[]
     if (!scope.some(item => item.pending)) {
       result.passages = [...new Set(scope.flatMap(item => item.body ? [item.body] : []))];
       const blocks:string[][]=[];
+      const headings=new Map<string[],string>();
+      const linked:LinkedProvider[]=[];
+      const prose=new Set<string>();
       let previous:Item['rankText'];
       for(const item of scope) {
         if(item.rankStop) break;
+        if(item.body && item.prose) {
+          prose.add(item.body);
+          for(const name of item.linkedProviders ?? []) linked.push({name,quote:item.body});
+        }
         const row=item.rankText;
         if(!row) continue;
-        if(!previous || row.group!==previous.group || row.index!==previous.index+1) blocks.push([]);
+        if(!previous || row.group!==previous.group || row.index!==previous.index+1) {
+          const block:string[]=[];
+          blocks.push(block);
+          const before=row.group[row.index-1];
+          if(before && before['@clickable']!=='true') headings.set(block,inlineFragment(before)?.trim() ?? '');
+        }
         blocks[blocks.length-1].push(row.text);
         previous=row;
       }
-      const lists=orderedReplyLists(blocks);
+      if(linked.length) result.linkedProviders=linked;
+      if(prose.size!==result.passages.length) result.competitorPassages=[...prose];
+      const lists:OrderedReplyEntry[][]=[], providerNames:string[]=[];
+      for(const block of blocks) {
+        const ordered=orderedReplyLists([block]);
+        lists.push(...ordered);
+        const lines=[headings.get(block) ?? '',...block.flatMap(text=>text.split(/\r\n?|\n/u))];
+        for(const list of ordered) {
+          const index=lines.indexOf(list[0].quote);
+          const intro=lines[index-1]?.trim();
+          if(intro && lines.lastIndexOf(list[0].quote)===index && intro.length<=180 && intro.endsWith(':') && providerHeading.test(intro))
+            providerNames.push(...list.map(entry=>entry.name));
+        }
+      }
       if(lists.length) result.orderedLists=lists;
-      const cards=placeCardOrder(scope,prompt);
-      if(cards.length) result.placeCards=cards;
+      if(providerNames.length) result.providerListNames=providerNames;
+      Object.assign(result,placeCardOrder(scope,prompt));
     }
     return result;
   });

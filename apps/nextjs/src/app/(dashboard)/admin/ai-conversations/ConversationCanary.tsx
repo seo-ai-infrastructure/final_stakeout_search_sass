@@ -19,6 +19,8 @@ import '@fontsource/ibm-plex-sans/latin-600.css';
 import ConversationHeadline from './ConversationHeadline';
 import ConversationBrief from './ConversationBrief';
 import ConversationBranches from './ConversationBranches';
+import ConversationTurnCompetitors from './ConversationTurnCompetitors';
+import ConversationCompetitorsAcrossPoints from './ConversationCompetitorsAcrossPoints';
 import ui from './ConversationWorkspace.module.css';
 import receiptStyles from '@/components/ReportPointInspector.module.css';
 import styles from './ConversationReport.module.css';
@@ -43,7 +45,7 @@ async function jsonFetch(url:string,signal?:AbortSignal){
   if(!r.ok)throw Error(d.error||'Report unavailable.');
   return d;
 }
-export default function ConversationCanary({initialId=''}:{initialId?:string}){
+export default function ConversationCanary({initialId='', initialCompetitors=false}:{initialId?:string; initialCompetitors?:boolean}){
   const router=useRouter();
   const [ready,setReady]=useState(false),[scans,setScans]=useState<ConversationScanSummary[]>([]);
   const [listLoaded,setListLoaded]=useState(false);
@@ -54,13 +56,15 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
   const [settledAnalysis,setSettledAnalysis]=useState<{requestKey:string;error:string}|null>(null);
   const [watchlistText,setWatchlistText]=useState(''),[watchlist,setWatchlist]=useState<string[]>([]),[watchlistError,setWatchlistError]=useState(''),[analysisRefresh,setAnalysisRefresh]=useState(0);
   const [error,setError]=useState(''),[loadError,setLoadError]=useState(''),[listError,setListError]=useState('');
-  const [selectedTab,setTab]=useState<Section|null>(null),[turn,setTurn]=useState(1),[executive,setExecutive]=useState(false);
+  const [selectedTab,setTab]=useState<Section|null>(initialCompetitors ? 'competition' : null),[turn,setTurn]=useState(1),[executive,setExecutive]=useState(false);
   const [spotlight, setSpotlight] = useState(false);
   const [selectedFamily, setSelectedFamily] = useState<BranchId | null>(null);
   const branchNav = useRef<HTMLButtonElement>(null);
   const [investigatorOpen, setInvestigatorOpen] = useState(false);
   const investigatorPanelId = useId();
-  const [fromBranches, setFromBranches] = useState(false);
+  const competitorNav = useRef<HTMLButtonElement>(null);
+  const [receiptOrigin, setReceiptOrigin] = useState<'branches' | 'competition' | null>(null);
+  const [allCompetitorPoints, setAllCompetitorPoints] = useState(false);
   const [metric,setMetric]=useState<CensusMetric>('off');
   const [selectedArtifact,setSelectedArtifact]=useState(''),[playing,setPlaying]=useState('');
   const [candidateText,setCandidateText]=useState<string|null>(null),[candidateError,setCandidateError]=useState('');
@@ -81,7 +85,7 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
     void tick();return()=>{active=false;c.abort();if(timer)clearTimeout(timer)};
   },[]);
   useEffect(()=>{
-    setReport(null);setInvestigatorOpen(false);setFromBranches(false);setSelectedFamily(null);setSelectedPinId('');setLoadError('');setPlaying('');setSelectedArtifact('');setCandidateText(null);setCandidateError('');setBaselineId('');setWatchlist([]);setWatchlistText('');setWatchlistError('');setObservations(null);setSettledAnalysis(null);
+    setReport(null);setInvestigatorOpen(false);setReceiptOrigin(null);setAllCompetitorPoints(false);setSelectedFamily(null);setSelectedPinId('');setLoadError('');setPlaying('');setSelectedArtifact('');setCandidateText(null);setCandidateError('');setBaselineId('');setWatchlist([]);setWatchlistText('');setWatchlistError('');setObservations(null);setSettledAnalysis(null);
     if(!id)return;let active=true;let timer:ReturnType<typeof setTimeout>|undefined;const c=new AbortController();
     async function tick(){let keepPolling=true;try{if(document.visibilityState!=='hidden'){const x=await jsonFetch(api+'/'+encodeURIComponent(id),c.signal);if(active){setReport(x);setLoadError('');keepPolling=reportOpen(x.status);}}}catch(e){if(active)setLoadError(e instanceof Error?e.message:'Report unavailable.');}
     if(active&&keepPolling)timer=setTimeout(tick,document.visibilityState==='hidden'?8000:3000);}
@@ -99,6 +103,17 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
   const pointIndex=report?.pins.findIndex(x=>x.id===pinId)??-1;
   const modernReport=report?.pins.some(usesFinalXml)??false;
   const tab=selectedTab??'overview';
+  useEffect(() => {
+    if (!id) return;
+    const url = new URL(window.location.href);
+    if (tab === 'competition') {
+      url.searchParams.set('scanId', id);
+      url.searchParams.set('tab', 'competitors');
+    } else if (url.searchParams.get('tab') === 'competitors') {
+      url.searchParams.delete('tab');
+    } else return;
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
+  }, [tab, id]);
   const modernPoint=usesFinalXml(p)||(!progress&&modernReport);
   const finalFile=finalXmlReceipt(p);
   const fingerprint=useMemo(()=>observationFingerprint(report),[report]);
@@ -165,16 +180,17 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
     setPlaying('');
   }
   function openReceipt(next:string,t?:number){
-    if (tab !== 'overview') setFromBranches(tab === 'branches');
+    if (tab !== 'overview') setReceiptOrigin(tab === 'branches' || tab === 'competition' ? tab : null);
     choosePoint(next,t);setExecutive(false);setTab('overview');
     requestAnimationFrame(()=>{
       const el=inspector.current;
       el?.focus({preventScroll:true});el?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'nearest'});
     });
   }
-  function openBranches() {
-    setTab('branches');
-    requestAnimationFrame(() => branchNav.current?.focus());
+  function returnToAnalysis() {
+    const next = receiptOrigin ?? 'branches';
+    setTab(next);
+    requestAnimationFrame(() => (next === 'competition' ? competitorNav : branchNav).current?.focus());
   }
   function useCurrentSetup(){if(!report||!p)return;setBusiness(report.targetBusiness);setLat(String(report.centerLat??p.lat));setLng(String(report.centerLng??p.lng));setPrompts(turns.map(t=>t.prompt??''));setShowLaunch(true);}
   function applyWatchlist(){const names=watchlistText.split('\n').map(x=>x.trim()).filter(Boolean);if(names.length>7||names.some(x=>x.length>100||!phraseKey(x))){setWatchlistError('Enter up to seven names, one per line, no longer than 100 characters each.');return;}setWatchlist([...new Map(names.map(n=>[phraseKey(n),n])).values()]);setWatchlistError('');setObservations(null);setAnalysisRefresh(x=>x+1);}
@@ -193,7 +209,7 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
     branches:{title:'Branch trace',description:'Follow each prompt into the captured reply and the next prompt tested.'},
     overview:{title:'Visibility map',description:'The requested test location and the evidence state of each turn.'},
     lifecycle:{title:'Turn evidence',description:modernReport?'Phone checkpoints and reply text captured for the selected point.':'Observed submissions, exact prompt matches and candidate coverage. Verified named, featured and cited signals are separate.'},
-    competition:{title:'Competitor intelligence',description:modernReport?'Business and competitor names found in captured replies, by turn and point.':'Compare literal name occurrences in readable candidate text, with a separate denominator for each turn.'},
+    competition:{title:'Competitors',description:modernReport?'See which other businesses appeared as the conversation progressed.':'Compare names in the saved candidates for each turn.'},
     sources:{title:'AI source intelligence',description:modernReport?'Original XML receipts for each point in the scan.':'Explicit links found in readable candidates, grouped by domain and page.'},
     optimization:{title:'Conversation continuity',description:'Follow the tracked business through the question chain. Metrics below describe literal text observations.'},
     retests:{title:'Compare scans',description:'Compare only identical requested coordinates, business and four-turn question chain.'},
@@ -252,7 +268,7 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
       <aside className="report-rail">
         <p className="report-rail-heading">Scan explorer</p>
         <nav className="report-navigation" aria-label="Report sections">
-          {visibleSections.map(({id:section,label,Icon})=><button key={section} ref={section==='branches'?branchNav:undefined} type="button" aria-current={tab===section?'page':undefined} onClick={()=>{setFromBranches(false);setTab(section)}}>
+          {visibleSections.map(({id:section,label,Icon})=><button key={section} ref={section==='branches'?branchNav:section==='competition'?competitorNav:undefined} type="button" aria-current={tab===section?'page':undefined} onClick={()=>{setReceiptOrigin(null);setTab(section)}}>
             <Icon size={17} aria-hidden="true"/><span>{label}</span>{tab===section&&<ChevronRight className="report-nav-arrow" size={13} aria-hidden="true"/>}
           </button>)}
         </nav>
@@ -267,9 +283,9 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
       </aside>
       <section aria-label="Scan analysis" className="report-content">
         {captureWarning&&<p className={styles.warning} role="status">{captureWarning}</p>}
-        <div className={styles.pointControls}><div><label htmlFor="conversation-point">Inspect point</label><select id="conversation-point" className={styles.select} value={pinId} disabled={!report?.pins.length} onChange={e=>choosePoint(e.target.value)}>{!report?.pins.length&&<option value="">No point selected</option>}{report?.pins.map((point,i)=><option value={point.id} key={point.id}>Point {String(i+1).padStart(2,'0')} · {point.status}</option>)}</select></div><span className={styles.statusline}>{p?submittedHere+' / 4 prompts submitted at this point':''}</span><div className={styles.analysisStatus} role="status">{(observationError||!!observations?.readFailureCount)?<><span>Some receipt text could not be read.</span><button type="button" className={styles.link} onClick={()=>setAnalysisRefresh(x=>x+1)}>Retry</button></>:observationsBusy?(counts.finalXml?'Reading final XML…':'Reading candidate evidence…'):observations?'Receipt analysis ready':(counts.finalXml||counts.candidates)?'Awaiting text analysis':modernReport?'Awaiting final XML':'Awaiting readable candidates'}</div></div>
+        <div className={styles.pointControls}><div><label htmlFor="conversation-point">Inspect point</label><select id="conversation-point" className={styles.select} value={pinId} disabled={!report?.pins.length} onChange={e=>{choosePoint(e.target.value);if(tab==='competition')setAllCompetitorPoints(false)}}>{!report?.pins.length&&<option value="">No point selected</option>}{report?.pins.map((point,i)=><option value={point.id} key={point.id}>Point {String(i+1).padStart(2,'0')} · {point.status}</option>)}</select></div><span className={styles.statusline}>{p?submittedHere+' / 4 prompts submitted at this point':''}</span><div className={styles.analysisStatus} role="status">{(observationError||!!observations?.readFailureCount)?<><span>Some receipt text could not be read.</span><button type="button" className={styles.link} onClick={()=>setAnalysisRefresh(x=>x+1)}>Retry</button></>:observationsBusy?(counts.finalXml?'Reading final XML…':'Reading candidate evidence…'):observations?'Receipt analysis ready':(counts.finalXml||counts.candidates)?'Awaiting text analysis':modernReport?'Awaiting final XML':'Awaiting readable candidates'}</div></div>
         {observationError&&<p className={styles.warning}>{observationError}</p>}
-        {tab!=='branches'&&tab!=='overview'&&<div className={styles.turns+' '+ui.turnPath} role="group" aria-label="Select conversation turn">{turns.map(t=><button type="button" key={t.turn} aria-pressed={turn===t.turn} onClick={()=>chooseTurn(t.turn)}><b>T{t.turn} · {t.turn===1?'INITIAL SEARCH':'FOLLOW-UP'}</b><strong>{t.prompt??'No prompt recorded'}</strong><small data-state={t.state} data-named={receiptObservation(observations,p,t.turn)?.mentions?.[0]===true}>{receiptObservation(observations,p,t.turn)?.mentions?.[0]===true?<><Check size={13}/>Name found</>:TURN_STATES[t.state]??'Unknown'}</small></button>)}</div>}
+        {tab!=='branches'&&tab!=='overview'&&tab!=='competition'&&<div className={styles.turns+' '+ui.turnPath} role="group" aria-label="Select conversation turn">{turns.map(t=><button type="button" key={t.turn} aria-pressed={turn===t.turn} onClick={()=>chooseTurn(t.turn)}><b>T{t.turn} · {t.turn===1?'INITIAL SEARCH':'FOLLOW-UP'}</b><strong>{t.prompt??'No prompt recorded'}</strong><small data-state={t.state} data-named={receiptObservation(observations,p,t.turn)?.mentions?.[0]===true}>{receiptObservation(observations,p,t.turn)?.mentions?.[0]===true?<><Check size={13}/>Name found</>:TURN_STATES[t.state]??'Unknown'}</small></button>)}</div>}
         {tab==='overview'&&<div className="report-map-workspace">
           <section className="report-map-column" aria-label="Conversation map">
             <div className="report-section-heading"><div><MapPin size={15} aria-hidden="true"/><h2>Conversation visibility map</h2></div><span>{totalPoints} {totalPoints===1?'point':'points'}</span></div>
@@ -312,7 +328,10 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
             </div>
             {(videoFiles.length>1||videoFiles.length>0&&screens.length>0)&&<><select className={styles.select+' '+styles.screenshotSelect} aria-label="Recording segment" value={playing==='screenshot'?'screenshot':video?.name??''} onChange={e=>setPlaying(e.target.value)}>{videoFiles.map(a=><option key={a.name} value={a.name}>{a.name}</option>)}{screens.length>0&&<option value="screenshot">Show archived screenshot</option>}</select><p className={styles.note}>Session recordings can span multiple turns.</p></>}
             {screens.length>1&&<select className={styles.select+' '+styles.screenshotSelect} aria-label="Screenshot" value={screenshot?.name??''} onChange={e=>{setSelectedArtifact(e.target.value);setPlaying('screenshot')}}>{screens.map(a=><option key={a.name} value={a.name}>{a.name}</option>)}</select>}
-            {modernReport && <button type="button" className={receiptStyles.receiptButton} onClick={openBranches}><GitBranch size={14} aria-hidden="true"/>{fromBranches?'Back to branches':'Explore conversation branches'}<ChevronRight size={14}/></button>}
+            {(modernReport || receiptOrigin === 'competition') && <button type="button" className={receiptStyles.receiptButton} onClick={returnToAnalysis}>
+              {receiptOrigin === 'competition' ? <UsersRound size={14} aria-hidden="true"/> : <GitBranch size={14} aria-hidden="true"/>}
+              {receiptOrigin === 'competition' ? 'Back to competitors' : receiptOrigin === 'branches' ? 'Back to branches' : 'Explore conversation branches'}<ChevronRight size={14}/>
+            </button>}
             <button type="button" className={receiptStyles.receiptButton} onClick={()=>{setExecutive(false);setTab('evidence')}}>Inspect all receipts <ChevronRight size={14}/></button>
           </aside>
           <div className={'report-map-tracker '+styles.stack}>
@@ -327,7 +346,29 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
           <div className="report-view-heading"><div><h2>{headings[tab].title}</h2><p>{headings[tab].description}</p></div></div>
           {tab==='lifecycle'&&modernPoint&&finalXmlTable}
           {tab==='lifecycle'&&!modernPoint&&<><div className={styles.panel+' '+styles.tableScroll}><table className={styles.table}><thead><tr><th>Turn / prompt</th><th>Submission UTC</th><th>Prompt match</th><th>Candidate status</th><th>Receipts</th></tr></thead><tbody>{turns.map(t=><tr key={t.turn}><td><button type="button" className={styles.link} onClick={()=>chooseTurn(t.turn)}>T{t.turn}</button><br/>{t.prompt??'—'}</td><td>{t.submittedAt??'—'}</td><td>{t.exactPromptMatch===null?'Unknown':t.exactPromptMatch?'Exact':'Mismatch'}</td><td>{TURN_STATES[t.state]??'Unknown'}{t.candidateReview&&<><br/><small>{t.candidateReview.replaceAll('_',' ')}</small></>}</td><td>{turnArtifacts(artifacts,t.turn).length}</td></tr>)}</tbody></table></div><div className={styles.panel}><h3>T{turn} · answer candidate</h3>{candidate?<><button className="report-button" onClick={()=>void loadCandidate()}>Read raw candidate</button>{candidateText!==null&&<pre className={styles.candidate}>{candidateText}</pre>}{candidateError&&<p className={styles.warning}>{candidateError}</p>}<p className={styles.note}>Unverified clipboard text. Charts describe literal names and links in this text, not recommendation intent.</p></>:<p className={styles.note}>No candidate receipt for this turn.</p>}</div></>}
-          {tab==='competition'&&<div className={styles.stack}><section className={styles.panel}><div className={styles.panelHeading}><div><span className={styles.kicker}>WATCHLIST</span><h3>Track competitors by name</h3></div><span className={styles.badge}>{watchlist.length} of 7 names</span></div><p className={styles.note}>The tracked business is included automatically. Add one exact business name per line.</p><form onSubmit={e=>{e.preventDefault();applyWatchlist()}} className={styles.watchlist}><label htmlFor="competitor-names" className={styles.srOnly}>Competitor names, one per line</label><textarea id="competitor-names" className={styles.input} rows={3} maxLength={710} value={watchlistText} onChange={e=>setWatchlistText(e.target.value)} placeholder="Business name, one per line"/><button type="submit" className="report-button report-button-primary">Update comparison</button></form>{watchlistError&&<p className={styles.warning} role="alert">{watchlistError}</p>}</section>{modernReport?<><FinalXmlMentions report={report} data={observations} watchlist={watchlist} onInspect={openReceipt}/>{finalXmlTable}</>:<MentionChart data={observations} showAll/>}<CaptureMatrix report={report} pinId={pinId} turn={turn} data={observations} onSelect={(p,t)=>{choosePoint(p,t);setTab('lifecycle')}}/></div>}
+          {tab==='competition'&&<div className={styles.stack}>
+            {modernReport && totalPoints>1 && <div className={ui.competitorScope} role="group" aria-label="Competitor locations">
+              <button type="button" aria-pressed={!allCompetitorPoints} onClick={()=>setAllCompetitorPoints(false)}>Selected point</button>
+              <button type="button" aria-pressed={allCompetitorPoints} onClick={()=>setAllCompetitorPoints(true)}>All points</button>
+            </div>}
+            {modernReport && allCompetitorPoints && totalPoints>1
+              ? <ConversationCompetitorsAcrossPoints report={report} data={observations} loading={observationsBusy} failed={!!observationError} onInspect={openReceipt}/>
+              : <ConversationTurnCompetitors report={report} point={p} data={observations} loading={observationsBusy} failed={!!observationError} onInspect={openReceipt}/>}
+            <section className={styles.panel}>
+              <div className={styles.panelHeading}><h3>Competitor watchlist</h3><span className={styles.badge}>{watchlist.length} of 7 names</span></div>
+              <p className={styles.note}>Compare specific names across points. Enter one business per line.</p>
+              <form onSubmit={e=>{e.preventDefault();applyWatchlist()}} className={styles.watchlist}>
+                <label htmlFor="competitor-names" className={styles.srOnly}>Competitor names, one per line</label>
+                <textarea id="competitor-names" className={styles.input} rows={3} maxLength={710} value={watchlistText} onChange={e=>setWatchlistText(e.target.value)} placeholder="Business name, one per line"/>
+                <button type="submit" className="report-button report-button-primary">Update comparison</button>
+              </form>
+              {watchlistError&&<p className={styles.warning} role="alert">{watchlistError}</p>}
+            </section>
+            {modernReport
+              ? <FinalXmlMentions report={report} data={observations} watchlist={watchlist} onInspect={openReceipt}/>
+              : <MentionChart data={observations} showAll/>}
+            <CaptureMatrix report={report} pinId={pinId} turn={turn} data={observations} onSelect={(next,t)=>{choosePoint(next,t);setTab('lifecycle')}}/>
+          </div>}
           {tab==='sources'&&<SourceLedger data={observations}/>}
           {tab==='optimization'&&modernReport&&finalXmlTable}
           {tab==='optimization'&&!modernReport&&<div className={styles.stack}><LoopMetrics data={observations}/><OpeningPassageTable data={observations} totalPoints={totalPoints}/><MentionChart data={observations}/><section className={styles.panel}><h3>Outcomes still require separate evidence</h3><p className={styles.note}>Contact readiness, recommendation intent, calls and bookings are not measured by these clipboard observations. Review the original phone evidence before interpreting a name occurrence as a recommendation.</p></section></div>}

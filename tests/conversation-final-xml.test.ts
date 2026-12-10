@@ -36,7 +36,8 @@ test('rejoins native inline business buttons and preserved whitespace into the s
     end(questions[3]));
   const result=readFinalConversationXml(xml,questions)[3];
   const sentence='Which providers from the list would you like to contact (such as North & East Repair, Example 24-7, or Riverside’s Repair)';
-  assert.deepEqual(result,retained(['I can help check availability.',sentence],true));
+  assert.deepEqual(result,{...retained(['I can help check availability.',sentence],true),
+    linkedProviders:['North & East Repair','Example 24-7','Riverside’s Repair'].map(name=>({name,quote:sentence}))});
   const observed=observeFinalXmlReply('p',4,{submittedAt:'2026-12-01',exactPromptMatch:true},result,'a'.repeat(64),
     ["Riverside's Repair",'Example 24-7','North & East Repair','Another Provider']);
   assert.deepEqual(observed.mentions,[true,true,true,null]);
