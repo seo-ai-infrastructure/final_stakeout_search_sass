@@ -31,45 +31,51 @@ async function ownedScan(client:Db, scanId:string, userId:string) {
   return scan;
 }
 
-export function conversationRerunQuote(scan:Scan,perPin:number) {
+export function conversationRerunQuote(scan:Scan,perPin:number,selectedPinId?:string) {
   const failed = scan.pins.filter(p=>p.status==='FAILED');
-  const version = object(object(failed[0]?.insights).conversation).templateVersion;
+  const candidates = selectedPinId === undefined ? failed :
+    scan.pins.filter(p=>p.id===selectedPinId && (p.status==='FAILED' || p.status==='COMPLETED'));
+  const version = object(object(candidates[0]?.insights).conversation).templateVersion;
   // Every retried point runs its original four questions in one mobile session.
-  const ready = ['PARTIAL','FAILED'].includes(scan.status) &&
+  const terminal = ['PARTIAL','FAILED'].includes(scan.status) || (selectedPinId !== undefined && scan.status==='COMPLETED');
+  const ready = terminal &&
     Number.isSafeInteger(perPin) && perPin>=1 && supportedConversationVersion(version) &&
     CONVERSATION_PILOT_COUNTS.some(n=>n===scan.totalPins) && scan.pins.length===scan.totalPins &&
     scan.completedPins+scan.failedPins===scan.totalPins && scan.failedPins===failed.length &&
-    scan.pins.filter(p=>p.status==='COMPLETED').length===scan.completedPins && failed.length>0 &&
-    failed.every(p=>{
+    scan.pins.filter(p=>p.status==='COMPLETED').length===scan.completedPins && candidates.length>0 &&
+    candidates.every(p=>{
       const c=object(object(p.insights).conversation);
       if (c.templateVersion!==version) return false;
       try { if (exactPrompts(c.prompts)[0]!==scan.keyword) return false; } catch { return false; }
       return true;
     });
-  const points = ready ? failed : [];
+  const points = ready ? candidates : [];
   const pinIds = points.map(p=>p.id);
   const credits = points.length * perPin;
-  const quoteKey = hash([scan.id,scan.targetBusiness,scan.keyword,version,credits,points.map(p=>{
+  const selectionKey = selectedPinId === undefined ? [] : ['selected',selectedPinId,points[0]?.status];
+  const quoteKey = hash([...selectionKey,scan.id,scan.targetBusiness,scan.keyword,version,credits,points.map(p=>{
     const capture=object(object(p.insights).conversation);
     return [p.id,p.lat,p.lng,p.updatedAt,conversationRetryKey(p.insights),capture.prompts,object(capture.progress).attemptId];
   })]);
   return {scanId:scan.id,totalPins:scan.totalPins,templateVersion:ready ? version : null,pinIds,credits,perPin,quoteKey};
 }
 
-export async function quoteConversationRerun(scanId:string,userId:string) {
+export async function quoteConversationRerun(scanId:string,userId:string,selectedPinId?:string) {
   const [scan,settings] = await Promise.all([ownedScan(db,scanId,userId),getSettings(true)]);
-  return conversationRerunQuote(scan,creditsPerPoint('mobile',settings));
+  return conversationRerunQuote(scan,creditsPerPoint('mobile',settings),selectedPinId);
 }
 
-function ledgerIdentity(scanId:string,userId:string,request:Request,idempotencyKey:string) {
+function ledgerIdentity(scanId:string,userId:string,request:Request,idempotencyKey:string,selectedPinId?:string) {
   if (!requestKeyValid(idempotencyKey)) throw new InputError('Invalid rerun request key.');
   const externalEventId='conversation-rerun:'+hash([userId,idempotencyKey]);
-  const reason='CONVERSATION_RERUN:'+hash([scanId,[...request.pinIds].sort(),request.credits,request.quoteKey]);
+  const identity = [scanId,[...request.pinIds].sort(),request.credits,request.quoteKey];
+  if (selectedPinId !== undefined) identity.push('selected',selectedPinId);
+  const reason='CONVERSATION_RERUN:'+hash(identity);
   return {externalEventId,reason};
 }
 
-async function replay(client:Db,scanId:string,userId:string,request:Request,idempotencyKey:string) {
-  const {externalEventId,reason}=ledgerIdentity(scanId,userId,request,idempotencyKey);
+async function replay(client:Db,scanId:string,userId:string,request:Request,idempotencyKey:string,selectedPinId?:string) {
+  const {externalEventId,reason}=ledgerIdentity(scanId,userId,request,idempotencyKey,selectedPinId);
   const entry=await client.creditLedger.findUnique({where:{externalEventId},select:{scanId:true,userId:true,amount:true,reason:true}});
   if (!entry) return null;
   if (entry.scanId!==scanId || entry.userId!==userId || entry.reason!==reason || entry.amount!==0)
@@ -78,10 +84,10 @@ async function replay(client:Db,scanId:string,userId:string,request:Request,idem
 }
 
 /** A committed request can be safely retried even after the worker or scan state changes. */
-export async function lookupConversationRerun(scanId:string,userId:string,request:Request,idempotencyKey:string) {
+export async function lookupConversationRerun(scanId:string,userId:string,request:Request,idempotencyKey:string,selectedPinId?:string) {
   const owned=await db.gridScan.count({where:{id:scanId,userId,targetType:CONVERSATION_SURFACE,user:{role:'ADMIN'}}});
   if (!owned) throw new InputError('Conversation scan unavailable.',404);
-  return replay(db,scanId,userId,request,idempotencyKey);
+  return replay(db,scanId,userId,request,idempotencyKey,selectedPinId);
 }
 
 function reopenInsights(pin:Scan['pins'][number],quoteKey:string,archivedAt:string):Prisma.InputJsonObject {
@@ -92,11 +98,12 @@ function reopenInsights(pin:Scan['pins'][number],quoteKey:string,archivedAt:stri
     conversation:{...setup,retryKey:quoteKey},
     conversationReruns:{...object(conversationReruns),[quoteKey]:{
       archivedAt,startedAt:pin.startedAt?.toISOString()??null,lastError:pin.lastError,progress:progress??null,
+      status:pin.status,...(conversationAbsenceReviews ? {conversationAbsenceReviews} : {}),
     }},
   };
 }
 
-export async function requestConversationRerun(scanId:string,userId:string,request:Request,idempotencyKey:string) {
+export async function requestConversationRerun(scanId:string,userId:string,request:Request,idempotencyKey:string,selectedPinId?:string) {
   return db.$transaction(async tx=>{
     // Also serialize requests from different tabs/keys and recheck the actual account role.
     const lock=await tx.$queryRaw<{id:string}[]>`
@@ -104,31 +111,35 @@ export async function requestConversationRerun(scanId:string,userId:string,reque
       WHERE s.id=${scanId} AND u.id=${userId} AND u.role='ADMIN' AND s."targetType"=${CONVERSATION_SURFACE}
       FOR UPDATE OF u,s`;
     if (!lock.length) throw new InputError('Conversation scan unavailable.',404);
-    const accepted = await replay(tx,scanId,userId,request,idempotencyKey);
+    const accepted = await replay(tx,scanId,userId,request,idempotencyKey,selectedPinId);
     if (accepted) return accepted;
     if (await tx.gridScan.count({where:{userId,targetType:CONVERSATION_SURFACE,status:{in:openStates}}}))
       throw new InputError('A conversation scan is already running.',409);
-    await tx.$queryRaw`SELECT id FROM "GridPin" WHERE "scanId"=${scanId} AND status='FAILED' ORDER BY id FOR UPDATE`;
+    const scope = selectedPinId === undefined ? Prisma.sql`status='FAILED'` : Prisma.sql`id=${selectedPinId}`;
+    await tx.$queryRaw`SELECT id FROM "GridPin" WHERE "scanId"=${scanId} AND ${scope} ORDER BY id FOR UPDATE`;
     const scan = await ownedScan(tx,scanId,userId);
-    const quote = conversationRerunQuote(scan,creditsPerPoint('mobile',await getSettings(true)));
+    const quote = conversationRerunQuote(scan,creditsPerPoint('mobile',await getSettings(true)),selectedPinId);
     if (!quote.pinIds.length || quote.quoteKey!==request.quoteKey || quote.credits!==request.credits ||
       JSON.stringify([...quote.pinIds].sort())!==JSON.stringify([...request.pinIds].sort()))
-      throw new InputError('The failed pins or their price changed. Refresh the quote before rerunning.',409);
+      throw new InputError('The points or their price changed. Refresh the quote before rerunning.',409);
 
     const debit = await tx.user.updateMany({where:{id:userId,creditBalance:{gte:quote.credits}},
       data:{creditBalance:{decrement:quote.credits}}});
     if (debit.count!==1) throw new InputError('Rerunning these pins requires '+quote.credits+' credits.',402);
     await tx.creditLedger.createMany({data:quote.pinIds.map(id=>conversationHold(scanId,id,userId,quote.quoteKey,quote.perPin))});
     const archivedAt = new Date().toISOString();
-    for (const pin of scan.pins.filter(p=>p.status==='FAILED')) {
+    const reopened = scan.pins.filter(p=>quote.pinIds.includes(p.id));
+    for (const pin of reopened) {
       await tx.gridPin.update({where:{id:pin.id},data:{
         insights:reopenInsights(pin,quote.quoteKey,archivedAt),status:CONVERSATION_RERUN_PENDING,lastError:CONVERSATION_RERUN_MARKER,
         startedAt:null,assignedDeviceId:null,isRefunded:false,videoUrl:null,dumpsTarUrl:null,metaJsonUrl:null,evidenceSha256:null,
       }});
     }
-    await tx.gridScan.update({where:{id:scanId},data:{creditsCharged:{increment:quote.credits},failedPins:{decrement:quote.pinIds.length},status:'RUNNING',completedAt:null}});
+    const completed = reopened.filter(p=>p.status==='COMPLETED').length;
+    await tx.gridScan.update({where:{id:scanId},data:{creditsCharged:{increment:quote.credits},
+      completedPins:{decrement:completed},failedPins:{decrement:reopened.length-completed},status:'RUNNING',completedAt:null}});
     // Per-pin holds carry the money; this zero-amount receipt identifies the entire accepted request.
-    await tx.creditLedger.create({data:{scanId,userId,amount:0,...ledgerIdentity(scanId,userId,request,idempotencyKey)}});
+    await tx.creditLedger.create({data:{scanId,userId,amount:0,...ledgerIdentity(scanId,userId,request,idempotencyKey,selectedPinId)}});
     return {scanId,rerunCount:quote.pinIds.length,credits:quote.credits};
   },{timeout:20000});
 }

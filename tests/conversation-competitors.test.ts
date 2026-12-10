@@ -107,3 +107,78 @@ test('unavailable rows never report a competitive list or seed another point',()
   const knownOnOtherPoint=knownConversationProviders([rows[1]],target);
   assert.deepEqual(observeFinalXmlReply('other',2,submitted,rows[1],sha,[target],knownOnOtherPoint).competitors,[]);
 });
+
+test('lead recommendation is separate from the independently measured position and its receipt',()=>{
+  const lead="For urgent repairs, I recommend calling Harbor’s Heating.";
+  const cards=map()+card('Valley Heating')+card('Harbor’s Heating');
+  const positive=observations(parse(reply(1,node(lead)+cards)))[0];
+  assert.deepEqual(positive.recommendation,{excerpt:lead});
+  assert.equal(positive.rank,2);
+  assert.equal(positive.finalXml?.sha256,sha);
+  const rows='1. Valley Heating\n2. Harbor’s Heating';
+  assert.equal(observations(parse(reply(1,node(lead+'\n'+rows))))[0].recommendation?.excerpt,lead);
+  const rankedOnly=observations(parse(reply(1,cards+node(lead))))[0];
+  assert.equal(rankedOnly.rank,2);
+  assert.equal(rankedOnly.recommendation,undefined);
+  for(const sentence of [
+    "Harbor’s Heating is mentioned on a community website.",
+    "I do not recommend calling Harbor’s Heating.",
+    "I recommend calling Valley Heating over Harbor’s Heating.",
+    "I recommend calling Harbor’s Heating North.",
+    "Should I call Harbor’s Heating?",
+    "A customer said: “Call Harbor’s Heating.”",
+  ]) assert.equal(observations(parse(reply(1,node(sentence)+cards)))[0].recommendation,undefined,sentence);
+  assert.equal(observations(parse(reply(1,node(lead))))[0].recommendation,undefined);
+  assert.equal(observations(parse(reply(1,node("Steps:")+node(lead)+cards)))[0].recommendation,undefined);
+  const point=parse(reply(1,node(lead)+cards))[0];
+  assert.equal(observeFinalXmlReply('p',1,submitted,point,'invalid',[target]).recommendation,undefined);
+  assert.equal(observeFinalXmlReply('p',1,{...submitted,exactPromptMatch:false},point,sha,[target]).recommendation,undefined);
+});
+
+test('linked names in the native lead before a card list or answer comparison retain their snippet evidence',()=>{
+  const wrapped=(name:string)=>group(button(name));
+  const lead=group(node('[Highlight start]'),node('Local providers offer same-day service','android.view.View'),node('[Highlight end]'),
+    node(', with '),wrapped('Valley Heating'),node(' and '),wrapped('Harbor’s Heating'),node(' offering immediate 24/7 dispatch.'));
+  const bullet=(name:string)=>group(node('• ','android.view.View'),node(name,'android.view.View'),node(' (8 min drive): '),node('Offers same-day service.'));
+  const comparison=node('','android.widget.ListView',bullet('Harbor’s Heating')+bullet('Valley Heating'));
+  const intro=node('Get availability and pricing from local businesses, then book the right fit');
+  const cards=map()+card('Valley Heating')+card('Harbor’s Heating');
+  for(const list of [cards,comparison]) {
+    const win=observations(parse(reply(1,intro+lead+list)))[0];
+    assert.match(win.recommendation?.excerpt ?? '',/with Valley Heating and Harbor’s Heating offering immediate/);
+    assert.ok(win.finalXml?.excerpt);
+  }
+  const after=observations(parse(reply(1,cards+lead)))[0];
+  assert.equal(after.recommendation,undefined);
+  const unrelated=group(node('I recommend '),wrapped('Valley Heating'),node(', while '),wrapped('Harbor’s Heating'),node(' is across town.'));
+  assert.equal(observations(parse(reply(1,unrelated+cards)))[0].recommendation,undefined);
+  const advice=group(node('Call '),wrapped('Harbor’s Heating'),node(' for urgent repairs.'));
+  const parts=node('','android.widget.ListView',bullet('Copper tubing')+bullet('PEX tubing'));
+  assert.equal(observations(parse(reply(1,advice+parts)))[0].recommendation,undefined);
+});
+
+test('lead shortlist qualifies each named provider and preserves the supporting sentence',()=>{
+  const wrap=(name:string)=>group(button(name));
+  const cards=map()+card('Valley Heating')+card('Harbor’s Heating')+card('Orange Heating');
+  function lead(...nodes:string[]) {
+    return observations(parse(reply(1,node('To get more features, update your settings')+group(...nodes)+cards)))[0];
+  }
+  const mark=node('[Highlight start]'), end=node('[Highlight end]');
+  assert.match(lead(node('I recommend starting with '),mark,wrap('Valley Heating'),node(' or '),wrap('Harbor’s Heating'),end,node(' for emergency dispatch.')).recommendation?.excerpt ?? '',/I recommend starting with/);
+  assert.ok(lead(node('For urgent repairs in Lakeland, FL, '),mark,wrap('Valley Heating'),node(' (9 minutes away) and '),wrap('Harbor’s Heating'),node(' (8 minutes away)'),end,node(' offer rapid dispatch.')).recommendation);
+  assert.ok(lead(node('For emergency dispatch in Central Florida, '),wrap('Valley Heating'),node(' is closest, while '),wrap('Harbor’s Heating'),node(' (~10 minutes away on US-98) and '),wrap('Orange Heating'),node(' are top-rated local alternatives.')).recommendation);
+  assert.equal(lead(node('A neighbor might recommend starting with '),wrap('Harbor’s Heating'),node('.')).recommendation,undefined);
+  assert.equal(lead(node('For repairs, '),wrap('Valley Heating'),node(' is your top choice, while '),wrap('Harbor’s Heating'),node(' is temporarily closed.')).recommendation,undefined);
+});
+
+test('a captured competitor list requires a single unambiguous provider list beginning at position one',()=>{
+  const named=reply(1,map()+card('Oak Heating')+card(target)+card('Ash Heating'));
+  const numbered=reply(2,node('1. Ash Heating\n2. Oak Heating'));
+  const mention=reply(3,node('Ash Heating serves this area.'));
+  const uncertain=reply(4,node('#21 Oak Heating\n#22 Ash Heating'));
+  const [first,second,third,fourth]=observations(parse(named,numbered,mention,uncertain));
+  assert.deepEqual(first.competitorRoster,{source:'place_cards',names:['Oak Heating','Ash Heating']});
+  assert.deepEqual(second.competitorRoster,{source:'ordered_list',names:['Ash Heating','Oak Heating']});
+  assert.equal(third.competitorRoster,undefined);
+  assert.equal(fourth.competitorRoster,undefined);
+});

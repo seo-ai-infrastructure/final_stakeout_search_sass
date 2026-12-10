@@ -43,9 +43,15 @@ test('customer brief renders only turn anchors, captured passages and verified r
     report,data:{names:[name],observations,generatedAt:at},
   }));
   assert.match(html,/Observed rank #2/);
-  assert.match(html,/Mention only<\/span>/);
+  const withRecommendation=renderToStaticMarkup(createElement(component.exports.default,{
+    report,data:{names:[name],observations:[{...observations[0],recommendation:{excerpt:'We recommend Fern Plumbing above these providers.'}},...observations.slice(1)],generatedAt:at},
+  }));
+  assert.match(withRecommendation,/R · Recommended · List rank #2/);
+  assert.match(withRecommendation,/We recommend Fern Plumbing above these providers\./);
+  assert.match(withRecommendation,/Turns with an observed rank<\/dt><dd>1<\/dd>/);
+  assert.match(html,/M · Named in reply<\/span>/);
   assert.equal([...html.matchAll(/Rank unknown<\/span>/g)].length,1);
-  assert.match(html,/Not mentioned<\/span>/);
+  assert.match(html,/20\+ · Not found<\/span>/);
   assert.match(html,/Confirmed by reviewing the full turn recording/);
   assert.ok(!html.includes('c'.repeat(64)));
   assert.match(html,/2\. Fern Plumbing/);

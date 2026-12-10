@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFinalConversationXml } from '../packages/core/conversationFinalXml';
 import { observeFinalXmlReply } from '../packages/core/conversationObservations';
-import { turnRankValue } from '../apps/nextjs/src/lib/conversationTurnRank';
+import { conversationListRank, turnRankValue } from '../apps/nextjs/src/lib/conversationTurnRank';
 
 const questions=['Who can service a boiler?','Who is open?','Who costs less?','Who can I call?'];
 const business='Harbor Heating', sha='a'.repeat(64);
@@ -30,6 +30,18 @@ test('only a verified whole-turn review can turn an unknown into an absence',()=
   assert.equal(turnRankValue({...reviewed,rank:2}),null);
   assert.equal(turnRankValue({...reviewed,mentions:[true]}),'M');
   assert.equal(turnRankValue({...reviewed,mentions:[true],rank:2}),2);
+});
+
+test('a receipt-bound lead recommendation takes precedence and keeps any observed list position',()=>{
+  const row = {...analyze(text('Harbor Heating can help.')), recommendation:{excerpt:'We recommend Harbor Heating.'}};
+  assert.equal(turnRankValue({...row, recommendation:undefined}), 'M');
+  assert.deepEqual(turnRankValue(row), {kind:'recommendation',rank:null});
+  const ranked = turnRankValue({...row,rank:2});
+  assert.deepEqual(ranked,{kind:'recommendation',rank:2});
+  assert.equal(conversationListRank(ranked),2);
+  assert.equal(conversationListRank(turnRankValue(row)),null);
+  assert.equal(turnRankValue({...row,sha256:'b'.repeat(64)}),'M');
+  assert.equal(turnRankValue({...row,mentions:[null]}),null);
 });
 
 test('actual numbered subject positions, including offscreen high ranks, are bound to a point, turn, target and checksum',()=>{

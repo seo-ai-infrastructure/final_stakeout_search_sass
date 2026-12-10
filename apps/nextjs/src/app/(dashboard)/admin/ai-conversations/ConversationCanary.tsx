@@ -4,11 +4,11 @@ import Link from 'next/link';
 import ConversationInvestigator, { ConversationInvestigatorAction, ConversationInvestigatorEmpty } from './ConversationInvestigator';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { ChevronLeft, Crosshair, ShieldCheck, GitBranch, Search, MapPin, Sparkles, UsersRound, Globe2, Video, RotateCcw, FileText, ChevronRight, Play, ArrowUpRight, SlidersHorizontal, Printer, Check, Layers3, Quote } from 'lucide-react';
+import { ChevronLeft, Crosshair, ShieldCheck, GitBranch, Search, MapPin, Sparkles, UsersRound, Globe2, Video, RotateCcw, FileText, ChevronRight, Play, ArrowUpRight, SlidersHorizontal, Printer, Check, Layers3 } from 'lucide-react';
 import { reportTurns, turnArtifacts, evidenceCounts, observationFingerprint, compareConversationReports, reportOpen, TURN_STATES, type ConversationReport, type ConversationScanSummary } from '@/lib/conversationReport';
 import { phraseKey } from '@stakeout/core/conversationObservations';
 import { conversationRankAppearance } from '@/lib/conversationRankMarker';
-import { turnRankValue, type TurnRankValue } from '@/lib/conversationTurnRank';
+import { isTurnRecommendation, turnRankValue, type TurnRankValue } from '@/lib/conversationTurnRank';
 import type { BranchId } from '@stakeout/core/conversationBranches';
 import { CENSUS_VINTAGE, METRICS, type CensusMetric } from '@/lib/censusLayer';
 import type { ConversationReceipt } from '@stakeout/core/conversationCapture';
@@ -28,6 +28,8 @@ import receiptStyles from '@/components/ReportPointInspector.module.css';
 import styles from './ConversationReport.module.css';
 import { CoverageChart, MentionChart, LoopMetrics, OpeningPassageTable, CaptureMatrix, SourceLedger, FinalXmlMentions, FinalXmlPointTable, finalXmlReceipt, usesFinalXml, receiptObservation, type ObservationSet } from './ConversationCharts';
 
+import ConversationMapMetrics from './ConversationMapMetrics';
+import ConversationPointTurnReceipt from './ConversationPointTurnReceipt';
 const ReportMap=dynamic(()=>import('./ConversationReportMap'),{ssr:false,loading:()=> <div className="report-map-canvas flex items-center justify-center text-xs">Loading search location…</div>});
 const api='/api/admin/conversations';
 const sections=[
@@ -341,6 +343,7 @@ export default function ConversationCanary({initialId='', initialCompetitors=fal
               </div>
               {CENSUS_VINTAGE && <label className={ui.mobileLayer}><span className={styles.srOnly}>Map layer</span><select className={styles.select} value={metric} onChange={e=>setMetric(e.target.value as CensusMetric)}><option value="off">Street map</option>{Object.entries(METRICS).map(([k,v])=><option value={k} key={k}>{v.label}</option>)}</select></label>}
             </div>
+            {p && modernReport && <ConversationMapMetrics turnRanks={turnRanks} />}
             {p?<ReportMap report={report!} pinId={pinId} activeTurn={spotlight ? turn : null} metric={metric} turnRanks={turnRanks} onPoint={openReceipt}/>:<div className={'report-map-canvas '+styles.empty} style={{padding:20}}><strong>No test selected</strong><p className={styles.note}>Choose a stored conversation or launch a new test.</p></div>}
             <div className={'report-map-context '+ui.locationNote}><span>{p?coordinate(p):'No coordinates'}</span><span>Requested location · Google location not verified</span></div>
           </section>
@@ -351,23 +354,25 @@ export default function ConversationCanary({initialId='', initialCompetitors=fal
               <button type="button" aria-label="Next point" disabled={pointIndex<0||pointIndex>=report.pins.length-1} onClick={()=>choosePoint(report.pins[pointIndex+1].id)}><ChevronRight size={14}/></button>
             </div></div>
             <div className={receiptStyles.pointHeading}><h3>{p ? `Point ${pointIndex+1} · Turn ${turn}` : `Turn ${turn}`}</h3></div>
-            {p && <div className={ui.rankStrip} role="group" aria-label="Ranks at this point">
+            {modernPoint && p && <ConversationPointTurnReceipt report={report} point={p} turn={turn} data={observations} loading={observationsBusy} onTurn={chooseTurn}/>}
+            {!modernPoint && p && <div className={ui.rankStrip} role="group" aria-label="Ranks at this point">
               {turns.map(t=>{
                 const rank = pointRanks?.[t.turn - 1];
                 const { label, description, fill } = conversationRankAppearance(rank);
-                return <button key={t.turn} type="button" aria-label={'Turn '+t.turn+', '+description} title={description} aria-pressed={turn===t.turn} onClick={()=>chooseTurn(t.turn)}>
-                  <span>T{t.turn}</span><b>{rank !== 'absent' && <i aria-hidden="true" style={{backgroundColor:fill}}/>}{label}</b>
+                return <button key={t.turn} type="button" aria-label={'Turn '+t.turn+', '+description} title={description} data-recommended={isTurnRecommendation(rank) || undefined} aria-pressed={turn===t.turn} onClick={()=>chooseTurn(t.turn)}>
+                  <span>T{t.turn}</span><b><i aria-hidden="true" style={{backgroundColor:fill}}/>{label}</b>
                 </button>;
               })}
             </div>}
-            <p className={ui.question}>{selected.prompt??'No prompt received'}</p>
-            {typeof pointRanks?.[turn - 1] === 'number' && <p className={styles.note}>{selectedObservation?.rankSource === 'place_cards' ? 'Business card position' : 'Numbered reply position'} · #{pointRanks[turn - 1]}</p>}
-            <dl className={ui.receiptFacts}><div><dt>Name in reply</dt><dd aria-live="polite">{pointRanks?.[turn-1]==='absent'?'Not mentioned':selectedObservation?.mentions?.[0]===true?'Present':selectedObservation?.mentions?.[0]===false&&!modernPoint?'Absent in candidate':observationsBusy?'Reading…':'Unknown'}</dd></div><div><dt>Capture</dt><dd>{TURN_STATES[selected.state]??'Unknown'}</dd></div></dl>
+            {!modernPoint && <p className={ui.question}>{selected.prompt??'No prompt received'}</p>}
+            <dl className={ui.receiptFacts}><div><dt>Name in reply</dt><dd aria-live="polite">{pointRanks?.[turn-1]==='absent'?'20+ · Not found':selectedObservation?.mentions?.[0]===true?'Present':selectedObservation?.mentions?.[0]===false&&!modernPoint?'Absent in candidate':observationsBusy?'Reading…':'Unknown'}</dd></div><div><dt>Capture</dt><dd>{TURN_STATES[selected.state]??'Unknown'}</dd></div></dl>
             {modernPoint&&<div className={ui.quote}>
-              {selectedObservation?.state==='XML_REPLY'&&selectedObservation.finalXml?.excerpt&&<blockquote><Quote size={15}/><span>{selectedObservation.finalXml.excerpt}</span></blockquote>}
               {selectedObservation?.state==='UNAVAILABLE'&&<p>{selectedObservation.reason??'Reply text unavailable.'}</p>}
               {finalHref?<a className={ui.receiptLink} href={finalHref} target="_blank" rel="noreferrer"><FileText size={14}/>Open final conversation XML<ArrowUpRight size={14}/></a>:<p>Final XML unavailable for this point.</p>}
             </div>}
+            {report.id===id && p && modernPoint && !reportOpen(report.status) && ['COMPLETED','FAILED'].includes(p.status) &&
+              <ConversationRerun key={id+':'+p.id} scanId={id} selectedPoint={{id:p.id,number:pointIndex+1}}
+                completed={report.pins.filter(point=>point.status==='COMPLETED').length} total={totalPoints} onQueued={onRerunQueued} onRefresh={refreshRerunReport}/>}
             <div className={receiptStyles.recording}>
               {video?<video controls preload="metadata" key={pinId+':'+video.name+':'+video.sha256} src={receiptUrl(video)}/>:screenshot?<img key={pinId+':'+screenshot.name+':'+screenshot.sha256} className={styles.previewImage} src={receiptUrl(screenshot)} alt={'Captured phone screenshot, turn '+turn}/>:<div className={receiptStyles.videoPlaceholder}><span className={receiptStyles.playIcon}><Play size={20}/></span><strong>{reportOpen(report?.status)?'Awaiting validated recording':'No validated recording available'}</strong></div>}
             </div>

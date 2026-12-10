@@ -43,3 +43,25 @@ test('a refund uses the debit from this exact pin, attempt, owner and scan',asyn
     {...hold,reason:'CONVERSATION_RETRY_HOLD_'+'a'.repeat(64)}])
     assert.equal(await conversationRetryAmount(read(invalid),'scan','pin','owner',key),0);
 });
+
+test('a selected completed or failed point gets its own one-point quote on a terminal scan',()=>{
+  const row=scan();
+  const selected=conversationRerunQuote(row,3,'p0');
+  assert.deepEqual(selected.pinIds,['p0']);
+  assert.equal(selected.credits,3);
+  assert.deepEqual(conversationRerunQuote(row,3,'p13').pinIds,['p13']);
+  assert.deepEqual(conversationRerunQuote(row,3,'foreign').pinIds,[]);
+  assert.deepEqual(conversationRerunQuote({...row,status:'RUNNING'},3,'p0').pinIds,[]);
+  assert.deepEqual(conversationRerunQuote({...row,completedPins:9},3,'p0').pinIds,[]);
+  assert.notEqual(conversationRerunQuote(row,2,'p0').quoteKey,selected.quoteKey);
+  row.pins[0].updatedAt=new Date(2000);
+  assert.notEqual(conversationRerunQuote(row,3,'p0').quoteKey,selected.quoteKey);
+  const onlyFailed={...row,status:'PARTIAL',failedPins:1,completedPins:15,
+    pins:row.pins.map((p,i)=>({...p,status:i===5?'FAILED':'COMPLETED'}))};
+  assert.deepEqual(conversationRerunQuote(onlyFailed,3).pinIds,['p5']);
+  assert.notEqual(conversationRerunQuote(onlyFailed,3).quoteKey,conversationRerunQuote(onlyFailed,3,'p5').quoteKey);
+  const allCompleted={...row,status:'COMPLETED',failedPins:0,completedPins:16,
+    pins:row.pins.map(p=>({...p,status:'COMPLETED'}))};
+  assert.deepEqual(conversationRerunQuote(allCompleted,3).pinIds,[]);
+  assert.deepEqual(conversationRerunQuote(allCompleted,3,'p5').pinIds,['p5']);
+});

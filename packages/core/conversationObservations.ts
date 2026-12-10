@@ -12,7 +12,8 @@ export function literalMention(text:string,name:string):boolean {
   return !!phrase&&(' '+phraseKey(text)+' ').includes(' '+phrase+' ');
 }
 export type ObservedCompetitor={name:string;rank:number|null;source:'place_cards'|'ordered_list'|'mention';excerpt:string};
-export type CandidateObservation={absenceReviewKey?:string;targetAbsenceVerified?:true;competitors?:ObservedCompetitor[];pinId:string;turn:number;state:'READABLE_CANDIDATE'|'XML_REPLY'|'UNAVAILABLE';reason:string|null;readError?:'RECEIPT_READ_FAILED';sha256:string|null;rank?:number;rankSource?:'ordered_list'|'place_cards';mentions:(boolean|null)[]|null;branchEvidence?:BranchEvidence;finalXml?:{name:'conversation_final.xml';sha256:string;excerpt:string|null};openingMentions:boolean[]|null;links:{url:string;domain:string}[]|null};
+export type CapturedCompetitorList = {source:'place_cards'|'ordered_list'; names:string[]};
+export type CandidateObservation={competitorRoster?:CapturedCompetitorList;recommendation?:{excerpt:string};absenceReviewKey?:string;targetAbsenceVerified?:true;competitors?:ObservedCompetitor[];pinId:string;turn:number;state:'READABLE_CANDIDATE'|'XML_REPLY'|'UNAVAILABLE';reason:string|null;readError?:'RECEIPT_READ_FAILED';sha256:string|null;rank?:number;rankSource?:'ordered_list'|'place_cards';mentions:(boolean|null)[]|null;branchEvidence?:BranchEvidence;finalXml?:{name:'conversation_final.xml';sha256:string;excerpt:string|null};openingMentions:boolean[]|null;links:{url:string;domain:string}[]|null};
 /** Locate the whole match in original text, including NFKC-equivalent spellings. */
 function mentionExcerpt(text:string,name:string):string|null {
   const limit=300;
@@ -44,7 +45,7 @@ function mentionExcerpt(text:string,name:string):string|null {
   return [...prefix.slice(prefix.length-before),...hit,...suffix.slice(0,remaining-before)].join('');
 }
 
-type ReplyEvidence = Pick<FinalXmlReply,'bounded'|'passages'|'orderedLists'|'placeCards'|'unrankedPlaceCards'|'linkedProviders'|'providerListNames'|'competitorPassages'>;
+type ReplyEvidence = Pick<FinalXmlReply,'openingBeforeList'|'bounded'|'passages'|'orderedLists'|'placeCards'|'unrankedPlaceCards'|'linkedProviders'|'providerListNames'|'competitorPassages'>;
 const companyEnding = /\b(?:LLC|L\.L\.C\.?|PLLC|Inc\.?|Incorporated|Ltd\.?|Corp\.?|Corporation)$/iu;
 const tradeEnding = /\s+(?:Plumbing|Heating|HVAC|Roofing|Electric|Electricians?|Dentistry|Dental|Attorneys?|Law Firm|Insurance|Realty|Motors|Mechanical|Builders|Landscaping|Accounting|Veterinary Clinic|Auto Repair)$/iu;
 const genericPrefix = /^(?:(?:residential|commercial|emergency|weekend|weekday|daytime|local|industrial|professional|general|standard|advanced|licensed|affordable|reliable|new|repair|water|heater|gas|electrical|drain|pipe|hot|leak|home|services?|installation|maintenance|supplies|equipment|24|hour|hours|and)\s*)+$/iu;
@@ -64,6 +65,53 @@ const directRecommendation=new RegExp(String.raw`\b(?:(?:[Ii]|[Ww]e) (?:would )?
   nameWords+String.raw`(?=\s+(?:for|to|at|about|if|because)\b|[.!?]?(?:$|\s*$))`,'gu');
 const providerSubject=new RegExp('^'+nameWords+String.raw`\s+(?:offers?|provides?|serves?|specializes? in|can handle|can service|accepts? appointments?)\b`,'u');
 const attributedSource = /https?:\/\/|\b(?:according to|rated .+ out of 5|reviewers? (?:say|said|wrote|reports?)|(?:customer|client|user) (?:says?|said|wrote)|(?:one|a|the|customer|client|user) (?:review|testimonial)\b)|^(?:sources?|citations?|reviews?|testimonial|user comment)\s*[:–—]|^["“‘].+["”’][.!?]?$/iu;
+
+/** The name must be the recommended provider in the lead, not the subject of a comparison,
+ * a review, a link to more information, or an entry in the list below it. */
+function openingRecommendation(reply:ReplyEvidence, target:string, providers:string[]):string|null {
+  const opening = reply.openingBeforeList;
+  if (!opening || !target || !opening.listNames.every(name=>providers.some(provider=>sameBusinessName(provider,name)) ||
+      opening.entities?.some(entity=>sameBusinessName(entity,name)))) return null;
+  const words = phraseKey(target).split(' ').filter(Boolean);
+  if (!words.length) return null;
+  const targetPattern = new RegExp('(?<![\\p{L}\\p{N}])'+words.join('[^\\p{L}\\p{N}]+')+'(?![\\p{L}\\p{N}])','iu');
+  const sentences = Array.from(new Intl.Segmenter('en',{granularity:'sentence'}).segment(opening.text), part=>part.segment.trim());
+  for (const sentence of sentences.slice(0,2)) {
+    if (attributedSource.test(sentence) || /[?“”"]|\b(?:not|never|avoid|except|unavailable|rather than|instead of|according to|cannot|can.t|don.t|wouldn.t|whether|if you mean|browse|director(?:ies|y))\b/iu.test(sentence)) continue;
+    const hit = targetPattern.exec(sentence.normalize('NFKC'));
+    if (!hit) continue;
+    const before = hit.input.slice(0,hit.index);
+    const after = hit.input.slice(hit.index+hit[0].length);
+    // A longer listing such as "Harbor Heating North" cannot stand in for "Harbor Heating".
+    if (/^\s+\p{Lu}/u.test(after)) continue;
+    // Match the speaker and grammatical object, rather than any sentence containing “recommend”.
+    const clause = before.trimStart().replace(/^(?:for|in|near) [^,;.!?]{1,90},\s*/iu,'');
+    const directlySuggested = /^(?:(?:I|we) (?:would |strongly )?(?:recommend|suggest)(?: (?:calling|trying|using|hiring|contacting|booking))?|(?:you (?:can|could|should) )?(?:consider|call|contact|try|choose|book|hire)|(?:my|our|the) (?:top|best|first) (?:pick|choice|option) is|(?:(?:the|some|several) )?(?:top(?:[- ]rated)?|best|recommended|reliable|trusted|highly[- ]rated) [^.!?;:,]{1,65} (?:include|includes|is|are))\s*[:–—-]?\s*$/iu.test(clause);
+    const targetEndorsed = !clause.trim() && /^\s+(?:is|would be|stands out as)\s+(?:one of (?:the|your) |(?:your|my|our|a|the) )?(?:best|top|first|recommended|highly[- ]rated|reliable|trusted|strong|good|leading)\b/iu.test(after);
+    // The lead can name several linked providers together, e.g. “A, B and C are open 24/7”
+    // or “with A and B offering same-day service”. Bind the positive clause to this list of
+    // actual linked names; a different company elsewhere in the paragraph cannot qualify.
+    if (directlySuggested || targetEndorsed) return mentionExcerpt(sentence,target);
+    if (!opening.entities?.some(entity=>sameBusinessName(entity,target))) continue;
+    const escaped=(value:string)=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    const names=[...new Set(opening.entities)].sort((a,b)=>b.length-a.length)
+      .map(name=>phraseKey(name).split(' ').map(escaped).join('[^\\p{L}\\p{N}]+'));
+    const entity=new RegExp('(?<![\\p{L}\\p{N}])(?:'+names.join('|')+')(?![\\p{L}\\p{N}])','giu');
+    const marked=sentence.replace(entity,match=>sameBusinessName(match,target)?'@target':'@other')
+      // Route descriptions sometimes separate two linked names (“A (8 minutes away) and B”).
+      .replace(/(@target|@other)\s*\([^();!?.]{0,70}\b(?:min(?:ute)?s?|mi(?:les)?)\b[^();!?.]{0,60}\)/giu,'$1');
+    const group='(?:@target|@other)(?:(?:\\s*,\\s*(?:(?:and|or)\\s+)?|\\s+(?:and|or)\\s+)(?:@target|@other))*';
+    const context='(?:^|^For [^;.!?]{1,100},\\s*|,\\s*(?:while|with)\\s+)';
+    const offer='(?:offering (?:immediate |same[- ]day |24/7 |emergency )|(?:is|are) (?:your (?:best|closest|top) (?:choices?|options?)|(?:open|available) (?:24/7|today|now|for same[- ]day)|(?:top|highly)[- ]rated)|(?:offers?|provides?) (?:rapid dispatch|24/7|same[- ]day|immediate))';
+    const frames=[
+      new RegExp(context+'('+group+')\\s+'+offer,'giu'),
+      new RegExp(context+'(?:(?:I|we) (?:would )?(?:recommend|suggest) (?:starting with |calling |contacting )?|start with )('+group+')(?=[,.:;!?\\s]|$)','giu'),
+    ];
+    if (frames.some(frame=>Array.from(marked.matchAll(frame)).some(match=>match[1].includes('@target'))))
+      return mentionExcerpt(sentence,target);
+  }
+  return null;
+}
 
 function narrativePassages(reply:ReplyEvidence):string[] {
   const prose:string[]=[];
@@ -178,6 +226,18 @@ function observedCompetitors(reply:ReplyEvidence,target:string,known:string[]):O
   return competitors.sort((a,b)=>(a.rank ?? Infinity)-(b.rank ?? Infinity));
 }
 
+/** A single bounded, numbered provider list can be compared with another capture of the same format. */
+function capturedCompetitorList(reply: ReplyEvidence, target: string, known: string[]): CapturedCompetitorList | undefined {
+  const cards = reply.placeCards ?? [];
+  const lists = reply.orderedLists ?? [];
+  if (reply.unrankedPlaceCards?.length || (cards.length && lists.length) || lists.length > 1) return;
+  const rows = cards.length ? cards : lists[0];
+  if (!rows?.length || rows.some((row,i) => row.position !== i + 1)) return;
+  if (!cards.length && !rows.every(row => known.some(name => sameBusinessName(name,row.name)))) return;
+  if (rows.some((row,i) => rows.slice(0,i).some(earlier => sameBusinessName(earlier.name,row.name)))) return;
+  return {source:cards.length ? 'place_cards' : 'ordered_list', names:rows.filter(row=>!sameBusinessName(row.name,target)).map(row=>row.name)};
+}
+
 /**
  * Report only literal positives in a scoped reply. Other mentions remain unknown
  * because Android may unmount parts of an earlier answer in the final hierarchy.
@@ -199,14 +259,19 @@ export function observeFinalXmlReply(
   const ranked = unambiguous ? entries[0] ?? cards[0] : null;
   const rankSource = entries.length ? 'ordered_list' as const : 'place_cards' as const;
   if(cards.length || entries.length) mentions[0]=true;
-  const competitors=verified ? observedCompetitors(reply,names[0] ?? '',knownProviders ?? knownConversationProviders([reply],names[0] ?? '')) : undefined;
+  const providers=knownProviders ?? knownConversationProviders([reply],names[0] ?? '');
+  const competitors=verified ? observedCompetitors(reply,names[0] ?? '',providers) : undefined;
+  const competitorRoster=verified ? capturedCompetitorList(reply,names[0] ?? '',providers) : undefined;
+  const recommendation=verified ? openingRecommendation(reply,names[0] ?? '',providers) : null;
+  if(recommendation) mentions[0]=true;
   if(!reply.passages.length && !competitors?.length && !ranked && !cards.length && !entries.length)
     return {...base,state:'UNAVAILABLE',reason:'No attributable reply text in the final XML',mentions:null};
   const firstName = names.find((_,i)=>mentions[i]===true);
-  const sample = ranked?.quote ?? cards[0]?.quote ?? entries[0]?.quote ??
+  const sample = ranked?.quote ?? cards[0]?.quote ?? entries[0]?.quote ?? recommendation ??
     (firstName ? reply.passages.find(p=>literalMention(p,firstName)) : undefined) ?? reply.passages[0] ?? competitors?.[0]?.excerpt ?? '';
   const excerpt = firstName ? mentionExcerpt(sample,firstName) : Array.from(sample).slice(0,300).join('');
-  return {...base,state:'XML_REPLY',reason:null,mentions,...(ranked ? {rank:ranked.position,rankSource} : {}),finalXml:{...finalXml,excerpt},
+  return {...base,state:'XML_REPLY',reason:null,mentions,...(ranked ? {rank:ranked.position,rankSource} : {}),...(recommendation ? {recommendation:{excerpt:recommendation}} : {}),finalXml:{...finalXml,excerpt},
+    ...(competitorRoster ? {competitorRoster} : {}),
     ...(competitors && (competitors.length || (reply.competitorPassages ?? reply.passages).length || reply.unrankedPlaceCards?.length || cards.length || entries.length) ? {competitors} : {}),
     ...(verified ? {branchEvidence:conversationBranchEvidence(reply.passages,names)} : {})};
 }

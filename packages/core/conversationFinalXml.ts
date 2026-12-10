@@ -4,7 +4,7 @@ import { nonProviderSection, numberMarker, orderedReplyLists, type OrderedReplyE
 
 /** A final Android hierarchy can contain earlier replies, including offscreen text. */
 export type LinkedProvider = {name:string; quote:string};
-export type FinalXmlReply = { matched: boolean; bounded: boolean; latest: boolean; passages: string[]; orderedLists?: OrderedReplyEntry[][]; placeCards?: OrderedReplyEntry[]; unrankedPlaceCards?: LinkedProvider[]; linkedProviders?: LinkedProvider[]; providerListNames?: string[]; competitorPassages?: string[] };
+export type FinalXmlReply = { matched: boolean; bounded: boolean; latest: boolean; passages: string[]; openingBeforeList?: {text:string; listNames:string[]; entities?:string[]}; orderedLists?: OrderedReplyEntry[][]; placeCards?: OrderedReplyEntry[]; unrankedPlaceCards?: LinkedProvider[]; linkedProviders?: LinkedProvider[]; providerListNames?: string[]; competitorPassages?: string[] };
 export const FINAL_XML_BYTE_LIMIT = 4 * 1024 * 1024;
 const google = 'com.google.android.googlequicksearchbox';
 const numberedLabel=/^(?:#?[1-9]\d*[.)]|#[1-9]\d*|\([1-9]\d*\))(?=\s|$)/u;
@@ -14,7 +14,7 @@ const parser = new XMLParser({
 });
 type AndroidNode = { node?: AndroidNode[]; [attribute: `@${string}`]: string | undefined };
 type PlaceSignal = {kind:'map';prompt:string} | {kind:'expand'|'ambiguous'} | {kind:'card';name:string;quote:string};
-type Item = {place?:PlaceSignal; position: number; boundary?: 'reply' | 'end' | 'ambiguous'; prompt?: string; body?: string; linkedProviders?: string[]; prose?: boolean; pending?: boolean; rankStop?:boolean; rankText?: {group:AndroidNode[]; index:number; text:string} };
+type Item = {leadParagraph?:{text:string;entities:string[]}; bulletNames?:string[]; place?:PlaceSignal; position: number; boundary?: 'reply' | 'end' | 'ambiguous'; prompt?: string; body?: string; linkedProviders?: string[]; prose?: boolean; pending?: boolean; rankStop?:boolean; rankText?: {group:AndroidNode[]; index:number; text:string} };
 const key = (value: string) => value.normalize('NFC').replace(/\s+/gu,' ').trim().toLowerCase();
 const role = /^(ai mode reply for |more options for response:\s*)(.+)$/iu;
 const pendingStatus = /^(?:(?:loading|generating(?: (?:a |your )?(?:answer|response))?|thinking|searching|still working)(?:[.\s…]*)|something went wrong[.!]?(?: (?:please )?try again[.!]?)?|couldn.t generate (?:a |an )?(?:response|answer)[.!]?)$/iu;
@@ -169,6 +169,78 @@ function placeCardOrder(scope:Item[],prompt:string):Pick<FinalXmlReply,'placeCar
   return ambiguous ? {unrankedPlaceCards:cards.map(({name,quote})=>({name,quote}))} : {placeCards:cards};
 }
 
+// Google renders linked providers as a Button, sometimes inside a passive View. A contiguous
+// native paragraph preserves actual spaces and punctuation; never concatenate separate blocks.
+function linkedLead(node:AndroidNode):Item['leadParagraph'] {
+  if (node['@class']!=='android.view.View' || node['@resource-id'] || node['@clickable']==='true' ||
+      node['@text'] || node['@content-desc'] || !node.node?.length) return;
+  const parts:string[]=[], entities:string[]=[];
+  for (const child of node.node) {
+    let leaf=child;
+    if (!child['@resource-id'] && !child['@text'] && !child['@content-desc'] && child['@class']==='android.view.View' &&
+        child['@clickable']!=='true' && child.node?.length===1) leaf=child.node[0];
+    if (leaf['@package']!==google || leaf.node?.length || leaf['@resource-id']) return;
+    const label=leaf['@text'] || leaf['@content-desc'] || '';
+    if (/^\[Highlight (?:start|end)\]$/u.test(label)) continue;
+    const isButton=leaf['@class']==='android.widget.Button';
+    if (isButton && /^Related results$/iu.test(label)) break;
+    const fragment=inlineFragment(leaf,isButton);
+    if (!fragment || (!isButton && leaf['@clickable']==='true')) return;
+    if (isButton) entities.push(fragment.trim());
+    parts.push(fragment);
+  }
+  if (entities.length && parts.length>entities.length) return {text:parts.join('').trim(),entities};
+}
+
+function bulletListNames(node:AndroidNode):string[]|undefined {
+  if (node['@class']!=='android.widget.ListView') return;
+  const names:string[]=[];
+  for(const child of node.node ?? []) {
+    if (!child.node?.length) continue;
+    const [bullet,heading]=child.node;
+    if (!/^[•●]$/u.test(inlineFragment(bullet)?.trim() ?? '')) return;
+    const name=inlineFragment(heading)?.trim();
+    if (!name || name.length>160 || /[:!?]$/u.test(name)) return;
+    names.push(name);
+  }
+  return names.length>=2 ? names : undefined;
+}
+
+/** Preserve the opening answer paragraph only when the same native reply also exposes
+ * a business-list boundary. Card labels and paragraphs below the list cannot qualify. */
+function openingBeforeList(scope:Item[], result:FinalXmlReply):FinalXmlReply['openingBeforeList'] {
+  const firstRow = result.orderedLists?.[0]?.[0].quote;
+  const cards = result.placeCards ?? result.unrankedPlaceCards;
+  const lead:string[] = [];
+  let paragraph:Item['leadParagraph'];
+  const resultFor=(listNames:string[])=>{
+    if (paragraph) return {text:paragraph.text,listNames,entities:paragraph.entities};
+    return lead.length ? {text:lead.join(' '),listNames} : undefined;
+  };
+  for (const item of scope) {
+    if (item.rankStop || item.pending) return;
+    if (item.leadParagraph && !paragraph && !lead.length) paragraph=item.leadParagraph;
+    if (item.bulletNames && paragraph && item.bulletNames.every(n=>paragraph!.entities.some(e=>key(e)===key(n)))) return resultFor(item.bulletNames);
+    if (item.place?.kind === 'map' || item.place?.kind === 'card') {
+      return cards?.length ? resultFor(cards.map(card=>card.name)) : undefined;
+    }
+    if (item.rankText) {
+      const lines = item.rankText.text.split(/\r\n?|\n/u);
+      const start = lines.findIndex(line=>numberedLabel.test(line.trim()));
+      if (start >= 0) {
+        if (!firstRow || lines[start].trim()!==firstRow.trim()) return;
+        const prefix = lines.slice(0,start).join(' ').trim();
+        const text = [...lead,prefix].join(' ').trim();
+        const listNames=result.orderedLists![0].map(row=>row.name);
+        return paragraph ? resultFor(listNames) : text ? {text,listNames} : undefined;
+      }
+    }
+    if (lead.length<2 && item.prose && item.body && lead.at(-1)!==item.body &&
+        item.body!=='Get availability and pricing from local businesses, then book the right fit' &&
+        item.body!=='To get more features, update your settings') lead.push(item.body);
+  }
+}
+
 function replyItems(nodes: AndroidNode[], configured: string[]): Item[] {
   const elements: Item[] = [];
   const stack = [{siblings:nodes,index:0,paragraph:false,rankable:true,inMap:false,answerProse:true,numberedSibling:false}];
@@ -188,6 +260,11 @@ function replyItems(nodes: AndroidNode[], configured: string[]): Item[] {
       elements.push({position,rankStop:true});
     if (!roles.length && (controlResource.test(resource) || labels.some(label => excludedControl.test(label.trim())) ||
         ((node.node?.length || node['@clickable']==='true') && labels.some(label => namedAction.test(label.trim()))))) continue;
+    if(native && frame.answerProse && !frame.inMap && !roles.length) {
+      const leadParagraph=linkedLead(node);
+      const bulletNames=bulletListNames(node);
+      if(leadParagraph || bulletNames) elements.push({position:elements.length,leadParagraph,bulletNames});
+    }
     const place=native && !roles.length ? placeSignal(node,labels) : undefined;
     if(place && (!frame.inMap || place.kind==='expand' || place.kind==='map')) elements.push({position:elements.length,place});
     const text=frame.rankable && !roles.length ? rankLabel(node) : null;
@@ -312,6 +389,8 @@ export function readFinalConversationXml(xml: string, prompts: readonly string[]
       if(lists.length) result.orderedLists=lists;
       if(providerNames.length) result.providerListNames=providerNames;
       Object.assign(result,placeCardOrder(scope,prompt));
+      const opening=openingBeforeList(scope,result);
+      if(opening) result.openingBeforeList=opening;
     }
     return result;
   });
