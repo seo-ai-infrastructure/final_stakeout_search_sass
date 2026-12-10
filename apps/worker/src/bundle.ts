@@ -35,7 +35,7 @@ export async function readBundleFile(tgzPath: string, tag: string, dir: string) 
       if (!name.startsWith(tag + '/') || entry.type !== 'File') return false;
       const leaf = name.slice(tag.length + 1);
       if (
-        !/^(video\.mp4|dump_\d{1,2}\.xml|final\.xml|serp\.xml|aio_(initial|expanded)\.xml|shot_(top|ai|pack|finder)\.png|first_screen\.xml|aio_copy\.txt|pack\.xml|location\.xml|error\.xml|rpa_status\.json|rpa_events\.tsv|finder_top\.xml|capture\.json|events\.tsv|captures\.tsv|flags\.txt|meta\.txt)$/.test(
+        !/^(video\.mp4|dump_\d{1,2}\.xml|final\.xml|serp\.xml|aio_(initial|expanded)\.xml|shot_(top|ai|pack|finder)\.png|first_screen\.xml|aio_copy\.txt|pack\.xml|apple_query\.xml|location\.xml|error\.xml|rpa_status\.json|rpa_events\.tsv|finder_top\.xml|capture\.json|events\.tsv|captures\.tsv|flags\.txt|meta\.txt)$/.test(
           leaf,
         )
       )
@@ -68,6 +68,7 @@ export async function readBundleFile(tgzPath: string, tag: string, dir: string) 
   return {
     raw,
     fingerprints,
+    appleQuery: entries.includes('apple_query.xml') ? await readFile(join(folder, 'apple_query.xml'), 'utf8') : null,
     serp: entries.includes('serp.xml') ? await readFile(join(folder, 'serp.xml'), 'utf8') : null,
     aiCopy: entries.includes('aio_copy.txt') ? await readFile(join(folder, 'aio_copy.txt'), 'utf8') : null,
     finderTop: entries.includes('finder_top.xml') ? await readFile(join(folder, 'finder_top.xml'), 'utf8') : null,

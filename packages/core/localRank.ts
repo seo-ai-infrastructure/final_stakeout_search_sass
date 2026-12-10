@@ -1,3 +1,5 @@
+import { appleHomepageSearch } from './appleMaps';
+
 /**
  * A page with no map pack has no local rank. When Google answers a local search with an AI
  * Overview and shows no map pack (and no single-business panel), the business's local rank at
@@ -8,6 +10,7 @@ type Meta = { finderShown?: unknown; rankFrom?: unknown; aiPosition?: unknown } 
 
 /** True when the point's results page had no local results to rank in (no map pack, no full list). */
 export function noLocalResults(meta: unknown): boolean {
+  if (appleHomepageSearch(meta)) return true;
   const m = meta as Meta;
   if (!m || m.finderShown !== false) return false;
   return m.rankFrom === 'ai_overview_list' || m.rankFrom === 'none' || m.rankFrom == null;

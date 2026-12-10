@@ -66,6 +66,8 @@ if [ -n "$RUN" ] && [ ! -s "$T/$RUN"_finder.xml ] && ls "$T/$RUN"_list_*.xml >/d
   for f in $(ls "$T/$RUN"_list_*.xml | sort); do cp "$f" "$D/dump_$n.xml" && n=$((n+1)); done
   cp "$(ls "$T/$RUN"_list_*.xml | sort | tail -1)" "$T/$RUN"_finder.xml
 fi
+# Keep the Apple text-entry receipt separately from ordered results, including on failed attempts.
+[ -n "$RUN" ] && [ -s "$T/$RUN"_apple_query.xml ] && cp "$T/$RUN"_apple_query.xml "$D/apple_query.xml"
 if [ -f "$D/abort" ]; then
   # The template failed or ran out of time (the worker says so): keep what the phone shows right
   # now and whatever the template saved, without scrolling, so an admin can see where it stopped.

@@ -10,7 +10,7 @@ export type AppleTemplateMetadata = { variables: string[]; keywordKey: string | 
 export type AppleMapsReadiness = { ready: boolean; reason: string | null };
 
 export const missingAppleTemplateVariables = (variables: readonly string[]) =>
-  APPLE_TEMPLATE_VARIABLES.filter((key) => !variables.includes(key));
+  APPLE_TEMPLATE_VARIABLES.filter((key) => !(key === 'start_url' && variables.includes('apple_search_method')) && !variables.includes(key));
 
 /** Configuration readiness only. Firefox Focus and the actual result are checked on the phone. */
 export function appleMapsReadiness(
@@ -32,7 +32,7 @@ export function appleMapsReadiness(
   if (!template) return blocked('The Apple Maps RPA template could not be read.');
   const missing = missingAppleTemplateVariables(template.variables);
   if (missing.length) return blocked('The Apple Maps RPA template is missing: ' + missing.join(', ') + '.');
-  if (!template.keywordKey || !template.variables.includes(template.keywordKey))
+  if (!template.keywordKey || !template.variables.includes(template.keywordKey) || (template.variables.includes('apple_search_method') && template.keywordKey !== 'keyword'))
     return blocked('The Apple Maps RPA template has no usable keyword variable.');
   return { ready: true, reason: null };
 }
