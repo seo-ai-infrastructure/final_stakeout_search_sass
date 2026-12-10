@@ -78,9 +78,10 @@ export function paintConversationRankMarker(
   activeTurn: number | null, selected: boolean, filter: ConversationRankFilter | null = null,
 ) {
   const graphic = svg('svg', { viewBox: '0 0 80 80', 'aria-hidden': 'true', focusable: 'false' });
+  const quietPoint = !ranks?.some(value => value != null && value !== 'absent');
   graphic.append(svg('circle', {
     cx: 40, cy: 40, r: 38.4, fill: '#10171d', stroke: selected ? '#93a4ad' : '#4a5965',
-    'stroke-width': selected ? 1.6 : 1,
+    'stroke-width': selected ? 1.6 : quietPoint ? .7 : 1, 'stroke-opacity': quietPoint && !selected ? .55 : 1,
   }));
   const descriptions: string[] = [];
   labelCenters.forEach(([x, y], i) => {
@@ -89,12 +90,14 @@ export function paintConversationRankMarker(
     const active = activeTurn === i + 1;
     const highlighted = (!activeTurn || active) && (!filter || turnMatchesRankFilter(ranks?.[i], filter));
     const unknown = rank === '—';
+    const absent = rank === '20+';
     const group = svg('g', { 'data-turn': i + 1, opacity: highlighted ? 1 : .45 });
     const shape = { d: quarter, transform: 'rotate(' + 90 * i + ' 40 40)' };
     const recommended = rank === 'R';
     group.append(svg('path', {
-      ...shape, fill, 'fill-opacity': unknown ? .35 : 1, stroke: active ? '#fffaf2' : recommended ? '#c5ffe1' : '#ffffff',
-      'stroke-width': unknown ? .8 : active ? 1.65 : 1, 'stroke-opacity': active || recommended ? 1 : unknown ? .52 : .24,
+      ...shape, fill, 'fill-opacity': unknown || absent ? .35 : 1,
+      stroke: active ? '#fffaf2' : recommended ? '#c5ffe1' : absent ? '#ff918c' : '#ffffff',
+      'stroke-width': active ? 1.65 : unknown || absent ? .8 : 1, 'stroke-opacity': active || recommended ? 1 : unknown || absent ? .52 : .24,
       'stroke-linejoin': 'round', ...(unknown ? { 'stroke-dasharray': '2 2.5' } : {}),
     }));
     // The diamond remains identifiable when compact mode hides the text.
@@ -102,7 +105,8 @@ export function paintConversationRankMarker(
       x: x - 7.5, y: y - 7.5, width: 15, height: 15, rx: 2,
       transform: 'rotate(45 ' + x + ' ' + y + ')', fill: '#103e30',
     }));
-    group.append(label(rank, x, y, rank.length > 2 ? 10.4 : 11.8, recommended ? '#ecfff5' : unknown ? '#aab8c2' : rankTextColor(fill)));
+    const textColor = recommended ? '#ecfff5' : unknown ? '#aab8c2' : absent ? '#ffc3bd' : rankTextColor(fill);
+    group.append(label(rank, x, y, rank.length > 2 ? 10.4 : 11.8, textColor));
     graphic.append(group);
   });
   graphic.append(svg('circle', { cx: 40, cy: 40, r: 10.1, fill: '#161e25', stroke: activeTurn ? '#c4ccd2' : '#64737d', 'stroke-width': .9 }));
