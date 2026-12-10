@@ -5,9 +5,8 @@ import { pinAi } from '@stakeout/core/aiFlags';
 import { aiPosition } from '@/lib/marketInsights';
 import { reportSummary } from '@/lib/reportSummary';
 import type { GridPinData, GridScanData } from './GeoGridDashboard';
-import styles from './ReportMetricsStrip.module.css';
+import ReportMetricValues, { type Metric } from './ReportMetricValues';
 
-type Metric = { label: string; value: string; unit?: string; context: string; detail?: string };
 const count = (value: number) => value.toLocaleString('en-US');
 const ratio = (value: number, total: number) => total > 0
   ? { value: count(value), unit: `/ ${count(total)}` }
@@ -97,21 +96,5 @@ export default function ReportMetricsStrip({ scan, mode = 'overview' }: { scan: 
     ];
   }, [scan, mode]);
 
-  return (
-    <section className={styles.strip} aria-label={mode === 'aio' ? 'AI Overview summary' : 'Scan summary'}>
-      <dl className={styles.metrics}>
-        {metrics.map((metric) => (
-          <div className={styles.metric} key={metric.label}>
-            <dt className={styles.label}>{metric.label}</dt>
-            <dd className={styles.value}>
-              {metric.value}
-              {metric.unit && <span className={styles.unit}>{metric.unit}</span>}
-            </dd>
-            <dd className={styles.context}>{metric.context}</dd>
-            {metric.detail && <dd className={styles.detail}>{metric.detail}</dd>}
-          </div>
-        ))}
-      </dl>
-    </section>
-  );
+  return <ReportMetricValues label={mode === 'aio' ? 'AI Overview summary' : 'Scan summary'} metrics={metrics}/>;
 }
