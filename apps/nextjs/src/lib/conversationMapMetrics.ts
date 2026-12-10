@@ -1,39 +1,37 @@
 import { conversationListRank, type TurnRankValue } from './conversationTurnRank';
 
 export function conversationMapMetrics(turnRanks: ReadonlyMap<string, readonly TurnRankValue[]>) {
-  let firstKnown = 0;
-  let firstVisible = 0;
-  let retentionEligible = 0;
-  let retained = 0;
+  const byTurn = Array.from({ length: 4 }, () => ({ known: 0, visible: 0, eligible: 0, retained: 0 }));
   let knownTurns = 0;
   let mentions = 0;
   let rankSum = 0;
   let rankedTurns = 0;
 
-  for (const turns of turnRanks.values()) {
-    const first = turns[0];
-    const fourth = turns[3];
-    if (first != null) {
-      firstKnown++;
-      if (first !== 'absent') {
-        firstVisible++;
-        if (fourth != null) {
-          retentionEligible++;
-          if (fourth !== 'absent') retained++;
-        }
+  for (const values of turnRanks.values()) {
+    const visibleAtStart = values[0] != null && values[0] !== 'absent';
+    for (const [index, counts] of byTurn.entries()) {
+      const value = values[index];
+      if (value == null) continue;
+      const visible = value !== 'absent';
+      counts.known++;
+      if (visible) counts.visible++;
+      if (visibleAtStart) {
+        counts.eligible++;
+        if (visible) counts.retained++;
       }
-    }
-    for (const turn of turns.slice(0, 4)) {
-      if (turn == null) continue;
       knownTurns++;
-      if (turn === 'M') mentions++;
-      const rank = conversationListRank(turn);
+      if (value === 'M') mentions++;
+      const rank = conversationListRank(value);
       if (rank != null) {
         rankSum += rank;
         rankedTurns++;
       }
     }
   }
-  return { firstKnown, firstVisible, retentionEligible, retained, knownTurns, mentions, rankedTurns,
-    averageRank: rankedTurns ? rankSum / rankedTurns : null };
+  return {
+    byTurn,
+    firstKnown: byTurn[0].known, firstVisible: byTurn[0].visible,
+    retentionEligible: byTurn[3].eligible, retained: byTurn[3].retained,
+    knownTurns, mentions, rankedTurns, averageRank: rankedTurns ? rankSum / rankedTurns : null,
+  };
 }

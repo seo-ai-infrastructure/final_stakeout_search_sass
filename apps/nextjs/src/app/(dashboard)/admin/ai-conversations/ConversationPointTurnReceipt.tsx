@@ -1,21 +1,27 @@
-import { Fragment } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { Fragment, type CSSProperties } from 'react';
+import { ArrowRight, ArrowUpRight, Video, VideoOff } from 'lucide-react';
 import type { CandidateObservation } from '@stakeout/core/conversationObservations';
 import { sameBusinessName } from '@stakeout/core/locations';
 import { reportTurns, type ConversationReport } from '@/lib/conversationReport';
 import { conversationRankAppearance } from '@/lib/conversationRankMarker';
-import { conversationListRank, isTurnRecommendation, turnRankValue } from '@/lib/conversationTurnRank';
+import { conversationListRank, isTurnRecommendation, turnRankValue, type TurnRankValue } from '@/lib/conversationTurnRank';
+import { rankTextColor } from '@/lib/gridColumns';
 import { receiptObservation, type ObservationSet } from './ConversationCharts';
 import styles from './ConversationPointTurnReceipt.module.css';
 
 type Props = {
-  report: ConversationReport; point: ConversationReport['pins'][number]; turn: number; data: ObservationSet | null;
-  loading: boolean; onTurn: (turn:number)=>void;
+  report: ConversationReport;
+  point: ConversationReport['pins'][number];
+  turn: number;
+  data: ObservationSet | null;
+  loading: boolean;
+  onTurn: (turn: number) => void;
+  recordingHref?: string;
 };
 
 function CompetitorChange({before,after,turn}:{before?:CandidateObservation;after?:CandidateObservation;turn:number}) {
   const earlier=before?.competitorRoster, current=after?.competitorRoster;
-  const observed=after?.competitors?.map(row=>row.name);
+  const observed=after?.competitors?.map(row=>row.name) ?? current?.names;
   const comparable=earlier && current && earlier.source===current.source;
   const entered=comparable ? current.names.filter(name=>!earlier.names.some(other=>sameBusinessName(name,other))) : [];
   const left=comparable ? earlier.names.filter(name=>!current.names.some(other=>sameBusinessName(name,other))) : [];
@@ -27,41 +33,81 @@ function CompetitorChange({before,after,turn}:{before?:CandidateObservation;afte
     </dl> : <p>Same competitors in both captured lists.</p>) : <>
       {turn>1&&<p>Comparison incomplete. Two comparable captured lists are needed to verify changes.</p>}
       {observed?.length ? <p>{turn>1&&<strong>Seen this turn · </strong>}{observed.join(' · ')}</p> :
-        <p>{observed?'No competitor identified in the captured reply.':'Competitor evidence unavailable.'}</p>}
+        (turn===1 || observed) && <p>{observed?'No competitor identified in the captured reply.':'Competitor evidence unavailable.'}</p>}
     </>}
   </section>;
 }
 
-export default function ConversationPointTurnReceipt({report,point,turn,data,loading,onTurn}:Props) {
-  const turns=reportTurns(report,point.id);
-  const current=turns[turn-1];
-  const observations=turns.map(t=>receiptObservation(data,point,t.turn));
-  const selected=observations[turn-1];
-  const reading=turnRankValue(selected);
-  const listRank=conversationListRank(reading);
-  const lead=isTurnRecommendation(reading) ? selected?.recommendation?.excerpt : undefined;
-  const excerpt=selected?.state==='XML_REPLY' ? selected.finalXml?.excerpt : null;
-  const promptVerified=Boolean(current.submittedAt && current.exactPromptMatch===true);
+function outcomeLabel(reading: TurnRankValue, observation?: CandidateObservation) {
+  const listRank = conversationListRank(reading);
+  const position = listRank === null ? null :
+    (observation?.rankSource === 'place_cards' ? 'Business card position' : 'Numbered reply position') + ' · #' + listRank;
+  if (isTurnRecommendation(reading)) return position ? 'Lead recommendation · ' + position : 'Lead recommendation';
+  if (position) return position;
+  if (reading === 'M') return 'Mentioned without a list rank';
+  if (reading === 'absent') return '20+ · Not found in the reviewed turn';
+  return 'Rank unknown';
+}
+
+function excerptPreview(quote: string) {
+  const characters = Array.from(quote);
+  if (characters.length <= 112) return quote;
+  const prefix = characters.slice(0, 112).join('');
+  const lastSpace = prefix.lastIndexOf(' ');
+  return (lastSpace > 64 ? prefix.slice(0, lastSpace) : prefix).trimEnd() + '…';
+}
+
+export default function ConversationPointTurnReceipt({report,point,turn,data,loading,onTurn,recordingHref}:Props) {
+  const timeline = reportTurns(report, point.id).map(step => {
+    const observation = receiptObservation(data, point, step.turn);
+    const reading = turnRankValue(observation);
+    const appearance = conversationRankAppearance(reading);
+    const lead = isTurnRecommendation(reading) ? observation?.recommendation?.excerpt : null;
+    const excerpt = observation?.state === 'XML_REPLY' ? observation.finalXml?.excerpt : null;
+    return {step, observation, reading, appearance, lead, excerpt};
+  });
+
   return <div className={styles.receipt}>
     <div className={styles.progression} role="group" aria-label="Ranks at this point">
-      {turns.map((t,i)=>{
-        const {label,description,fill}=conversationRankAppearance(turnRankValue(observations[i]));
-        return <Fragment key={t.turn}>
-          {i>0&&<ArrowRight size={11} aria-hidden="true"/>}
-          <button type="button" aria-pressed={turn===t.turn} aria-label={'Turn '+t.turn+', '+description} title={description} onClick={()=>onTurn(t.turn)}>
-            <small>T{t.turn}</small><strong style={{borderColor:fill}} data-recommended={label==='R'||undefined}>{label}</strong>
-          </button>
-        </Fragment>;
-      })}
+      {timeline.map(({step,appearance}, index) => <Fragment key={step.turn}>
+        {index > 0 && <ArrowRight size={12} aria-hidden="true"/>}
+        <button type="button" aria-pressed={turn === step.turn} aria-label={'Turn ' + step.turn + ', ' + appearance.description}
+          title={'Inspect turn ' + step.turn + ' · ' + appearance.description} onClick={() => onTurn(step.turn)}
+          style={{'--turn-color': appearance.fill, color: rankTextColor(appearance.fill)} as CSSProperties}>
+          <span>T{step.turn}</span><strong>{appearance.label}</strong>
+        </button>
+      </Fragment>)}
     </div>
-    <section className={styles.turn} aria-label={'Turn '+turn+' receipt'}>
-      <h4>{promptVerified?'Exact submitted prompt':'Planned prompt'}</h4>
-      <p className={styles.prompt}>{current.prompt??'Prompt unavailable.'}</p>
-      {listRank!==null&&<p className={styles.position}>{selected?.rankSource==='place_cards'?'Business card position':'Numbered reply position'} · #{listRank}</p>}
-      {lead&&<><h4>Lead recommendation</h4><blockquote>{lead}</blockquote></>}
-      {excerpt && excerpt!==lead && <><h4>AI reply excerpt</h4><blockquote>{excerpt}</blockquote></>}
-      {!excerpt&&<p>{loading?'Reading the captured reply…':'No verified reply excerpt for this turn.'}</p>}
-    </section>
-    <CompetitorChange turn={turn} before={observations[turn-2]} after={selected}/>
+    <ol className={styles.timeline} aria-label="Four-turn conversation timeline" role="list">
+      {timeline.map(({step,observation,reading,appearance,lead,excerpt}) => {
+        const active = step.turn === turn;
+        const verified = Boolean(step.submittedAt && step.exactPromptMatch === true);
+        const proof = lead || excerpt;
+        const preview = proof && excerptPreview(proof);
+        const additionalQuote = excerpt && excerpt !== proof ? excerpt : null;
+        const kind = step.turn === 1 ? 'Initial query' : step.turn === 4 ? 'Final turn' : 'Follow-up';
+        return <li key={step.turn} data-turn={step.turn} aria-current={active ? 'step' : undefined}
+          style={{'--turn-color': appearance.fill} as CSSProperties}>
+          <h4>Turn {step.turn} <span aria-hidden="true">·</span> {kind}</h4>
+          <p className={styles.prompt}><span className={verified ? styles.srOnly : styles.planned}>
+            {verified ? 'Exact submitted prompt' : 'Planned prompt'} </span>{step.prompt || 'Prompt unavailable.'}</p>
+          <p className={styles.outcome}>{outcomeLabel(reading, observation)}</p>
+          {preview ? <blockquote className={styles.proof}>{preview}</blockquote> :
+            <p className={styles.missing}>{loading ? 'Reading the captured reply…' : 'No verified reply excerpt for this turn.'}</p>}
+          {active && proof && (preview !== proof || additionalQuote) && <details className={styles.evidence}>
+            <summary>Turn {step.turn} evidence</summary>
+            {preview !== proof && <><h5>{lead ? 'Lead recommendation' : 'AI reply excerpt'}</h5><blockquote>{proof}</blockquote></>}
+            {additionalQuote && <><h5>AI reply excerpt</h5><blockquote>{additionalQuote}</blockquote></>}
+          </details>}
+        </li>;
+      })}
+    </ol>
+    <CompetitorChange turn={turn} before={timeline[turn-2]?.observation} after={timeline[turn-1]?.observation}/>
+    <div className={styles.video}>
+      {recordingHref ? <a href={recordingHref} target="_blank" rel="noopener noreferrer">
+        <Video size={15} aria-hidden="true"/> View point recording <ArrowUpRight size={13} aria-hidden="true"/>
+        <span className={styles.srOnly}> (opens in a new tab)</span>
+      </a> : <span><VideoOff size={15} aria-hidden="true"/> No recording for this attempt</span>}
+    </div>
   </div>;
 }
