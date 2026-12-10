@@ -8,14 +8,15 @@ import 'leaflet/dist/leaflet.css';
 import '@/lib/mapWorker';
 import { Protocol } from 'pmtiles';
 import { CENSUS_VINTAGE, CENSUS_LAYERS, CENSUS_SOURCE_LABEL, METRICS, levelZoomRange, fillColor, fillOpacity, legend, declutterBasemap, quietBasemap, liftAboveShading, type CensusMetric } from '@/lib/censusLayer';
-import type { ConversationReport } from '@/lib/conversationReport';
 import { CONVERSATION_RANK_SCALE, compactConversationPins, conversationRankTextColor, conversationMapInsets, conversationRankAppearance, paintConversationRankMarker, pointMatchesRankFilter, type ConversationRankFilter } from '@/lib/conversationRankMarker';
 import type { TurnRankValue } from '@/lib/conversationTurnRank';
 import styles from './ConversationReport.module.css';
 
+type MapGeometry = {id: string; pins: {id: string; lat: number; lng: number}[]};
+
 type Props = {
   legendHost?: HTMLElement|null;
-  report: ConversationReport;
+  report: MapGeometry;
   pinId: string;
   activeTurn: number | null;
   metric: CensusMetric;
@@ -263,7 +264,7 @@ function RasterReportMap(props:MapView&{onStatus:(status:RasterStatus)=>void}){
 }
 
 
-function fitRasterGrid(L:typeof Leaflet,map:Leaflet.Map,points:ConversationReport['pins']) {
+function fitRasterGrid(L:typeof Leaflet,map:Leaflet.Map,points:MapGeometry['pins']) {
   if(points.length===1) {
     map.setView([points[0].lat,points[0].lng],12,{animate:false});
   } else if(points.length>1) {

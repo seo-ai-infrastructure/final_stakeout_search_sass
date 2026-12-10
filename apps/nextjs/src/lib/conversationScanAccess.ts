@@ -22,9 +22,9 @@ export async function loadOwnedConversationScan(scanId: string, options: {review
   const scan = await db.gridScan.findFirst({
     where: { id: scanId, userId: user.id, targetType: CONVERSATION_SURFACE },
     select: {
-      id: true, userId: true, keyword: true, targetBusiness: true, status: true, createdAt: true, totalPins: true,
+      id: true, userId: true, keyword: true, targetBusiness: true, status: true, createdAt: true, totalPins: true, centerLat: true, centerLng: true,
       pins: { orderBy: [{ rowIdx: 'asc' }, { colIdx: 'asc' }], select: {
-        id: true, status: true, lat: true, lng: true, city: true, stateCode: true, insights: true
+        id: true, rowIdx: true, colIdx: true, status: true, lat: true, lng: true, city: true, stateCode: true, insights: true
       } },
     },
   });
