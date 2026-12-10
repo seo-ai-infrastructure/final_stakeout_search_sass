@@ -50,7 +50,8 @@ const tradeEnding = /\s+(?:Plumbing|Heating|HVAC|Roofing|Electric|Electricians?|
 const genericPrefix = /^(?:(?:residential|commercial|emergency|weekend|weekday|daytime|local|industrial|professional|general|standard|advanced|licensed|affordable|reliable|new|repair|water|heater|gas|electrical|drain|pipe|hot|leak|home|services?|installation|maintenance|supplies|equipment|24|hour|hours|and)\s*)+$/iu;
 
 function strongProviderName(name:string):boolean {
-  if(companyEnding.test(name)) return true;
+  const legal=companyEnding.exec(name);
+  if(legal && legal.index>0) return true;
   const trade=tradeEnding.exec(name);
   return !!trade && !genericPrefix.test(name.slice(0,trade.index)) && /[\p{Lu}\p{N}]/u.test(name.slice(0,trade.index));
 }
@@ -58,7 +59,7 @@ function strongProviderName(name:string):boolean {
 // These frames require a named service provider as their object or subject. The name
 // itself must also have a trade or legal ending, so a recommendation to buy a product
 // or check opening hours does not turn that product or topic into a competitor.
-const nameWords=String.raw`([\p{Lu}\d][\p{L}\p{M}\d'’&.-]*(?:[ ,]+(?:[\p{Lu}\d][\p{L}\p{M}\d'’&.-]*|&|and|of|the)){0,8})`;
+const nameWords=String.raw`([\p{Lu}\d][\p{L}\p{M}\d'’&.-]*(?:[ ,]+(?:[\p{Lu}\d][\p{L}\p{M}\d'’&.-]*|&|and|or|of|the)){0,12})`;
 const directRecommendation=new RegExp(String.raw`\b(?:(?:[Ii]|[Ww]e) (?:would )?recommend (?:calling|contacting|hiring|booking)|[Cc]ontact|[Cc]all|[Hh]ire|[Bb]ook an appointment with)\s+`+
   nameWords+String.raw`(?=\s+(?:for|to|at|about|if|because)\b|[.!?]?(?:$|\s*$))`,'gu');
 const providerSubject=new RegExp('^'+nameWords+String.raw`\s+(?:offers?|provides?|serves?|specializes? in|can handle|can service|accepts? appointments?)\b`,'u');
@@ -86,7 +87,10 @@ function namedProvidersInProse(reply:ReplyEvidence):string[] {
     const matches=[...sentence.matchAll(directRecommendation),providerSubject.exec(sentence)];
     for(const match of matches) {
       const name=match?.[1]?.replace(/[.!?]$/u,'');
-      if(name && strongProviderName(name)) names.push(name);
+      if(!name) continue;
+      const members=name.split(/\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or|&)\s+/iu);
+      if(members.length>1 && members.every(strongProviderName)) names.push(...members);
+      else if(strongProviderName(name)) names.push(name);
     }
   }
   return names;
@@ -141,10 +145,20 @@ function observedCompetitors(reply:ReplyEvidence,target:string,known:string[]):O
   const names=known.map(name=>({name,words:phraseKey(name)})).filter(item=>!!item.words)
     .sort((a,b)=>b.words.length-a.words.length);
   for(const passage of narrativePassages(reply)) {
-    const tokens=Array.from(passage.normalize('NFKC').matchAll(/[\p{L}\p{N}]+/gu),match=>match[0]);
+    const surface=passage.normalize('NFKC');
+    const tokens=[...surface.matchAll(/[\p{L}\p{N}]+/gu)];
     if(tokens.length<3) continue;
-    const body=' '+tokens.join(' ').toLowerCase()+' ';
+    const body=' '+tokens.map(token=>token[0].toLowerCase()).join(' ')+' ';
+    const continuesName=new Set<number>();
+    let offset=0;
+    for(const [i,token] of tokens.entries()) {
+      offset+=token[0].toLowerCase().length+1;
+      const next=tokens[i+1];
+      if(next && /^\p{Lu}/u.test(next[0]) && /^\s+$/u.test(surface.slice(token.index!+token[0].length,next.index)))
+        continuesName.add(offset);
+    }
     const ranges:{start:number;end:number}[]=[];
+    const hits:{start:number;name:string}[]=[];
     for(const {name,words} of names) {
       const needle=' '+words+' ';
       for(let offset=0;offset<body.length;) {
@@ -156,11 +170,10 @@ function observedCompetitors(reply:ReplyEvidence,target:string,known:string[]):O
         ranges.push({start,end});
         // An unrecognised longer, capitalised name is also ambiguous.
         if(words===body.trim()) continue; // standalone heading or label
-        const next=tokens[body.slice(0,end).trim().split(' ').length];
-        if(next && /^\p{Lu}/u.test(next)) continue;
-        observe(name,passage,null,'mention');
+        if(!continuesName.has(end)) hits.push({start,name});
       }
     }
+    for(const hit of hits.sort((a,b)=>a.start-b.start)) observe(hit.name,passage,null,'mention');
   }
   return competitors.sort((a,b)=>(a.rank ?? Infinity)-(b.rank ?? Infinity));
 }

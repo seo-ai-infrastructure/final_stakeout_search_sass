@@ -32,7 +32,7 @@ test('lists actual positions on each turn and unranked native choices on the fou
   const [t1,t2,t3,t4]=observations(replies,['Watch Only','budget','https://example.com']);
   assert.deepEqual(detail(t1),[['First Heat',1,'place_cards'],['North Heat Regional',3,'place_cards']]);
   assert.deepEqual(detail(t2),[['North Heat Regional',1,'ordered_list'],['First Heat',2,'ordered_list']]);
-  assert.deepEqual(detail(t3),[['North Heat Regional',null,'mention'],['First Heat',null,'mention']]);
+  assert.deepEqual(detail(t3),[['First Heat',null,'mention'],['North Heat Regional',null,'mention']]);
   assert.deepEqual(detail(t4),[['First Heat',null,'mention'],['North Heat',null,'mention']]);
   assert.ok(t4.competitors?.every(row=>row.excerpt.startsWith("Which plumber(s) from the list") && row.excerpt.includes(row.name)));
   assert.deepEqual(t4.mentions,[true,null,true,null]);
@@ -69,6 +69,12 @@ test('prose can name a new service provider with an exact receipt, while earlier
   assert.deepEqual(detail(two),[['Bright River Plumbing LLC',null,'mention']]);
   assert.deepEqual(detail(three),[['Bright River Plumbing',null,'mention']]);
   assert.deepEqual(detail(four),[]);
+  for(const join of [' and ',' or ',', ']) {
+    const [pair]=observations(parse(reply(1,node('Contact Alpha Plumbing'+join+'Beta Mechanical for local service.'))));
+    assert.deepEqual(detail(pair),[['Alpha Plumbing',null,'mention'],['Beta Mechanical',null,'mention']],join);
+  }
+  const [brand]=observations(parse(reply(1,node('Smith and Sons Plumbing, LLC offers same-day repairs.'))));
+  assert.deepEqual(detail(brand),[['Smith and Sons Plumbing, LLC',null,'mention']]);
   const long='For your home, '+('check before proceeding. '.repeat(40))+'I recommend calling Bright River Plumbing for same-day repairs.';
   const [longResult]=observations(parse(reply(1,node(long))));
   const quote=longResult.competitors?.[0].excerpt;
