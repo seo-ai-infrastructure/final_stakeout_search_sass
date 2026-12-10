@@ -3,7 +3,7 @@ import { useId, useMemo } from 'react';
 import { buildConversationBranchReport, type BranchTurnRow } from '@/lib/conversationBranchReport';
 import { phraseKey, type CandidateObservation } from '@stakeout/core/conversationObservations';
 import { reportOpen, reportTurns, type ConversationReport } from '@/lib/conversationReport';
-import { turnRankValue, type TurnRankValue } from '@/lib/conversationTurnRank';
+import { conversationListRank, isTurnRecommendation, turnRankValue, type TurnRankValue } from '@/lib/conversationTurnRank';
 import { finalXmlReceipt, receiptObservation, usesFinalXml, xmlReadState, type ObservationSet } from './ConversationCharts';
 import type { BranchReceiptStatus } from './ConversationBranches';
 import styles from './ConversationBrief.module.css';
@@ -11,7 +11,7 @@ import styles from './ConversationBrief.module.css';
 type Point=ConversationReport['pins'][number];
 type BriefTurn={
   number:number; prompt:string|null; readable:boolean; targetMention:boolean|null; names:string[];
-  excerpt:string|null; description:string; hasSource:boolean; rank:TurnRankValue;
+  excerpt:string|null; recommendation:string|null; description:string; hasSource:boolean; rank:TurnRankValue;
 };
 
 const listFormat=new Intl.ListFormat('en-US',{style:'long',type:'conjunction'});
@@ -51,7 +51,7 @@ function receiptSummary(report:ConversationReport, data:ObservationSet|null){
       const targetMention = rank === 'absent' ? false : readable && targetIndex >= 0 ? observation?.mentions?.[targetIndex] ?? null : null;
       return {number:turn.turn,prompt:turn.prompt,readable,targetMention,
         names:positive,excerpt:modern&&readable?observation?.finalXml?.excerpt??null:null,description,hasSource:!!receipt,
-        rank};
+        rank,recommendation:isTurnRecommendation(rank)?observation?.recommendation?.excerpt??null:null};
     });
     return {point,hasArchive:!!archive,turns,modern};
   });
@@ -94,7 +94,7 @@ export default function ConversationBrief({report,data,branchStatus='ready'}:{re
   const namedPoints=points.filter(point=>point.turns.some(turn=>turn.targetMention===true)).length;
   const knownNames=readable.filter(turn=>turn.targetMention!==null);
   const byTurn=[1,2,3,4].map(turn=>({turn,count:seen.filter(row=>row.number===turn).length}));
-  const rankedTurns=turns.filter(turn=>typeof turn.rank==='number').length;
+  const rankedTurns=turns.filter(turn=>conversationListRank(turn.rank)!==null).length;
   const hasReplyCaptures=points.some(point=>point.modern);
   const unreadReceipts=!data&&turns.some(turn=>turn.hasSource);
   const date=new Date(report.createdAt);
@@ -158,11 +158,15 @@ export default function ConversationBrief({report,data,branchStatus='ready'}:{re
         const row=branches.rows.find(item=>item.pinId===point.id&&item.turn===turn.number);
         const branchQuotes=familyExamples.flatMap(example=>example.row===row&&example.quote?[example.quote.text]:[]);
         const additionalQuotes=[...new Set(branchQuotes)].filter(text=>text!==turn.excerpt&&text!==row?.offers[0]?.text);
+        const listRank = conversationListRank(turn.rank);
+        const rankText = turn.recommendation ? 'R · Recommended' + (listRank ? ' · List rank #'+listRank : '')
+          : listRank ? 'Observed rank #'+listRank : turn.rank==='M' ? 'M · Named in reply' : turn.rank==='absent' ? '20+ · Not found' : 'Rank unknown';
         return <li key={turn.number} id={turnAnchor(index+1,turn.number)} tabIndex={-1}>
         <div className={styles.turnHead}><span>Turn {turn.number}</span><h4>{turn.prompt??'Prompt unavailable'}</h4>
-          <span className={styles.rank} data-observed={typeof turn.rank==='number'}>{typeof turn.rank==='number'?'Observed rank #'+turn.rank:turn.rank==='M'?'Mention only':turn.rank==='absent'?'Not mentioned':'Rank unknown'}</span>
+          <span className={styles.rank} data-observed={listRank!==null} data-recommended={Boolean(turn.recommendation)||undefined}>{rankText}</span>
         </div>
-        {turn.excerpt&&<blockquote>{turn.excerpt}</blockquote>}
+        {turn.recommendation&&<blockquote>{turn.recommendation}</blockquote>}
+        {turn.excerpt&&turn.excerpt!==turn.recommendation&&<blockquote>{turn.excerpt}</blockquote>}
         {modern&&<BriefFollowUp row={row} excerpt={turn.excerpt}/>}
         {modern&&additionalQuotes.length>0&&<div className={styles.followUp}><strong>Branch evidence in the reply</strong>
           {additionalQuotes.map(text=><blockquote key={text}>{text}</blockquote>)}

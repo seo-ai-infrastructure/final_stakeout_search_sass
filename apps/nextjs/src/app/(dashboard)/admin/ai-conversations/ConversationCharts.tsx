@@ -2,6 +2,8 @@
 import { aggregateObservations, phraseKey, type CandidateObservation } from '@stakeout/core/conversationObservations';
 import { FINAL_XML_NAME, FINAL_XML_VERSION } from '@stakeout/core/conversationCapture';
 import { reportTurns, turnCoverage, TURN_STATES, type ConversationReport } from '@/lib/conversationReport';
+import { rankTextColor } from '@/lib/gridColumns';
+import { conversationRankAppearance } from '@/lib/conversationRankMarker';
 import { turnRankValue } from '@/lib/conversationTurnRank';
 import { ArrowUpRight, FileText } from 'lucide-react';
 import styles from './ConversationReport.module.css';
@@ -211,15 +213,17 @@ export function CaptureMatrix({report,pinId,turn,data,onSelect}:{report:Conversa
         readState==='unread'?['Unread','XML available, still unread']:
         readState==='failed'?['Error','Could not read the XML receipt']:
         readState==='noExcerpt'?['No text','No attributable reply excerpt']:
-        t.state==='REPLY_OBSERVED'?['R','Live reply checkpoint, no XML receipt']:
-        t.state==='REPLY_ARCHIVED'?['A','Reply archived, no XML receipt']:t.submittedAt?['S','Submission recorded']:['—','No submission recorded'];
-      const symbol=modern?(mention===true?'Seen':mention===false?'Absent':status[0])
+        t.state==='REPLY_OBSERVED'?['Live','Live reply checkpoint, no verified receipt']:
+        t.state==='REPLY_ARCHIVED'?['Saved','Reply archived, no verified receipt']:t.submittedAt?['S','Submission recorded']:['—','No submission recorded'];
+      const rank = modern && readState==='readable' && data?.names[0] && phraseKey(data.names[0])===phraseKey(report.targetBusiness) ? turnRankValue(observation) : null;
+      const appearance = rank!==null ? conversationRankAppearance(rank) : null;
+      const symbol=modern?(appearance?.label ?? (mention===true?'Seen':status[0]))
         :mention===true?'YES':mention===false?'NO':t.state==='CANDIDATE_UNVERIFIED'?'C':t.submittedAt?'S':'—';
-      const label=modern?(mention===true?'Business name seen in retained reply text':mention===false?'Business not mentioned in the reviewed turn':status[1])
+      const label=modern?(mention===false?'Business not mentioned in the reviewed turn · 20+':appearance?.description ?? (mention===true?'Business name seen in retained reply text':status[1]))
         :mention===true?'Business name occurs in candidate':mention===false?'Business name absent from readable candidate':t.state==='CANDIDATE_UNVERIFIED'?'Candidate saved, text observation unavailable':t.submittedAt?'Submission recorded':'No submission recorded';
-      return <button key={t.turn} type="button" data-state={mention===true?'mention':mention===false?'absent':t.state} aria-pressed={p.id===pinId&&t.turn===turn} aria-label={'Point '+(index+1)+', turn '+t.turn+': '+label} title={label+(observation?.reason?' · '+observation.reason:'')} onClick={()=>onSelect(p.id,t.turn)}><small>T{t.turn}</small><strong>{symbol}</strong></button>;
+      return <button key={t.turn} type="button" style={appearance?{backgroundColor:appearance.fill,color:rankTextColor(appearance.fill)}:undefined} data-state={appearance?'rank':mention===true?'mention':mention===false?'absent':t.state} aria-pressed={p.id===pinId&&t.turn===turn} aria-label={'Point '+(index+1)+', turn '+t.turn+': '+label} title={label+(observation?.reason?' · '+observation.reason:'')} onClick={()=>onSelect(p.id,t.turn)}><small>T{t.turn}</small><strong>{symbol}</strong></button>;
     })}</div></div>)}</div>:<p className={styles.note}>Select a run to inspect its requested points.</p>}
-    <div className={styles.legend}>{report?.pins.some(usesFinalXml)&&<><span>Seen · business name found</span><span>Absent · full turn reviewed</span><span>Read · excerpt available, name unknown</span><span>R / A · live / archived checkpoint</span></>}{!report?.pins.every(usesFinalXml)&&<><span>YES / NO · literal name in readable text</span><span>C · candidate saved</span></>}<span>S · submitted</span><span>— · not submitted</span></div>
+    <div className={styles.legend}>{report?.pins.some(usesFinalXml)&&<><span>R · Lead recommendation</span><span>M · Named without a numbered rank</span><span># · Observed rank</span><span>20+ · Not found in the reviewed turn</span><span>Read · excerpt available, name unknown</span><span>Live / Saved · reply checkpoint</span></>}{!report?.pins.every(usesFinalXml)&&<><span>YES / NO · literal name in readable text</span><span>C · candidate saved</span></>}<span>S · submitted</span><span>— · not submitted</span></div>
   </section>;
 }
 

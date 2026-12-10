@@ -8,9 +8,9 @@ import '@/lib/mapWorker';
 import { Protocol } from 'pmtiles';
 import { CENSUS_VINTAGE, CENSUS_LAYERS, CENSUS_SOURCE_LABEL, METRICS, levelZoomRange, fillColor, fillOpacity, legend, declutterBasemap, quietBasemap, liftAboveShading, type CensusMetric } from '@/lib/censusLayer';
 import type { ConversationReport } from '@/lib/conversationReport';
-import { compactConversationPins, paintConversationRankMarker } from '@/lib/conversationRankMarker';
+import { compactConversationPins, conversationMapInsets, conversationRankAppearance, paintConversationRankMarker, pointMatchesRankFilter, type ConversationRankFilter } from '@/lib/conversationRankMarker';
 import type { TurnRankValue } from '@/lib/conversationTurnRank';
-import { RANK_SCALE } from '@/lib/gridColumns';
+import { RANK_KEYS, RANK_SCALE, rankTextColor } from '@/lib/gridColumns';
 import styles from './ConversationReport.module.css';
 
 type Props = {
@@ -21,14 +21,15 @@ type Props = {
   turnRanks: ReadonlyMap<string, readonly TurnRankValue[]>;
   onPoint: (id: string) => void;
 };
+type MapView = Props & { filter: ConversationRankFilter | null };
 type RasterStatus='loading'|'ready'|'error';
 let pmReady=false;
 
-function updatePointButton(button: HTMLElement, pointId: string, index: number, props: Props) {
-  paintConversationRankMarker(button, index, props.turnRanks.get(pointId), props.activeTurn, pointId === props.pinId);
+function updatePointButton(button: HTMLElement, pointId: string, index: number, props: MapView) {
+  paintConversationRankMarker(button, index, props.turnRanks.get(pointId), props.activeTurn, pointId === props.pinId, props.filter);
 }
 
-function pointButton(pointId: string, index: number, current: { current: Props }) {
+function pointButton(pointId: string, index: number, current: { current: MapView }) {
   const button = document.createElement('button');
   button.type = 'button';
   // Preserve the native control semantics when MapLibre adds its own marker attributes.
@@ -42,10 +43,13 @@ function pointButton(pointId: string, index: number, current: { current: Props }
 
 export default function ConversationReportMap(props:Props) {
   const {report,pinId,activeTurn,metric,turnRanks}=props;
+  const [selectedFilter,setFilter]=useState<{scanId:string; key:ConversationRankFilter} | null>(null);
+  const filter=selectedFilter?.scanId===report.id ? selectedFilter.key : null;
   const container=useRef<HTMLDivElement>(null);
   const map=useRef<maplibregl.Map|null>(null);
   const markers=useRef<Map<string,maplibregl.Marker>>(new Map());
-  const current=useRef(props);current.current=props;
+  const view = {...props, filter};
+  const current=useRef(view);current.current=view;
   const points=report.pins;
   const geometry=points.map(p=>p.id+':'+p.lat+':'+p.lng).join('|');
   const [ready,setReady]=useState(false),[fallback,setFallback]=useState(false),[censusReady,setCensusReady]=useState(false);
@@ -66,9 +70,6 @@ export default function ConversationReportMap(props:Props) {
       map.current=m;
       m.addControl(new maplibregl.NavigationControl(),'top-right');
       canvas=m.getCanvas();canvas.addEventListener('webglcontextlost',useFallback);
-      if(typeof ResizeObserver!=='undefined'){
-        observer=new ResizeObserver(()=>{if(active)m?.resize()});observer.observe(container.current);
-      }
       m.on('load',()=>{
         if(!active||!m)return;
         try{
@@ -79,8 +80,18 @@ export default function ConversationReportMap(props:Props) {
             markers.current.set(point.id,new maplibregl.Marker({element:el,anchor:'center'}).setLngLat([point.lng,point.lat]).addTo(m));
             bounds.extend([point.lng,point.lat]);
           }
-          if(points.length>1)m.fitBounds(bounds,{padding:70,maxZoom:13,duration:0});
           const vectorMap = m;
+          const fitGrid = () => {
+            const el=vectorMap.getContainer();
+            if (!active || !el.clientWidth || !el.clientHeight) return;
+            vectorMap.resize();
+            if (points.length>1) vectorMap.fitBounds(bounds,{padding:conversationMapInsets(el.clientWidth,el.clientHeight),maxZoom:13,duration:0});
+          };
+          fitGrid();
+          if(typeof ResizeObserver!=='undefined'){
+            observer=new ResizeObserver(fitGrid);
+            observer.observe(vectorMap.getContainer());
+          }
           const resizePins = () => {
             const pixels = points.map(p => vectorMap.project([p.lng, p.lat]));
             vectorMap.getContainer().dataset.compact = String(compactConversationPins(vectorMap.getZoom(), pixels));
@@ -124,7 +135,7 @@ export default function ConversationReportMap(props:Props) {
       const marker=markers.current.get(point.id);
       if(marker)updatePointButton(marker.getElement(),point.id,index,current.current);
     });
-  },[ready,fallback,report,pinId,activeTurn,turnRanks]);
+  },[ready,fallback,report,pinId,activeTurn,turnRanks,filter]);
   useEffect(()=>{
     const m=map.current;if(!ready||fallback||!m||!censusReady)return;
     for(const l of CENSUS_LAYERS){
@@ -138,19 +149,36 @@ export default function ConversationReportMap(props:Props) {
       }
     }
   },[ready,fallback,censusReady,metric]);
+  const matchingCount=(key:ConversationRankFilter|null)=>points.filter(point=>pointMatchesRankFilter(turnRanks.get(point.id),activeTurn,key)).length;
+  const legendButton=(key:ConversationRankFilter,label:string,fill:string,description?:string)=>{
+    const count=matchingCount(key);
+    const name=description ? label+' · '+description : label;
+    return <button type="button" key={key} aria-pressed={filter===key} aria-label={name+', '+count+' matching '+(count===1?'point':'points')}
+      title={name} onClick={()=>setFilter(filter===key?null:{scanId:report.id,key})}>
+      {description ? <><b style={{backgroundColor:fill,color:rankTextColor(fill)}}>{label}</b>{description}</> : <><i style={{backgroundColor:fill}} aria-hidden="true"/>{label}</>}
+    </button>;
+  };
   return <div className="report-map-frame">
-    {fallback?<RasterReportMap {...props} onStatus={setRasterStatus}/>:<div ref={container} className="report-map-canvas" aria-label="Map of requested conversation scan locations"/>}
+    {fallback?<RasterReportMap {...view} onStatus={setRasterStatus}/>:<div ref={container} className="report-map-canvas" aria-label="Map of requested conversation scan locations"/>}
     {fallback&&rasterStatus==='loading'&&<div className="report-map-warning" role="status">Loading 2D map…</div>}
     {fallback&&rasterStatus==='error'&&<div className="report-map-warning" role="status">Map tiles are unavailable. Use the point selector and coordinates to inspect the scan.</div>}
     <div className={styles.markerLegend} role="group" aria-label="Conversation rank key">
-      <p><strong>{activeTurn ? 'Turn '+activeTurn+' highlighted' : 'All turns'}</strong> · T1 starts at the upper left. Read clockwise.</p>
-      <div className={styles.rankScale}>
-        {RANK_SCALE.map(([label, color], index) => <span key={color}><i style={{backgroundColor:color}} aria-hidden="true"/>{index === RANK_SCALE.length-1 ? '#21+' : label}</span>)}
+      <p className={styles.legendTop}><span><strong>{activeTurn ? 'Turn '+activeTurn : 'All turns'}</strong> · T1 starts at the upper left. Read clockwise.</span>
+        <span role="status" aria-live="polite">{matchingCount(filter)} of {points.length} points</span>
+        {filter && <button type="button" className={styles.clearLegend} onClick={()=>setFilter(null)}>Clear filter</button>}
+      </p>
+      <div className={styles.legendGroup} role="group" aria-label="Ranked positions">
+        <strong>Ranked positions</strong><div className={styles.legendChoices}>
+          {RANK_SCALE.map(([label,color],i)=>legendButton(RANK_KEYS[i],i===RANK_SCALE.length-1?'#21+':label,color))}
+        </div>
       </div>
-      <div className={styles.rankStates}>
-        <span><b>M</b> Mention without rank</span>
-        <span><b>○</b> Not mentioned</span>
-        <span><b>—</b> Rank unknown</span>
+      <div className={styles.legendGroup} role="group" aria-label="Turn status">
+        <strong>Turn status</strong><div className={styles.legendChoices}>
+          {legendButton('recommended','R',conversationRankAppearance({kind:'recommendation',rank:null}).fill,'Lead recommendation')}
+          {legendButton('mentioned','M',conversationRankAppearance('M').fill,'Mention without rank')}
+          {legendButton('absent','20+',conversationRankAppearance('absent').fill,'Not found')}
+          {legendButton('unknown','—',conversationRankAppearance(null).fill,'Unknown')}
+        </div>
       </div>
       {metric!=='off'&&!fallback&&censusReady&&!censusFailure&&<div className={styles.rankScale}><span>{METRICS[metric].label}</span>{legend(metric).map(x=><span key={x.label}><i style={{background:x.color}}/>{x.label}</span>)}<span>{CENSUS_SOURCE_LABEL} · area context only</span></div>}
       {metric!=='off'&&(fallback||!censusReady||censusFailure)&&<span>{fallback?'Census shading is unavailable on the 2D map.':'Demographic tiles unavailable or not yet loaded.'}</span>}
@@ -159,7 +187,7 @@ export default function ConversationReportMap(props:Props) {
 }
 
 /** The same raster fallback used by the planner, with actual report pins and no sample demographics. */
-function RasterReportMap(props:Props&{onStatus:(status:RasterStatus)=>void}){
+function RasterReportMap(props:MapView&{onStatus:(status:RasterStatus)=>void}){
   const container=useRef<HTMLDivElement>(null);
   const map=useRef<Leaflet.Map|null>(null),library=useRef<typeof Leaflet|null>(null),group=useRef<Leaflet.LayerGroup|null>(null);
   const buttons=useRef<Map<string,HTMLButtonElement>>(new Map());
@@ -181,7 +209,13 @@ function RasterReportMap(props:Props&{onStatus:(status:RasterStatus)=>void}){
       tiles.on('tileload',()=>{if(active){loaded=true;window.clearTimeout(timeout);current.current.onStatus('ready')}});
       tiles.addTo(instance);group.current=L.layerGroup().addTo(instance);
       if(typeof ResizeObserver!=='undefined'){
-        observer=new ResizeObserver(()=>{if(active)instance?.invalidateSize({animate:false,pan:false})});observer.observe(container.current);
+        const raster=instance;
+        observer=new ResizeObserver(()=>{
+          if(!active || !raster.getContainer().clientWidth || !raster.getContainer().clientHeight)return;
+          raster.invalidateSize({animate:false,pan:false});
+          fitRasterGrid(L,raster,current.current.report.pins);
+        });
+        observer.observe(container.current);
       }
       const rasterMap = instance;
       const resizePins = () => {
@@ -211,8 +245,7 @@ function RasterReportMap(props:Props&{onStatus:(status:RasterStatus)=>void}){
       L.marker([point.lat,point.lng],{icon:L.divIcon({className:styles.rasterMarker,html:button,iconSize:[0,0],iconAnchor:[0,0]}),keyboard:false,bubblingMouseEvents:false}).addTo(overlays);
       buttons.current.set(point.id,button);
     }
-    if(points.length===1)instance.setView([points[0].lat,points[0].lng],12,{animate:false});
-    else if(points.length>1)instance.fitBounds(L.latLngBounds(points.map(p=>[p.lat,p.lng] as [number,number])),{paddingTopLeft:[55,55],paddingBottomRight:[55,85],maxZoom:13,animate:false});
+    fitRasterGrid(L,instance,points);
     if(focused)buttons.current.get(focused)?.focus({preventScroll:true});
   },[ready,geometry]);
   useEffect(()=>{
@@ -221,6 +254,19 @@ function RasterReportMap(props:Props&{onStatus:(status:RasterStatus)=>void}){
       const button=buttons.current.get(point.id);
       if(button)updatePointButton(button,point.id,index,current.current);
     });
-  },[ready,props.report,props.pinId,props.activeTurn,props.turnRanks]);
+  },[ready,props.report,props.pinId,props.activeTurn,props.turnRanks,props.filter]);
   return <div ref={container} className={'report-map-canvas '+styles.rasterCanvas} role="region" aria-label="Interactive 2D map of requested conversation scan locations"/>;
+}
+
+
+function fitRasterGrid(L:typeof Leaflet,map:Leaflet.Map,points:ConversationReport['pins']) {
+  if(points.length===1) {
+    map.setView([points[0].lat,points[0].lng],12,{animate:false});
+  } else if(points.length>1) {
+    const el=map.getContainer();
+    const pad=conversationMapInsets(el.clientWidth,el.clientHeight);
+    map.fitBounds(L.latLngBounds(points.map(p=>[p.lat,p.lng] as [number,number])),{
+      paddingTopLeft:[pad.left,pad.top],paddingBottomRight:[pad.right,pad.bottom],maxZoom:13,animate:false,
+    });
+  }
 }

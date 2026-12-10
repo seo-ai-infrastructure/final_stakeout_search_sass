@@ -20,7 +20,7 @@
 .mobileLayer select { max-width:100%; }
 .locationNote { flex-wrap:wrap; }
 .analyst .locationNote > span:last-child { display:inline; white-space:normal; }
-.receipt { scroll-margin-top:80px; }
+.receipt { scroll-margin-top:80px; background:linear-gradient(155deg,#1c272de8,#10161aee); border:1px solid #3b484e; border-radius:8px; backdrop-filter:blur(12px); }
 .turnPath {border-radius:8px}
 .turnPath button {min-height:100px;display:flex;flex-direction:column}
 .turnPath button[aria-pressed=true] {background:#292328}
@@ -34,6 +34,8 @@
 .rankStrip button span { color:#b5c1c4; font-size:10px; line-height:1.3; }
 .rankStrip button b { display:flex; align-items:center; gap:4px; font-size:16px; line-height:1.3; }
 .rankStrip button i { width:7px; height:7px; border-radius:2px; box-shadow:0 0 0 1px #ffffff24; }
+.rankStrip button[data-recommended=true] b { color:#88f2c2; }
+.rankStrip button[data-recommended=true] i { transform:rotate(45deg); }
 .rankStrip button[aria-pressed=true] { border-color:var(--report-accent-ink); }
 .rankStrip button:focus-visible { outline:2px solid white; outline-offset:2px; }
 .receipt:focus-visible {outline:2px solid var(--report-accent-ink);outline-offset:2px}

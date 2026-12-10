@@ -27,15 +27,22 @@ function readConfirmation(value: unknown) {
       !ids.every((id): id is string => typeof id === 'string' && SAFE_ID.test(id)) || new Set(ids).size !== ids.length ||
       typeof input?.credits !== 'number' || !Number.isSafeInteger(input.credits) || input.credits < 0 ||
       typeof input.quoteKey !== 'string' || !/^[a-f0-9]{64}$/.test(input.quoteKey)) {
-    throw new InputError('Confirm a current quote for the failed pins.');
+    throw new InputError('Confirm a current quote for the requested points.');
   }
   return { pinIds: ids, credits: input.credits, quoteKey: input.quoteKey };
 }
 
-export async function GET(_request: Request, context: Context) {
+function requestedPoint(req: Request) {
+  const values = new URL(req.url).searchParams.getAll('pinId');
+  if (!values.length) return undefined;
+  if (values.length !== 1 || !SAFE_ID.test(values[0])) throw new InputError('Choose one valid point to rerun.');
+  return values[0];
+}
+
+export async function GET(req: Request, context: Context) {
   try {
     const { scanId, userId } = await rerunOwner(context);
-    return Response.json(await quoteConversationRerun(scanId, userId), { headers });
+    return Response.json(await quoteConversationRerun(scanId, userId, requestedPoint(req)), { headers });
   } catch (error) { return errorResponse(error); }
 }
 
@@ -52,18 +59,22 @@ export async function POST(req: Request, context: Context) {
     const requestKey = req.headers.get('Idempotency-Key');
     if (!requestKey || !requestKeyValid(requestKey)) throw new InputError('A valid rerun request key is required.');
     const confirmation = readConfirmation(await req.json());
-    const replay = () => lookupConversationRerun(scanId, userId, confirmation, requestKey);
+    const selectedPinId = requestedPoint(req);
+    if (selectedPinId !== undefined && (confirmation.pinIds.length !== 1 || confirmation.pinIds[0] !== selectedPinId)) {
+      throw new InputError('Confirm only the point selected for this rerun.',409);
+    }
+    const replay = () => lookupConversationRerun(scanId, userId, confirmation, requestKey, selectedPinId);
     const previous = await replay();
     if (previous) return Response.json(previous, { status: 202, headers });
 
     const result = await withConversationLaunchLock(userId, async () => {
-      const quote = await quoteConversationRerun(scanId, userId);
+      const quote = await quoteConversationRerun(scanId, userId, selectedPinId);
       if (confirmation.quoteKey !== quote.quoteKey || confirmation.credits !== quote.credits ||
           confirmation.pinIds.length !== quote.pinIds.length || !confirmation.pinIds.every(id => quote.pinIds.includes(id))) {
         // Another request may have committed while we were acquiring the launch slot.
         const committed = await replay();
         if (committed) return committed;
-        throw new InputError('The failed pins or price changed. Refresh the quote before confirming.', 409);
+        throw new InputError('The points or price changed. Refresh the quote before confirming.', 409);
       }
       const worker = await conversationWorkerReadiness();
       if (!worker.ready) throw new InputError(worker.reason ?? 'The conversation worker is unavailable.', 503);
@@ -71,7 +82,7 @@ export async function POST(req: Request, context: Context) {
           !worker.supportedPointCounts.some(count => count === quote.totalPins)) {
         throw new InputError('A compatible worker is required to rerun these conversation pins. Try again when it is ready.', 503);
       }
-      return requestConversationRerun(scanId, userId, confirmation, requestKey);
+      return requestConversationRerun(scanId, userId, confirmation, requestKey, selectedPinId);
     });
     // The committed points are also picked up by the normal worker sweep if the wake signal is lost.
     await wakeWorker('conversation pin rerun').catch(() => undefined);

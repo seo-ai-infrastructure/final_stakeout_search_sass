@@ -10,14 +10,21 @@ type Props = {
   scanId: string;
   completed: number;
   total: number;
+  selectedPoint?: {id:string; number:number};
   onQueued: (sourceId:string, result:RerunResult) => void;
   onRefresh: (scanId:string) => void;
 };
 
 const amount = (n:number, unit:string) => n.toLocaleString('en-US')+' '+unit+(n===1?'':'s');
 
-export default function ConversationRerun({scanId, completed, total, onQueued, onRefresh}:Props) {
-  const url = '/api/admin/conversations/'+encodeURIComponent(scanId)+'/rerun';
+export default function ConversationRerun(props:Props) {
+  return <RerunAction key={props.scanId+':'+(props.selectedPoint?.id ?? '')} {...props}/>;
+}
+
+function RerunAction({scanId, completed, total, selectedPoint, onQueued, onRefresh}:Props) {
+  const selectedId = selectedPoint?.id;
+  const url = '/api/admin/conversations/'+encodeURIComponent(scanId)+'/rerun'+
+    (selectedId ? '?pinId='+encodeURIComponent(selectedId) : '');
   const [quote,setQuote] = useState<Quote|null>(null);
   const [refresh,setRefresh] = useState(0);
   const [confirming,setConfirming] = useState(false);
@@ -45,7 +52,8 @@ export default function ConversationRerun({scanId, completed, total, onQueued, o
         const q = await res.json();
         if (!res.ok) throw Error(q.error || 'The rerun price could not be loaded.');
         if (q.scanId !== scanId || !Array.isArray(q.pinIds) || !Number.isSafeInteger(q.credits) || q.credits<0 ||
-            (q.pinIds.length && (typeof q.quoteKey !== 'string' || !q.quoteKey))) throw Error('The rerun price could not be verified.');
+            (q.pinIds.length && (typeof q.quoteKey !== 'string' || !q.quoteKey)) ||
+            (selectedId && q.pinIds.length && (q.pinIds.length!==1 || q.pinIds[0]!==selectedId))) throw Error('The rerun price could not be verified.');
         if (!controller.signal.aborted) {
           setQuote(q);
           setQuoteFailed(false);
@@ -60,7 +68,7 @@ export default function ConversationRerun({scanId, completed, total, onQueued, o
     }
     void getQuote();
     return ()=>controller.abort();
-  },[url,scanId,refresh]);
+  },[url,scanId,selectedId,refresh]);
 
   useEffect(()=>{if(confirming) cancel.current?.focus();},[confirming]);
 
@@ -108,13 +116,15 @@ export default function ConversationRerun({scanId, completed, total, onQueued, o
   }
 
   if (queued) return null;
-  if (quote && !quote.pinIds.length) return <p className={ui.rerunStatus} role="status">No failed pins are currently eligible for a rerun.</p>;
-  const pins = quote ? amount(quote.pinIds.length,'failed pin') : '';
+  if (quote && !quote.pinIds.length) return <p className={ui.rerunStatus} role="status">
+    {selectedPoint ? 'This point is currently unavailable for a rerun.' : 'No failed pins are currently eligible for a rerun.'}</p>;
+  const pins = selectedPoint ? 'point '+selectedPoint.number : quote ? amount(quote.pinIds.length,'failed pin') : '';
   const credits = quote ? amount(quote.credits,'credit') : '';
-  return <section className={ui.rerun} aria-label="Rerun failed pins">
+  return <section className={ui.rerun} aria-label={selectedPoint ? 'Rerun '+pins : 'Rerun failed pins'}>
     <div className={ui.rerunCopy}>
-      <strong>{completed} of {amount(total,'pin')} completed</strong>
-      <p id={description}>{confirming ? 'Repeat all four turns at '+pins+' for '+credits+'?' : 'Repeat the original four turns at the failed locations.'}</p>
+      <strong>{selectedPoint ? 'Rerun this point' : completed+' of '+amount(total,'pin')+' completed'}</strong>
+      <p id={description}>{confirming ? 'Repeat all four turns at '+pins+' for '+credits+'?' :
+        selectedPoint ? 'Repeat all four turns at this location. The previous receipts stay available.' : 'Repeat the original four turns at the failed locations.'}</p>
       {confirming && quote && quote.credits>0 && <p>Each pin that fails again is refunded automatically.</p>}
       {error && <p role="alert" className={ui.rerunError}>{error}</p>}
     </div>
@@ -122,7 +132,7 @@ export default function ConversationRerun({scanId, completed, total, onQueued, o
       {confirming && quote ? <>
         <button type="button" ref={cancel} className="report-button" disabled={submitting} onClick={closeConfirmation}>Cancel</button>
         <button type="button" className="report-button report-button-primary" disabled={submitting}
-          aria-describedby={description} onClick={submit}>{submitting ? 'Queueing…' : 'Confirm rerun'}</button>
+          aria-describedby={description} onClick={submit}>{submitting ? 'Queueing…' : selectedPoint ? 'Confirm '+pins+' rerun' : 'Confirm rerun'}</button>
       </> : quoteFailed ?
         <button type="button" className="report-button" onClick={()=>{setError('');refreshPrice();onRefresh(scanId);}}>Retry price check</button> :
         <button type="button" ref={primary} className="report-button" disabled={!quote} aria-describedby={description}
