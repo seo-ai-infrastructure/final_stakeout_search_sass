@@ -175,7 +175,20 @@ function linkedLead(node:AndroidNode):Item['leadParagraph'] {
   if (node['@class']!=='android.view.View' || node['@resource-id'] || node['@clickable']==='true' ||
       node['@text'] || node['@content-desc'] || !node.node?.length) return;
   const parts:string[]=[], entities:string[]=[];
-  for (const child of node.node) {
+  const fragments=node.node.flatMap(child=>{
+    // A highlighted inline span can have extra presentation-only View wrappers.
+    // Only open the span if its native boundaries are explicit.
+    let span=child;
+    while (span['@package']===google && span['@class']==='android.view.View' && !span['@resource-id'] &&
+        !span['@text'] && !span['@content-desc'] && span['@clickable']!=='true' && span['@long-clickable']!=='true' && span.node?.length) {
+      const sub=span.node;
+      if (inlineFragment(sub[0])==='[Highlight start]' && inlineFragment(sub.at(-1))==='[Highlight end]') return sub;
+      if (sub.length!==1) break;
+      span=sub[0];
+    }
+    return [child];
+  });
+  for (const child of fragments) {
     let leaf=child;
     if (!child['@resource-id'] && !child['@text'] && !child['@content-desc'] && child['@class']==='android.view.View' &&
         child['@clickable']!=='true' && child.node?.length===1) leaf=child.node[0];
@@ -213,16 +226,23 @@ function openingBeforeList(scope:Item[], result:FinalXmlReply):FinalXmlReply['op
   const cards = result.placeCards ?? result.unrankedPlaceCards;
   const lead:string[] = [];
   let paragraph:Item['leadParagraph'];
+  let reachedMap=false;
   const resultFor=(listNames:string[])=>{
     if (paragraph) return {text:paragraph.text,listNames,entities:paragraph.entities};
     return lead.length ? {text:lead.join(' '),listNames} : undefined;
   };
   for (const item of scope) {
     if (item.rankStop || item.pending) return;
-    if (item.leadParagraph && !paragraph && !lead.length) paragraph=item.leadParagraph;
-    if (item.bulletNames && paragraph && item.bulletNames.every(n=>paragraph!.entities.some(e=>key(e)===key(n)))) return resultFor(item.bulletNames);
+    if (item.leadParagraph && !reachedMap && !paragraph && !lead.length) paragraph=item.leadParagraph;
+    if (item.bulletNames && paragraph) {
+      const entities=paragraph.entities;
+      const linkedMembers=item.bulletNames.filter(name=>entities.some(entity=>key(entity)===key(name)));
+      if (new Set(linkedMembers).size>=2) return resultFor(linkedMembers);
+    }
     if (item.place?.kind === 'map' || item.place?.kind === 'card') {
-      return cards?.length ? resultFor(cards.map(card=>card.name)) : undefined;
+      if (cards?.length) return resultFor(cards.map(card=>card.name));
+      // Some maps have no numbered cards; their native bulleted business list follows the map.
+      reachedMap=true;
     }
     if (item.rankText) {
       const lines = item.rankText.text.split(/\r\n?|\n/u);
@@ -235,7 +255,7 @@ function openingBeforeList(scope:Item[], result:FinalXmlReply):FinalXmlReply['op
         return paragraph ? resultFor(listNames) : text ? {text,listNames} : undefined;
       }
     }
-    if (lead.length<2 && item.prose && item.body && lead.at(-1)!==item.body &&
+    if (!reachedMap && lead.length<2 && item.prose && item.body && lead.at(-1)!==item.body &&
         item.body!=='Get availability and pricing from local businesses, then book the right fit' &&
         item.body!=='To get more features, update your settings') lead.push(item.body);
   }
