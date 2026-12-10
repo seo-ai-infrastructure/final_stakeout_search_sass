@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useMemo, useState } from 'react';
-import { ArrowUpRight, ChevronDown, FileText, MapPin, Search, Video } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, ChevronDown, FileText, MapPin, ScanSearch, Video } from 'lucide-react';
 import type { ConversationInvestigation, InvestigatorFinding } from '@/lib/conversationInvestigator';
 import type { ConversationReport } from '@/lib/conversationReport';
 import { conversationFinished } from '@/lib/conversationInvestigatorStatus';
@@ -25,7 +25,7 @@ function ReceiptLink({ receipt, point, scanId }: {
   const href = '/api/admin/conversations/' + encodeURIComponent(scanId) + '/artifact?' + params;
   return (
     <a href={href} target="_blank" rel="noreferrer" className={styles.receiptLink}
-      aria-label={'Point ' + point + ' · ' + receipt.label + ' (opens in a new tab)'}>
+      aria-label={`Point ${point} · Turn ${receipt.turn} · ${receipt.label} (opens in a new tab)`}>
       {receipt.name.endsWith('.mp4') ? <Video size={15} aria-hidden="true" /> : <FileText size={15} aria-hidden="true" />}
       <span>{receipt.label}</span> <ArrowUpRight size={13} aria-hidden="true" />
     </a>
@@ -46,49 +46,74 @@ function FindingCard({ finding, scanId, business, onInspectPoint }: {
   business: string;
   onInspectPoint?: (pinId: string, turn: number) => void;
 }) {
-  const attached = finding.receipts.filter(receipt =>
-    !finding.screenEvidence?.some(screen => screen.turn === receipt.turn && screen.receiptName === receipt.name)
-  );
+  const screenQuotes = (finding.screenEvidence ?? []).flatMap(screen => {
+    const receipt = finding.receipts.find(file => file.turn === screen.turn && file.name === screen.receiptName);
+    return receipt ? [{ screen, receipt }] : [];
+  });
+  const context = <>Point {finding.point}<span aria-hidden="true"> · </span>Turn {finding.turn}</>;
+  const hasText = Boolean(finding.xmlExcerpt || screenQuotes.length);
+  function links(receipts: InvestigatorFinding['receipts']) {
+    return <ul className={styles.receipts} aria-label={`Receipts for point ${finding.point}, turn ${finding.turn}`}>
+      {receipts.map(receipt => <li key={receipt.pinId + '/' + receipt.name}>
+        <ReceiptLink receipt={receipt} point={finding.point} scanId={scanId} />
+      </li>)}
+    </ul>;
+  }
+
   return (
     <li className={styles.finding} data-kind={finding.kind}>
-      <div className={styles.findingHeading}>
-        <p className={styles.point}><span>Turn {finding.turn}</span><span>Point {finding.point}</span></p>
-        {onInspectPoint && (
-          <button type="button" className={styles.mapButton}
-            aria-label={'Show point ' + finding.point + ', turn ' + finding.turn + ' on map'}
+      <div className={styles.findingContent}>
+        {onInspectPoint ? (
+          <button type="button" className={styles.pointLink}
+            aria-label={`Show point ${finding.point}, turn ${finding.turn} on map`}
             onClick={() => onInspectPoint(finding.pinId, finding.turn)}>
-            <MapPin size={14} aria-hidden="true" /> Show on map
+            <MapPin size={13} aria-hidden="true" /> <span>{context}</span> <ArrowRight size={12} aria-hidden="true" />
           </button>
-        )}
-      </div>
-      <h4>{finding.title}</h4>
-      {finding.prompt && <p className={styles.prompt}><span>Prompt</span> {finding.prompt}</p>}
-      <p className={styles.detail}>{finding.detail}</p>
-      {finding.xmlExcerpt && <figure className={styles.screen}>
-        <figcaption>Turn {finding.turn} · Captured reply excerpt</figcaption>
-        <ReplyExcerpt text={finding.xmlExcerpt} business={finding.kind === 'mention' ? business : ''} />
-      </figure>}
-      {finding.screenEvidence?.map(screen => {
-        const receipt = finding.receipts.find(file => file.turn === screen.turn && file.name === screen.receiptName);
-        return receipt && (
-          <figure className={styles.screen} key={screen.receiptName}>
-            <figcaption>Turn {screen.turn} · Name visible in screen text</figcaption>
-            <ReplyExcerpt text={screen.snippet} business={business} />
-            <ReceiptLink receipt={receipt} point={finding.point} scanId={scanId} />
-          </figure>
-        );
-      })}
-      {attached.length > 0 && (
-        <ul className={styles.receipts} aria-label={'Receipts for point ' + finding.point + ', turn ' + finding.turn}>
-          {attached.map(receipt => (
-            <li key={receipt.pinId + '/' + receipt.name}>
+        ) : <span className={styles.point}>{context}</span>}
+        <h4>{finding.title}</h4>
+        <p className={styles.detail}>{finding.detail}</p>
+        {(finding.prompt || hasText) && <details className={styles.evidence}>
+          <summary>
+            {finding.prompt && hasText ? 'Prompt and captured text' : finding.prompt ? 'View prompt' : 'View captured text'}
+            <ChevronDown size={14} aria-hidden="true" />
+          </summary>
+          {finding.prompt && <p className={styles.prompt}><strong>Prompt</strong>{finding.prompt}</p>}
+          {finding.xmlExcerpt && <figure className={styles.screen}>
+            <figcaption>Turn {finding.turn} · Captured reply excerpt</figcaption>
+            <ReplyExcerpt text={finding.xmlExcerpt} business={finding.kind === 'mention' ? business : ''} />
+          </figure>}
+          {screenQuotes.map(({ screen, receipt }) => (
+            <figure className={styles.screen} key={screen.receiptName}>
+              <figcaption>Turn {screen.turn} · Name visible in screen text</figcaption>
+              <ReplyExcerpt text={screen.snippet} business={business} />
               <ReceiptLink receipt={receipt} point={finding.point} scanId={scanId} />
-            </li>
+            </figure>
           ))}
-        </ul>
-      )}
-      {!finding.receipts.length && <p className={styles.noReceipt}>No receipt is available for this finding.</p>}
+        </details>}
+      </div>
+      <div className={styles.files}>
+        {finding.receipts.length ? <>
+          {links(finding.receipts.slice(0, 2))}
+          {finding.receipts.length > 2 && <details className={styles.evidence}>
+            <summary>{finding.receipts.length - 2} more {finding.receipts.length === 3 ? 'receipt' : 'receipts'}<ChevronDown size={14} aria-hidden="true" /></summary>
+            {links(finding.receipts.slice(2))}
+          </details>}
+        </> : <p className={styles.noReceipt}>No receipt available</p>}
+      </div>
     </li>
+  );
+}
+
+export function ConversationInvestigatorAction({ status, open, onToggle, controlsId }: {
+  status?: string; open: boolean; onToggle: () => void; controlsId: string;
+}) {
+  const enabled = !!status && conversationFinished(status);
+  return (
+    <button type="button" className={open ? 'report-button' : 'report-button report-button-primary'}
+      disabled={!enabled} aria-expanded={open} aria-controls={status ? controlsId : undefined} onClick={onToggle}
+      title={enabled ? undefined : status ? 'Available when this scan finishes.' : 'Select a finished scan to investigate.'}>
+      <ScanSearch size={14} aria-hidden="true" />{open ? 'Hide investigation' : 'Investigate this scan'}
+    </button>
   );
 }
 
@@ -96,30 +121,28 @@ export function ConversationInvestigatorEmpty() {
   return (
     <section className={styles.panel} aria-label="Conversation Investigator">
       <div className={styles.heading}>
-        <div>
+        <ScanSearch className={styles.scanIcon} size={17} aria-hidden="true" />
+        <div className={styles.headingText}>
           <h2>Conversation Investigator</h2>
           <p>Available after your first Conversation Loop scan finishes.</p>
         </div>
-        <button type="button" className={styles.trigger} disabled>
-          <Search size={15} aria-hidden="true" /> Investigate this scan
-        </button>
       </div>
     </section>
   );
 }
 
-export default function ConversationInvestigator({ report, watchlist = [], onInspectPoint }: {
+export default function ConversationInvestigator({ report, watchlist = [], onInspectPoint, open, panelId }: {
   report: ConversationReport;
   watchlist?: string[];
   onInspectPoint?: (pinId: string, turn: number) => void;
+  open: boolean;
+  panelId: string;
 }) {
-  const [open, setOpen] = useState(false);
   const [retry, setRetry] = useState(0);
   const [filter, setFilter] = useState<FindingFilter>('all');
   const [limit, setLimit] = useState(4);
   const [result, setResult] = useState<{ key: string; scope: string; value: ConversationInvestigation } | null>(null);
   const [error, setError] = useState<{ key: string; message: string } | null>(null);
-  const panelId = useId();
   const filterId = useId();
   const body = JSON.stringify({ watchlist });
   const evidence = useMemo(()=>JSON.stringify(report.pins.map(pin=>{
@@ -166,19 +189,14 @@ export default function ConversationInvestigator({ report, watchlist = [], onIns
   const findings = investigation?.findings ?? [];
   const filtered = findings.filter(finding => filter === 'all' || finding.kind === filter);
   return (
-    <section className={styles.panel} data-results-open={open && !!investigation} aria-label="Conversation Investigator">
+    <section id={panelId} hidden={!open} className={styles.panel} data-results-open={open && !!investigation} aria-label="Conversation Investigator">
       <div className={styles.heading}>
-        <div>
+        <ScanSearch className={styles.scanIcon} size={17} aria-hidden="true" />
+        <div className={styles.headingText}>
           <h2>Conversation Investigator</h2>
-          <p>{running ? 'Available when this scan finishes.' : report.targetBusiness ? <>Track mentions of <strong>{report.targetBusiness}</strong> across the four turns.</> : 'Track business mentions across the four turns.'}</p>
         </div>
-        <button type="button" className={styles.trigger} disabled={running}
-          onClick={() => setOpen(value => !value)} aria-expanded={open} aria-controls={panelId}>
-          {open ? <ChevronDown size={16} aria-hidden="true" /> : <Search size={16} aria-hidden="true" />}
-          {open ? 'Hide investigation' : 'Investigate this scan'}
-        </button>
       </div>
-      <div id={panelId} hidden={!open}>
+      <div className={styles.body}>
         {open && !investigation && !failure && <p className={styles.message} role="status">Checking turn evidence across the scan…</p>}
         {open && failure && (
           <div className={styles.message}>
@@ -207,7 +225,7 @@ export default function ConversationInvestigator({ report, watchlist = [], onIns
                 <div className={styles.toolbar}>
                   <div>
                     <h3>Turn findings</h3>
-                    <p role="status">Showing {Math.min(limit, filtered.length)} of {filtered.length} findings</p>
+                    <p role="status">Showing {Math.min(limit, filtered.length)} of {filtered.length} {filtered.length === 1 ? 'finding' : 'findings'}</p>
                   </div>
                   <label className={styles.srOnly} htmlFor={filterId}>Filter findings</label>
                   <select id={filterId} value={filter} onChange={event => {

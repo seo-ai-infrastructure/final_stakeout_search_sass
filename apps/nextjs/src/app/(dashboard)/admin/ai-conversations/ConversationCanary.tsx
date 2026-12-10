@@ -1,12 +1,13 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import ConversationInvestigator, { ConversationInvestigatorEmpty } from './ConversationInvestigator';
+import ConversationInvestigator, { ConversationInvestigatorAction, ConversationInvestigatorEmpty } from './ConversationInvestigator';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { GitBranch, LayoutDashboard, Search, MapPin, Sparkles, UsersRound, Globe2, Video, RotateCcw, FileText, ChevronRight, Play, ArrowUpRight, SlidersHorizontal, Printer, MessagesSquare, CalendarDays, Check, Layers3, Quote } from 'lucide-react';
+import { ChevronLeft, Crosshair, ShieldCheck, GitBranch, Search, MapPin, Sparkles, UsersRound, Globe2, Video, RotateCcw, FileText, ChevronRight, Play, ArrowUpRight, SlidersHorizontal, Printer, Check, Layers3, Quote } from 'lucide-react';
 import { reportTurns, turnArtifacts, evidenceCounts, observationFingerprint, compareConversationReports, reportOpen, TURN_STATES, type ConversationReport, type ConversationScanSummary } from '@/lib/conversationReport';
 import { phraseKey } from '@stakeout/core/conversationObservations';
+import type { BranchId } from '@stakeout/core/conversationBranches';
 import { CENSUS_VINTAGE, METRICS, type CensusMetric } from '@/lib/censusLayer';
 import type { ConversationReceipt } from '@stakeout/core/conversationCapture';
 import '@/components/report-workspace.css';
@@ -24,14 +25,14 @@ import { CoverageChart, MentionChart, LoopMetrics, OpeningPassageTable, CaptureM
 const ReportMap=dynamic(()=>import('./ConversationReportMap'),{ssr:false,loading:()=> <div className="report-map-canvas flex items-center justify-center text-xs">Loading search location…</div>});
 const api='/api/admin/conversations';
 const sections=[
+  {id:'overview',label:'Overview',Icon:MapPin},
   {id:'branches',label:'Branch trace',Icon:GitBranch},
-  {id:'overview',label:'Overview',Icon:LayoutDashboard},
-  {id:'lifecycle',label:'AI tracker',Icon:Sparkles},
+  {id:'lifecycle',label:'Turn evidence',Icon:Sparkles},
   {id:'competition',label:'Competitors',Icon:UsersRound},
   {id:'sources',label:'AI sources',Icon:Globe2},
   {id:'optimization',label:'Optimization',Icon:SlidersHorizontal},
-  {id:'retests',label:'Retest comparison',Icon:RotateCcw},
-  {id:'evidence',label:'Evidence',Icon:Video},
+  {id:'retests',label:'Compare scans',Icon:RotateCcw},
+  {id:'evidence',label:'Receipt archive',Icon:Video},
 ] as const;
 type Section=typeof sections[number]['id'];
 const coordinate=(p:{lat:number;lng:number},digits=6)=>p.lat.toFixed(digits)+', '+p.lng.toFixed(digits);
@@ -52,6 +53,11 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
   const [watchlistText,setWatchlistText]=useState(''),[watchlist,setWatchlist]=useState<string[]>([]),[watchlistError,setWatchlistError]=useState(''),[analysisRefresh,setAnalysisRefresh]=useState(0);
   const [error,setError]=useState(''),[loadError,setLoadError]=useState(''),[listError,setListError]=useState('');
   const [selectedTab,setTab]=useState<Section|null>(null),[turn,setTurn]=useState(1),[executive,setExecutive]=useState(false);
+  const [selectedFamily, setSelectedFamily] = useState<BranchId | null>(null);
+  const branchNav = useRef<HTMLButtonElement>(null);
+  const [investigatorOpen, setInvestigatorOpen] = useState(false);
+  const investigatorPanelId = useId();
+  const [fromBranches, setFromBranches] = useState(false);
   const [metric,setMetric]=useState<CensusMetric>('off');
   const [selectedArtifact,setSelectedArtifact]=useState(''),[playing,setPlaying]=useState('');
   const [candidateText,setCandidateText]=useState<string|null>(null),[candidateError,setCandidateError]=useState('');
@@ -72,7 +78,7 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
     void tick();return()=>{active=false;c.abort();if(timer)clearTimeout(timer)};
   },[]);
   useEffect(()=>{
-    setReport(null);setSelectedPinId('');setLoadError('');setPlaying('');setSelectedArtifact('');setCandidateText(null);setCandidateError('');setBaselineId('');setWatchlist([]);setWatchlistText('');setWatchlistError('');setObservations(null);setSettledAnalysis(null);
+    setReport(null);setInvestigatorOpen(false);setFromBranches(false);setSelectedFamily(null);setSelectedPinId('');setLoadError('');setPlaying('');setSelectedArtifact('');setCandidateText(null);setCandidateError('');setBaselineId('');setWatchlist([]);setWatchlistText('');setWatchlistError('');setObservations(null);setSettledAnalysis(null);
     if(!id)return;let active=true;let timer:ReturnType<typeof setTimeout>|undefined;const c=new AbortController();
     async function tick(){let keepPolling=true;try{if(document.visibilityState!=='hidden'){const x=await jsonFetch(api+'/'+encodeURIComponent(id),c.signal);if(active){setReport(x);setLoadError('');keepPolling=reportOpen(x.status);}}}catch(e){if(active)setLoadError(e instanceof Error?e.message:'Report unavailable.');}
     if(active&&keepPolling)timer=setTimeout(tick,document.visibilityState==='hidden'?8000:3000);}
@@ -89,7 +95,7 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
   const submittedHere=turns.filter(t=>t.submittedAt).length;
   const pointIndex=report?.pins.findIndex(x=>x.id===pinId)??-1;
   const modernReport=report?.pins.some(usesFinalXml)??false;
-  const tab=selectedTab??(modernReport?'branches':'overview');
+  const tab=selectedTab??'overview';
   const modernPoint=usesFinalXml(p)||(!progress&&modernReport);
   const finalFile=finalXmlReceipt(p);
   const fingerprint=useMemo(()=>observationFingerprint(report),[report]);
@@ -146,11 +152,16 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
   function chooseTurn(t:number){turnRef.current=t;setTurn(t);setSelectedArtifact('');setCandidateText(null);setCandidateError('');}
   function choosePoint(next:string,t=turn){setSelectedPinId(next);pinRef.current=next;chooseTurn(t);setPlaying('');}
   function openReceipt(next:string,t=turn){
+    if (tab !== 'overview') setFromBranches(tab === 'branches');
     choosePoint(next,t);setExecutive(false);setTab('overview');
     requestAnimationFrame(()=>{
       const el=inspector.current;
       el?.focus({preventScroll:true});el?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'nearest'});
     });
+  }
+  function openBranches() {
+    setTab('branches');
+    requestAnimationFrame(() => branchNav.current?.focus());
   }
   function useCurrentSetup(){if(!report||!p)return;setBusiness(report.targetBusiness);setLat(String(report.centerLat??p.lat));setLng(String(report.centerLng??p.lng));setPrompts(turns.map(t=>t.prompt??''));setShowLaunch(true);}
   function applyWatchlist(){const names=watchlistText.split('\n').map(x=>x.trim()).filter(Boolean);if(names.length>7||names.some(x=>x.length>100||!phraseKey(x))){setWatchlistError('Enter up to seven names, one per line, no longer than 100 characters each.');return;}setWatchlist([...new Map(names.map(n=>[phraseKey(n),n])).values()]);setWatchlistError('');setObservations(null);setAnalysisRefresh(x=>x+1);}
@@ -178,29 +189,36 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
   const captureWarning=report&&!reportOpen(report.status)&&counts.files===0?'No device evidence was retrieved. Recommendation, ranking, citation and conversion metrics are unavailable.':p?.status==='FAILED'?'Capture at this point ended before completion. Open Evidence to inspect the available receipts.':null;
   return <div className={'report-workspace '+styles.work+' '+ui.workspace}>
     <div className={ui.shell}>
-    <header className={ui.hero}>
-      <div className={ui.identity}>
-        <div className={ui.brow}><span><MessagesSquare/>Conversation Loop</span>{report&&<span className={ui.statusBadge} data-status={report.status}>{report.status.toLowerCase()}</span>}</div>
-        <h1>{report?.targetBusiness??(id?'Loading scan…':'Conversation Loop report')}</h1>
-        <div className={ui.metadata}>
-          {report?.keyword&&<span><Search size={14}/>{report.keyword}</span>}
-          {p&&<span><MapPin size={14}/>{[p.city,p.stateCode].filter(Boolean).join(', ')||coordinate(p,4)}</span>}
-          {report?.createdAt&&<span><CalendarDays size={14}/><time dateTime={report.createdAt}>{new Date(report.createdAt).toLocaleString(undefined,{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})}</time></span>}
+    <header className="report-header">
+      <div className="report-title-block">
+        <div className="report-eyebrow"><Crosshair size={13} aria-hidden="true"/> Stakeout <span>/</span> AI Conversation Loop
+          {report && <span className={'report-state report-state-'+report.status.toLowerCase()}>{report.status.toLowerCase()}</span>}
         </div>
+        <h1>{report?.targetBusiness ?? (id ? 'Loading scan…' : 'Conversation Loop report')}</h1>
+        {report && <div className="report-query">
+          <Search size={14} aria-hidden="true"/><strong>{report.keyword}</strong>
+          {totalPoints === 1 && p && <><span className="report-divider"/>{[p.city, p.stateCode].filter(Boolean).join(', ') || coordinate(p, 4)}</>}
+          <span className="report-divider"/>{totalPoints} {totalPoints === 1 ? 'point' : 'points'} · 4 turns per point
+        </div>}
       </div>
-      <div className={ui.heroActions}>
-        <button type="button" disabled={!report} className="report-button" aria-pressed={executive} onClick={()=>{setExecutive(v=>!v);setShowLaunch(false)}}><FileText size={15}/>{executive?'Analyst view':'Executive view'}</button>
-        <button type="button" disabled={!report} className="report-button" onClick={()=>window.print()}><Printer size={15}/>Print report</button>
-        <button type="button" className={report?'report-button':'report-button report-button-primary'} aria-expanded={showLaunch} onClick={()=>setShowLaunch(v=>!v)}><SlidersHorizontal size={15}/>{showLaunch?'Close setup':'Scan setup'}</button>
+      <div className="report-actions">
+        <button type="button" disabled={!report} className="report-button" aria-pressed={executive} onClick={()=>{setExecutive(v=>!v);setInvestigatorOpen(false);setShowLaunch(false)}}><FileText size={14}/>{executive?'Analyst view':'Executive view'}</button>
+        <button type="button" disabled={!report} className="report-button" onClick={()=>window.print()}><Printer size={14}/>Print report</button>
+        <button type="button" className="report-button" aria-expanded={showLaunch} onClick={()=>setShowLaunch(v=>!v)}><SlidersHorizontal size={14}/>{showLaunch?'Close setup':'Scan setup'}</button>
+        {!executive && <ConversationInvestigatorAction status={report?.status} open={investigatorOpen} onToggle={()=>setInvestigatorOpen(open=>!open)} controlsId={investigatorPanelId}/>}
       </div>
     </header>
-    <div className={ui.runBar}>
-      <label htmlFor="conversation-run">Scan</label>
-      <select id="conversation-run" className={styles.select} value={id} onChange={e=>chooseRun(e.target.value)}>
-        <option value="" disabled={!!id}>Select a conversation</option>{id&&!scans.some(s=>s.id===id)&&<option value={id}>Selected run</option>}
-        {scans.map(s=><option key={s.id} value={s.id}>{s.keyword} · {s.status} · {new Date(s.createdAt).toLocaleString()}</option>)}</select>
+    <div className={'report-snapshot '+ui.snapshot}>
+      {report?.createdAt && <span><span className="report-snapshot-dot"/><time dateTime={report.createdAt}>{new Date(report.createdAt).toLocaleString(undefined,{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})}</time></span>}
+      <div className={ui.scanPicker}>
+        <label htmlFor="conversation-run">Scan history</label>
+        <select id="conversation-run" className={styles.select} value={id} onChange={e=>chooseRun(e.target.value)}>
+          <option value="" disabled={!!id}>Select a conversation</option>{id&&!scans.some(s=>s.id===id)&&<option value={id}>Selected run</option>}
+          {scans.map(s=><option key={s.id} value={s.id}>{s.keyword} · {s.status} · {new Date(s.createdAt).toLocaleString()}</option>)}
+        </select>
+      </div>
       {activeScan&&activeScan.id!==id&&<button type="button" className="report-button" onClick={()=>chooseRun(activeScan.id)}>Open active scan <ArrowUpRight size={12}/></button>}
-      <span className={ui.runMeta} role="status">{reportOpen(report?.status)?'Live · updates every 3 seconds':loadError?'Report update failed':report?((totalPoints===1?'1 point':totalPoints+' points')+' · 4 turns per point'):'Awaiting report'}</span>
+      {reportOpen(report?.status)&&<span role="status">Live · updates every 3 seconds</span>}
     </div>
     {(listError||loadError)&&<p className={styles.warning} role="alert">{listError||loadError}</p>}
     {listLoaded&&!id&&!scans.length&&!listError&&<ConversationInvestigatorEmpty/>}
@@ -215,26 +233,48 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
       </div><div className={styles.controls}><button className="report-button report-button-primary" disabled={!ready||!supportedPoints.includes(pointCount)||busy||!!activeScan} type="submit">{busy?'Submitting…':'Start '+pointCount+'-point scan'}</button><span className={styles.note}>{activeScan?'A scan is already running.':!ready?workerReason||'Conversation worker is not ready.':!supportedPoints.includes(pointCount)?'Waiting for a worker that supports '+pointCount+' points.':pointCount===9?'3 × 3 grid · one-mile spacing.':'Four prompts run at each requested location.'}</span></div>{error&&<p role="alert" className={styles.warning}>{error}</p>}</form>
     </section>}
     {report&&<div className={executive?ui.executivePanel:ui.printOnly}><ConversationBrief report={report} data={observations} branchStatus={branchStatus}/></div>}
-    {!executive&&report&&<ConversationHeadline report={report} data={observations} loading={observationsBusy}/>}
-    {!executive&&report&&report.id===id&&<ConversationInvestigator key={report.id} report={report} watchlist={watchlist} onInspectPoint={openReceipt}/>}
-    {!executive&&report&&<div className={ui.analyst}>
-      <nav className={ui.viewNav} aria-label="Report sections">
-        {visibleSections.map(({id:section,label,Icon})=><button key={section} type="button" aria-current={tab===section?'page':undefined} onClick={()=>setTab(section)}><Icon size={16}/>{section==='lifecycle'?'Turn evidence':section==='retests'?'Compare scans':label}</button>)}
-      </nav>
+    {!executive&&report&&<ConversationHeadline report={report} data={observations} loading={observationsBusy} failed={!!observationError}/>}
+    {!executive&&report&&report.id===id&&<ConversationInvestigator key={report.id} open={investigatorOpen} panelId={investigatorPanelId} report={report} watchlist={watchlist} onInspectPoint={openReceipt}/>}
+    {!executive&&report&&<div className={'report-layout '+ui.analyst}>
+      <aside className="report-rail">
+        <p className="report-rail-heading">Scan explorer</p>
+        <nav className="report-navigation" aria-label="Report sections">
+          {visibleSections.map(({id:section,label,Icon})=><button key={section} ref={section==='branches'?branchNav:undefined} type="button" aria-current={tab===section?'page':undefined} onClick={()=>{setFromBranches(false);setTab(section)}}>
+            <Icon size={17} aria-hidden="true"/><span>{label}</span>{tab===section&&<ChevronRight className="report-nav-arrow" size={13} aria-hidden="true"/>}
+          </button>)}
+        </nav>
+        {tab==='overview' && CENSUS_VINTAGE && <div className="report-layer-controls">
+          <p className="report-rail-heading"><Layers3 size={13}/>Map layers</p>
+          <label htmlFor="loop-census-layer">Neighborhood context</label>
+          <select id="loop-census-layer" className={styles.select} value={metric} onChange={e=>setMetric(e.target.value as CensusMetric)}>
+            <option value="off">Street map</option>{Object.entries(METRICS).map(([k,v])=><option value={k} key={k}>{v.label}</option>)}
+          </select>
+        </div>}
+        <div className="report-rail-foot"><ShieldCheck size={17} aria-hidden="true"/><p>Device evidence</p><span>{counts.files} validated files<br/>{counts.videos} {counts.videos===1?'recording':'recordings'}</span></div>
+      </aside>
       <section aria-label="Scan analysis" className="report-content">
         {captureWarning&&<p className={styles.warning} role="status">{captureWarning}</p>}
         <div className={styles.pointControls}><div><label htmlFor="conversation-point">Inspect point</label><select id="conversation-point" className={styles.select} value={pinId} disabled={!report?.pins.length} onChange={e=>choosePoint(e.target.value)}>{!report?.pins.length&&<option value="">No point selected</option>}{report?.pins.map((point,i)=><option value={point.id} key={point.id}>Point {String(i+1).padStart(2,'0')} · {point.status}</option>)}</select></div><span className={styles.statusline}>{p?submittedHere+' / 4 prompts submitted at this point':''}</span><div className={styles.analysisStatus} role="status">{(observationError||!!observations?.readFailureCount)?<><span>Some receipt text could not be read.</span><button type="button" className={styles.link} onClick={()=>setAnalysisRefresh(x=>x+1)}>Retry</button></>:observationsBusy?(counts.finalXml?'Reading final XML…':'Reading candidate evidence…'):observations?'Receipt analysis ready':(counts.finalXml||counts.candidates)?'Awaiting text analysis':modernReport?'Awaiting final XML':'Awaiting readable candidates'}</div></div>
         {observationError&&<p className={styles.warning}>{observationError}</p>}
-        {tab!=='branches'&&<div className={styles.turns+' '+ui.turnPath} role="group" aria-label="Select conversation turn">{turns.map(t=><button type="button" key={t.turn} aria-pressed={turn===t.turn} onClick={()=>chooseTurn(t.turn)}><b>T{t.turn} · {t.turn===1?'INITIAL SEARCH':'FOLLOW-UP'}</b><strong>{t.prompt??'No prompt recorded'}</strong><small data-state={t.state} data-named={receiptObservation(observations,p,t.turn)?.mentions?.[0]===true}>{receiptObservation(observations,p,t.turn)?.mentions?.[0]===true?<><Check size={13}/>Name found</>:TURN_STATES[t.state]??'Unknown'}</small></button>)}</div>}
+        {tab!=='branches'&&tab!=='overview'&&<div className={styles.turns+' '+ui.turnPath} role="group" aria-label="Select conversation turn">{turns.map(t=><button type="button" key={t.turn} aria-pressed={turn===t.turn} onClick={()=>chooseTurn(t.turn)}><b>T{t.turn} · {t.turn===1?'INITIAL SEARCH':'FOLLOW-UP'}</b><strong>{t.prompt??'No prompt recorded'}</strong><small data-state={t.state} data-named={receiptObservation(observations,p,t.turn)?.mentions?.[0]===true}>{receiptObservation(observations,p,t.turn)?.mentions?.[0]===true?<><Check size={13}/>Name found</>:TURN_STATES[t.state]??'Unknown'}</small></button>)}</div>}
         {tab==='overview'&&<div className="report-map-workspace">
           <section className="report-map-column" aria-label="Conversation map">
-            <div className={ui.mapTitle}><div><MapPin size={18}/><h2>{headings.overview.title}</h2></div>{CENSUS_VINTAGE&&<label><Layers3 size={14}/><span className={styles.srOnly}>Neighborhood context</span><select className={styles.select} value={metric} onChange={e=>setMetric(e.target.value as CensusMetric)}><option value="off">Street map</option>{Object.entries(METRICS).map(([k,v])=><option value={k} key={k}>{v.label}</option>)}</select></label>}</div>
+            <div className="report-section-heading"><div><MapPin size={15} aria-hidden="true"/><h2>Conversation visibility map</h2></div><span>{totalPoints} {totalPoints===1?'point':'points'}</span></div>
+            <div className="report-map-context"><span>Query <strong>{report.keyword}</strong></span><span>Choose a point to inspect its receipt</span></div>
+            <div className={'report-map-toolbar '+ui.mapToolbar} role="group" aria-label="Select conversation turn">
+              <div>{turns.map(t=><button key={t.turn} type="button" aria-pressed={turn===t.turn} onClick={()=>chooseTurn(t.turn)} title={t.prompt||undefined}>Turn {t.turn}</button>)}</div>
+              {CENSUS_VINTAGE && <label className={ui.mobileLayer}><span className={styles.srOnly}>Map layer</span><select className={styles.select} value={metric} onChange={e=>setMetric(e.target.value as CensusMetric)}><option value="off">Street map</option>{Object.entries(METRICS).map(([k,v])=><option value={k} key={k}>{v.label}</option>)}</select></label>}
+            </div>
             {p?<ReportMap report={report!} pinId={pinId} turn={turn} metric={metric} namedPoints={namedPoints} onPoint={openReceipt}/>:<div className={'report-map-canvas '+styles.empty} style={{padding:20}}><strong>No test selected</strong><p className={styles.note}>Choose a stored conversation or launch a new test.</p></div>}
-            <div className="report-map-context"><span>{p?coordinate(p):'No coordinates'}</span><span>Requested location · Google location not verified</span></div>
+            <div className={'report-map-context '+ui.locationNote}><span>{p?coordinate(p):'No coordinates'}</span><span>Requested location · Google location not verified</span></div>
           </section>
           <aside ref={inspector} tabIndex={-1} aria-label="Point receipt" className={'report-map-inspector '+receiptStyles.inspector+' '+ui.receipt}>
-            <div className={receiptStyles.header}><h2>Point receipt</h2><span className={receiptStyles.pointCount}>{p?(pointIndex+1)+' of '+totalPoints:'—'}</span></div>
-            <div className={receiptStyles.pointHeading}><h3>Point {String(pointIndex+1).padStart(2,'0')} · T{turn}</h3></div>
+            <div className={receiptStyles.header}><h2>Point receipt</h2><div className={receiptStyles.navigation}>
+              <button type="button" aria-label="Previous point" disabled={pointIndex<=0} onClick={()=>choosePoint(report.pins[pointIndex-1].id)}><ChevronLeft size={14}/></button>
+              <span className={receiptStyles.pointCount}>{p?(pointIndex+1)+' of '+totalPoints:'—'}</span>
+              <button type="button" aria-label="Next point" disabled={pointIndex<0||pointIndex>=report.pins.length-1} onClick={()=>choosePoint(report.pins[pointIndex+1].id)}><ChevronRight size={14}/></button>
+            </div></div>
+            <div className={receiptStyles.pointHeading}><h3>{p ? `Point ${pointIndex+1} · Turn ${turn}` : `Turn ${turn}`}</h3></div>
             <p className={ui.question}>{selected.prompt??'No prompt received'}</p>
             <dl className={ui.receiptFacts}><div><dt>Name in reply</dt><dd>{selectedObservation?.mentions?.[0]===true?'Present':selectedObservation?.mentions?.[0]===false&&!modernPoint?'Absent in candidate':observationsBusy?'Reading…':'Unknown'}</dd></div><div><dt>Capture</dt><dd>{TURN_STATES[selected.state]??'Unknown'}</dd></div></dl>
             {modernPoint&&<div className={ui.quote}>
@@ -243,10 +283,11 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
               {finalHref?<a className={ui.receiptLink} href={finalHref} target="_blank" rel="noreferrer"><FileText size={14}/>Open final conversation XML<ArrowUpRight size={14}/></a>:<p>Final XML unavailable for this point.</p>}
             </div>}
             <div className={receiptStyles.recording}>
-              {video?<video controls preload="metadata" key={pinId+':'+video.name} src={receiptUrl(video)}/>:screenshot?<img key={pinId+':'+screenshot.name+':'+screenshot.sha256} className={styles.previewImage} src={receiptUrl(screenshot)} alt={'Captured phone screenshot, turn '+turn}/>:<div className={receiptStyles.videoPlaceholder}><span className={receiptStyles.playIcon}><Play size={20}/></span><strong>{reportOpen(report?.status)?'Awaiting validated recording':'No validated recording available'}</strong><span>Video and UI XML are captured for this session</span></div>}
+              {video?<video controls preload="metadata" key={pinId+':'+video.name} src={receiptUrl(video)}/>:screenshot?<img key={pinId+':'+screenshot.name+':'+screenshot.sha256} className={styles.previewImage} src={receiptUrl(screenshot)} alt={'Captured phone screenshot, turn '+turn}/>:<div className={receiptStyles.videoPlaceholder}><span className={receiptStyles.playIcon}><Play size={20}/></span><strong>{reportOpen(report?.status)?'Awaiting validated recording':'No validated recording available'}</strong></div>}
             </div>
             {(videoFiles.length>1||videoFiles.length>0&&screens.length>0)&&<><select className={styles.select+' '+styles.screenshotSelect} aria-label="Recording segment" value={playing==='screenshot'?'screenshot':video?.name??''} onChange={e=>setPlaying(e.target.value)}>{videoFiles.map(a=><option key={a.name} value={a.name}>{a.name}</option>)}{screens.length>0&&<option value="screenshot">Show archived screenshot</option>}</select><p className={styles.note}>Session recordings can span multiple turns.</p></>}
             {screens.length>1&&<select className={styles.select+' '+styles.screenshotSelect} aria-label="Screenshot" value={screenshot?.name??''} onChange={e=>{setSelectedArtifact(e.target.value);setPlaying('screenshot')}}>{screens.map(a=><option key={a.name} value={a.name}>{a.name}</option>)}</select>}
+            {modernReport && <button type="button" className={receiptStyles.receiptButton} onClick={openBranches}><GitBranch size={14} aria-hidden="true"/>{fromBranches?'Back to branches':'Explore conversation branches'}<ChevronRight size={14}/></button>}
             <button type="button" className={receiptStyles.receiptButton} onClick={()=>{setExecutive(false);setTab('evidence')}}>Inspect all receipts <ChevronRight size={14}/></button>
           </aside>
           <div className={'report-map-tracker '+styles.stack}>
@@ -256,7 +297,7 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
             </>}
           </div>
         </div>}
-        {tab==='branches'&&<ConversationBranches report={report} data={observations} pinId={pinId} onInspect={openReceipt} branchStatus={branchStatus}/>}
+        {tab==='branches'&&<ConversationBranches selectedFamily={selectedFamily} onSelectFamily={setSelectedFamily} report={report} data={observations} pinId={pinId} onInspect={openReceipt} branchStatus={branchStatus}/>}
         {tab!=='overview'&&tab!=='branches'&&<section className="report-standalone-panel">
           <div className="report-view-heading"><div><h2>{headings[tab].title}</h2><p>{headings[tab].description}</p></div></div>
           {tab==='lifecycle'&&modernPoint&&finalXmlTable}

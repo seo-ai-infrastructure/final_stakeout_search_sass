@@ -1,11 +1,15 @@
-import { FileCode2, MessageCircle, MessagesSquare, Video } from 'lucide-react';
 import { evidenceCounts, reportTurns, type ConversationReport } from '@/lib/conversationReport';
 import { receiptObservation, usesFinalXml, type ObservationSet } from './ConversationCharts';
-import ui from './ConversationWorkspace.module.css';
+import ReportMetricValues from '@/components/ReportMetricValues';
 
-export default function ConversationHeadline({ report, data, loading }: {
-  report: ConversationReport; data: ObservationSet | null; loading: boolean;
-}) {
+type Props = {
+  report: ConversationReport;
+  data: ObservationSet | null;
+  loading: boolean;
+  failed: boolean;
+};
+
+export default function ConversationHeadline({ report, data, loading, failed }: Props) {
   const points = report.totalPins ?? report.pins.length;
   const counts = evidenceCounts(report);
   const modern = report.pins.some(usesFinalXml);
@@ -18,29 +22,36 @@ export default function ConversationHeadline({ report, data, loading }: {
     const row = receipt && data?.observations.find(o => o.pinId === point.id && o.turn === turn.turn && o.sha256 === receipt.sha256);
     return row?.state === 'READABLE_CANDIDATE' ? [row] : [];
   }));
-  const mentions = rows.filter(row => row.mentions?.[0] === true).length;
-  const hasSources = counts.candidates + counts.finalXml > 0;
-  const awaitingAnalysis = hasSources && !data;
-  const unknown = rows.filter(row => row.mentions?.[0] == null).length;
-  const cards = [
-    { label: modern ? 'Business mentions' : 'Candidate mentions', icon: MessageCircle,
-      value: rows.length ? mentions : '—', unit: rows.length ? ' / ' + rows.length : '',
-      note: rows.length ? (unknown ? unknown + ' readable ' + (unknown === 1 ? 'turn has' : 'turns have') + ' unknown name visibility' : 'Turns naming ' + report.targetBusiness)
-        : loading ? 'Reading evidence…' : 'No readable turns' },
-    { label: modern ? 'Readable replies' : 'Readable candidates', icon: MessagesSquare,
-      value: awaitingAnalysis || (!rows.length && data?.readFailureCount) ? '—' : rows.length, unit: ' / ' + (4 * points),
-      note: 'Across ' + points + ' requested ' + (points === 1 ? 'point' : 'points') },
-    { label: modern ? 'Final XML receipts' : 'Prompts submitted', icon: FileCode2,
-      value: modern ? counts.finalXml : counts.submitted, unit: ' / ' + (modern ? points : 4 * points),
-      note: modern ? 'One archive per captured point' : 'Phone submission checkpoints' },
-    { label: 'Recordings', icon: Video, value: counts.videos, unit: '',
-      note: counts.videos === 1 ? 'Validated video segment' : 'Validated video segments' },
-  ];
-  return <section aria-label="Conversation summary" className={ui.metrics}><dl>
-    {cards.map(({ label, icon: Icon, value, unit, note }, index) => <div key={label} className={ui.metric} data-featured={index === 0}>
-      <dt><Icon size={16} aria-hidden="true"/>{label}</dt>
-      <dd className={ui.metricValue}>{value}<span>{unit}</span></dd>
-      <dd className={ui.metricNote}>{note}</dd>
-    </div>)}
-  </dl></section>;
+  const observed = rows.filter(row => row.mentions?.[0] != null);
+  const mentions = observed.filter(row => row.mentions?.[0] === true).length;
+  const unknown = rows.length - observed.length;
+  const unreadable = failed || (!rows.length && !!data?.readFailureCount);
+  const reading = loading ? 'Reading receipt text…' : unreadable ? 'Receipt text unavailable' : 'No readable turns';
+  return <ReportMetricValues label="Conversation summary" metrics={[
+    {
+      label: modern ? 'Business mentions' : 'Candidate mentions',
+      value: observed.length ? String(mentions) : '—',
+      unit: rows.length ? '/ ' + rows.length : undefined,
+      context: modern ? 'Readable replies naming the business' : 'Readable candidates naming the business',
+      detail: rows.length ? (unknown ? unknown + ' with unknown name visibility' : report.targetBusiness) : reading,
+    },
+    {
+      label: modern ? 'Readable replies' : 'Readable candidates',
+      value: loading || unreadable ? '—' : String(rows.length),
+      unit: '/ ' + (points * 4),
+      context: 'Requested turns across the scan',
+      detail: points + (points === 1 ? ' point' : ' points') + ' · 4 turns per point',
+    },
+    {
+      label: modern ? 'Final XML receipts' : 'Prompts submitted',
+      value: String(modern ? counts.finalXml : counts.submitted),
+      unit: '/ ' + (modern ? points : points * 4),
+      context: modern ? 'Points with a conversation archive' : 'Submissions recorded by the phone',
+    },
+    {
+      label: 'Recordings', value: String(counts.videos),
+      context: 'Original video segments',
+      detail: counts.videos ? 'Available in the point receipt' : 'No recording received yet',
+    },
+  ]}/>;
 }
