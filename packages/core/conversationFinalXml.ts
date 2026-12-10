@@ -6,6 +6,7 @@ import { nonProviderSection, numberMarker, orderedReplyLists, type OrderedReplyE
 export type FinalXmlReply = { matched: boolean; bounded: boolean; latest: boolean; passages: string[]; orderedLists?: OrderedReplyEntry[][]; placeCards?: OrderedReplyEntry[] };
 export const FINAL_XML_BYTE_LIMIT = 4 * 1024 * 1024;
 const google = 'com.google.android.googlequicksearchbox';
+const numberedLabel=/^(?:#?[1-9]\d*[.)]|#[1-9]\d*|\([1-9]\d*\))(?=\s|$)/u;
 const parser = new XMLParser({
   ignoreAttributes: false, attributeNamePrefix: '@', trimValues: false,
   parseAttributeValue: false, htmlEntities: true, maxNestedTags: 160, isArray: (tag: string) => tag === 'node',
@@ -150,7 +151,7 @@ function placeCardOrder(scope:Item[],prompt:string):OrderedReplyEntry[] {
 
 function replyItems(nodes: AndroidNode[], configured: string[]): Item[] {
   const elements: Item[] = [];
-  const stack = [{siblings:nodes,index:0,paragraph:false,rankable:true,inMap:false}];
+  const stack = [{siblings:nodes,index:0,paragraph:false,rankable:true,inMap:false,numberedSibling:false}];
   while (stack.length) {
     const frame=stack[stack.length-1];
     if (frame.index>=frame.siblings.length) { stack.pop(); continue; }
@@ -162,20 +163,27 @@ function replyItems(nodes: AndroidNode[], configured: string[]): Item[] {
     const position = elements.length;
     const native=node['@package']===google;
     const roles = native ? [...new Set(labels.map(key))].map(label => role.exec(label)).filter(match => match !== null) : [];
-    if (!roles.length && native && labels.some(label=>nonProviderSection.test(label.trim()))) elements.push({position,rankStop:true});
+    const passiveHeading=(cls==='android.widget.TextView' || cls==='android.view.View') && node['@clickable']!=='true';
+    if (!roles.length && native && passiveHeading && labels.some(label=>nonProviderSection.test(label.trim())))
+      elements.push({position,rankStop:true});
     if (!roles.length && (controlResource.test(resource) || labels.some(label => excludedControl.test(label.trim())) ||
         ((node.node?.length || node['@clickable']==='true') && labels.some(label => namedAction.test(label.trim()))))) continue;
     const place=native && !roles.length ? placeSignal(node,labels) : undefined;
     if(place && (!frame.inMap || place.kind==='expand' || place.kind==='map')) elements.push({position:elements.length,place});
     const text=frame.rankable && !roles.length ? rankLabel(node) : null;
+    if(roles.length) frame.numberedSibling=false;
     if(text && /(?:^|[\r\n])(?:#?\d|\(\d)/u.test(text) && !configured.includes(key(text))) {
       elements.push({position:elements.length,rankText:{group:frame.siblings,index,text}});
     }
     // A button can also repeat its label in descendant text nodes.
     if (node.node?.length && cls!=='android.widget.Button') stack.push({siblings:node.node,index:0,
       paragraph:native && cls==='android.view.View' && !resource && node['@clickable']!=='true',
-      inMap:frame.inMap || place?.kind==='map',
-      rankable:frame.rankable && !text && !place && native && node['@clickable']!=='true'});
+      inMap:frame.inMap || place?.kind==='map',numberedSibling:false,
+      rankable:frame.rankable && !frame.numberedSibling && !text && !place && native &&
+        !labels.some(label=>numberedLabel.test(label)) && node['@clickable']!=='true'});
+    // A nested list underneath a numbered heading describes that entry. Its local
+    // numbering cannot establish a position in the turn's overall recommendations.
+    if(text && numberedLabel.test(text)) frame.numberedSibling=true;
     if (!native) continue;
     if (roles.length) {
       const [match] = roles;

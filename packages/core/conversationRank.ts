@@ -7,7 +7,7 @@ const instruction = /^(?:step|option|source|review|call|contact|compare|choose|c
 const providerWord = /^(?:[\p{Lu}\p{Lt}\d][\p{L}\p{M}\p{N}'’.,/&+()\-]*|&|and|of|the|at|for|de|del|la|y)$/u;
 
 // Do not reinterpret a numbered citation, instruction, or nested sublist as a provider ranking.
-export const nonProviderSection = /^(?:#{1,4}\s*)?(?:sources?|references?|citations?|steps?(?: to .+)?|instructions?|how to .+|tips?(?: for .+)?|checklist|things to (?:do|check)|questions to ask|people also search for|related (?:searches|places|businesses)|similar businesses|sponsored|ads)\s*:?\s*$/iu;
+export const nonProviderSection = /^(?:#{1,4}\s*)?(?:sources?|references?|citations?|steps?(?: to .+)?|instructions?|how to .+|tips?(?: for .+)?|checklist|things to (?:do|check)|questions to ask|people also search for|related (?:results|searches|places|businesses)|similar businesses|sponsored|ads)\s*:?\s*$/iu;
 
 function numberedEntry(line:string):OrderedReplyEntry|null {
   const match = prefix.exec(line);

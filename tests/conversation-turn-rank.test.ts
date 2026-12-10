@@ -38,6 +38,7 @@ test('numbers in prose, task steps, nested or inconsistent rows and incidental m
     text('1. Cedar Heat: Ask Harbor Heating for its fee.\n2. Harbor Heating North'),
     text('1. Cedar Heat\n3. Harbor Heating'),
     text('1. Cedar Heat\n  1. Harbor Heating\n  2. Lakeview Heat'),
+    group(text('1. Check the warranty'),group(text('1. Cedar Heat'),text('2. Harbor Heating'))),
     text('Sources:')+text('1. Cedar Heat')+text('2. Harbor Heating'),
     group(text('1. Cedar Heat'),text('A different context.'))+group(text('2. Harbor Heating')),
     text('1. Cedar Heat\n2. Harbor Heating\n1. Harbor Heating\n2. Pine Heat'),
@@ -47,8 +48,8 @@ test('numbers in prose, task steps, nested or inconsistent rows and incidental m
 });
 
 test('observed native business card order spans sections and ignores map markers, unrelated plain buttons and star ratings',()=>{
-  const cards=map(questions[0],button('Expand map')+card('Map marker'))+
-    text('Open today')+group(group(card('First Heating')),group(card('Second Heating')))+
+  const cards=button('Related results')+map(questions[0],button('Expand map')+card('Map marker'))+
+    text('Open today')+group(group(card('First Heating'),group(button('Related results'))),group(card('Second Heating'),button('Sources')))+
     text('Independent shops')+group(button('Contact Harbor Heating'),card(business,'4.9 out of 5, 1 review. ·Heating contractor Open'));
   const found=analyze(cards);
   assert.equal(found.rank,3);
