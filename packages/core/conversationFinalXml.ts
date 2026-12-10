@@ -1,15 +1,18 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
+import { parseCard } from './serpEvidence';
+import { nonProviderSection, numberMarker, orderedReplyLists, type OrderedReplyEntry } from './conversationRank';
 
 /** A final Android hierarchy can contain earlier replies, including offscreen text. */
-export type FinalXmlReply = { matched: boolean; bounded: boolean; latest: boolean; passages: string[] };
+export type FinalXmlReply = { matched: boolean; bounded: boolean; latest: boolean; passages: string[]; orderedLists?: OrderedReplyEntry[][]; placeCards?: OrderedReplyEntry[] };
 export const FINAL_XML_BYTE_LIMIT = 4 * 1024 * 1024;
 const google = 'com.google.android.googlequicksearchbox';
 const parser = new XMLParser({
   ignoreAttributes: false, attributeNamePrefix: '@', trimValues: false,
-  parseAttributeValue: false, maxNestedTags: 160, isArray: (tag: string) => tag === 'node',
+  parseAttributeValue: false, htmlEntities: true, maxNestedTags: 160, isArray: (tag: string) => tag === 'node',
 });
 type AndroidNode = { node?: AndroidNode[]; [attribute: `@${string}`]: string | undefined };
-type Item = { position: number; boundary?: 'reply' | 'end' | 'ambiguous'; prompt?: string; body?: string; pending?: boolean };
+type PlaceSignal = {kind:'map';prompt:string} | {kind:'expand'|'ambiguous'} | {kind:'card';name:string;quote:string};
+type Item = {place?:PlaceSignal;  position: number; boundary?: 'reply' | 'end' | 'ambiguous'; prompt?: string; body?: string; pending?: boolean; rankStop?:boolean; rankText?: {group:AndroidNode[]; index:number; text:string} };
 const key = (value: string) => value.normalize('NFC').replace(/\s+/gu,' ').trim().toLowerCase();
 const role = /^(ai mode reply for |more options for response:\s*)(.+)$/iu;
 const pendingStatus = /^(?:(?:loading|generating(?: (?:a |your )?(?:answer|response))?|thinking|searching|still working)(?:[.\s…]*)|something went wrong[.!]?(?: (?:please )?try again[.!]?)?|couldn.t generate (?:a |an )?(?:response|answer)[.!]?)$/iu;
@@ -88,9 +91,66 @@ function styledParagraph(siblings:AndroidNode[], start:number, configured:string
   return parts.length>1 ? {body:parts.join('').trim(),next:start+parts.length} : null;
 }
 
+// Android can expose one numbered entry as separate ordinal and entity leaves. Restrict
+// reconstruction to one native paragraph; a nearby card, button, or standalone index
+// cannot by itself establish an ordered position.
+function rankLabel(node:AndroidNode):string|null {
+  if(node['@package']!==google || node['@resource-id'] || node['@clickable']==='true' ||
+     node['@long-clickable']==='true' || node['@editable']==='true' || node['@password']==='true') return null;
+  if(!node.node?.length) return inlineFragment(node);
+  if(node['@class']!=='android.view.View' || node['@text']?.trim() || node['@content-desc']?.trim()) return null;
+  const children=node.node;
+  if(children.length===1) return inlineFragment(children[0]);
+  const ordinal=inlineFragment(children[0]);
+  if(!ordinal || !numberMarker.test(ordinal)) return null;
+  const name=inlineFragment(children[1],children[1]['@class']==='android.widget.Button');
+  if(!name) return null;
+  const tail=children.slice(2).map(child=>inlineFragment(child));
+  if(tail.some(part=>part===null) || tail.length && !/^\s*[:–—-]/u.test(tail[0]!)) return null;
+  const separator=/\s$/u.test(ordinal)||/^\s/u.test(name) ? '' : ' ';
+  return ordinal+separator+name+tail.join('');
+}
+
+function placeSignal(node:AndroidNode, labels:string[]):PlaceSignal|undefined {
+  const label=labels[0]?.trim(), cls=node['@class'];
+  if(!label) return;
+  if(labels.some(value=>key(value)!==key(label))) {
+    return cls==='android.widget.Button' && labels.some(value=>/\bRated .+ out of 5/iu.test(value)) ? {kind:'ambiguous'} : undefined;
+  }
+  if(cls==='android.view.View' && /^Map of /iu.test(label)) return {kind:'map',prompt:key(label.slice(7))};
+  if(cls!=='android.widget.Button') return;
+  if(key(label)==='expand map') return {kind:'expand'};
+  if(/\b(?:not yet rated|no reviews(?: yet)?)\b/iu.test(label)) return {kind:'ambiguous'};
+  if(!/\sRated [\d.]+ out of 5/iu.test(label)) return;
+  // Place cards have a category after the review count. A source link, map marker,
+  // inline entity or a paragraph quoting a star rating is not a business card.
+  const card=parseCard(label);
+  if(node['@clickable']!=='true' || node['@resource-id'] || node.node?.length || !card ||
+     !/\sRated [0-5](?:\.\d+)? out of 5, (?:\d+(?:,\d{3})*|\d+(?:\.\d+)?K) reviews?\.\s*[·‧]\s*\p{L}/u.test(label)) return {kind:'ambiguous'};
+  return {kind:'card',name:card.name,quote:label};
+}
+
+/** Native card order is distinct from an explicit numbered line and from Google star ratings. */
+function placeCardOrder(scope:Item[],prompt:string):OrderedReplyEntry[] {
+  const signals:PlaceSignal[]=[];
+  for(const item of scope) {
+    if(item.rankStop) break;
+    if(item.place) signals.push(item.place);
+  }
+  if(signals.length<3 || signals[0].kind!=='map' || signals[0].prompt!==prompt || signals[1].kind!=='expand') return [];
+  const cards:OrderedReplyEntry[]=[];
+  const seen=new Set<string>();
+  for(const signal of signals.slice(2)) {
+    if(signal.kind!=='card' || seen.has(key(signal.name))) return [];
+    seen.add(key(signal.name));
+    cards.push({position:cards.length+1,name:signal.name,quote:signal.quote});
+  }
+  return cards;
+}
+
 function replyItems(nodes: AndroidNode[], configured: string[]): Item[] {
   const elements: Item[] = [];
-  const stack = [{siblings:nodes,index:0,paragraph:false}];
+  const stack = [{siblings:nodes,index:0,paragraph:false,rankable:true,inMap:false}];
   while (stack.length) {
     const frame=stack[stack.length-1];
     if (frame.index>=frame.siblings.length) { stack.pop(); continue; }
@@ -102,18 +162,27 @@ function replyItems(nodes: AndroidNode[], configured: string[]): Item[] {
     const position = elements.length;
     const native=node['@package']===google;
     const roles = native ? [...new Set(labels.map(key))].map(label => role.exec(label)).filter(match => match !== null) : [];
+    if (!roles.length && native && labels.some(label=>nonProviderSection.test(label.trim()))) elements.push({position,rankStop:true});
     if (!roles.length && (controlResource.test(resource) || labels.some(label => excludedControl.test(label.trim())) ||
         ((node.node?.length || node['@clickable']==='true') && labels.some(label => namedAction.test(label.trim()))))) continue;
+    const place=native && !roles.length ? placeSignal(node,labels) : undefined;
+    if(place && (!frame.inMap || place.kind==='expand' || place.kind==='map')) elements.push({position:elements.length,place});
+    const text=frame.rankable && !roles.length ? rankLabel(node) : null;
+    if(text && /(?:^|[\r\n])(?:#?\d|\(\d)/u.test(text) && !configured.includes(key(text))) {
+      elements.push({position:elements.length,rankText:{group:frame.siblings,index,text}});
+    }
     // A button can also repeat its label in descendant text nodes.
     if (node.node?.length && cls!=='android.widget.Button') stack.push({siblings:node.node,index:0,
-      paragraph:native && cls==='android.view.View' && !resource && node['@clickable']!=='true'});
+      paragraph:native && cls==='android.view.View' && !resource && node['@clickable']!=='true',
+      inMap:frame.inMap || place?.kind==='map',
+      rankable:frame.rankable && !text && !place && native && node['@clickable']!=='true'});
     if (!native) continue;
     if (roles.length) {
       const [match] = roles;
       const reply = match[1].startsWith('ai mode reply');
       const expectedClass = reply ? 'android.widget.TextView' : 'android.widget.Button';
       const boundary = roles.length === 1 && cls === expectedClass ? (reply ? 'reply' : 'end') : 'ambiguous';
-      elements.push({position, boundary, prompt: key(match[2])});
+      elements.push({position:elements.length, boundary, prompt: key(match[2])});
       continue;
     }
     if (cls === 'android.widget.ProgressBar' || labels.some(label => pendingStatus.test(label.trim()))) {
@@ -173,6 +242,20 @@ export function readFinalConversationXml(xml: string, prompts: readonly string[]
     const scope = elements.slice(head.position + 1, close.position);
     if (!scope.some(item => item.pending)) {
       result.passages = [...new Set(scope.flatMap(item => item.body ? [item.body] : []))];
+      const blocks:string[][]=[];
+      let previous:Item['rankText'];
+      for(const item of scope) {
+        if(item.rankStop) break;
+        const row=item.rankText;
+        if(!row) continue;
+        if(!previous || row.group!==previous.group || row.index!==previous.index+1) blocks.push([]);
+        blocks[blocks.length-1].push(row.text);
+        previous=row;
+      }
+      const lists=orderedReplyLists(blocks);
+      if(lists.length) result.orderedLists=lists;
+      const cards=placeCardOrder(scope,prompt);
+      if(cards.length) result.placeCards=cards;
     }
     return result;
   });

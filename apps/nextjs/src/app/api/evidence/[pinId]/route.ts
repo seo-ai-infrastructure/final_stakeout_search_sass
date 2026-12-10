@@ -1,5 +1,6 @@
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { db } from '@stakeout/db';
+import { CONVERSATION_SURFACE } from '@stakeout/core/conversationCapture';
 import { r2, bucket } from '@stakeout/core/r2';
 import { InputError } from '@stakeout/core/grid';
 import { untarGz, readResultsPage, readLocalFinder, readAiOverview, readAiCopy, uiLabels, rankIn, sameBusiness, isLocalFinder, isMapsList, readMapsList, readAiOverviewLayout } from '@stakeout/core/serpEvidence';
@@ -25,7 +26,7 @@ export async function GET(req: Request, c: { params: Promise<{ pinId: string }> 
     const reply = (body: string) => respond(me?.role === 'ADMIN' ? body : JSON.stringify({ ...JSON.parse(body), capture: null, events: [] }));
     const scope = me ? readScope(me) : { shareToken: share! };
     const pin = await db.gridPin.findFirst({
-      where: { id: (await c.params).pinId, scan: scope },
+      where: { id: (await c.params).pinId, scan: { ...scope, targetType: { not: CONVERSATION_SURFACE } } },
       include: { scan: { select: { targetBusiness: true } } },
     });
     if (!pin?.dumpsTarUrl) throw new InputError('Evidence unavailable for this point.', 404);

@@ -73,42 +73,52 @@
 .turns small{display:block;font-size:10px;color:var(--report-muted);line-height:1.4;}
 .turns small[data-state=CANDIDATE_UNVERIFIED],.turns small[data-state=SUBMITTED]{color:#e4bc91;}
 .rail select{max-width:100%;margin:8px 0;}
-.mapPin,.captureSwatch {
-  --pin-fill: #414b50;
-  --pin-edge: #9aa6ac;
-  background: var(--pin-fill);
-  border: 1px solid var(--pin-edge);
-  border-radius: 4px;
+/* Markers use a bottom-center anchor in both renderers. Zoom changes the visual without moving its tip. */
+.mapPin {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 66px;
+  height: 71.5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-family: 'IBM Plex Sans', Arial, sans-serif;
 }
-.mapPin { height: 30px; width: 30px; font-size: 12px; color: #fff; }
-:is(.mapPin,.captureSwatch)[data-state=REPLY_ARCHIVED] { --pin-fill: #23506c; --pin-edge: #9ecce5; }
-:is(.mapPin,.captureSwatch)[data-state=REPLY_OBSERVED] { --pin-fill: #355c52; --pin-edge: #b0d6bf; border-radius: 50%; }
-:is(.mapPin,.captureSwatch)[data-state=CANDIDATE_UNVERIFIED] { --pin-fill: #5c4465; --pin-edge: #dbc2e4; }
-:is(.mapPin,.captureSwatch)[data-state=SUBMITTED] { --pin-fill: #665031; --pin-edge: #e1bf88; }
-:is(.mapPin,.captureSwatch)[data-state=CAPTURE_NOT_CONFIRMED] { --pin-fill: #70453d; --pin-edge: #e5b3a5; border-style: dashed; }
-:is(.mapPin,.captureSwatch)[data-state=UNKNOWN] { border-style: dashed; }
-.mapPin[aria-pressed=true] { z-index: 2; box-shadow: 0 0 0 1px #fff, 0 0 0 4px #de2529; }
-.mapPin[data-state]:focus-visible { outline: 3px dashed white; outline-offset: 6px; }
-.mapPin[data-named=true]::after,.nameSwatch {
-  display: grid;
-  place-items: center;
-  width: 15px;
-  height: 15px;
-  border: 1px solid #493b21;
-  border-radius: 50%;
-  background: #f1d386;
-  color: #302717;
-  font: 800 11px/1 Arial,sans-serif;
+.mapPin > svg { width: 66px; height: 71.5px; overflow: visible; pointer-events: none; filter: drop-shadow(0 2px 3px #091011bb); }
+.mapPin:hover > svg { filter: brightness(1.12) drop-shadow(0 2px 3px #091011bb); }
+.mapPin[aria-pressed=true], .mapPin:focus-visible { z-index: 2; }
+.mapPin:focus-visible { outline: 2px solid white; outline-offset: 1px; border-radius: 50% 50% 8px 8px; }
+.mapPin > span {
+  position: absolute;
+  top: calc(100% + 3px);
+  left: 50%;
+  transform: translateX(-50%);
+  border: 1px solid #99a9ac;
+  border-radius: 3px;
+  padding: 2px 5px;
+  background: #172124;
+  color: #f0f3ef;
+  font-size: 10px;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
 }
-.mapPin[data-named=true]::after { content: '✓'; position: absolute; top: -6px; right: -7px; pointer-events: none; }
-.markerLegend { column-gap: 11px; }
-.markerLegend strong { color: #f1f2ee; }
-.markerLegend > span { display: inline-flex; align-items: center; gap: 5px; }
-.captureSwatch,.selectedSwatch { display: inline-block; flex: none; width: 11px; height: 11px; }
-.selectedSwatch { border: 2px solid #de2529; border-radius: 3px; background: #26323b; }
+:global([data-compact=true]) .mapPin { width: 44px; height: 44px; }
+:global([data-compact=true]) .mapPin > svg { width: 34px; height: 36.833px; }
+:global([data-compact=true]) .mapPin text { display: none; }
+.markerLegend { border-top: 1px solid var(--report-line); background: var(--report-panel); padding: 9px 12px; display: grid; gap: 5px; color: var(--report-muted); font-size: 11px; line-height: 1.4; }
+.markerLegend strong,.markerLegend b { color: var(--report-text); }
+.markerLegend p { margin: 0; }
+.rankScale { display: flex; gap: 4px 12px; flex-wrap: wrap; }
+.rankScale span { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
+.rankScale i { display: block; width: 10px; height: 10px; border: 1px solid #ffffff42; border-radius: 2px; }
+.keyDivider { padding: 0 4px; }
 .rasterCanvas{isolation:isolate;z-index:0;font-family:inherit;}
-.rasterMarker{border:0!important;background:none!important;}
-.rasterMarker .mapPin{position:relative;margin:0;padding:0;}
+.rasterMarker{border:0;background:none;}
+.rasterMarker .mapPin{position:absolute;bottom:0;left:0;transform:translateX(-50%);}
+.rasterMarker:has(.mapPin[aria-pressed=true]){z-index:10000!important;}
 .rasterCanvas :global(.leaflet-control-attribution){font-size:9px;background:#f4f6f7e6;color:#33414b;}
 .rasterCanvas :global(.leaflet-control-attribution a){color:#33414b;}
 .rasterCanvas :global(.leaflet-control-zoom a){background:#232f38;color:#edf0ef;}

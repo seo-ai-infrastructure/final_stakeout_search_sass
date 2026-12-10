@@ -2,7 +2,7 @@ import { db } from '@stakeout/db';
 import { signedRead } from '@stakeout/core/r2';
 import { readConversationReceipt } from '@/lib/conversationReceipt';
 import { FINAL_XML_BYTE_LIMIT } from '@stakeout/core/conversationFinalXml';
-import { CONVERSATION_SURFACE, ARTIFACT_NAME, FINAL_XML_NAME, SAFE_ID, type ConversationReceipt } from '@stakeout/core/conversationCapture';
+import { CONVERSATION_SURFACE, ARTIFACT_NAME, SAFE_ID, type ConversationReceipt } from '@stakeout/core/conversationCapture';
 import { InputError } from '@stakeout/core/grid';
 import { getAuthenticatedUser } from '@/lib/auth';
 import { errorResponse } from '@/lib/api';
@@ -25,9 +25,9 @@ export async function GET(req:Request,c:{params:Promise<{scanId:string}>}){
     if(!receipt)throw new InputError('Artifact unavailable.',404);
     const expectedHash=new URL(req.url).searchParams.get('sha256');
     if(expectedHash!==null && expectedHash!==receipt.sha256)throw new InputError('This receipt changed. Refresh the report.',409);
-    if(name===FINAL_XML_NAME){
+    if(name.endsWith('.xml')){
       const text=await readConversationReceipt(scanId,pin.id,progress.attemptId,receipt,FINAL_XML_BYTE_LIMIT);
-      return new Response(text,{headers:{'Content-Type':'text/plain; charset=utf-8','Content-Disposition':'inline; filename="conversation_final.xml"',
+      return new Response(text,{headers:{'Content-Type':'text/plain; charset=utf-8','Content-Disposition':'inline; filename="'+name+'"',
         'X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
     }
     if(new URL(req.url).searchParams.get('preview')==='1'){

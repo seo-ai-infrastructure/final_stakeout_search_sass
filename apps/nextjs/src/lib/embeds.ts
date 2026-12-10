@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { db } from '@stakeout/db';
+import { CONVERSATION_SURFACE } from '@stakeout/core/conversationCapture';
 import { InputError } from '@stakeout/core/grid';
 import { ACCOUNT_PLANS } from '@stakeout/core/gbpPlans';
 import { isAdminAccount, paidPlan } from '@stakeout/core/brandInForce';
@@ -22,7 +23,7 @@ const km = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) =>
 /** The newest finished scan an embed shows: the same business, keyword and grid size, centred within a kilometre. */
 export async function embedScan(e: EmbedRow) {
   const rows = await db.gridScan.findMany({
-    where: { userId: e.userId, gridSize: e.gridSize, status: { in: ['COMPLETED', 'PARTIAL'] }, keyword: { equals: e.keyword, mode: 'insensitive' }, targetBusiness: { equals: e.business, mode: 'insensitive' } },
+    where: { userId: e.userId, targetType: { not: CONVERSATION_SURFACE }, gridSize: e.gridSize, status: { in: ['COMPLETED', 'PARTIAL'] }, keyword: { equals: e.keyword, mode: 'insensitive' }, targetBusiness: { equals: e.business, mode: 'insensitive' } },
     orderBy: { completedAt: 'desc' },
     take: 25,
     select: { id: true, centerLat: true, centerLng: true },
@@ -41,7 +42,7 @@ export async function embedView(e: { token: string; userId: string; business: st
 
 /** The live embed for the report a scan belongs to, if one is on. */
 export async function embedFor(userId: string, scanId: string) {
-  const s = await db.gridScan.findFirst({ where: { id: scanId, userId }, select: { keyword: true, targetBusiness: true, gridSize: true, centerLat: true, centerLng: true } });
+  const s = await db.gridScan.findFirst({ where: { id: scanId, userId, targetType: { not: CONVERSATION_SURFACE } }, select: { keyword: true, targetBusiness: true, gridSize: true, centerLat: true, centerLng: true } });
   if (!s) throw new InputError('Scan unavailable.', 404);
   const mine = await db.reportEmbed.findMany({ where: { userId, revokedAt: null, gridSize: s.gridSize, keyword: { equals: s.keyword, mode: 'insensitive' }, business: { equals: s.targetBusiness, mode: 'insensitive' } } });
   const e = mine.find((m) => km({ lat: m.centerLat, lng: m.centerLng }, { lat: s.centerLat, lng: s.centerLng }) <= 1);

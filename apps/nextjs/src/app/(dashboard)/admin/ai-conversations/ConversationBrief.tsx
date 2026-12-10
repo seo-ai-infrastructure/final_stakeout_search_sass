@@ -1,9 +1,9 @@
 'use client';
 import { useId, useMemo } from 'react';
 import { buildConversationBranchReport, type BranchTurnRow } from '@/lib/conversationBranchReport';
-import { ArrowUpRight } from 'lucide-react';
 import { phraseKey, type CandidateObservation } from '@stakeout/core/conversationObservations';
-import { reportOpen, reportTurns, type ConversationReport, type ConversationReportReceipt } from '@/lib/conversationReport';
+import { reportOpen, reportTurns, type ConversationReport } from '@/lib/conversationReport';
+import { turnRankValue, type TurnRankValue } from '@/lib/conversationTurnRank';
 import { finalXmlReceipt, receiptObservation, usesFinalXml, xmlReadState, type ObservationSet } from './ConversationCharts';
 import type { BranchReceiptStatus } from './ConversationBranches';
 import styles from './ConversationBrief.module.css';
@@ -11,16 +11,11 @@ import styles from './ConversationBrief.module.css';
 type Point=ConversationReport['pins'][number];
 type BriefTurn={
   number:number; prompt:string|null; readable:boolean; targetMention:boolean|null; names:string[];
-  excerpt:string|null; description:string; receipt:ConversationReportReceipt|undefined;
+  excerpt:string|null; description:string; hasSource:boolean; rank:TurnRankValue;
 };
 
 const listFormat=new Intl.ListFormat('en-US',{style:'long',type:'conjunction'});
 const dateFormat=new Intl.DateTimeFormat('en-US',{month:'long',day:'numeric',year:'numeric',timeZone:'UTC'});
-
-function receiptHref(scanId:string,pointId:string,file:ConversationReportReceipt){
-  const query=new URLSearchParams({pinId:pointId,name:file.name,sha256:file.sha256});
-  return '/api/admin/conversations/'+encodeURIComponent(scanId)+'/artifact?'+query.toString();
-}
 
 function receiptSummary(report:ConversationReport, data:ObservationSet|null){
   const names=data?.names??[];
@@ -40,24 +35,24 @@ function receiptSummary(report:ConversationReport, data:ObservationSet|null){
         observation=receiptObservation(data,point,turn.turn);
         const state=xmlReadState(point,observation);
         readable=state==='readable';
-        description={readable:'',noExcerpt:'The final XML contains no attributable excerpt for this turn.',
-          unread:'The saved XML has yet to be read.',failed:'The saved XML could not be read or verified.',
-          noArchive:'No final XML receipt is available.'}[state];
+        description={readable:'',noExcerpt:'No reply passage could be matched to this prompt.',
+          unread:'This reply is awaiting review.',failed:'The captured reply could not be verified.',
+          noArchive:'No reply text is available for this point.'}[state];
       }else{
         observation=receipt&&rows.find(row=>row.pinId===point.id&&row.turn===turn.turn&&row.sha256===receipt.sha256);
         readable=observation?.state==='READABLE_CANDIDATE'&&!!turn.submittedAt&&turn.exactPromptMatch===true&&
           turn.state==='CANDIDATE_UNVERIFIED'&&turn.candidateReview==='UNVERIFIED_CLIPBOARD_CANDIDATE'&&
           artifacts.some(a=>a.name.startsWith(id+'_')&&a.name.endsWith('_turn_complete.xml'));
-        description=readable?'Unverified clipboard candidate.':
-          observation?.readError?'The saved candidate could not be read or verified.':
-          receipt?'Candidate text has no verified reading for this turn.':'No candidate text receipt is available.';
+        description=readable?'The saved text has not been confirmed as a reply.':
+          observation?.readError?'The saved text could not be verified.':'No verified reply is available for this turn.';
       }
       const positive=readable?names.filter((_,i)=>observation?.mentions?.[i]===true):[];
       const targetMention = readable && targetIndex >= 0 ? observation?.mentions?.[targetIndex] ?? null : null;
       return {number:turn.turn,prompt:turn.prompt,readable,targetMention,
-        names:positive,excerpt:modern&&readable?observation?.finalXml?.excerpt??null:null,description,receipt};
+        names:positive,excerpt:modern&&readable?observation?.finalXml?.excerpt??null:null,description,hasSource:!!receipt,
+        rank:modern&&readable&&targetIndex===0?turnRankValue(observation):null};
     });
-    return {point,archive,turns,modern};
+    return {point,hasArchive:!!archive,turns,modern};
   });
 }
 
@@ -70,7 +65,7 @@ function BriefFollowUp({ row, excerpt }: { row:BranchTurnRow | undefined; excerp
   if (!row || !offer) return null;
   return <div className={styles.followUp}>
     <strong>{row.offers.length>1?'Example follow-up from the reply':'Follow-up in the reply'}</strong>
-    {offer.text !== excerpt && <blockquote cite={row.xmlHref ?? undefined}>{offer.text}</blockquote>}
+    {offer.text !== excerpt && <blockquote>{offer.text}</blockquote>}
     {offer.text === excerpt && <span>Quoted above.</span>}
     {row.nextPrompt && <p>Next prompt tested · {row.nextPrompt}</p>}
   </div>;
@@ -89,7 +84,7 @@ export default function ConversationBrief({report,data,branchStatus='ready'}:{re
     const quote=row && [...row.offers,...row.signals].find(quote=>quote.branches.includes(group.id));
     return {group,row,quote};
   });
-  const example=branchStatus==='ready' ? familyExamples.find(item=>item.quote && item.row?.xmlHref) : undefined;
+  const example=branchStatus==='ready' ? familyExamples.find(item=>item.quote && item.row) : undefined;
   const shownFamilies=shown.filter(group=>group.replyTurns>0);
   const planned=report.totalPins??points.length;
   const turns=points.flatMap(point=>point.turns);
@@ -98,21 +93,21 @@ export default function ConversationBrief({report,data,branchStatus='ready'}:{re
   const namedPoints=points.filter(point=>point.turns.some(turn=>turn.targetMention===true)).length;
   const knownNames=readable.filter(turn=>turn.targetMention!==null);
   const byTurn=[1,2,3,4].map(turn=>({turn,count:seen.filter(row=>row.number===turn).length}));
-  const xmlCount=points.filter(point=>point.archive).length;
-  const xmlPoints=points.filter(point=>point.modern).length;
-  const unreadReceipts=!data&&turns.some(turn=>turn.receipt);
+  const rankedTurns=turns.filter(turn=>typeof turn.rank==='number').length;
+  const hasReplyCaptures=points.some(point=>point.modern);
+  const unreadReceipts=!data&&turns.some(turn=>turn.hasSource);
   const date=new Date(report.createdAt);
   const unit=points.some(point=>!point.modern)?'text records':'reply excerpts';
   const reading=branchStatus==='loading';
   const unavailable=branchStatus==='failed';
   let summary:string;
   if (reading) summary=`Reading the saved replies for ${report.targetBusiness}…`;
-  else if (unavailable) summary=`Receipt analysis for ${report.targetBusiness} is unavailable.`;
+  else if (unavailable) summary=`Reply analysis for ${report.targetBusiness} is unavailable.`;
   else if (seen.length && planned===1) {
     const which=seen.length===4?'all four turns':
       `${seen.length===1?'turn':'turns'} ${listFormat.format(seen.map(turn=>String(turn.number)))}`;
-    summary=xmlPoints ? `${report.targetBusiness} was named in ${which}.`:
-      `The saved candidates name ${report.targetBusiness} in ${which}.`;
+    summary=hasReplyCaptures ? `${report.targetBusiness} was named in ${which}.`:
+      `The saved text names ${report.targetBusiness} in ${which}.`;
   } else if (seen.length) {
     summary=`${report.targetBusiness} appears in the retained text at ${namedPoints} of ${planned} requested points.`;
   } else if (unreadReceipts) summary=`The saved evidence for ${report.targetBusiness} awaits review.`;
@@ -129,13 +124,13 @@ export default function ConversationBrief({report,data,branchStatus='ready'}:{re
     </header>
     <section className={styles.coverage} aria-label="Evidence coverage">
       <dl><div><dt>Readable turns</dt><dd>{reading||unavailable?'—':readable.length} <small>/ {planned*4}</small></dd></div>
-        <div><dt>Confirmed name mentions</dt><dd>{knownNames.length?seen.length:'—'}</dd></div>
-        {xmlPoints>0&&<div><dt>Point XML receipts</dt><dd>{xmlCount} <small>/ {xmlPoints===points.length?planned:xmlPoints}</small></dd></div>}
+        <div><dt>Turns naming the business</dt><dd>{knownNames.length?seen.length:'—'}</dd></div>
+        {hasReplyCaptures&&<div><dt>Turns with an observed rank</dt><dd>{reading||unavailable||!readable.length?'—':rankedTurns}</dd></div>}
       </dl>
       {planned>1&&seen.length>0&&<p>{byTurn.filter(t=>t.count).map(({turn,count})=>'T'+turn+' at '+count+' '+(count===1?'point':'points')).join(' · ')}</p>}
-      {xmlPoints>0&&<p>Mentions count turns where the captured reply names the business. An XML receipt may omit earlier passages.</p>}
+      {hasReplyCaptures&&<p>A rank gives the business’s position in the reply’s ordered list or place cards. “Mention only” means the reply named the business without a confirmed position.</p>}
     </section>
-    {xmlPoints>0&&<section className={styles.branchSummary} aria-busy={reading} aria-label="Conversation branch summary">
+    {hasReplyCaptures&&<section className={styles.branchSummary} aria-busy={reading} aria-label="Conversation branch summary">
       <h3>Conversation branches</h3>
       <p>{reading?'Reading the saved replies…':unavailable?'Reply analysis unavailable.':
         branches.totals.analyzedReplyTurns>0
@@ -147,36 +142,34 @@ export default function ConversationBrief({report,data,branchStatus='ready'}:{re
         </th><td>{group.promptTurns}</td><td>{branches.totals.analyzedReplyTurns?group.signalTurns:'—'}</td><td>{branches.totals.analyzedReplyTurns?group.offerTurns:'—'}</td></tr>)}</tbody>
       </table>}
       {branchStatus==='ready'&&shown.length>0&&<small>Columns count turns. A single turn can cover several families.</small>}
-      {example?.quote&&example.row?.xmlHref&&<figure className={styles.example}>
+      {example?.quote&&example.row&&<figure className={styles.example}>
         <figcaption>{example.group.label} · Captured reply</figcaption>
-        <blockquote cite={example.row.xmlHref}>{example.quote.text}</blockquote>
+        <blockquote>{example.quote.text}</blockquote>
         <a href={'#'+turnAnchor(example.row.pointNumber,example.row.turn)} className={styles.link}>Read point {example.row.pointNumber}, turn {example.row.turn}</a>
-        <a href={example.row.xmlHref} target="_blank" rel="noreferrer" className={styles.link}>Open original XML <ArrowUpRight aria-hidden="true" size={13}/></a>
       </figure>}
     </section>}
-    {points.map(({point,archive,turns:pointTurns,modern},index)=><section className={styles.point} key={point.id}>
+    {points.map(({point,hasArchive,turns:pointTurns,modern},index)=><section className={styles.point} key={point.id}>
       <header className={styles.pointHeader}>
         <div><h3>Point {index+1}{location(point)&&' · '+location(point)}</h3>
           <p>{point.lat.toFixed(4)}, {point.lng.toFixed(4)}</p></div>
-        {archive&&<a className={styles.link} href={receiptHref(report.id,point.id,archive)} target="_blank" rel="noreferrer">
-          Point {index+1} XML <ArrowUpRight aria-hidden="true" size={13}/></a>}
       </header>
       <ol className={styles.list}>{pointTurns.map(turn=>{
         const row=branches.rows.find(item=>item.pinId===point.id&&item.turn===turn.number);
         const branchQuotes=familyExamples.flatMap(example=>example.row===row&&example.quote?[example.quote.text]:[]);
         const additionalQuotes=[...new Set(branchQuotes)].filter(text=>text!==turn.excerpt&&text!==row?.offers[0]?.text);
         return <li key={turn.number} id={turnAnchor(index+1,turn.number)} tabIndex={-1}>
-        <div className={styles.turnHead}><span>Turn {turn.number}</span><h4>{turn.prompt??'Prompt unavailable'}</h4></div>
-        {turn.excerpt&&<blockquote cite={turn.receipt?receiptHref(report.id,point.id,turn.receipt):undefined}>{turn.excerpt}</blockquote>}
+        <div className={styles.turnHead}><span>Turn {turn.number}</span><h4>{turn.prompt??'Prompt unavailable'}</h4>
+          <span className={styles.rank} data-observed={typeof turn.rank==='number'}>{typeof turn.rank==='number'?'Observed rank #'+turn.rank:turn.rank==='M'?'Mention only':'Rank unknown'}</span>
+        </div>
+        {turn.excerpt&&<blockquote>{turn.excerpt}</blockquote>}
         {modern&&<BriefFollowUp row={row} excerpt={turn.excerpt}/>}
         {modern&&additionalQuotes.length>0&&<div className={styles.followUp}><strong>Branch evidence in the reply</strong>
-          {additionalQuotes.map(text=><blockquote key={text} cite={row?.xmlHref??undefined}>{text}</blockquote>)}
+          {additionalQuotes.map(text=><blockquote key={text}>{text}</blockquote>)}
         </div>}
-        {turn.description&&<p className={styles.note}>{modern&&archive&&reading?'Reading retained reply…':modern&&archive&&unavailable?'Reply analysis unavailable.':turn.description}</p>}
+        {turn.description&&<p className={styles.note}>{modern&&hasArchive&&reading?'Reading retained reply…':modern&&hasArchive&&unavailable?'Reply analysis unavailable.':turn.description}</p>}
         {turn.readable&&<p className={styles.names}>{turn.names.length?
-          <><strong>Named in {modern?'reply':'candidate'}</strong> {turn.names.join(' · ')}</>:
-          modern?'Tracked-name mentions remain unknown.':'No tracked name appears in this candidate.'}</p>}
-        {turn.receipt&&!modern&&<a className={styles.link} href={receiptHref(report.id,point.id,turn.receipt)} target="_blank" rel="noreferrer">Turn {turn.number} candidate text <ArrowUpRight aria-hidden="true" size={13}/></a>}
+          <><strong>Named in {modern?'reply':'saved text'}</strong> {turn.names.join(' · ')}</>:
+          modern?'Tracked-name mentions remain unknown.':'No tracked name appears in the saved text.'}</p>}
       </li>;})}</ol>
     </section>)}
   </article>;

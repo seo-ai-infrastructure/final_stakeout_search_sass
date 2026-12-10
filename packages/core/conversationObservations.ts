@@ -1,4 +1,5 @@
 import { conversationBranchEvidence, type BranchEvidence } from './conversationBranches';
+import type { FinalXmlReply } from './conversationFinalXml';
 
 /** Literal observations in an UNVERIFIED candidate, never an inferred recommendation. */
 export function phraseKey(value:string){
@@ -8,7 +9,7 @@ export function literalMention(text:string,name:string):boolean {
   const phrase=phraseKey(name);
   return !!phrase&&(' '+phraseKey(text)+' ').includes(' '+phrase+' ');
 }
-export type CandidateObservation={pinId:string;turn:number;state:'READABLE_CANDIDATE'|'XML_REPLY'|'UNAVAILABLE';reason:string|null;readError?:'RECEIPT_READ_FAILED';sha256:string|null;mentions:(boolean|null)[]|null;branchEvidence?:BranchEvidence;finalXml?:{name:'conversation_final.xml';sha256:string;excerpt:string|null};openingMentions:boolean[]|null;links:{url:string;domain:string}[]|null};
+export type CandidateObservation={pinId:string;turn:number;state:'READABLE_CANDIDATE'|'XML_REPLY'|'UNAVAILABLE';reason:string|null;readError?:'RECEIPT_READ_FAILED';sha256:string|null;rank?:number;rankSource?:'ordered_list'|'place_cards';mentions:(boolean|null)[]|null;branchEvidence?:BranchEvidence;finalXml?:{name:'conversation_final.xml';sha256:string;excerpt:string|null};openingMentions:boolean[]|null;links:{url:string;domain:string}[]|null};
 /** Locate the whole match in original text, including NFKC-equivalent spellings. */
 function mentionExcerpt(text:string,name:string):string|null {
   const limit=300;
@@ -46,18 +47,29 @@ function mentionExcerpt(text:string,name:string):string|null {
  */
 export function observeFinalXmlReply(
   pinId:string, turn:number, submitted:{submittedAt:string|null;exactPromptMatch:boolean|null}|undefined,
-  reply:{bounded:boolean;passages:string[]}, sha256:string, names:string[],
+  reply:Pick<FinalXmlReply,'bounded'|'passages'|'orderedLists'|'placeCards'>, sha256:string, names:string[],
 ): CandidateObservation {
   const finalXml: NonNullable<CandidateObservation['finalXml']> = {name:'conversation_final.xml',sha256,excerpt:null};
   const base = {pinId,turn,sha256,finalXml,openingMentions:null,links:null};
-  if (!submitted?.submittedAt || submitted.exactPromptMatch!==true || !reply.bounded || !reply.passages.length)
+  if (!submitted?.submittedAt || submitted.exactPromptMatch!==true || !reply.bounded)
     return {...base,state:'UNAVAILABLE',reason:'No attributable reply text in the final XML',mentions:null};
   const mentions = names.map(name => reply.passages.some(passage => literalMention(passage,name)) ? true : null);
+  const verified = /^[a-f0-9]{64}$/u.test(sha256);
+  const target = phraseKey(names[0] ?? '');
+  const entries = verified && target ? (reply.orderedLists ?? []).flat().filter(entry=>phraseKey(entry.name)===target) : [];
+  const cards = verified && target ? (reply.placeCards ?? []).filter(entry=>phraseKey(entry.name)===target) : [];
+  const unambiguous = entries.length<=1 && cards.length<=1 && (!entries.length || !cards.length || entries[0].position===cards[0].position);
+  const ranked = unambiguous ? entries[0] ?? cards[0] : null;
+  const rankSource = entries.length ? 'ordered_list' as const : 'place_cards' as const;
+  if(cards.length || entries.length) mentions[0]=true;
+  if(!reply.passages.length && !ranked && !cards.length && !entries.length)
+    return {...base,state:'UNAVAILABLE',reason:'No attributable reply text in the final XML',mentions:null};
   const firstName = names.find((_,i)=>mentions[i]===true);
-  const sample = firstName ? reply.passages.find(p=>literalMention(p,firstName))! : reply.passages[0];
+  const sample = ranked?.quote ?? cards[0]?.quote ?? entries[0]?.quote ??
+    (firstName ? reply.passages.find(p=>literalMention(p,firstName))! : reply.passages[0]);
   const excerpt = firstName ? mentionExcerpt(sample,firstName) : Array.from(sample).slice(0,300).join('');
-  return {...base,state:'XML_REPLY',reason:null,mentions,finalXml:{...finalXml,excerpt},
-    ...(/^[a-f0-9]{64}$/u.test(sha256) ? {branchEvidence:conversationBranchEvidence(reply.passages,names)} : {})};
+  return {...base,state:'XML_REPLY',reason:null,mentions,...(ranked ? {rank:ranked.position,rankSource} : {}),finalXml:{...finalXml,excerpt},
+    ...(verified ? {branchEvidence:conversationBranchEvidence(reply.passages,names)} : {})};
 }
 export function analyzeCandidate(text:string,names:string[]){
   // The opening passage is precisely 240 Unicode characters, not an assumed sentence boundary.
