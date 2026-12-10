@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reportAiStyle, reportLocalStyle, REPORT_MAP_COLORS } from '../apps/nextjs/src/lib/reportMapStyle';
+import { reportAiStyle, reportLocalStyle, reportPackReading, reportPackStyle, REPORT_MAP_COLORS } from '../apps/nextjs/src/lib/reportMapStyle';
 
 const parsed = { v: 288, status: 'parsed', featured: null, named: false, listingCitedAsSource: false, listingInSources: null, websiteCited: false, citedSites: ['example.com'] };
 const pin = (hasAiOverview: boolean, presence = parsed) => ({ hasAiOverview, targetCitedInAi: false, insights: { ai: { shown: hasAiOverview, presence } } });
@@ -13,6 +13,35 @@ test('report map uses the reference palette without changing observed local rank
   }
   assert.equal(reportLocalStyle('COMPLETED', null).text, 'NF');
   assert.equal(reportLocalStyle('FAILED', null).text, '×');
+});
+
+test('on the Pack rank map, 20+ is a red captured-list miss and only a competing OneBox is NF', () => {
+  const style = (p: Parameters<typeof reportPackReading>[0], projected?: number | null) =>
+    reportPackStyle(p.status ?? 'COMPLETED', reportPackReading(p, projected));
+  const lists = { rankFound: null, topCompetitors: ['Rival', 'Second'], proxyMeta: { finderShown: true } };
+  const miss = style(lists);
+  assert.equal(miss.text, '20+');
+  assert.equal(miss.detail, 'No top-20 rank recorded in the captured local results');
+  assert.equal(miss.fill, REPORT_MAP_COLORS.absent);
+  assert.equal(style(lists, 2).text, '2');
+  assert.equal(style(lists, 21).text, '20+');
+  assert.equal(style(lists, null).text, '20+');
+
+  const panel = { rankFound: null, topCompetitors: ['Rival'], proxyMeta: { finderShown: false, rankFrom: 'single_business' } };
+  assert.equal(style(panel).text, 'NF');
+  assert.equal(style(panel, 1).text, '1-Box');
+  assert.equal(style(panel, null).text, 'NF');
+  assert.equal(style({ ...panel, rankFound: 1 }).text, '1-Box');
+  assert.equal(style({ ...panel, rankFound: 1 }, null).text, 'NF');
+  assert.equal(style({ ...panel, topCompetitors: [] }).text, '?');
+
+  const mixed = { ...panel, packRank: { kind: 'outside' as const } };
+  assert.equal(style(mixed).text, '20+');
+  assert.equal(style(mixed, 1).text, '?');
+  assert.equal(style({ rankFound: null }).text, '?');
+  assert.equal(style({ ...lists, proxyMeta: { finderShown: false, rankFrom: 'ai_overview_list' } }, 1).text, '–');
+  assert.equal(style({ ...lists, status: 'FAILED' }).text, '×');
+  assert.equal(style({ ...lists, status: 'RUNNING' }).text, '…');
 });
 
 test('the raw-false/parsed v288 regression remains no AIO, with no trigger ring or 10+', () => {

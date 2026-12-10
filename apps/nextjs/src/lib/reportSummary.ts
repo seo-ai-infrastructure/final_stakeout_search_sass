@@ -1,4 +1,5 @@
 import { buyingPower, NO_FILTERS, type BuyingPowerPin } from './buyingPower';
+import { packMetricRank } from '@stakeout/core/localRank';
 import { aiFlagTotals, pinAi } from '@stakeout/core/aiFlags';
 import { aiBusinesses, aiPosition, aiSources, aiVersusPack, groundOwners, packOrder, paidPressure, siteKind, winningRadius, type InsightPin } from './marketInsights';
 
@@ -7,10 +8,21 @@ export type FindingKind = 'rank' | 'bp' | 'radius' | 'rival' | 'ads' | 'ai';
 
 export type RankBucket = { key: 'first' | 'top3' | 'top10' | 'beyond' | 'absent'; label: string; count: number; pct: number };
 
+/** Supply the local rank to existing rank-only metrics without changing what the AI and combined scores consume. */
+function localMetricPins(pins: InsightPin[]): InsightPin[] {
+  return pins.flatMap((pin) => {
+    if (!pin.packRank) return pin.status === 'COMPLETED' && pin.proxyMeta?.noLocal ? [] : [pin];
+    const rankFound = packMetricRank(pin.packRank);
+    return rankFound === undefined ? [] : [{ ...pin, rankFound }];
+  });
+}
+
 /** How the completed points split by rank: #1, #2–3, #4–10, #11 and lower, not found. */
 export function rankDistribution(pins: InsightPin[]): { total: number; buckets: RankBucket[] } {
-  const done = pins.filter((p) => p.status === 'COMPLETED');
-  const of = (test: (r: number | null) => boolean) => done.filter((p) => test(p.rankFound ?? null)).length;
+  const ranks = pins.filter((p) => p.status === 'COMPLETED')
+    .map((p) => p.packRank ? packMetricRank(p.packRank) : p.rankFound ?? null)
+    .filter((rank) => rank !== undefined);
+  const of = (test: (r: number | null) => boolean) => ranks.filter(test).length;
   const raw: [RankBucket['key'], string, number][] = [
     ['first', '#1', of((r) => r === 1)],
     ['top3', '#2–3', of((r) => r !== null && r >= 2 && r <= 3)],
@@ -18,7 +30,7 @@ export function rankDistribution(pins: InsightPin[]): { total: number; buckets: 
     ['beyond', '#11 and lower', of((r) => r !== null && r > 10)],
     ['absent', 'Not found', of((r) => r === null)],
   ];
-  return { total: done.length, buckets: raw.map(([key, label, count]) => ({ key, label, count, pct: done.length ? (100 * count) / done.length : 0 })) };
+  return { total: ranks.length, buckets: raw.map(([key, label, count]) => ({ key, label, count, pct: ranks.length ? (100 * count) / ranks.length : 0 })) };
 }
 
 /** The band a rank falls in (null: the business was not found at that point). */
@@ -44,7 +56,7 @@ const points = (n: number) => (n === 1 ? '1 point' : `${n} points`);
 export function pageOne(pins: InsightPin[], target: string) {
   const done = pins.filter((p) => p.status === 'COMPLETED');
   const noPack = (p: InsightPin) => Boolean(p.proxyMeta?.noLocal);
-  const local = done.filter((p) => !noPack(p));
+  const local = localMetricPins(done);
   const packTop3 = (p: InsightPin) => !noPack(p) && p.rankFound != null && p.rankFound <= 3;
   // Its place in the AI Overview: its card's place where the answer was read with the four flags,
   // else the place the earlier reading kept. An answer that could not be read is left out.
@@ -98,7 +110,7 @@ export function searchShare(pins: InsightPin[], target: string, opts: { pageOne?
   const oldTop = (p: InsightPin) => zero(p) || (place(p) ?? 99) <= 3;
   const isWin = byPageOne ? win : (p: InsightPin) => packTop3(p) || (noPack(p) && oldTop(p));
   const over = byPageOne ? counted : done;
-  const localTop3 = local.filter(packTop3).length;
+  const localTop3 = local.filter((p) => p.rankFound !== null && p.rankFound <= 3).length;
   const wins = over.filter(isWin).length;
   return {
     /** Which rule the share was counted by. */
@@ -136,7 +148,7 @@ export function reportSummary(scan: { pins: InsightPin[]; targetBusiness: string
   // Rank numbers are about the points that had local results. A point with no map pack has no
   // local rank: it is left out here and counted under the AI Overview.
   const allDone = scan.pins.filter((p) => p.status === 'COMPLETED').length;
-  const localPins = scan.pins.filter((p) => !(p.status === 'COMPLETED' && p.proxyMeta?.noLocal));
+  const localPins = localMetricPins(scan.pins);
   const share = searchShare(scan.pins, scan.targetBusiness, { pageOne: scan.scoring?.pageOne === true });
   // The same page-one wins weighted by buying power, and how far out they hold.
   // (Only where the share is counted by page one: the earlier rule's pages read as they did.)
@@ -181,11 +193,13 @@ export function reportSummary(scan: { pins: InsightPin[]; targetBusiness: string
     findings.push(text);
     findingKinds.push(kind);
   };
-  const noPackPoints = allDone - dist.total;
+  const noPackPoints = scan.pins.filter((p) => p.status === 'COMPLETED' && (p.packRank ? p.packRank.kind === 'none' : p.proxyMeta?.noLocal)).length;
+  const unknownPackPoints = allDone - dist.total - noPackPoints;
+  if (unknownPackPoints) note('rank', `The Local Pack result could not be determined at ${points(unknownPackPoints)}. These points are excluded from local rankings.`);
   if (noPackPoints)
     note(
       'ai',
-      dist.total
+      noPackPoints < allDone
         ? `Google showed no map pack at ${noPackPoints} of ${points(allDone)}: those have no local rank, and what counts there is the AI Overview.`
         : `Google showed no map pack at any of the ${points(allDone)}, so there is no local rank on this search. What counts here is the AI Overview: ${scan.targetBusiness} is ${share.rule === 'page_one' ? 'upfront in it (recommended in the answer, or one of its first three business cards)' : 'in its top three or opening line'} at ${share.ai.upfront} of ${points(share.ai.points)}.`,
     );

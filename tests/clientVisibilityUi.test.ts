@@ -6,7 +6,7 @@ import { join } from 'node:path';
 // Exercise the helpers shipped inside the self-contained report, not a separate test implementation.
 const html = readFileSync(join(__dirname, '../apps/nextjs/public/reports/visibility.html'), 'utf8');
 const block = (name: string) => html.split(`/* ${name}:start */`)[1].split(`/* ${name}:end */`)[0];
-const summary = new Function(block('report-summary') + '\nreturn { reportSeries, currentTotals, citationTotals, readPin, comparisonKey, keywordKey };')();
+const summary = new Function(block('report-summary') + '\nreturn { reportSeries, currentTotals, packTotals, packRankOf, citationTotals, readPin, comparisonKey, keywordKey };')();
 const loadReportPages = new Function(block('report-pages') + '\nreturn loadReportPages;')();
 const offlineReportData = new Function(block('offline-report-data') + '\nreturn offlineReportData;')();
 const { pointEvidenceLink, pointEvidenceLabel } = new Function(block('point-evidence-link') + '\nreturn { pointEvidenceLink, pointEvidenceLabel };')();
@@ -16,7 +16,7 @@ const scan = (id: string, overrides: Record<string, unknown> = {}) => ({ id, at:
 
 test('client overview retains all history, but sums only the latest scan per comparable grid', () => {
   const history = Array.from({ length: 12 }, (_, i) => scan(`history-${i}`, { at: `2026-11-${String(i + 1).padStart(2, '0')}T12:00:00.000Z`, pins: Array.from({ length: 20 }, () => pin({ rank: 1 })) }));
-  const latest = scan('latest', { pins: [pin({ rank: 2 }), pin({ rank: 7 }), pin({ rank: null }), pin({ pack: false, rank: null })] });
+  const latest = scan('latest', { pins: [pin({ rank: 2 }), pin({ rank: 7 }), pin({ rank: null, packRank: { kind: 'outside' } }), pin({ pack: false, rank: null })] });
   const secondKeyword = scan('drain', { kw: 'drain cleaning', comparisonKey: 'drain-lakeland-local-home', pins: [pin({ rank: 1 }), pin({ rank: 4 })] });
   const secondMarket = scan('tampa', { comparisonKey: 'plumber-tampa-local-home', market: 'Tampa', pins: [pin({ rank: 3 })] });
   const all = [...history, latest, secondKeyword, secondMarket];
@@ -104,9 +104,76 @@ test('multiple own-domain citations in one readable answer count as one answer',
   assert.equal(result.counts.get('directory.com'), 2);
 });
 
+const pinStyles = 'function packPinStyle(p) {' + html.split('function packPinStyle(p) {')[1].split('\nfunction legend()')[0];
+const styleFor = new Function('packRankOf', 'state', pinStyles + '\nreturn pinStyle;').bind(null, summary.packRankOf);
+
+test('pack markers use evidence to distinguish a missing result, a rival OneBox and an unknown rank', () => {
+  const style = styleFor({ mode: 'rank' });
+  const miss = style(pin({ rank: null, oneBox: 'other', packRank: { kind: 'outside' } }));
+  assert.equal(miss.txt, '20+');
+  assert.equal(miss.bg, 'var(--red)');
+  assert.match(miss.tip, /No top-20 rank recorded in the captured local results/);
+  const rival = style(pin({ rank: null, packRank: { kind: 'other_onebox' } }));
+  assert.equal(rival.txt, 'NF');
+  assert.match(rival.tip, /another business’s OneBox and no map pack/);
+  const own = style(pin({ packRank: { kind: 'own_onebox' } }));
+  assert.equal(own.txt, '1-Box');
+  assert.equal(own.bg, 'var(--green)');
+  for (const kind of ['none', 'unknown']) {
+    const neutral = style(pin({ rank: null, packRank: { kind } }));
+    assert.equal(neutral.txt, kind === 'none' ? '–' : '?');
+    assert.notEqual(neutral.bg, miss.bg);
+  }
+  for (const rank of [1, 3, 9, 20]) {
+    assert.equal(style(pin({ rank: null, packRank: { kind: 'ranked', rank } })).txt, String(rank));
+  }
+});
+
+test('local visibility totals and average rank follow the confirmed pin outcomes', () => {
+  const mixed = scan('mixed', { pins: [
+    pin({ packRank: { kind: 'ranked', rank: 2 } }),
+    pin({ packRank: { kind: 'ranked', rank: 20 } }),
+    pin({ packRank: { kind: 'own_onebox' }, rank: null }),
+    pin({ packRank: { kind: 'other_onebox' } }),
+    pin({ packRank: { kind: 'outside' } }),
+    pin({ packRank: { kind: 'none' } }),
+    pin({ packRank: { kind: 'unknown' } }),
+    pin({ rank: 21 }),
+    pin({ rank: -1 }),
+  ] });
+  const map = summary.packTotals(mixed);
+  assert.deepEqual(map, { points: 6, top3: 2, ranked: 3, ones: 1, rankSum: 23, arp: 23 / 3, outside: 2, legacyMiss: 0, oneBoxOther: 1, oneBoxWon: 1 });
+  const total = summary.currentTotals([mixed]);
+  assert.equal(total.points, 9);
+  assert.equal(total.pack, map.points);
+  assert.equal(total.top3, map.top3);
+  assert.equal(total.rankSum, map.rankSum);
+  assert.equal(total.ranked, map.ranked);
+});
+
+test('other local surfaces preserve their original labels and measured rank range', () => {
+  const style = styleFor({ mode: 'rank' });
+  for (const surface of ['mobile_maps', 'mobile_apple', 'desktop_aimode', 'mobile_conversational']) {
+    const read = (overrides: Record<string, unknown>) => summary.readPin(pin(overrides), () => false, surface);
+    const misses = [read({ rank: null }), read({ rank: null, oneBox: 'other' })];
+    assert.deepEqual(misses.map((p) => style(p).txt), ['NF', '1-Box']);
+    const ranked = read({ rank: 21 });
+    assert.equal(style(ranked).txt, '21');
+    assert.equal(summary.packTotals(scan('other', { pins: [...misses, ranked] })).arp, 21);
+  }
+});
+
+test('legacy pack defaults cannot manufacture a missing rank or a rival OneBox', () => {
+  const style = styleFor({ mode: 'rank' });
+  assert.equal(style(pin({ rank: null, first: ['A', 'B'] })).txt, '?');
+  assert.equal(style(pin({ rank: null, oneBox: 'other' })).txt, '?');
+  assert.equal(style(pin({ pack: false, rank: 9 })).txt, '–');
+  assert.equal(style(pin({ rank: 9 })).txt, '9');
+  assert.equal(style(pin({ rank: 1, oneBox: 'won' })).txt, '1-Box');
+});
+
 test('AI map markers distinguish no AIO, unreadable answers, recorded rank and confirmed absence', () => {
-  const body = 'function pinStyle(p) {' + html.split('function pinStyle(p) {')[1].split('\nfunction legend()')[0];
-  const style = new Function('state', body + '\nreturn pinStyle;')({ mode: 'ai' });
+  const style = styleFor({ mode: 'ai' });
   assert.equal(style(pin({ state: 'parsed', named: true })).txt, '–');
   assert.equal(style(pin({ aiShown: true, state: 'unparsed' })).txt, '?');
   assert.equal(style(pin({ aiShown: true, state: 'parsed', website: 'possible' })).txt, '?');

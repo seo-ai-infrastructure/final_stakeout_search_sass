@@ -1,4 +1,6 @@
 import { pinAi } from '@stakeout/core/aiFlags';
+import { packRankReading, type PackRankReading } from '@stakeout/core/localRank';
+import { ONE_BOX_COLOR } from './gridColumns';
 
 /** The map palette in the client visibility report, shared by the new report workspace. */
 export const REPORT_MAP_COLORS = {
@@ -21,6 +23,51 @@ export function reportLocalStyle(status: string, rank: number | null | undefined
   if (rank <= 3) return { fill: REPORT_MAP_COLORS.top3, border: '#7fd3b1', text: String(rank) };
   if (rank <= 10) return { fill: REPORT_MAP_COLORS.lower, border: '#ecc06e', text: String(rank) };
   return { fill: REPORT_MAP_COLORS.absent, border: '#e07a68', text: String(rank) };
+}
+
+type ReportPackPin = Parameters<typeof packRankReading>[0] & {
+  packRank?: PackRankReading;
+  topCompetitors?: string[] | null;
+  proxyMeta?: { rankFrom?: string | null; [key: string]: unknown } | null;
+};
+
+/** A competitor's projected rank comes from the saved list at this point. */
+export function reportPackReading(pin: ReportPackPin, projectedRank?: number | null): PackRankReading {
+  const reading = pin.packRank ?? packRankReading(pin);
+  if (projectedRank === undefined) return reading;
+  switch (reading.kind) {
+    case 'own_onebox':
+      return { kind: 'other_onebox' };
+    case 'other_onebox':
+      if (!pin.topCompetitors?.[0]) return { kind: 'unknown' };
+      return { kind: projectedRank === 1 ? 'own_onebox' : 'other_onebox' };
+    case 'ranked':
+    case 'outside':
+      // The Finder supplied the target's pack reading, but the saved names can come from another surface.
+      if (pin.proxyMeta?.rankFrom === 'single_business' || pin.proxyMeta?.rankFrom === 'ai_overview_list' || pin.proxyMeta?.rankFrom === 'none') return { kind: 'unknown' };
+      if (projectedRank !== null) return projectedRank <= 20 ? { kind: 'ranked', rank: projectedRank } : { kind: 'outside' };
+      return { kind: pin.topCompetitors?.length ? 'outside' : 'unknown' };
+    default:
+      return reading;
+  }
+}
+
+export function reportPackStyle(status: string, reading: PackRankReading) {
+  if (status !== 'COMPLETED') return { ...reportLocalStyle(status, null), detail: status };
+  switch (reading.kind) {
+    case 'ranked':
+      return { ...reportLocalStyle(status, reading.rank), detail: `Rank #${reading.rank} in the local results` };
+    case 'outside':
+      return { fill: REPORT_MAP_COLORS.absent, border: '#e07a68', text: '20+', detail: 'No top-20 rank recorded in the captured local results' };
+    case 'own_onebox':
+      return { fill: REPORT_MAP_COLORS.first, border: '#fde047', text: '1-Box', detail: 'This business held the single-business panel. No local pack appeared.' };
+    case 'other_onebox':
+      return { fill: ONE_BOX_COLOR, border: '#fde047', text: 'NF', detail: 'Another business held the single-business panel. No local pack appeared.' };
+    case 'none':
+      return { fill: REPORT_MAP_COLORS.neutral, border: '#5d6b77', text: '–', detail: 'No local pack or single-business panel appeared' };
+    case 'unknown':
+      return { fill: REPORT_MAP_COLORS.neutral, border: '#5d6b77', text: '?', detail: 'Local rank could not be determined from the capture' };
+  }
 }
 
 type AiPin = Parameters<typeof pinAi>[0];

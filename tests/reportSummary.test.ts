@@ -35,3 +35,41 @@ test('rank bands and the headline verdict', () => {
   assert.deepEqual([1, 2, 3, 4, 10, 11, null, undefined].map((r) => bandOf(r)), ['first', 'top3', 'top3', 'top10', 'top10', 'beyond', 'absent', 'absent']);
   assert.deepEqual([100, 70, 69.9, 40, 39.9, 0, null].map((v) => verdictFor(v).label), ['Strong', 'Strong', 'Patchy', 'Patchy', 'Weak', 'Weak', 'No result yet']);
 });
+
+test('local KPIs follow captured pack readings and preserve the combined and AI scores', () => {
+  const pins = [
+    pin('ranked', 9, { packRank: { kind: 'ranked', rank: 2 }, proxyMeta: { noLocal: true } }),
+    pin('own', null, { packRank: { kind: 'own_onebox' } }),
+    pin('outside', 3, { packRank: { kind: 'outside' } }),
+    pin('rival', 1, { packRank: { kind: 'other_onebox' } }),
+    pin('unread', 1, { packRank: { kind: 'unknown' } }),
+    pin('no-pack', 2, { packRank: { kind: 'none' }, hasAiOverview: true, proxyMeta: { noLocal: true, aiPosition: 2 } }),
+    pin('legacy', 4),
+    pin('failed', 1, { status: 'FAILED', packRank: { kind: 'ranked', rank: 1 } }),
+  ];
+  const args = { targetBusiness: 'Test business', centerLat: 28.04, centerLng: -81.95 };
+  const summary = reportSummary({ ...args, pins });
+  assert.equal(summary.completed, 7);
+  assert.deepEqual(summary.share.local, { points: 5, top3: 2, first: 1, solv: 40 });
+  assert.deepEqual([summary.localPoints, summary.top3, summary.found, summary.avgRank, summary.standard], [5, 2, 3, 7 / 3, 40]);
+  assert.deepEqual(summary.distribution.buckets.map((b) => b.count), [1, 1, 1, 0, 2]);
+  assert.deepEqual(rankDistribution(pins), summary.distribution);
+  assert.ok(summary.findings.some((f) => f.includes('could not be determined at 1 point')));
+  assert.ok(summary.findings.some((f) => f.includes('no map pack at 1 of 7 points')));
+  const legacy = pins.map(({ packRank, ...pin }) => pin);
+  for (const pageOne of [false, true]) {
+    const { local, ...combined } = reportSummary({ ...args, pins, scoring: { pageOne } }).share;
+    const { local: priorLocal, ...priorCombined } = reportSummary({ ...args, pins: legacy, scoring: { pageOne } }).share;
+    assert.notDeepEqual(local, priorLocal);
+    assert.deepEqual(combined, priorCombined);
+  }
+});
+
+test('nine outside pins count in visibility and are excluded from average found rank', () => {
+  const ranks = [1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 3, 6, 6, 6, 7, 9, ...Array<null>(9).fill(null)];
+  const pins = ranks.map((rank, i) => pin(String(i), rank, { packRank: rank === null ? { kind: 'outside' } : { kind: 'ranked', rank } }));
+  const summary = reportSummary({ targetBusiness: 'Test business', centerLat: 0, centerLng: 0, pins });
+  assert.deepEqual(summary.share.local, { points: 25, top3: 11, first: 2, solv: 44 });
+  assert.equal(summary.found, 16);
+  assert.equal(summary.avgRank, 55 / 16);
+});

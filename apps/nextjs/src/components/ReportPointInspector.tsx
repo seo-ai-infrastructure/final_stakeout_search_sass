@@ -3,7 +3,8 @@
 import { useId, useMemo, useState } from 'react';
 import { ArrowUpRight, ChevronLeft, ChevronRight, MapPin, Play, Search, Smartphone } from 'lucide-react';
 import { aiFlagLines, pinAi } from '@stakeout/core/aiFlags';
-import { noLocalResults, oneBoxOf } from '@stakeout/core/localRank';
+import { isLocalPackSurface, noLocalResults, oneBoxOf } from '@stakeout/core/localRank';
+import { reportPackReading, reportPackStyle } from '@/lib/reportMapStyle';
 import { aiPosition } from '@/lib/marketInsights';
 import { tidyAiText } from '@/lib/aiText';
 import { usePinEvidence } from './EvidencePanel';
@@ -18,14 +19,24 @@ export type ReportPointInspectorProps = {
   onOpenEvidence: () => void;
   shared?: boolean;
   shareToken?: string;
+  localComparison?: { name: string; rank: number | null };
 };
 
-function localObservation(pin: GridPinData, targetType: string) {
+function localObservation(pin: GridPinData, targetType: string, comparison?: ReportPointInspectorProps['localComparison']) {
   const meta = pin.proxyMeta;
   const label = meta?.rankFrom === 'map_pack' ? 'Map pack rank'
     : targetType === 'mobile_maps' || targetType === 'mobile_apple' ? 'Maps rank'
     : meta?.finderShown === true ? 'Local Finder rank' : 'Local rank';
   if (pin.status !== 'COMPLETED') return { label, value: '—', note: 'Not available' };
+  if (isLocalPackSurface(targetType)) {
+    const reading = reportPackReading(pin, comparison?.rank);
+    const visual = reportPackStyle(pin.status, reading);
+    return {
+      label: comparison ? `Pack rank · ${comparison.name}` : label,
+      value: reading.kind === 'ranked' ? `#${reading.rank}` : visual.text,
+      note: reading.kind === 'ranked' ? 'Observed position' : visual.detail,
+    };
+  }
   if (meta?.noLocal || noLocalResults(meta)) return { label, value: 'N/A', note: 'No local results shown' };
   const oneBox = oneBoxOf(meta, pin.rankFound);
   if (oneBox) return { label: 'Single business', value: oneBox === 'won' ? '#1' : 'Other', note: 'Single-business result' };
@@ -55,7 +66,7 @@ function sourceLink(source: string): { label: string; href: string | null } {
 }
 
 /** A persistent view of one captured point. Local rank, AI appearance and AI placement are independent observations. */
-export function ReportPointInspector({ scan, pin, onSelect, onOpenEvidence, shareToken }: ReportPointInspectorProps) {
+export function ReportPointInspector({ scan, pin, onSelect, onOpenEvidence, shareToken, localComparison }: ReportPointInspectorProps) {
   const headingId = useId();
   const tabsId = useId();
   const [tab, setTab] = useState<'answer' | 'sources'>('answer');
@@ -70,7 +81,7 @@ export function ReportPointInspector({ scan, pin, onSelect, onOpenEvidence, shar
   const ai = triggered && pin ? pinAi(pin) : null;
   const canLoad = triggered && Boolean(pin?.hasBundle ?? pin?.dumpsTarUrl);
   const evidence = usePinEvidence(pin?.id, canLoad && (tab === 'sources' || detailPin === pin?.id), shareToken);
-  const local = pin ? localObservation(pin, scan.targetType) : null;
+  const local = pin ? localObservation(pin, scan.targetType, localComparison) : null;
   const legacyPlace = triggered && ai?.state === 'legacy' && pin?.insights?.v === 1 ? aiPosition(pin.insights.ai.named, scan.targetBusiness) : null;
   const recordedPosition = ai?.state === 'parsed' ? (ai.featured?.kind === 'card' ? ai.featured.card_position : null)
     : ai?.state === 'legacy' ? legacyPlace?.pos ?? pin?.proxyMeta?.aiPosition ?? null : null;
