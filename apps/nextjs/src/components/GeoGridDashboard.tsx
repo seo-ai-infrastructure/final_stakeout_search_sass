@@ -1067,7 +1067,7 @@ export function GeoGridDashboard({
                         className={'inline-flex items-center gap-1 rounded-md px-1.5 py-1 ' + (rankBand === band ? 'bg-slate-200 text-slate-950' : 'hover:bg-slate-800')}
                       >
                         <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: color }} />
-                        {band === 'outside' ? '20+ · No rank in captured list' : label}
+                        {band === 'outside' ? '20+ · No top-20 rank recorded in the captured local results' : label}
                       </button>
                     );
                   })}
@@ -1150,7 +1150,7 @@ export function GeoGridDashboard({
                       {REPORT_RANK_LEGEND.map(({key, label, color}) => (
                         <span key={label} className="inline-flex items-center gap-1">
                           <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: color }} />
-                          {packMap && key === 'absent' ? '20+ · No rank in captured list' : label}
+                          {packMap && key === 'absent' ? '20+ · No top-20 rank recorded in the captured local results' : label}
                         </span>
                       ))}
                     </div>

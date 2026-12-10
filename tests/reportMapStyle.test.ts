@@ -21,6 +21,7 @@ test('on the Pack rank map, 20+ is a red captured-list miss and only a competing
   const lists = { rankFound: null, topCompetitors: ['Rival', 'Second'], proxyMeta: { finderShown: true } };
   const miss = style(lists);
   assert.equal(miss.text, '20+');
+  assert.equal(miss.detail, 'No top-20 rank recorded in the captured local results');
   assert.equal(miss.fill, REPORT_MAP_COLORS.absent);
   assert.equal(style(lists, 2).text, '2');
   assert.equal(style(lists, 21).text, '20+');

@@ -58,7 +58,7 @@ export function reportPackStyle(status: string, reading: PackRankReading) {
     case 'ranked':
       return { ...reportLocalStyle(status, reading.rank), detail: `Rank #${reading.rank} in the local results` };
     case 'outside':
-      return { fill: REPORT_MAP_COLORS.absent, border: '#e07a68', text: '20+', detail: 'No rank recorded for this business in the captured local results' };
+      return { fill: REPORT_MAP_COLORS.absent, border: '#e07a68', text: '20+', detail: 'No top-20 rank recorded in the captured local results' };
     case 'own_onebox':
       return { fill: REPORT_MAP_COLORS.first, border: '#fde047', text: '1-Box', detail: 'This business held the single-business panel. No local pack appeared.' };
     case 'other_onebox':

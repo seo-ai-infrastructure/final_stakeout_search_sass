@@ -112,7 +112,7 @@ test('pack markers use evidence to distinguish a missing result, a rival OneBox 
   const miss = style(pin({ rank: null, oneBox: 'other', packRank: { kind: 'outside' } }));
   assert.equal(miss.txt, '20+');
   assert.equal(miss.bg, 'var(--red)');
-  assert.match(miss.tip, /No rank recorded/);
+  assert.match(miss.tip, /No top-20 rank recorded in the captured local results/);
   const rival = style(pin({ rank: null, packRank: { kind: 'other_onebox' } }));
   assert.equal(rival.txt, 'NF');
   assert.match(rival.tip, /another business’s OneBox and no map pack/);
