@@ -80,6 +80,9 @@ function styledParagraph(siblings:AndroidNode[], start:number, configured:string
       /[.!?:;]\s*$/u.test(previous) || /[\r\n]\s*$/u.test(previous) || /^\s*[\r\n]/u.test(text)
       || !(/[\t \u00a0]$/u.test(previous) || /^[\t \u00a0,.)?!]/u.test(text))
     )) break;
+    // Leave the first word of a linked business list for the entity reader,
+    // even when a bullet or inline styling precedes it in the same paragraph.
+    if (i>start && inlineEntitySentence(siblings,i)) break;
     parts.push(text);
   }
   return parts.length>1 ? {body:parts.join('').trim(),next:start+parts.length} : null;

@@ -132,11 +132,12 @@ export function conversationBranchEvidence(passages: readonly string[], names: r
         if (!quote || chrome.test(quote) || quotedQuestion.test(quote)) continue;
         const instruction = recipientInstruction.exec(quote);
         if (instruction && !firstPersonOffer.test(quote.slice(0,instruction.index))) continue;
-        if (incompleteOffer.test(quote)) continue;
-        // Only shorten a trailing list of business examples. A qualification about
-        // a particular kind of issue belongs to the original offer.
-        const list = businessExamples(quote).at(-1);
-        if (list && list.start>0 && /^[.!?]?$/u.test(quote.slice(list.end))) quote=quote.slice(0,list.start).trimEnd();
+        if (incompleteOffer.test(quote) || /\(\s*(?:such as|including|for example|e\.g\.?,?)$/iu.test(quote)) continue;
+        // Keep the named choices visible unless the full quote exceeds the limit.
+        if (quote.length>maxQuoteLength) {
+          const list = businessExamples(quote).at(-1);
+          if (list && list.start>0 && /^[.!?]?$/u.test(quote.slice(list.end))) quote=quote.slice(0,list.start).trimEnd();
+        }
         const full = normalized(quote);
         const lead = offerLead.exec(full);
         // Keep quoted spans verbatim. Split a long preamble only at its original offer boundary.

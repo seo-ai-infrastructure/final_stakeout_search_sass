@@ -40,10 +40,12 @@ test('explicit multi-branch and unclassified offers carry literal short quotes',
   const evidence = conversationBranchEvidence(passages, []);
   assert.deepEqual(evidence, {offers:[
     {text:plumbing,branches:['availability','price']}, {text:technical,branches:['technical']},
-    {text:next,branches:['service','trust']}, {text:unknown,branches:[]},
+    {text:passages[2],branches:['service','trust']}, {text:unknown,branches:[]},
     {text:open,branches:['availability','price','trust']}, {text:check,branches:['availability']},
   ],signals:[]});
   for (const {text} of evidence.offers) assert.ok(passages.some(p=>p.includes(text)));
+  const longList=next+' (such as '+('Budget Repairs, '.repeat(25))+'or Licensed Contractors)';
+  assert.deepEqual(conversationBranchEvidence([longList],[]).offers,[{text:next,branches:['service','trust']}]);
 });
 
 test('constraints stay separate from questions, source controls, product names and quoted advice', () => {
