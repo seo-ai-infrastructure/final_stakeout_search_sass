@@ -184,3 +184,56 @@ test('conversation location picker offers no listings outside the existing locat
   assert.deepEqual(body.locations, []);
   assert.deepEqual(h.upstream.map(call => call.url), ['/api/profiles/profile-own/placements']);
 });
+
+test('final and per-turn conversation XML stay on the owning admin’s authenticated origin', async () => {
+  const captures = moduleWith('packages/core/conversationCapture.ts', {});
+  const names = [captures.FINAL_XML_NAME, 't02_0001_turn_complete.xml'];
+  const receipts = names.map(name => ({ name, key: 'scans/scan/conversation/pin/attempt/artifacts/' + name, sha256: 'a'.repeat(64) }));
+  let role = 'ADMIN', reads = 0, lookups = 0;
+  const route = moduleWith('apps/nextjs/src/app/api/admin/conversations/[scanId]/artifact/route.ts', {
+    '@stakeout/core/conversationCapture': captures,
+    '@stakeout/core/conversationFinalXml': { FINAL_XML_BYTE_LIMIT: 4 * 1024 * 1024 },
+    '@stakeout/core/grid': { InputError },
+    '@stakeout/db': { db: { gridScan: { async findFirst({ where }: {where:unknown}) {
+      lookups++;
+      assert.deepEqual(where, { id: 'scan', userId: 'owner', targetType: captures.CONVERSATION_SURFACE });
+      return { pins: [{ id: 'pin', insights: { conversation: { progress: { attemptId: 'attempt', artifacts: receipts } } } }] };
+    } } } },
+    '@/lib/auth': { getAuthenticatedUser: async () => ({ id: 'owner', role }) },
+    '@/lib/conversationReceipt': { async readConversationReceipt() { reads++; return '<hierarchy/>'; } },
+    '@stakeout/core/r2': { signedRead() { assert.fail('XML must be returned on the authenticated origin'); } },
+    '@/lib/api': { errorResponse(error: Error) {
+      if (!(error instanceof InputError)) throw error;
+      return new Response(null, {status:error.status});
+    } },
+  });
+  const open = (name:string) => route.GET(new Request('https://example.test/admin/artifact?pinId=pin&name=' + name), {params:Promise.resolve({scanId:'scan'})});
+  for (const name of names) {
+    const response = await open(name);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('location'), null);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    assert.equal(response.headers.get('content-disposition'), 'inline; filename="' + name + '"');
+    assert.equal(await response.text(), '<hierarchy/>');
+  }
+  role = 'CUSTOMER';
+  for (const name of names) assert.equal((await open(name)).status, 403);
+  assert.equal(reads, names.length);
+  assert.equal(lookups, names.length);
+});
+
+test('creating and resolving customer embeds both exclude the conversation scan surface', async () => {
+  const filters: unknown[] = [];
+  const scans = {
+    async findMany(query:{where: {targetType:unknown}}) { filters.push(query.where.targetType); return []; },
+    async findFirst(query:{where: {targetType:unknown}}) { filters.push(query.where.targetType); return null; },
+  };
+  const embeds = moduleWith('apps/nextjs/src/lib/embeds.ts', {
+    'node:crypto': {}, '@stakeout/db': { db: { gridScan: scans } }, '@stakeout/core/brandInForce': {},
+    '@stakeout/core/gbpPlans': {}, '@stakeout/core/grid': { InputError }, '@stakeout/core/webhooks': {},
+    '@stakeout/core/conversationCapture': { CONVERSATION_SURFACE: 'mobile_conversation' },
+  });
+  assert.equal(await embeds.embedScan({ userId:'user', keyword:'service', business:'Example', gridSize:3, centerLat:0, centerLng:0 }), null);
+  await assert.rejects(() => embeds.createEmbed('user','scan'), (e:unknown) => e instanceof InputError && e.status===404);
+  assert.deepEqual(filters, [{not:'mobile_conversation'}, {not:'mobile_conversation'}]);
+});

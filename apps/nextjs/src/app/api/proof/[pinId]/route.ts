@@ -1,4 +1,5 @@
 import { db } from '@stakeout/db';
+import { CONVERSATION_SURFACE } from '@stakeout/core/conversationCapture';
 import { getAuthenticatedUser, readScope } from '@/lib/auth';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { bucket, r2, signedRead } from '@stakeout/core/r2';
@@ -33,7 +34,7 @@ export async function GET(
     if ((kind === 'bundle' || aioKind) && !admin) throw new InputError('Unavailable proof.', 404);
     const scope = me ? readScope(me) : { shareToken: share! };
     const pin = await db.gridPin.findFirst({
-      where: { id: (await c.params).pinId, scan: scope },
+      where: { id: (await c.params).pinId, scan: { ...scope, targetType: { not: CONVERSATION_SURFACE } } },
       include: { scan: { select: { keyword: true, targetBusiness: true, targetType: true } } },
     });
     if (aioKind) {

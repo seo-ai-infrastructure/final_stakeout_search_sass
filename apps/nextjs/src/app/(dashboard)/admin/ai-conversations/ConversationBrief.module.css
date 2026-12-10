@@ -38,8 +38,10 @@
 .list {list-style:none;margin:0;padding:0}
 .list li {margin:0;padding:16px 0;scroll-margin-top:85px}
 .list li+li {border-top:1px solid var(--report-line)}
-.turnHead {display:flex;align-items:baseline;gap:9px}
-.turnHead span {flex:none;color:var(--report-muted);font-size:11px;font-weight:600}
+.turnHead {display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 9px}
+.turnHead>span {flex:none;color:var(--report-muted);font-size:11px;font-weight:600}
+.turnHead .rank {margin-left:auto;padding:2px 7px;border:1px solid var(--report-line);border-radius:4px;white-space:nowrap}
+.turnHead .rank[data-observed=true] {color:var(--report-text)}
 .turnHead h4 {margin:0;font-size:15px;line-height:1.45;font-weight:600}
 .list blockquote,.example blockquote {margin:8px 0 0;font-size:14px;line-height:1.58;white-space:pre-wrap}
 .list blockquote {border-left:2px solid var(--report-line);padding-left:12px}
@@ -93,5 +95,4 @@
   .branchSummary th,.branchSummary td {padding:3pt}
   .branchSummary thead th {font-size:8pt}
   .example {margin-top:9pt}
-  .link svg {display:none}
 }

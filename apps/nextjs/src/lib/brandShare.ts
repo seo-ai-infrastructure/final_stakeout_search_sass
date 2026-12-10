@@ -1,4 +1,5 @@
 import { db } from '@stakeout/db';
+import { CONVERSATION_SURFACE } from '@stakeout/core/conversationCapture';
 import { brandForHost, brandForUser, type Brand } from '@stakeout/core/brands';
 import { isPrimaryHost } from '@stakeout/core/brandHost';
 import { brandInForce as inForce } from '@stakeout/core/brandInForce';
@@ -45,6 +46,7 @@ export async function brandForEmbed(ownerId: string, host: string): Promise<{ al
 
 /** The same for a scan's share link. */
 export async function brandForShare(token: string, host: string): Promise<{ allowed: boolean; brand: ReportBrand | null }> {
-  const owner = await db.gridScan.findFirst({ where: { shareToken: token }, select: { userId: true } });
+  const owner = await db.gridScan.findFirst({ where: { shareToken: token }, select: { userId: true, targetType: true } });
+  if (owner?.targetType === CONVERSATION_SURFACE) return { allowed: false, brand: null };
   return brandOnHost(owner?.userId ?? null, host);
 }

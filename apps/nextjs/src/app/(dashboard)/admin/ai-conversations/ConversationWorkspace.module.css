@@ -21,6 +21,13 @@
 .turnPath b {font-size:10px;letter-spacing:.07em}
 .turnPath small {display:flex;gap:4px;align-items:center;margin-top:auto}
 .turnPath small[data-named=true] {color:#edd18f}
+.rankStrip { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:3px; margin:12px 0; }
+.rankStrip button { display:grid; justify-items:center; min-height:44px; padding:4px; color:var(--report-text); background:#1a2225; border:1px solid var(--report-line); border-radius:4px; }
+.rankStrip button span { color:#b5c1c4; font-size:10px; line-height:1.3; }
+.rankStrip button b { display:flex; align-items:center; gap:4px; font-size:16px; line-height:1.3; }
+.rankStrip button i { width:7px; height:7px; border-radius:2px; box-shadow:0 0 0 1px #ffffff24; }
+.rankStrip button[aria-pressed=true] { border-color:var(--report-accent-ink); }
+.rankStrip button:focus-visible { outline:2px solid white; outline-offset:2px; }
 .receipt:focus-visible {outline:2px solid var(--report-accent-ink);outline-offset:2px}
 .receipt>button:last-child {margin-top:12px}
 .question {margin-top:7px;color:#dce4e8;font-size:14px}

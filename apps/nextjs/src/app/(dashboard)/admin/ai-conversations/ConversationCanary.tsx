@@ -7,6 +7,8 @@ import { useRouter } from 'next/navigation';
 import { ChevronLeft, Crosshair, ShieldCheck, GitBranch, Search, MapPin, Sparkles, UsersRound, Globe2, Video, RotateCcw, FileText, ChevronRight, Play, ArrowUpRight, SlidersHorizontal, Printer, Check, Layers3, Quote } from 'lucide-react';
 import { reportTurns, turnArtifacts, evidenceCounts, observationFingerprint, compareConversationReports, reportOpen, TURN_STATES, type ConversationReport, type ConversationScanSummary } from '@/lib/conversationReport';
 import { phraseKey } from '@stakeout/core/conversationObservations';
+import { conversationRankAppearance } from '@/lib/conversationRankMarker';
+import { turnRankValue, type TurnRankValue } from '@/lib/conversationTurnRank';
 import type { BranchId } from '@stakeout/core/conversationBranches';
 import { CENSUS_VINTAGE, METRICS, type CensusMetric } from '@/lib/censusLayer';
 import type { ConversationReceipt } from '@stakeout/core/conversationCapture';
@@ -53,6 +55,7 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
   const [watchlistText,setWatchlistText]=useState(''),[watchlist,setWatchlist]=useState<string[]>([]),[watchlistError,setWatchlistError]=useState(''),[analysisRefresh,setAnalysisRefresh]=useState(0);
   const [error,setError]=useState(''),[loadError,setLoadError]=useState(''),[listError,setListError]=useState('');
   const [selectedTab,setTab]=useState<Section|null>(null),[turn,setTurn]=useState(1),[executive,setExecutive]=useState(false);
+  const [spotlight, setSpotlight] = useState(false);
   const [selectedFamily, setSelectedFamily] = useState<BranchId | null>(null);
   const branchNav = useRef<HTMLButtonElement>(null);
   const [investigatorOpen, setInvestigatorOpen] = useState(false);
@@ -110,8 +113,14 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
     ? observationsBusy?'loading':observationError?'failed':'ready'
     : 'ready';
   const visibleSections=sections.filter(s=>modernReport?!['sources','optimization'].includes(s.id):s.id!=='branches');
-  const namedPoints=useMemo(()=>new Set((report?.pins??[]).filter(point=>
-    receiptObservation(observations,point,turn)?.mentions?.[0]===true).map(point=>point.id)),[report,observations,turn]);
+  const turnRanks = useMemo(() => {
+    const values = new Map<string, TurnRankValue[]>();
+    for (const point of report?.pins ?? []) {
+      values.set(point.id, [1, 2, 3, 4].map(t => turnRankValue(receiptObservation(observations, point, t))));
+    }
+    return values;
+  }, [report, observations]);
+  const pointRanks = turnRanks.get(pinId);
   const selectedObservation=modernPoint?receiptObservation(observations,p,turn):observations?.observations.find(o=>o.pinId===pinId&&o.turn===turn);
   useEffect(()=>{
     if(!id||!report||report.id!==id)return;
@@ -148,10 +157,14 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
     try{const x=await jsonFetch(receiptUrl(candidate)+'&preview=1');if(selectedIdRef.current===idAt&&turnRef.current===turnAt&&pinRef.current===pinAt&&candidateHash.current===hashAt&&x.name==='t0'+turnAt+'.copy_candidate.txt')setCandidateText(x.text);}
     catch(e){if(selectedIdRef.current===idAt&&turnRef.current===turnAt&&pinRef.current===pinAt&&candidateHash.current===hashAt)setCandidateError(e instanceof Error?e.message:'Candidate unavailable.');}
   }
-  function chooseRun(next:string){selectedIdRef.current=next;setId(next);setReport(null);setObservations(null);setSettledAnalysis(null);setSelectedPinId('');setTurn(1);setExecutive(false);setTab(null);setShowLaunch(false);router.replace('/admin/ai-conversations'+(next?'?scanId='+encodeURIComponent(next):''));}
-  function chooseTurn(t:number){turnRef.current=t;setTurn(t);setSelectedArtifact('');setCandidateText(null);setCandidateError('');}
-  function choosePoint(next:string,t=turn){setSelectedPinId(next);pinRef.current=next;chooseTurn(t);setPlaying('');}
-  function openReceipt(next:string,t=turn){
+  function chooseRun(next:string){selectedIdRef.current=next;setId(next);setReport(null);setObservations(null);setSettledAnalysis(null);setSelectedPinId('');setTurn(1);setSpotlight(false);setExecutive(false);setTab(null);setShowLaunch(false);router.replace('/admin/ai-conversations'+(next?'?scanId='+encodeURIComponent(next):''));}
+  function chooseTurn(t:number){setSpotlight(true);turnRef.current=t;setTurn(t);setSelectedArtifact('');setCandidateText(null);setCandidateError('');}
+  function choosePoint(next:string,t?:number){
+    setSelectedPinId(next);pinRef.current=next;
+    if (t !== undefined) chooseTurn(t);
+    setPlaying('');
+  }
+  function openReceipt(next:string,t?:number){
     if (tab !== 'overview') setFromBranches(tab === 'branches');
     choosePoint(next,t);setExecutive(false);setTab('overview');
     requestAnimationFrame(()=>{
@@ -262,10 +275,13 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
             <div className="report-section-heading"><div><MapPin size={15} aria-hidden="true"/><h2>Conversation visibility map</h2></div><span>{totalPoints} {totalPoints===1?'point':'points'}</span></div>
             <div className="report-map-context"><span>Query <strong>{report.keyword}</strong></span><span>Choose a point to inspect its receipt</span></div>
             <div className={'report-map-toolbar '+ui.mapToolbar} role="group" aria-label="Select conversation turn">
-              <div>{turns.map(t=><button key={t.turn} type="button" aria-pressed={turn===t.turn} onClick={()=>chooseTurn(t.turn)} title={t.prompt||undefined}>Turn {t.turn}</button>)}</div>
+              <div>
+                <button type="button" aria-pressed={!spotlight} onClick={()=>setSpotlight(false)}>All turns</button>
+                {turns.map(t=><button key={t.turn} type="button" aria-label={'Turn '+t.turn} aria-pressed={spotlight && turn===t.turn} onClick={()=>chooseTurn(t.turn)} title={t.prompt||undefined}>T{t.turn}</button>)}
+              </div>
               {CENSUS_VINTAGE && <label className={ui.mobileLayer}><span className={styles.srOnly}>Map layer</span><select className={styles.select} value={metric} onChange={e=>setMetric(e.target.value as CensusMetric)}><option value="off">Street map</option>{Object.entries(METRICS).map(([k,v])=><option value={k} key={k}>{v.label}</option>)}</select></label>}
             </div>
-            {p?<ReportMap report={report!} pinId={pinId} turn={turn} metric={metric} namedPoints={namedPoints} onPoint={openReceipt}/>:<div className={'report-map-canvas '+styles.empty} style={{padding:20}}><strong>No test selected</strong><p className={styles.note}>Choose a stored conversation or launch a new test.</p></div>}
+            {p?<ReportMap report={report!} pinId={pinId} activeTurn={spotlight ? turn : null} metric={metric} turnRanks={turnRanks} onPoint={openReceipt}/>:<div className={'report-map-canvas '+styles.empty} style={{padding:20}}><strong>No test selected</strong><p className={styles.note}>Choose a stored conversation or launch a new test.</p></div>}
             <div className={'report-map-context '+ui.locationNote}><span>{p?coordinate(p):'No coordinates'}</span><span>Requested location · Google location not verified</span></div>
           </section>
           <aside ref={inspector} tabIndex={-1} aria-label="Point receipt" className={'report-map-inspector '+receiptStyles.inspector+' '+ui.receipt}>
@@ -275,7 +291,16 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
               <button type="button" aria-label="Next point" disabled={pointIndex<0||pointIndex>=report.pins.length-1} onClick={()=>choosePoint(report.pins[pointIndex+1].id)}><ChevronRight size={14}/></button>
             </div></div>
             <div className={receiptStyles.pointHeading}><h3>{p ? `Point ${pointIndex+1} · Turn ${turn}` : `Turn ${turn}`}</h3></div>
+            {p && <div className={ui.rankStrip} role="group" aria-label="Ranks at this point">
+              {turns.map(t=>{
+                const { label, description, fill } = conversationRankAppearance(pointRanks?.[t.turn - 1]);
+                return <button key={t.turn} type="button" aria-label={'Turn '+t.turn+', '+description} title={description} aria-pressed={turn===t.turn} onClick={()=>chooseTurn(t.turn)}>
+                  <span>T{t.turn}</span><b><i aria-hidden="true" style={{backgroundColor:fill}}/>{label}</b>
+                </button>;
+              })}
+            </div>}
             <p className={ui.question}>{selected.prompt??'No prompt received'}</p>
+            {typeof pointRanks?.[turn - 1] === 'number' && <p className={styles.note}>{selectedObservation?.rankSource === 'place_cards' ? 'Business card position' : 'Numbered reply position'} · #{pointRanks[turn - 1]}</p>}
             <dl className={ui.receiptFacts}><div><dt>Name in reply</dt><dd>{selectedObservation?.mentions?.[0]===true?'Present':selectedObservation?.mentions?.[0]===false&&!modernPoint?'Absent in candidate':observationsBusy?'Reading…':'Unknown'}</dd></div><div><dt>Capture</dt><dd>{TURN_STATES[selected.state]??'Unknown'}</dd></div></dl>
             {modernPoint&&<div className={ui.quote}>
               {selectedObservation?.state==='XML_REPLY'&&selectedObservation.finalXml?.excerpt&&<blockquote><Quote size={15}/><span>{selectedObservation.finalXml.excerpt}</span></blockquote>}
