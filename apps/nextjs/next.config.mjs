@@ -11,6 +11,7 @@ export default {
       // A placeholder briefing that SI-001 now covers.
       { source: '/intelligence/cited-from-the-top-of-the-pyramid', destination: '/intelligence/aio-position-zero', permanent: false },
       { source: '/intelligence/aio-position-zero/index.html', destination: '/intelligence/aio-position-zero', permanent: false },
+      { source: '/intelligence/local-ai-visibility/index.html', destination: '/intelligence/local-ai-visibility', permanent: false },
       { source: '/agency/index.html', destination: '/agency', permanent: false },
       { source: '/wall-of-shame/index.html', destination: '/wall-of-shame', permanent: false },
     ];

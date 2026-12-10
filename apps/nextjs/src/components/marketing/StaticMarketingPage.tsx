@@ -6,7 +6,7 @@ import StaticArticleRuntime from './StaticArticleRuntime';
 
 /** Repository-owned static pages retain their content while sharing verified account navigation. */
 export default function StaticMarketingPage({ source, headerClass = 'site-header', allowInlineRuntime = false }: {
-  source: 'intelligence/aio-position-zero/index.html' | 'agency/index.html' | 'wall-of-shame/index.html';
+  source: 'intelligence/aio-position-zero/index.html' | 'intelligence/local-ai-visibility/index.html' | 'agency/index.html' | 'wall-of-shame/index.html';
   headerClass?: 'site-header' | 'gh';
   allowInlineRuntime?: boolean;
 }) {

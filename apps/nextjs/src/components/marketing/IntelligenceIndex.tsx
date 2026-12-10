@@ -10,6 +10,7 @@ import s from './IntelligenceIndex.module.css';
 
 const AIO_PATH = '/intelligence/aio-position-zero';
 const FORECAST_PATH = '/intelligence/huntington-call-click-forecast';
+const LOCAL_AI_PATH = '/intelligence/local-ai-visibility';
 const TOPICS: { key: BriefingCategory; label: string }[] = [
   { key: 'surface', label: 'AI Overviews' },
   { key: 'predictive', label: 'Forecasting' },
@@ -28,6 +29,45 @@ function Arrow({ diagonal = false }: { diagonal?: boolean }) {
   return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
     <path d={diagonal ? 'M5 19 19 5M5 5h14v14' : 'M4 12h16m-6-6 6 6-6 6'} stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
   </svg>;
+}
+
+function LocalAiCover({ study }: { study: Briefing }) {
+  const outcomes = [
+    { label: 'Explicitly absent', count: 325, color: '#DE2529' },
+    { label: 'Verified', count: 95, color: '#a7adb5' },
+    { label: 'Unverified', count: 39, color: '#e4c354' },
+  ];
+  return <article className={s.cover} aria-labelledby="local-ai-cover-title">
+    <div className={s.coverHeading}>
+      <p className={s.kicker}><span className={s.rule} />Featured study <span className={s.kickerDetail}>/ AI Overviews</span></p>
+      <h2 id="local-ai-cover-title"><a href={href(study)}>{study.shortTitle ?? study.title}</a></h2>
+    </div>
+    <figure className={s.coverEvidence} style={{ margin: 0 }} aria-labelledby="local-ai-citation-title">
+      <p id="local-ai-citation-title" className={s.chartScope}>Own-website citation status · Target-card appearances</p>
+      <div className={s.forecastTotals}><div><strong>70.8%</strong><span>325 of 459 explicitly absent</span></div></div>
+      <div style={{ marginTop: 28 }}>
+        {outcomes.map(outcome => <div key={outcome.label} style={{ marginTop: 18 }}>
+          <p style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8, margin: '0 0 7px', fontSize: 13, lineHeight: 1.5 }}><span>{outcome.label}</span><span>{outcome.count} / 459 · {(outcome.count / 459 * 100).toFixed(1)}%</span></p>
+          <div aria-hidden="true" style={{ height: 9, background: '#343c44' }}><div style={{ width: `${outcome.count / 459 * 100}%`, height: '100%', background: outcome.color }} /></div>
+        </div>)}
+      </div>
+      <figcaption style={{ marginTop: 24, color: 'var(--muted)', fontSize: 12, lineHeight: 1.65 }}>459 target-card appearances within 1,047 parsed AI Overview captures in the selected majority-AIO archive. Unverified citation records remain separate from explicit absences.</figcaption>
+    </figure>
+    <div className={s.coverIntro}><p>{study.standfirst ?? study.question}</p></div>
+    <div className={s.coverActions}>
+      <a href={href(study)} className={s.primaryLink}>Read the study <Arrow /></a>
+      <a href={href(study) + '#methods'} className={s.textLink}>Read the methods <Arrow diagonal /></a>
+    </div>
+    <div className={s.coverByline}><span>{study.id}</span>{study.published && <time dateTime={study.published}>{dateLabel(study.published)}</time>}{study.readMinutes && <span>{study.readMinutes} min read</span>}</div>
+  </article>;
+}
+
+function LocalAiScope({ study }: { study: Briefing }) {
+  return <section className={s.archiveStrip} aria-label="Local AI visibility primary cohort">
+    <div className={s.archiveLabel}><span className={s.kicker}>Primary spatial cohort</span><p>Majority AIO · At least 9 completed pins</p></div>
+    <dl className={s.archiveFacts}>{study.dataset?.slice(0, 3).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+    <a href={href(study) + '#methods'} aria-label="Inspect the Local AI Visibility methods and analytical subsets" className={s.archiveArrow}><Arrow diagonal /></a>
+  </section>;
 }
 
 function InvestigationCover() {
@@ -97,12 +137,13 @@ function ForecastFeature({ lead = false }: { lead?: boolean }) {
 }
 
 function StudyRow({ study }: { study: Briefing }) {
+  const localAi = study.slug === 'local-ai-visibility';
   const aio = study.slug === 'aio-position-zero';
   const forecast = study.slug === 'huntington-call-click-forecast';
   return <article className={s.studyRow}>
     <a href={href(study)} className={s.studyRowLink}>
-      <div className={`${s.studyStamp} ${aio ? s.aioStamp : s.modelStamp}`} aria-hidden="true">
-        {aio ? <><strong>35.9<span>%</span></strong><span>Business named</span><div className={s.stampBar}><i /></div></> : forecast ? <><span className={s.modelStampTop}>Forecast / recorded</span><strong>20.97<span>/21</span></strong><span>A closer look</span></> : <><strong>{study.id}</strong><span>Original research</span></>}
+      <div className={`${s.studyStamp} ${aio || localAi ? s.aioStamp : s.modelStamp}`} aria-hidden="true">
+        {localAi ? <><strong>70.8<span>%</span></strong><span>Own-site citation absent</span><span>325 / 459 card appearances</span></> : aio ? <><strong>35.9<span>%</span></strong><span>Business named</span><div className={s.stampBar}><i /></div></> : forecast ? <><span className={s.modelStampTop}>Forecast / recorded</span><strong>20.97<span>/21</span></strong><span>A closer look</span></> : <><strong>{study.id}</strong><span>Original research</span></>}
       </div>
       <div className={s.studyRowCopy}>
         <p className={s.kicker}>{study.id}<span>/</span>{TOPICS.find(topic => topic.key === study.category)?.label}</p>
@@ -132,6 +173,7 @@ export default function IntelligenceIndex({ filter }: { filter: BriefingCategory
   const published = BRIEFINGS.filter(b => briefingStatus(b) === 'published');
   const shown = filter ? BRIEFINGS.filter(b => b.category === filter) : BRIEFINGS;
   const shownPublished = shown.filter(b => briefingStatus(b) === 'published');
+  const lead = shownPublished[0];
   const pending = shown.filter(b => briefingStatus(b) === 'inprogress');
   const latest = published.flatMap(b => b.published ? [b.published] : []).sort().at(-1);
   const edition = latest ? new Date(latest + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : 'Original research';
@@ -143,10 +185,10 @@ export default function IntelligenceIndex({ filter }: { filter: BriefingCategory
         <header className={s.masthead}>
           <div className={s.folio}><p>Stakeout Search <span>/ Original research</span></p>{latest ? <time dateTime={latest}>{edition}</time> : <span>{edition}</span>}</div>
           <div className={s.mastheadLine}><h1>Intelligence<span>.</span></h1><p>Search moves.<br />We keep the receipts.</p></div>
-          <div className={s.editionBar}><p>Local search. AI answers. What the evidence actually shows.</p><nav aria-label="Intelligence sections"><a href="#research">Browse research <Arrow /></a><a href={AIO_PATH + '#archive-explorer'}>The capture archive <Arrow diagonal /></a></nav></div>
+          <div className={s.editionBar}><p>Local search. AI answers. What the evidence actually shows.</p><nav aria-label="Intelligence sections"><a href="#research">Browse research <Arrow /></a>{lead?.slug === 'local-ai-visibility' ? <a href={href(lead) + '#methods'}>Study methods <Arrow diagonal /></a> : <a href={AIO_PATH + '#archive-explorer'}>The capture archive <Arrow diagonal /></a>}</nav></div>
         </header>
 
-        {filter === 'predictive' ? <ForecastFeature lead /> : filter === 'variance' ? <section className={s.pendingCover} aria-labelledby="pending-cover-heading"><p className={s.kicker}><span className={s.rule} />Variance & tests</p><h2 id="pending-cover-heading">Investigating<br /><em>the variation.</em></h2><p>Why does an AI Overview appear at only a few points in a grid? Our repeat-scan study is in preparation. Start with the question, or explore the published research.</p><div className={s.coverActions}><a href="#research-desk" className={s.primaryLink}>See what we’re studying <Arrow /></a><Link href="/intelligence" className={s.textLink}>All published research <Arrow /></Link></div></section> : <><InvestigationCover /><ArchiveStrip /></>}
+        {filter === 'predictive' ? <ForecastFeature lead /> : filter === 'variance' ? <section className={s.pendingCover} aria-labelledby="pending-cover-heading"><p className={s.kicker}><span className={s.rule} />Variance & tests</p><h2 id="pending-cover-heading">Investigating<br /><em>the variation.</em></h2><p>Why does an AI Overview appear at only a few points in a grid? Our repeat-scan study is in preparation. Start with the question, or explore the published research.</p><div className={s.coverActions}><a href="#research-desk" className={s.primaryLink}>See what we’re studying <Arrow /></a><Link href="/intelligence" className={s.textLink}>All published research <Arrow /></Link></div></section> : lead?.slug === 'local-ai-visibility' ? <><LocalAiCover study={lead} /><LocalAiScope study={lead} /></> : <><InvestigationCover /><ArchiveStrip /></>}
         {!filter && <ForecastFeature />}
 
         <section id="research" className={s.library} aria-labelledby="library-heading">
@@ -162,7 +204,7 @@ export default function IntelligenceIndex({ filter }: { filter: BriefingCategory
 
         <section className={s.standard} aria-labelledby="standard-heading">
           <div><p className={s.kicker}>The Stakeout standard</p><h2 id="standard-heading">Follow the claim.<br /><em>Inspect the evidence.</em></h2></div>
-          <div className={s.standardCopy}><p>The source captures. The sample sizes. The methods and the misses. Our research keeps the evidence close enough to examine for yourself.</p><div className={s.standardLinks}><a href={AIO_PATH + '#method'}>How the archive was audited <Arrow diagonal /></a><a href={FORECAST_PATH + '#forecast-benchmarks'}>Compare the forecasting methods <Arrow diagonal /></a><Link href="/demo">See Stakeout in action <Arrow /></Link></div></div>
+          <div className={s.standardCopy}><p>The source captures. The sample sizes. The methods and the misses. Our research keeps the evidence close enough to examine for yourself.</p><div className={s.standardLinks}><a href={LOCAL_AI_PATH + '#methods'}>Local AI visibility methods <Arrow diagonal /></a><a href={AIO_PATH + '#method'}>How the opening archive was audited <Arrow diagonal /></a><a href={FORECAST_PATH + '#forecast-benchmarks'}>Compare the forecasting methods <Arrow diagonal /></a><Link href="/demo">See Stakeout in action <Arrow /></Link></div></div>
         </section>
       </div>
     </main>
