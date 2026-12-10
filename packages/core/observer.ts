@@ -9,7 +9,7 @@
  * (the template failed or timed out), only the screen as it is now is kept, without scrolling.
  */
 export const OBSERVE_SH = `#!/system/bin/sh
-# observe v15
+# observe v16
 SCAN=$1; PIN=$2; MAXS=$3; RUN=$4; WAITREC=\${5:-0}; CAPTUREMODE=\${6:-rpa}
 [ -n "$MAXS" ] || MAXS=420
 TS=$(date +%s)
@@ -21,22 +21,35 @@ S=$(wm size | tail -n1 | sed 's/.*: //'); W=$(echo "$S" | cut -dx -f1); H=$(echo
 X=$((W/2)); SW=$((W/4*2)); SH=$((H/4*2))
 { echo "mode=$CAPTUREMODE"; echo "scan=$SCAN"; echo "pin=$PIN"; } > "$D/meta.txt"
 # Templates that mark the moment (v3.9+: "$T/$RUN.rec", right before typing the keyword)
-# are recorded from that moment; if the marker never comes, recording starts anyway.
+# ordinarily fall back to recording after WAITREC. Apple RPA must never film its warm-up.
+APPLE_MARKED=0
+if [ "$CAPTUREMODE" = apple_rpa ] && [ -n "$RUN" ] && [ "$WAITREC" -gt 0 ]; then
+  APPLE_MARKED=1
+  WAITREC=$MAXS
+fi
 TRIG=launch
-if [ -n "$RUN" ] && [ "$WAITREC" -gt 0 ] 2>/dev/null; then
+if [ "$APPLE_MARKED" = 1 ] || { [ -n "$RUN" ] && [ "$WAITREC" -gt 0 ] 2>/dev/null; }; then
   TRIG=timeout
   while [ $(( $(date +%s) - TS )) -lt "$WAITREC" ]; do
+    if [ "$APPLE_MARKED" = 1 ] && { [ -f "$D/abort" ] || [ -f "$D/stop" ] || [ -f "$T/$RUN.done" ]; }; then
+      TRIG=ended; break
+    fi
     [ -e "$T/$RUN.rec" ] && { TRIG=marker; break; }
     [ -f "$D/stop" ] || [ -f "$T/$RUN.done" ] && { TRIG=ended; break; }
     sleep 0.3
   done
 fi
 echo "rec_trigger=$TRIG" >> "$D/meta.txt"; echo "rec_wait=$(( $(date +%s) - TS ))" >> "$D/meta.txt"
-screenrecord --size "$SW"x"$SH" --bit-rate 1200000 --time-limit 180 "$D/video.mp4" >/dev/null 2>&1 &
-REC=$!
-T0=$(date +%s); echo "rec_start=$T0" >> "$D/meta.txt"
+REC=
+T0=$(date +%s)
+if [ "$APPLE_MARKED" = 0 ] || [ "$TRIG" = marker ]; then
+  screenrecord --size "$SW"x"$SH" --bit-rate 1200000 --time-limit 180 "$D/video.mp4" >/dev/null 2>&1 &
+  REC=$!
+  echo "rec_start=$T0" >> "$D/meta.txt"
+fi
 # Hands off while the template runs (it ends by writing $T/$RUN.done).
 while [ ! -f "$D/stop" ] && [ ! -f "$T/$RUN.done" ]; do
+  [ "$APPLE_MARKED" = 1 ] && [ -f "$D/abort" ] && break
   [ $(( $(date +%s) - TS )) -ge "$MAXS" ] && break
   sleep 1
 done
@@ -151,12 +164,21 @@ while [ $s -lt 14 ]; do
 done
 fi
 [ -n "$RUN" ] && rm -rf "$T/$RUN"_* "$T/$RUN".*
-kill -INT $REC 2>/dev/null; wait $REC 2>/dev/null
+if [ -n "$REC" ]; then kill -INT "$REC" 2>/dev/null; wait "$REC" 2>/dev/null; fi
 L=$((n-1))
 [ $L -ge 0 ] && cp "$D/dump_$L.xml" "$D/final.xml"
 [ -f "$D/dump_0.xml" ] && cp "$D/dump_0.xml" "$D/serp.xml"
 [ -s "$D/serp_page.xml" ] && mv "$D/serp_page.xml" "$D/serp.xml"
 echo "dumps=$n" >> "$D/meta.txt"; echo "t_end=$(date +%s)" >> "$D/meta.txt"
+if [ "$APPLE_MARKED" = 1 ] && [ "$TRIG" != marker ]; then
+  # Preserve a pre-marker failure even when DuoPlus stopped before its own diagnostic step.
+  grep -qE '^(done_status=failed|surface_error=.+|blocked=.+)$' "$D/meta.txt" ||
+    echo "surface_error=Apple Maps recording marker was not received" >> "$D/meta.txt"
+  if [ ! -s "$D/error.xml" ]; then
+    if [ -s "$D/final.xml" ]; then cp "$D/final.xml" "$D/error.xml"
+    else uiautomator dump "$D/error.xml" >/dev/null 2>&1; fi
+  fi
+fi
 if [ ! -s "$D/video.mp4" ]; then
   # A refused Apple search can still have its original diagnostic screen even
   # when Android could not record. This archive can never establish a result.
