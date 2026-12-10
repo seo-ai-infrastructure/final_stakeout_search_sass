@@ -59,8 +59,12 @@ export function appleMapsBasemapStyle(style: MapStyle): MapStyle {
       if (source === 'transportation' && road.test(id)) {
         const casing = id.endsWith('-casing');
         const motorway = id.includes('motorway');
-        const color = casing ? motorway ? '#D0CDBE' : '#D9D7D0' : motorway ? '#FFF8E8' : '#FFFFFF';
-        return { ...layer, paint: { ...layer.paint, 'line-color': color } };
+        const arterial = /-(?:primary|trunk|trunk-primary)(?:-casing)?$/.test(id);
+        // Warm through-routes stand out from local white streets. Preserve the
+        // provider's casing widths, ramp connections, tunnels, and zoom rules.
+        const fill = motorway ? '#F5DCAD' : arterial ? '#FFF0CF' : '#FFFFFF';
+        const edge = motorway ? '#C4A772' : arterial ? '#CFBB96' : '#D3D4CE';
+        return { ...layer, paint: { ...layer.paint, 'line-color': casing ? edge : fill } };
       }
     }
 

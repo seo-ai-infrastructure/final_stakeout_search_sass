@@ -1,11 +1,13 @@
 'use client';
 
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowDownToLine, Check, ChevronLeft, ChevronRight, Copy, MapPin, Play, Printer, Search, Share2 } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, FileArchive, FileText, MapPin, Play, Printer, Search, Share2 } from 'lucide-react';
+import { appleStartUrl } from '@stakeout/core/appleMaps';
 import { appleCapturedResults, appleRankObservation, appleReportCsv, appleReportSummary } from '@/lib/appleMapsReport';
 import type { GridScanData } from './GeoGridDashboard';
 import { AppleMapsRankMap, applePointArea, appleRankTone } from './AppleMapsRankMap';
 import styles from './AppleMapsReport.module.css';
+import atlas from './AppleReportLayout.module.css';
 
 type Props = {
   scan: GridScanData;
@@ -33,11 +35,18 @@ export function AppleMapsReport({ scan, shared = false, selected, onSelect, onSh
   const points = useMemo(() => [...scan.pins].sort((a, b) => a.rowIdx - b.rowIdx || a.colIdx - b.colIdx), [scan.pins]);
   const point = points.find((pin) => pin.id === selected) ?? null;
   const pointIndex = point ? points.findIndex((pin) => pin.id === point.id) : -1;
+  const currentSearchUrl = point && Number.isFinite(point.lat) && Number.isFinite(point.lng)
+    && Math.abs(point.lat) <= 90 && Math.abs(point.lng) <= 180 && scan.keyword.trim()
+    ? appleStartUrl(point.lat, point.lng, scan.keyword, {}) : null;
   const observation = point ? appleRankObservation(point, scan.keyword) : null;
   const savedResults = point ? appleCapturedResults(point, scan.keyword) : [];
   const [loadedVideoId, setLoadedVideoId] = useState<string | null>(null);
   const [videoErrorId, setVideoErrorId] = useState<string | null>(null);
   const [copyState, setCopyState] = useState('');
+  const [expandedList, setExpandedList] = useState<string | null>(null);
+  const gridLabel = points.length > 1 && scan.gridSize * scan.gridSize === points.length
+    ? scan.gridSize + ' × ' + scan.gridSize + ' grid'
+    : points.length + (points.length === 1 ? ' search point' : ' search points');
   const receipt = useRef<HTMLElement>(null);
   const shareInput = useRef<HTMLInputElement>(null);
   const brand = shared && scan.brand ? scan.brand : null;
@@ -71,14 +80,13 @@ export function AppleMapsReport({ scan, shared = false, selected, onSelect, onSh
     });
   }
 
-  return <article className={styles.root} style={style} aria-label="Apple Maps visibility report">
+  return <article className={styles.root+' '+atlas.report} style={style} aria-label="Apple Maps visibility report"><div className={atlas.shell}>
     {!shared && scan.viewingFor && <div className={styles.qualityNote}>Quality control · Viewing the report for {scan.viewingFor}. <a href="/admin/scans">All scans</a></div>}
-    <header className={styles.header}>
+    <header className={styles.header+' '+atlas.header}>
       <div className={styles.heading}>
-        <div className={styles.eyebrow}><span className={styles.appIcon} aria-hidden="true"><MapPin size={23} /></span><div><span className={styles.productName}>Apple Maps</span><span className={styles.publisher}>{brand?.name || 'Stakeout Search'}</span></div></div>
+        <div className={styles.eyebrow+' '+atlas.eyebrow}><span className={styles.appIcon+' '+atlas.appIcon} aria-hidden="true"><MapPin size={23} /></span><div><span className={styles.productName+' '+atlas.productName}>Apple Maps</span><span className={styles.publisher+' '+atlas.publisher}>{brand?.name || 'Stakeout Search'} · Visibility report</span></div></div>
         <h1>{scan.targetBusiness}</h1>
-        <p className={styles.subtitle}>Apple Maps visibility report</p>
-        <div className={styles.query}><div className={styles.searchPill}><Search size={19} aria-hidden="true" /><span className={styles.srOnly}>Search keyword: </span><strong>{scan.keyword}</strong></div><div className={styles.queryMeta}><span>{scan.gridSize} × {scan.gridSize} grid</span><span>{Number.isFinite(scan.spacingKm) ? (scan.spacingKm / 1.609344).toFixed(1) + ' mi between points' : 'Spacing unavailable'}</span></div></div>
+        <div className={styles.query+' '+atlas.query}><div className={styles.searchPill+' '+atlas.searchPill}><Search size={19} aria-hidden="true" /><span className={styles.srOnly}>Search keyword: </span><strong>{scan.keyword}</strong></div><div className={styles.queryMeta}><span>{gridLabel}</span>{points.length>1&&Number.isFinite(scan.spacingKm)&&<span>{(scan.spacingKm / 1.609344).toFixed(1)} mi between points</span>}</div></div>
       </div>
       <div className={styles.headerAside}>
         {brand?.logo && <img src={brand.logo} alt={brand.name} className={styles.brandLogo} />}
@@ -99,27 +107,27 @@ export function AppleMapsReport({ scan, shared = false, selected, onSelect, onSh
     </div>}
     {statusActions && <div className={styles.statusActions}>{statusActions}</div>}
 
-    <section className={styles.summary} aria-label="Apple Maps ranking summary">
-      <div className={styles.metric}><h2>Top 3 coverage</h2><strong>{summary.top3Rate === null ? '—' : Math.round(summary.top3Rate) + '%'}</strong><p>{summary.top3} of {summary.observed} observed {summary.observed === 1 ? 'point' : 'points'}</p></div>
-      <div className={styles.metric}><h2>Found points</h2><strong>{summary.observed ? <>{summary.found}<small> / {summary.observed}</small></> : '—'}</strong><p>{summary.observed ? 'Business appeared in captured results' : 'No confirmed captures yet'}</p></div>
-      <div className={styles.metric}><h2>Average rank</h2><strong>{summary.average === null ? '—' : '#' + summary.average.toFixed(1)}</strong><p>Across {summary.found} {summary.found === 1 ? 'point' : 'points'} where found</p></div>
-      <div className={styles.metric}><h2>Best rank</h2><strong>{summary.best === null ? '—' : '#' + summary.best}</strong><p>Best observed Apple Maps position</p></div>
-    </section>
-    <p className={styles.method}>Top 3 coverage = points ranked #1–3 ÷ points with a confirmed result. {summary.unavailable ? `${summary.unavailable} ${summary.unavailable === 1 ? 'point without a confirmed result is' : 'points without a confirmed result are'} excluded${completedUnknown ? `, including ${completedUnknown} completed ${completedUnknown === 1 ? 'search' : 'searches'} with unavailable ranking data` : ''}. ` : ''}Ranks refer to the businesses captured at each location; the number of saved results can vary.</p>
-
-    <div className={styles.workspace}>
-      <section className={styles.mapSection} aria-labelledby={'apple-map-heading-' + scan.id}>
-        <div className={styles.sectionHeading}><div><span>01</span><h2 id={'apple-map-heading-' + scan.id}>Visibility by location</h2></div><p>{scan.pins.length} search {scan.pins.length === 1 ? 'point' : 'points'}</p></div>
-        <AppleMapsRankMap scan={scan} selected={selected} onSelect={onSelect} />
+    <div className={styles.workspace+' '+atlas.workspace}>
+      <section className={styles.mapSection+' '+atlas.mapSection} aria-labelledby={'apple-map-heading-' + scan.id}>
+        <div className={styles.sectionHeading}><div><h2 id={'apple-map-heading-' + scan.id}>Visibility by location</h2></div><p>{scan.pins.length} search {scan.pins.length === 1 ? 'point' : 'points'}</p></div>
+        <AppleMapsRankMap scan={scan} selected={selected} onSelect={inspect} />
       </section>
 
-      <aside ref={receipt} tabIndex={-1} className={styles.receipt} aria-label="Selected point evidence">
-        <div className={styles.receiptHeading}><span>Point receipt</span><div className={styles.pointNavigation}><button type="button" aria-label="Previous search point" disabled={pointIndex <= 0} onClick={() => onSelect(points[pointIndex - 1].id)}><ChevronLeft size={17} aria-hidden="true" /></button><button type="button" aria-label="Next search point" disabled={pointIndex < 0 || pointIndex >= points.length - 1} onClick={() => onSelect(points[pointIndex + 1].id)}><ChevronRight size={17} aria-hidden="true" /></button></div></div>
+      <aside ref={receipt} tabIndex={-1} className={styles.receipt+' '+atlas.placeSheet} aria-label="Selected point evidence">
+        <div className={styles.receiptHeading}><span>Point receipt{pointIndex>=0&&<> · {pointIndex+1} of {points.length}</>}</span><div className={styles.pointNavigation}><button type="button" aria-label="Previous search point" disabled={pointIndex <= 0} onClick={() => onSelect(points[pointIndex - 1].id)}><ChevronLeft size={17} aria-hidden="true" /></button><button type="button" aria-label="Next search point" disabled={pointIndex < 0 || pointIndex >= points.length - 1} onClick={() => onSelect(points[pointIndex + 1].id)}><ChevronRight size={17} aria-hidden="true" /></button></div></div>
         {point && observation ? <>
           <div className={styles.pointTitle}><div><p>Row {point.rowIdx + 1} · Column {point.colIdx + 1}</p><h2>{applePointArea(point)}</h2></div><span className={styles.rankBadge} data-tone={appleRankTone(point, scan.keyword)}>{observation.label}</span></div>
           <p className={styles.pointCoordinates}>{Number.isFinite(point.lat) && Number.isFinite(point.lng) ? point.lat.toFixed(5) + ', ' + point.lng.toFixed(5) : 'Coordinates unavailable'}</p>
+          {currentSearchUrl && <a className={atlas.liveSearch} href={currentSearchUrl} target="_blank" rel="noopener noreferrer">Open current search in Apple Maps <ArrowUpRight size={14} aria-hidden="true"/></a>}
           <p className={styles.resultDescription}>{observation.detail}.</p>
           <dl className={styles.receiptFacts}><div><dt>Search status</dt><dd>{displayStatus(point.status)}</dd></div><div><dt>Saved businesses</dt><dd>{observation.depth === null ? 'Unavailable' : observation.depth}</dd></div></dl>
+
+          <section className={styles.resultSection} aria-label="Captured Apple Maps businesses">
+            <div className={styles.listHeading}><h3>Captured results</h3>{savedResults.length > 0 && <span>{savedResults.length} {savedResults.length === 1 ? 'business' : 'businesses'}</span>}</div>
+            <p className={styles.listNote}>Businesses in their saved order at this search location.</p>
+            {savedResults.length ? <ol className={styles.resultsList} id={'apple-places-'+point.id}>{savedResults.map((result) => <li key={result.position} data-truncated={result.position>5&&expandedList!==point.id} className={result.isTarget ? styles.targetResult : undefined}><span className={styles.resultPosition}>{result.position}</span><span>{result.name}{result.isTarget && <small>Tracked business</small>}</span></li>)}</ol> : <p className={styles.emptyCopy}>{observation.noResults ? 'Apple Maps returned no results at this location.' : 'A saved business list is unavailable for this point.'}{observation.state === 'ranked' && !savedResults.length ? ' The recorded rank is shown above.' : ''}</p>}
+            {savedResults.length>5&&<button type="button" className={atlas.morePlaces} aria-expanded={expandedList===point.id} aria-controls={'apple-places-'+point.id} onClick={()=>setExpandedList(expandedList===point.id?null:point.id)}>{expandedList===point.id?'Show first 5 places':'Show all '+savedResults.length+' places'}<ChevronDown size={14} aria-hidden="true"/></button>}
+          </section>
 
           <section className={styles.recordingSection} aria-label="Original point recording">
             <h3>Original recording</h3>
@@ -127,18 +135,26 @@ export function AppleMapsReport({ scan, shared = false, selected, onSelect, onSh
               {loadedVideoId === point.id ? <div className={styles.videoWrap}>{videoErrorId === point.id ? <p className={styles.emptyCopy}>The recording could not load in this player. <a href={point.videoUrl} target="_blank" rel="noopener noreferrer">Open the original recording</a>.</p> : <video key={point.id} src={point.videoUrl} controls playsInline preload="none" onError={() => setVideoErrorId(point.id)} aria-label={`Apple Maps search recording at row ${point.rowIdx + 1}, column ${point.colIdx + 1}`}>Your browser does not support this recording.</video>}</div> : <button type="button" className={styles.loadRecording} onClick={() => { setLoadedVideoId(point.id); setVideoErrorId(null); }}><span><Play size={20} aria-hidden="true" /></span><strong>Load recording</strong><small>Watch the original search at this point</small></button>}
               <p className={styles.printRecording}>An original recording is available in the interactive report.</p>
             </> : <p className={styles.emptyCopy}>No recording is available for this point.</p>}
+            {!shared&&point.metaJsonUrl&&<a className={atlas.captureLink} href={point.metaJsonUrl} target="_blank" rel="noopener noreferrer"><FileText size={15} aria-hidden="true"/>Open point receipt</a>}
+            {!shared&&point.dumpsTarUrl&&<a className={atlas.captureLink} href={point.dumpsTarUrl} target="_blank" rel="noopener noreferrer"><FileArchive size={15} aria-hidden="true"/>Download original UI captures</a>}
           </section>
-
-          <section className={styles.resultSection} aria-label="Captured Apple Maps businesses">
-            <div className={styles.listHeading}><h3>Captured results</h3>{savedResults.length > 0 && <span>{savedResults.length} {savedResults.length === 1 ? 'business' : 'businesses'}</span>}</div>
-            <p className={styles.listNote}>Businesses in their saved order at this search location.</p>
-            {savedResults.length ? <ol className={styles.resultsList}>{savedResults.map((result) => <li key={result.position} className={result.isTarget ? styles.targetResult : undefined}><span className={styles.resultPosition}>{result.position}</span><span>{result.name}{result.isTarget && <small>Tracked business</small>}</span></li>)}</ol> : <p className={styles.emptyCopy}>{observation.noResults ? 'Apple Maps returned no results at this location.' : 'A saved business list is unavailable for this point.'}{observation.state === 'ranked' && !savedResults.length ? ' The recorded rank is shown above.' : ''}</p>}
-          </section>
+          <a className={atlas.backToMap} href={'#apple-map-heading-'+scan.id}><MapPin size={14} aria-hidden="true"/> Back to map</a>
         </> : <div className={styles.selectPrompt}><MapPin size={25} aria-hidden="true" /><h2>Select a search point</h2><p>Review its captured ranking, business results and original recording.</p></div>}
       </aside>
 
+      <div className={atlas.stats}><div className={styles.sectionHeading}><h2>Ranking summary</h2></div>
+    <section className={styles.summary} aria-label="Apple Maps ranking summary">
+      <div className={styles.metric+' '+atlas.metric}><h2>Top 3 coverage</h2><strong>{summary.top3Rate === null ? '—' : Math.round(summary.top3Rate) + '%'}</strong><p>{summary.top3} of {summary.observed} observed {summary.observed === 1 ? 'point' : 'points'}</p></div>
+      <div className={styles.metric+' '+atlas.metric}><h2>Found points</h2><strong>{summary.observed ? <>{summary.found}<small> / {summary.observed}</small></> : '—'}</strong><p>{summary.observed ? 'Business appeared in captured results' : 'No confirmed captures yet'}</p></div>
+      <div className={styles.metric+' '+atlas.metric}><h2>Average rank</h2><strong>{summary.average === null ? '—' : '#' + summary.average.toFixed(1)}</strong><p>Across {summary.found} {summary.found === 1 ? 'point' : 'points'} where found</p></div>
+      <div className={styles.metric+' '+atlas.metric}><h2>Best rank</h2><strong>{summary.best === null ? '—' : '#' + summary.best}</strong><p>Best observed Apple Maps position</p></div>
+    </section>
+    <p className={styles.method}>Top 3 coverage = points ranked #1–3 ÷ points with a confirmed result. {summary.unavailable ? `${summary.unavailable} ${summary.unavailable === 1 ? 'point without a confirmed result is' : 'points without a confirmed result are'} excluded${completedUnknown ? `, including ${completedUnknown} completed ${completedUnknown === 1 ? 'search' : 'searches'} with unavailable ranking data` : ''}. ` : ''}Ranks refer to the businesses captured at each location; the number of saved results can vary.</p>
+
+      </div>
+
       <section className={styles.pointsSection} aria-labelledby={'apple-points-heading-' + scan.id}>
-        <div className={styles.sectionHeading}><div><span>02</span><h2 id={'apple-points-heading-' + scan.id}>Every search point</h2></div><p>{summary.observed} confirmed {summary.observed === 1 ? 'result' : 'results'}</p></div>
+        <div className={styles.sectionHeading}><div><h2 id={'apple-points-heading-' + scan.id}>Every search point</h2></div><p>{summary.observed} confirmed {summary.observed === 1 ? 'result' : 'results'}</p></div>
         <div className={styles.tableScroll} tabIndex={0} aria-label="Scrollable list of Apple Maps search points"><table className={styles.pointsTable}>
           <thead><tr><th scope="col">Point</th><th scope="col">Search area</th><th scope="col">Apple Maps rank</th><th scope="col">Saved results</th><th scope="col">Recording</th><th scope="col"><span className={styles.srOnly}>Review point</span></th></tr></thead>
           <tbody>{points.map((pin) => { const result = appleRankObservation(pin, scan.keyword); return <tr key={pin.id} data-selected={pin.id === selected}>
@@ -149,5 +165,5 @@ export function AppleMapsReport({ scan, shared = false, selected, onSelect, onSh
       </section>
     </div>
     <footer className={styles.footer}><span>{brand?.name || 'Stakeout Search'} · Apple Maps report</span><span>Recorded search results · {scanDate(scan.createdAt)}</span></footer>
-  </article>;
+  </div></article>;
 }

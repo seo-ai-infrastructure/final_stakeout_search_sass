@@ -83,3 +83,59 @@ test('historical Apple search-box captures stay unknown and are not shown as bus
   assert.match(csv, /Saved list contains the search query/);
   assert.ok(!csv.includes('Business not found'));
 });
+
+test('contradictory ranks and saved error screens remain unknown while rank-only legacy pins survive', () => {
+  for (const pin of [
+    { rankFound: 3, topCompetitors: ['A', 'B'] },
+    { rankFound: 1, topCompetitors: [] },
+    { rankFound: 1, topCompetitors: ['A', null] },
+    { rankFound: null, topCompetitors: ['Cannot Complete Request'] },
+    { rankFound: 1, topCompetitors: ["Your current browser isn't supported."] },
+  ]) {
+    const point = { ...pin, status: 'COMPLETED' };
+    assert.equal(appleRankObservation(point).state, 'unavailable');
+    assert.equal(appleReportSummary([point]).observed, 0);
+    assert.deepEqual(appleCapturedResults(point), []);
+  }
+  assert.equal(appleRankObservation({ status: 'COMPLETED', rankFound: 21, topCompetitors: null }).rank, 21);
+});
+
+test('Apple share and owner points use the matching receipt scope and exclude raw capture metadata', async () => {
+  const { appleReportPoint } = await import('../apps/nextjs/src/lib/appleReportPoint');
+  const pin = {
+    id: 'p1', rowIdx: 1, colIdx: 2, status: 'COMPLETED', startedAt: null,
+    lat: 40, lng: -73, zip: '11743', city: 'Huntington', stateCode: 'NY',
+    rankFound: 1, topCompetitors: ['lawyer near me'],
+    videoUrl: 'private/video', metaJsonUrl: 'private/meta', dumpsTarUrl: 'private/bundle',
+    proxyMeta: { assignedDeviceId: 'private/device' }, insights: { ai: { named: ['unrelated'] } },
+  };
+  const share = appleReportPoint(pin, 'lawyer near me', 'token', true);
+  assert.equal(share.videoUrl, '/api/proof/p1?kind=video&share=token');
+  assert.equal(share.metaJsonUrl, null);
+  assert.equal(share.dumpsTarUrl, null);
+  assert.equal(share.rankFound, null);
+  assert.equal(share.topCompetitors, null);
+  assert.equal(appleRankObservation(share).state, 'unavailable');
+  assert.match(appleRankObservation(share).detail, /search query/);
+  assert.equal(share.lat, 40);
+  assert.doesNotMatch(JSON.stringify(share), /private\/|insights|proxyMeta|assignedDeviceId/);
+  const owner = appleReportPoint(pin, 'lawyer near me', null, false);
+  assert.equal(owner.metaJsonUrl, '/api/proof/p1?kind=meta&format=receipt');
+  assert.equal(owner.dumpsTarUrl, null);
+  assert.equal(appleReportPoint(pin, 'lawyer near me', null, true).dumpsTarUrl, '/api/proof/p1?kind=bundle');
+});
+
+test('Apple receipt agrees with the report and contains only the Apple capture result', async () => {
+  const { customerReceipt } = await import('../apps/nextjs/src/lib/receipt');
+  const pin = {
+    rowIdx: 0, colIdx: 0, lat: 40, lng: -73, zip: '11743', city: 'Huntington', stateCode: 'NY',
+    status: 'COMPLETED', rankFound: null, topCompetitors: ['Cannot Complete Request'],
+    hasAiOverview: true, targetCitedInAi: true, evidenceSha256: 'a'.repeat(64),
+    scan: { keyword: 'lawyer', targetBusiness: 'Target', targetType: 'mobile_apple' },
+  };
+  const receipt = customerReceipt({ observedModel:'private-device', locationSource:'private-source' }, pin);
+  assert.equal(receipt.result.rank, null);
+  assert.deepEqual(receipt.result.topResults, []);
+  assert.match(JSON.stringify(receipt), /"state":"unavailable"/);
+  assert.doesNotMatch(JSON.stringify(receipt), /private-|aiOverview|googleLocation|namedInAi/i);
+});

@@ -1,0 +1,57 @@
+.report {--atlas-border:#d6e0e5;--atlas-muted:#52636e;background:#f2f5f6}
+.shell {max-width:1510px;margin-inline:auto;min-width:0}
+.workspace {min-width:0}
+.placeSheet {scroll-margin-top:75px}
+.stats {grid-area:stats;min-width:0}
+.liveSearch,.captureLink,.backToMap,.morePlaces {display:inline-flex;align-items:center;gap:6px;min-height:42px;color:var(--apple-accent-text);font-weight:600;font-size:12px}
+.liveSearch:hover,.captureLink:hover,.backToMap:hover,.morePlaces:hover {text-decoration:underline;text-underline-offset:3px}
+.liveSearch {margin:0 18px}
+.captureLink+.captureLink {margin-inline-start:10px}
+.morePlaces {width:100%;justify-content:center;border:1px solid var(--atlas-border);background:white;border-radius:10px;margin-top:7px}
+.morePlaces[aria-expanded=true] svg {transform:rotate(180deg)}
+.backToMap {display:none}
+@media screen {
+  .report {padding:clamp(14px,2vw,28px) clamp(14px,2.1vw,34px) 22px}
+  .report .header {border:0;border-bottom:1px solid var(--atlas-border);border-radius:0;box-shadow:none;backdrop-filter:none;background:transparent;padding:0 0 13px;align-items:flex-end}
+  .header .eyebrow {margin-bottom:10px}
+  .header .appIcon {width:35px;height:35px;border-radius:11px}
+  .header .eyebrow>div {display:flex;align-items:baseline;gap:9px;flex-wrap:wrap}
+  .header .productName {font-size:16px}
+  .header .publisher {margin:0;color:var(--atlas-muted)}
+  .report .header h1 {font-size:clamp(28px,3vw,43px);letter-spacing:-.045em;margin-bottom:9px;line-height:1.08}
+  .header .query {max-width:unset;flex-direction:row;align-items:center;flex-wrap:wrap;gap:7px 12px}
+  .header .searchPill {min-height:32px;border:1px solid var(--atlas-border);padding:5px 10px;border-radius:9px;max-width:100%;width:auto;background:white}
+  .header .query strong {font-size:13px}
+  .report .workspace {display:grid;grid-template-columns:minmax(270px,.8fr) minmax(0,2fr);grid-template-areas:"receipt map" "stats stats" "points points";gap:20px;align-items:start}
+  .placeSheet {background:#fff;box-shadow:0 4px 17px #283c4810;border:1px solid var(--atlas-border);border-radius:19px;overflow:hidden}
+  .placeSheet ol li[data-truncated=true] {display:none}
+  .stats {margin-top:2px}
+  .stats>section {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;background:white;border:1px solid var(--atlas-border);border-radius:17px;overflow:hidden}
+  .stats .metric,.stats .metric:first-child {padding:15px 19px;border:0;border-radius:0;box-shadow:none}
+  .stats .metric+.metric {border-left:1px solid var(--atlas-border)}
+  .stats h2 {margin-bottom:5px}
+  .stats>section p {margin-top:6px}
+  .stats>p {margin:9px 2px 0}
+}
+@media screen and (min-width:861px) {
+  .mapSection>div:first-child {min-height:30px}
+  .placeSheet {max-height:clamp(545px,74vh,790px);overflow:auto;scrollbar-width:thin}
+}
+@media screen and (max-width:860px) {
+  .report .header {gap:10px;flex-direction:column;align-items:flex-start}
+  .report .workspace {grid-template-columns:minmax(0,1fr);grid-template-areas:"map" "receipt" "stats" "points";gap:15px}
+  .backToMap {display:flex;justify-content:center;border-top:1px solid var(--atlas-border)}
+  .stats>section {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stats .metric:nth-child(3) {border-left:0}
+  .stats .metric:nth-child(n+3) {border-top:1px solid var(--atlas-border)}
+}
+@media (max-width:420px) {
+  .header .eyebrow>div {gap:1px 8px}
+  .header button {min-height:40px}
+  .stats .metric,.stats .metric:first-child {padding:13px}
+}
+@media print {
+  .shell,.stats {max-width:none}
+  .liveSearch,.morePlaces,.backToMap,.captureLink {display:none!important}
+  .stats {break-inside:avoid}
+}

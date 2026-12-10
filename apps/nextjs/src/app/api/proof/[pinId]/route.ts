@@ -34,7 +34,7 @@ export async function GET(
     const scope = me ? readScope(me) : { shareToken: share! };
     const pin = await db.gridPin.findFirst({
       where: { id: (await c.params).pinId, scan: scope },
-      include: { scan: { select: { keyword: true, targetBusiness: true } } },
+      include: { scan: { select: { keyword: true, targetBusiness: true, targetType: true } } },
     });
     if (aioKind) {
       const file = AIO_FILES[kind as keyof typeof AIO_FILES];
