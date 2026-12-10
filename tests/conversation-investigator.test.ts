@@ -177,3 +177,37 @@ test('bounded final XML attaches the exact reply excerpt and receipt while unmen
   progress.artifacts[0].key=progress.artifacts[0].key.replace('/p/','/other/');
   assert.ok(investigate().findings.every(f=>!f.receipts.length && !f.xmlExcerpt));
 });
+
+test('one failed archive is retryable once per file and does not erase other points or convert gaps into losses', async () => {
+  const {FINAL_XML_NAME,FINAL_XML_VERSION}=await import('../packages/core/conversationCapture');
+  const {readConversationObservations}=await import('../apps/nextjs/src/lib/conversationEvidence');
+  const xml='<hierarchy>'+['AI Mode reply for '+questions[0],names[0]+' is open.','More options for response: '+questions[0]].map((s,i)=>
+    `<node package="com.google.android.googlequicksearchbox" class="${i===2?'android.widget.Button':'android.widget.TextView'}" text="${s}"/>`).join('')+'</hierarchy>';
+  const sha256=createHash('sha256').update(xml).digest('hex');
+  const pins=['unreadable','readable','missing'].map(id=>{
+    const pin=capturedPin(id,[true,true,true,true]).pin;
+    const archive={name:FINAL_XML_NAME,contentType:'application/xml',at:'2026-12-08T00:00:00Z',bytes:Buffer.byteLength(xml),sha256,
+      key:'scans/'+scanId+'/conversation/'+id+'/attempt-1/artifacts/'+FINAL_XML_NAME};
+    return {...pin,insights:{conversation:{prompts:questions,progress:{...pin.insights.conversation.progress,
+      templateVersion:FINAL_XML_VERSION,artifacts:id==='missing'?[]:[archive]}}}};
+  });
+  const scan:ConversationReport={id:scanId,keyword:questions[0],targetBusiness:names[0],status:'PARTIAL',createdAt:'2026-12-08',pins};
+  let blocked=true;
+  const read=async (_scan:string,id:string) => {
+    if(blocked && id==='unreadable')throw Error('Private provider message');
+    return xml;
+  };
+  const partial=await readConversationObservations(scan,[],undefined,read);
+  assert.equal(partial.readFailureCount,1);
+  assert.equal(partial.observations.filter(o=>o.readError).length,4);
+  const investigation=investigateConversation(scan,partial);
+  assert.equal(investigation.readFailureCount,1);
+  assert.match(investigation.nextStep,/Retry the evidence/);
+  assert.equal(investigation.findings.filter(f=>f.kind==='mention').length,1);
+  assert.ok(!JSON.stringify(investigation).includes('Private provider message'));
+  blocked=false;
+  const repaired=await readConversationObservations(scan,[],undefined,read);
+  assert.equal(repaired.readFailureCount,0);
+  assert.equal(investigateConversation(scan,repaired).findings.filter(f=>f.kind==='mention').length,2);
+  assert.ok(repaired.observations.filter(o=>o.pinId==='missing').every(o=>!o.readError));
+});

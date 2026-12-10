@@ -88,7 +88,7 @@ function turnScreenReceipt(files: ConversationReceipt[], turn: number) {
 }
 
 export async function collectConversationUiEvidence(report: InvestigatorScan, observations: CandidateObservation[],
-  read: ReadReceipt, signal?: AbortSignal): Promise<ConversationUiEvidence[]> {
+  read: ReadReceipt, signal?: AbortSignal, onReadFailure?:()=>void): Promise<ConversationUiEvidence[]> {
   const jobs = report.pins.flatMap(pin => {
     const progress = pin.insights?.conversation?.progress;
     if (!progress?.attemptId || progress.templateVersion === FINAL_XML_VERSION || !['COMPLETED','FAILED','PARTIAL','CANCELLED','CANCELED'].includes(pin.status)) return [];
@@ -111,7 +111,7 @@ export async function collectConversationUiEvidence(report: InvestigatorScan, ob
         const xml = await read(report.id, job.pinId, job.attemptId, job.receipt, { maxBytes: XML_BYTE_LIMIT, signal });
         const snippet = displayedBusinessSnippet(xml, report.targetBusiness, job.prompts);
         return snippet ? { pinId: job.pinId, turn: job.turn, receiptName: job.receipt.name, sha256: job.receipt.sha256, snippet } : null;
-      } catch { return null; }
+      } catch { onReadFailure?.(); return null; }
     }));
     signal?.throwIfAborted();
     for (const observation of checked) if (observation) results.push(observation);

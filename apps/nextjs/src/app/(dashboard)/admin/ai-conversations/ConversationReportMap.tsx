@@ -7,32 +7,48 @@ import 'leaflet/dist/leaflet.css';
 import '@/lib/mapWorker';
 import { Protocol } from 'pmtiles';
 import { CENSUS_VINTAGE, CENSUS_LAYERS, CENSUS_SOURCE_LABEL, METRICS, levelZoomRange, fillColor, fillOpacity, legend, declutterBasemap, quietBasemap, liftAboveShading, type CensusMetric } from '@/lib/censusLayer';
-import { reportTurns, type ConversationReport } from '@/lib/conversationReport';
+import { reportTurns, TURN_STATES, type ConversationReport } from '@/lib/conversationReport';
 import styles from './ConversationReport.module.css';
 
-type Props={report:ConversationReport;pinId:string;turn:number;metric:CensusMetric;onPoint:(id:string)=>void};
+type Props = {
+  report: ConversationReport;
+  pinId: string;
+  turn: number;
+  metric: CensusMetric;
+  namedPoints: ReadonlySet<string>;
+  onPoint: (id: string) => void;
+};
 type RasterStatus='loading'|'ready'|'error';
 let pmReady=false;
 
-/** Both renderers display the same point identity and observed capture state. */
-function updatePointButton(el:HTMLElement,pointId:string,index:number,props:Props){
-  const observed=reportTurns(props.report,pointId)[props.turn-1];
-  const state=observed.state==='CANDIDATE_UNVERIFIED'?'CANDIDATE_UNVERIFIED':observed.submittedAt?'SUBMITTED':observed.state;
-  el.textContent=String(index+1);
-  el.dataset.pointId=pointId;el.dataset.state=state;
-  el.setAttribute('aria-pressed',String(pointId===props.pinId));
-  el.style.outline=pointId===props.pinId?'2px solid #DE2529':'';
-  el.setAttribute('aria-label','Point '+(index+1)+', turn '+props.turn+', '+state.replaceAll('_',' ').toLowerCase()+'. Open receipt.');
-  el.title=el.getAttribute('aria-label')??'';
+function captureState(props: Props, pointId: string) {
+  const turn = reportTurns(props.report, pointId)[props.turn - 1];
+  if (!turn) return 'UNKNOWN';
+  if (turn.state === 'NOT_OBSERVED' && turn.submittedAt) return 'SUBMITTED';
+  return turn.state;
+}
+
+function updatePointButton(el: HTMLElement, pointId: string, index: number, props: Props) {
+  const state = captureState(props, pointId);
+  const named = props.namedPoints.has(pointId);
+  const label = TURN_STATES[state] ?? TURN_STATES.UNKNOWN;
+  el.textContent = String(index + 1);
+  el.dataset.pointId = pointId;
+  el.dataset.state = state;
+  el.dataset.named = String(named);
+  el.setAttribute('aria-pressed', String(pointId === props.pinId));
+  el.setAttribute('aria-label', `Point ${index + 1}, turn ${props.turn}. ${label}. ${named ? 'Tracked name found in reply. ' : ''}Open receipt.`);
+  el.title = el.getAttribute('aria-label') ?? '';
 }
 
 export default function ConversationReportMap(props:Props) {
-  const {report,pinId,turn,metric}=props;
+  const {report,pinId,turn,metric,namedPoints}=props;
   const container=useRef<HTMLDivElement>(null);
   const map=useRef<maplibregl.Map|null>(null);
   const markers=useRef<Map<string,maplibregl.Marker>>(new Map());
   const current=useRef(props);current.current=props;
   const points=report.pins;
+  const statesPresent = new Set(points.map(point => captureState(props, point.id)));
   const geometry=points.map(p=>p.id+':'+p.lat+':'+p.lng).join('|');
   const [ready,setReady]=useState(false),[fallback,setFallback]=useState(false),[censusReady,setCensusReady]=useState(false);
   const [censusFailure,setCensusFailure]=useState(false),[rasterStatus,setRasterStatus]=useState<RasterStatus>('loading');
@@ -105,7 +121,7 @@ export default function ConversationReportMap(props:Props) {
       const marker=markers.current.get(point.id);
       if(marker)updatePointButton(marker.getElement(),point.id,index,current.current);
     });
-  },[ready,fallback,report,pinId,turn]);
+  },[ready,fallback,report,pinId,turn,namedPoints]);
   useEffect(()=>{
     const m=map.current;if(!ready||fallback||!m||!censusReady)return;
     for(const l of CENSUS_LAYERS){
@@ -123,7 +139,13 @@ export default function ConversationReportMap(props:Props) {
     {fallback?<RasterReportMap {...props} onStatus={setRasterStatus}/>:<div ref={container} className="report-map-canvas" aria-label="Map of requested conversation scan locations"/>}
     {fallback&&rasterStatus==='loading'&&<div className="report-map-warning" role="status">Loading 2D map…</div>}
     {fallback&&rasterStatus==='error'&&<div className="report-map-warning" role="status">Map tiles are unavailable. Use the point selector and coordinates to inspect the scan.</div>}
-    <div className="report-map-legend"><span>Numbers identify requested points</span><span className={styles.legendCandidate}>Gold · T{turn} submitted or candidate saved</span><span>Gray · no submission observed</span><span>Red outline · selected point</span>
+    <div className={'report-map-legend ' + styles.markerLegend} role="group" aria-label={`Map key for turn ${turn}`}>
+      <strong>Turn {turn}</strong>
+      {Array.from(statesPresent).map(state => (
+        <span key={state}><i className={styles.captureSwatch} data-state={state} aria-hidden="true" />{TURN_STATES[state] ?? TURN_STATES.UNKNOWN}</span>
+      ))}
+      <span><i className={styles.nameSwatch} aria-hidden="true">✓</i>Name found in reply</span>
+      <span><i className={styles.selectedSwatch} aria-hidden="true" />Selected point</span>
       {metric!=='off'&&!fallback&&censusReady&&!censusFailure&&<div className="report-ai-legend"><span>{METRICS[metric].label}</span>{legend(metric).map(x=><span key={x.label}><i style={{background:x.color}}/>{x.label}</span>)}<span>{CENSUS_SOURCE_LABEL} · area context only</span></div>}
       {metric!=='off'&&(fallback||!censusReady||censusFailure)&&<span>{fallback?'Census shading is unavailable on the 2D map.':'Demographic tiles unavailable or not yet loaded.'}</span>}
     </div>
@@ -185,6 +207,6 @@ function RasterReportMap(props:Props&{onStatus:(status:RasterStatus)=>void}){
       const button=buttons.current.get(point.id);
       if(button)updatePointButton(button,point.id,index,current.current);
     });
-  },[ready,props.report,props.pinId,props.turn]);
+  },[ready,props.report,props.pinId,props.turn,props.namedPoints]);
   return <div ref={container} className={'report-map-canvas '+styles.rasterCanvas} role="region" aria-label="Interactive 2D map of requested conversation scan locations"/>;
 }
