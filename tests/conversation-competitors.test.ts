@@ -73,6 +73,8 @@ test('prose can name a new service provider with an exact receipt, while earlier
     const [pair]=observations(parse(reply(1,node('Contact Alpha Plumbing'+join+'Beta Mechanical for local service.'))));
     assert.deepEqual(detail(pair),[['Alpha Plumbing',null,'mention'],['Beta Mechanical',null,'mention']],join);
   }
+  const [companies]=observations(parse(reply(1,node('Contact Alpha Plumbing, LLC and Beta Mechanical for local service.'))));
+  assert.deepEqual(detail(companies),[['Alpha Plumbing, LLC',null,'mention'],['Beta Mechanical',null,'mention']]);
   const [brand]=observations(parse(reply(1,node('Smith and Sons Plumbing, LLC offers same-day repairs.'))));
   assert.deepEqual(detail(brand),[['Smith and Sons Plumbing, LLC',null,'mention']]);
   const long='For your home, '+('check before proceeding. '.repeat(40))+'I recommend calling Bright River Plumbing for same-day repairs.';

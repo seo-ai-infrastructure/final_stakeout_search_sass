@@ -88,7 +88,7 @@ function namedProvidersInProse(reply:ReplyEvidence):string[] {
     for(const match of matches) {
       const name=match?.[1]?.replace(/[.!?]$/u,'');
       if(!name) continue;
-      const members=name.split(/\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or|&)\s+/iu);
+      const members=name.split(/\s*,(?!\s*(?:L\.?L\.?C|PLLC|Inc|Incorporated|Ltd|Corp|Corporation)\b)\s*(?:(?:and|or)\s+)?|\s+(?:and|or|&)\s+/iu);
       if(members.length>1 && members.every(strongProviderName)) names.push(...members);
       else if(strongProviderName(name)) names.push(name);
     }
