@@ -67,6 +67,31 @@ test('controls, standalone names, nested sources, and buttons across different p
   for(const elements of cases) assert.ok(!archive(...elements).passages.some(text=>text.includes('Other Provider')));
 });
 
+test('a bullet before a linked choice keeps the full offer and the named business on its turn', () => {
+  const span=(text:string)=>node(text,'android.view.View');
+  const button=(text:string)=>node(text,'android.widget.Button').replace('bounds=','clickable="true" bounds=');
+  const names=['Budget River Works','Emergency Cedar Co','Harbor Field Co'];
+  const intro="Which plumber(s) from the list you'd like to contact (such as ";
+  const question='Which repair is needed?';
+  const tail=[span('• '),span('Which plumber(s)'),node(" from the list you'd like to contact (such as "),
+    button(names[0]),node(', '),button(names[1]),node(', or '),button(names[2]),node(')')];
+  const analyze=(items:string[])=>{
+    const xml=doc(reply(questions[3]),node('','android.view.View',items.join('')),node(question),end(questions[3]));
+    const answer=readFinalConversationXml(xml,questions)[3];
+    return observeFinalXmlReply('example-point',4,{submittedAt:'recorded',exactPromptMatch:true},answer,'f'.repeat(64),[names[2]]);
+  };
+  const observed=analyze(tail);
+  const sentence=intro+names[0]+', '+names[1]+', or '+names[2]+')';
+  assert.deepEqual(observed.mentions,[true]);
+  assert.equal(observed.finalXml?.excerpt,sentence);
+  assert.deepEqual(observed.branchEvidence?.offers,[
+    {text:sentence,branches:['service','trust']},{text:question,branches:['service']},
+  ]);
+  const unclosed=analyze(tail.slice(0,-1));
+  assert.deepEqual(unclosed.mentions,[null]);
+  assert.deepEqual(unclosed.branchEvidence?.offers,[{text:question,branches:['service']}]);
+});
+
 test('exact own reply headings are distinct from readable answer evidence', () => {
   const xml = doc(reply(questions[0]),node('Its answer could be incomplete'),reply('A different question'),
     node('Do not borrow this answer'),end(questions[0]),node('AI Mode reply for '+questions[1],'android.widget.TextView','','foreign.app'),
