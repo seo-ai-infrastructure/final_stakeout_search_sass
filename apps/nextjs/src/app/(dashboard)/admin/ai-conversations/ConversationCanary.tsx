@@ -4,7 +4,7 @@ import Link from 'next/link';
 import ConversationInvestigator, { ConversationInvestigatorEmpty } from './ConversationInvestigator';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { LayoutDashboard, Search, MapPin, Sparkles, UsersRound, Globe2, Video, RotateCcw, FileText, ChevronRight, Play, ArrowUpRight, SlidersHorizontal, Printer, MessagesSquare, CalendarDays, Check, Layers3, Quote } from 'lucide-react';
+import { GitBranch, LayoutDashboard, Search, MapPin, Sparkles, UsersRound, Globe2, Video, RotateCcw, FileText, ChevronRight, Play, ArrowUpRight, SlidersHorizontal, Printer, MessagesSquare, CalendarDays, Check, Layers3, Quote } from 'lucide-react';
 import { reportTurns, turnArtifacts, evidenceCounts, observationFingerprint, compareConversationReports, reportOpen, TURN_STATES, type ConversationReport, type ConversationScanSummary } from '@/lib/conversationReport';
 import { phraseKey } from '@stakeout/core/conversationObservations';
 import { CENSUS_VINTAGE, METRICS, type CensusMetric } from '@/lib/censusLayer';
@@ -15,6 +15,7 @@ import '@fontsource/ibm-plex-sans/latin-500.css';
 import '@fontsource/ibm-plex-sans/latin-600.css';
 import ConversationHeadline from './ConversationHeadline';
 import ConversationBrief from './ConversationBrief';
+import ConversationBranches from './ConversationBranches';
 import ui from './ConversationWorkspace.module.css';
 import receiptStyles from '@/components/ReportPointInspector.module.css';
 import styles from './ConversationReport.module.css';
@@ -23,6 +24,7 @@ import { CoverageChart, MentionChart, LoopMetrics, OpeningPassageTable, CaptureM
 const ReportMap=dynamic(()=>import('./ConversationReportMap'),{ssr:false,loading:()=> <div className="report-map-canvas flex items-center justify-center text-xs">Loading search location…</div>});
 const api='/api/admin/conversations';
 const sections=[
+  {id:'branches',label:'Branch trace',Icon:GitBranch},
   {id:'overview',label:'Overview',Icon:LayoutDashboard},
   {id:'lifecycle',label:'AI tracker',Icon:Sparkles},
   {id:'competition',label:'Competitors',Icon:UsersRound},
@@ -48,7 +50,7 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
   const [storedObservations,setObservations]=useState<(ObservationSet&{fingerprint:string})|null>(null),[observationsBusy,setObservationsBusy]=useState(false),[observationError,setObservationError]=useState('');
   const [watchlistText,setWatchlistText]=useState(''),[watchlist,setWatchlist]=useState<string[]>([]),[watchlistError,setWatchlistError]=useState(''),[analysisRefresh,setAnalysisRefresh]=useState(0);
   const [error,setError]=useState(''),[loadError,setLoadError]=useState(''),[listError,setListError]=useState('');
-  const [tab,setTab]=useState<Section>('overview'),[turn,setTurn]=useState(1),[executive,setExecutive]=useState(false);
+  const [selectedTab,setTab]=useState<Section|null>(null),[turn,setTurn]=useState(1),[executive,setExecutive]=useState(false);
   const [metric,setMetric]=useState<CensusMetric>('off');
   const [selectedArtifact,setSelectedArtifact]=useState(''),[playing,setPlaying]=useState('');
   const [candidateText,setCandidateText]=useState<string|null>(null),[candidateError,setCandidateError]=useState('');
@@ -86,12 +88,13 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
   const submittedHere=turns.filter(t=>t.submittedAt).length;
   const pointIndex=report?.pins.findIndex(x=>x.id===pinId)??-1;
   const modernReport=report?.pins.some(usesFinalXml)??false;
+  const tab=selectedTab??(modernReport?'branches':'overview');
   const modernPoint=usesFinalXml(p)||(!progress&&modernReport);
   const finalFile=finalXmlReceipt(p);
   const fingerprint=useMemo(()=>observationFingerprint(report),[report]);
   const watchKey=JSON.stringify(watchlist);
   const observations=storedObservations?.fingerprint===fingerprint?storedObservations:null;
-  const visibleSections=sections.filter(s=>!modernReport||!['sources','optimization'].includes(s.id));
+  const visibleSections=sections.filter(s=>modernReport?!['sources','optimization'].includes(s.id):s.id!=='branches');
   const namedPoints=useMemo(()=>new Set((report?.pins??[]).filter(point=>
     receiptObservation(observations,point,turn)?.mentions?.[0]===true).map(point=>point.id)),[report,observations,turn]);
   const selectedObservation=modernPoint?receiptObservation(observations,p,turn):observations?.observations.find(o=>o.pinId===pinId&&o.turn===turn);
@@ -124,7 +127,7 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
     try{const x=await jsonFetch(receiptUrl(candidate)+'&preview=1');if(selectedIdRef.current===idAt&&turnRef.current===turnAt&&pinRef.current===pinAt&&candidateHash.current===hashAt&&x.name==='t0'+turnAt+'.copy_candidate.txt')setCandidateText(x.text);}
     catch(e){if(selectedIdRef.current===idAt&&turnRef.current===turnAt&&pinRef.current===pinAt&&candidateHash.current===hashAt)setCandidateError(e instanceof Error?e.message:'Candidate unavailable.');}
   }
-  function chooseRun(next:string){selectedIdRef.current=next;setId(next);setReport(null);setObservations(null);setSelectedPinId('');setTurn(1);setExecutive(false);setTab('overview');setShowLaunch(false);router.replace('/admin/ai-conversations'+(next?'?scanId='+encodeURIComponent(next):''));}
+  function chooseRun(next:string){selectedIdRef.current=next;setId(next);setReport(null);setObservations(null);setSelectedPinId('');setTurn(1);setExecutive(false);setTab(null);setShowLaunch(false);router.replace('/admin/ai-conversations'+(next?'?scanId='+encodeURIComponent(next):''));}
   function chooseTurn(t:number){turnRef.current=t;setTurn(t);setSelectedArtifact('');setCandidateText(null);setCandidateError('');}
   function choosePoint(next:string,t=turn){setSelectedPinId(next);pinRef.current=next;chooseTurn(t);setPlaying('');}
   function openReceipt(next:string,t=turn){
@@ -148,6 +151,7 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
     }catch(e){setError(e instanceof Error?e.message:'Launch failed')}finally{setBusy(false);launching.current=false;}
   }
   const headings:Record<Section,{title:string;description:string}>={
+    branches:{title:'Branch trace',description:'Follow each prompt into the captured reply and the next prompt tested.'},
     overview:{title:'Visibility map',description:'The requested test location and the evidence state of each turn.'},
     lifecycle:{title:'Turn evidence',description:modernReport?'Phone checkpoints and reply text captured for the selected point.':'Observed submissions, exact prompt matches and candidate coverage. Verified named, featured and cited signals are separate.'},
     competition:{title:'Competitor intelligence',description:modernReport?'Business and competitor names found in captured replies, by turn and point.':'Compare literal name occurrences in readable candidate text, with a separate denominator for each turn.'},
@@ -206,7 +210,7 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
         {captureWarning&&<p className={styles.warning} role="status">{captureWarning}</p>}
         <div className={styles.pointControls}><div><label htmlFor="conversation-point">Inspect point</label><select id="conversation-point" className={styles.select} value={pinId} disabled={!report?.pins.length} onChange={e=>choosePoint(e.target.value)}>{!report?.pins.length&&<option value="">No point selected</option>}{report?.pins.map((point,i)=><option value={point.id} key={point.id}>Point {String(i+1).padStart(2,'0')} · {point.status}</option>)}</select></div><span className={styles.statusline}>{p?submittedHere+' / 4 prompts submitted at this point':''}</span><div className={styles.analysisStatus} role="status">{(observationError||!!observations?.readFailureCount)?<><span>Some receipt text could not be read.</span><button type="button" className={styles.link} onClick={()=>setAnalysisRefresh(x=>x+1)}>Retry</button></>:observationsBusy?(counts.finalXml?'Reading final XML…':'Reading candidate evidence…'):observations?'Receipt analysis ready':(counts.finalXml||counts.candidates)?'Awaiting text analysis':modernReport?'Awaiting final XML':'Awaiting readable candidates'}</div></div>
         {observationError&&<p className={styles.warning}>{observationError}</p>}
-        <div className={styles.turns+' '+ui.turnPath} role="group" aria-label="Select conversation turn">{turns.map(t=><button type="button" key={t.turn} aria-pressed={turn===t.turn} onClick={()=>chooseTurn(t.turn)}><b>T{t.turn} · {t.turn===1?'INITIAL SEARCH':'FOLLOW-UP'}</b><strong>{t.prompt??'No prompt recorded'}</strong><small data-state={t.state} data-named={receiptObservation(observations,p,t.turn)?.mentions?.[0]===true}>{receiptObservation(observations,p,t.turn)?.mentions?.[0]===true?<><Check size={13}/>Name found</>:TURN_STATES[t.state]??'Unknown'}</small></button>)}</div>
+        {tab!=='branches'&&<div className={styles.turns+' '+ui.turnPath} role="group" aria-label="Select conversation turn">{turns.map(t=><button type="button" key={t.turn} aria-pressed={turn===t.turn} onClick={()=>chooseTurn(t.turn)}><b>T{t.turn} · {t.turn===1?'INITIAL SEARCH':'FOLLOW-UP'}</b><strong>{t.prompt??'No prompt recorded'}</strong><small data-state={t.state} data-named={receiptObservation(observations,p,t.turn)?.mentions?.[0]===true}>{receiptObservation(observations,p,t.turn)?.mentions?.[0]===true?<><Check size={13}/>Name found</>:TURN_STATES[t.state]??'Unknown'}</small></button>)}</div>}
         {tab==='overview'&&<div className="report-map-workspace">
           <section className="report-map-column" aria-label="Conversation map">
             <div className={ui.mapTitle}><div><MapPin size={18}/><h2>{headings.overview.title}</h2></div>{CENSUS_VINTAGE&&<label><Layers3 size={14}/><span className={styles.srOnly}>Neighborhood context</span><select className={styles.select} value={metric} onChange={e=>setMetric(e.target.value as CensusMetric)}><option value="off">Street map</option>{Object.entries(METRICS).map(([k,v])=><option value={k} key={k}>{v.label}</option>)}</select></label>}</div>
@@ -237,7 +241,8 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
             </>}
           </div>
         </div>}
-        {tab!=='overview'&&<section className="report-standalone-panel">
+        {tab==='branches'&&<ConversationBranches report={report} data={observations} pinId={pinId} onInspect={openReceipt}/>}
+        {tab!=='overview'&&tab!=='branches'&&<section className="report-standalone-panel">
           <div className="report-view-heading"><div><h2>{headings[tab].title}</h2><p>{headings[tab].description}</p></div></div>
           {tab==='lifecycle'&&modernPoint&&finalXmlTable}
           {tab==='lifecycle'&&!modernPoint&&<><div className={styles.panel+' '+styles.tableScroll}><table className={styles.table}><thead><tr><th>Turn / prompt</th><th>Submission UTC</th><th>Prompt match</th><th>Candidate status</th><th>Receipts</th></tr></thead><tbody>{turns.map(t=><tr key={t.turn}><td><button type="button" className={styles.link} onClick={()=>chooseTurn(t.turn)}>T{t.turn}</button><br/>{t.prompt??'—'}</td><td>{t.submittedAt??'—'}</td><td>{t.exactPromptMatch===null?'Unknown':t.exactPromptMatch?'Exact':'Mismatch'}</td><td>{TURN_STATES[t.state]??'Unknown'}{t.candidateReview&&<><br/><small>{t.candidateReview.replaceAll('_',' ')}</small></>}</td><td>{turnArtifacts(artifacts,t.turn).length}</td></tr>)}</tbody></table></div><div className={styles.panel}><h3>T{turn} · answer candidate</h3>{candidate?<><button className="report-button" onClick={()=>void loadCandidate()}>Read raw candidate</button>{candidateText!==null&&<pre className={styles.candidate}>{candidateText}</pre>}{candidateError&&<p className={styles.warning}>{candidateError}</p>}<p className={styles.note}>Unverified clipboard text. Charts describe literal names and links in this text, not recommendation intent.</p></>:<p className={styles.note}>No candidate receipt for this turn.</p>}</div></>}
