@@ -113,3 +113,7 @@
   .viewNav {flex-wrap:wrap;gap:0 14px;padding:2px 0}
   .viewNav button {min-height:43px}
 }
+@page conversation-brief { margin:12mm }
+@media print {
+  :global(body):has(.workspace),.workspace {page:conversation-brief}
+}
