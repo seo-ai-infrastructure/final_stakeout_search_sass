@@ -1,6 +1,7 @@
 // apps/nextjs/src/app/(dashboard)/admin/devices/page.tsx
 'use client';
 import { AdminOps } from './AdminOps';
+import { AppleTemplateStatus, type AppleCaptureHealth, type TemplateInfo } from './AppleTemplateStatus';
 import React, { useState } from 'react';
 import { usePolling } from '@/lib/usePolling';
 import Link from 'next/link';
@@ -53,12 +54,12 @@ interface FleetHealth {
 const pct = (v: number | null) => (v == null ? '—' : Math.round(v * 100) + '%');
 const dur = (sec: number | null) =>
   sec == null ? '—' : sec < 90 ? Math.round(sec) + 's' : sec < 5400 ? Math.round(sec / 60) + 'm' : (sec / 3600).toFixed(1) + 'h';
-type TemplateInfo = { id: string; name: string; version: string | null } | null;
 type SystemHealth = {
   at: string;
   proxySellerKey: boolean;
   searchGapSeconds: number;
-  templates: { chrome: TemplateInfo; maps: TemplateInfo };
+  templates: { chrome: TemplateInfo | null; maps: TemplateInfo | null; apple?: TemplateInfo | null };
+  appleMaps?: AppleCaptureHealth;
   /** Phones on and ready at the worker's last fleet check, and how many points it runs at once. */
   phonesReady?: number | null;
   concurrency?: number;
@@ -79,13 +80,14 @@ type SystemHealth = {
 /** The worker's own status, so a missing key or template is visible here instead of only in the logs. */
 function SystemHealthCard({ system }: { system: SystemHealth | null }) {
   const age = system ? Math.round((Date.now() - new Date(system.at).getTime()) / 1000) : null;
-  const tpl = (t: TemplateInfo) => (t ? `${t.id} · ${t.version ? 'version ' + t.version : 'no version declared (' + t.name + ')'}` : 'not found');
-  const rows: [string, boolean, string][] = system
+  const tpl = (t: TemplateInfo | null) => (t ? `${t.id} · ${t.version ? 'version ' + t.version : 'no version declared (' + t.name + ')'}` : 'not found');
+  const rows: [string, boolean | null, React.ReactNode][] = system
     ? [
         ['Worker', age !== null && age < 240, age !== null && age < 240 ? `reported ${age}s ago` : `last report ${age}s ago: it may be down`],
         ['Proxy-Seller key on the worker', system.proxySellerKey, system.proxySellerKey ? 'set: idle proxy lists are deleted' : 'missing: idle proxy lists cannot be deleted and keep using bandwidth'],
         ['Chrome template', Boolean(system.templates.chrome), tpl(system.templates.chrome)],
         ['Maps template', Boolean(system.templates.maps), tpl(system.templates.maps)],
+        ['Apple Maps', system.appleMaps?.ready ?? null, <AppleTemplateStatus key="apple" template={system.templates.apple} capture={system.appleMaps} />],
         // One point runs at a time per ready phone. No phone ready, or a ceiling holding ready phones idle, needs a look.
         ...(system.concurrency === undefined
           ? []
@@ -132,7 +134,7 @@ function SystemHealthCard({ system }: { system: SystemHealth | null }) {
           : []),
       ]
     : [['Worker', false, 'no status report: the worker is not running, or has not reported yet']];
-  const failing = rows.filter(([, ok]) => !ok).map(([label]) => label);
+  const failing = rows.filter(([, ok]) => ok === false).map(([label]) => label);
   return (
     <section className={'mb-6 rounded-2xl border p-5 ' + (failing.length ? 'border-rose-500/60 bg-rose-950/20' : 'border-slate-800 bg-slate-900/60')}>
       {failing.length > 0 && (
@@ -144,7 +146,7 @@ function SystemHealthCard({ system }: { system: SystemHealth | null }) {
       <ul className="mt-3 grid gap-2 sm:grid-cols-2">
         {rows.map(([label, ok, note]) => (
           <li key={label} className="flex items-start gap-2 text-sm">
-            <span className={'mt-1 h-2.5 w-2.5 shrink-0 rounded-full ' + (ok ? 'bg-emerald-400' : 'bg-rose-500')} />
+            <span className={'mt-1 h-2.5 w-2.5 shrink-0 rounded-full ' + (ok === null ? 'bg-slate-500' : ok ? 'bg-emerald-400' : 'bg-rose-500')} />
             <span>
               <span className="font-semibold text-slate-200">{label}</span>
               <span className="block text-xs text-slate-400">{note}</span>

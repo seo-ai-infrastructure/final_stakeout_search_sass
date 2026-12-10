@@ -4,16 +4,17 @@ import { surfaceLabel } from '@stakeout/core/surfaces';
 import { usePolling } from '@/lib/usePolling';
 import Link from 'next/link';
 import { AdminRuns } from './AdminRuns';
+import { AppleTemplateStatus, type AppleCaptureHealth, type TemplateInfo } from './AppleTemplateStatus';
 
 type OpenScan = { id: string; keyword: string; targetBusiness: string; targetType: string; gridSize: number; status: string; totalPins: number; completedPins: number; failedPins: number; createdAt: string; owner: string };
 type Brand = { domain: string; userId: string; name: string; hasLogo: boolean };
 type Account = { id: string; email: string; role: string; credits: number; briefs: number; confirmed: boolean; createdAt: string; scans: number };
 
-type Tpl = { id: string; name: string; version: string | null } | null;
+type Tpl = TemplateInfo | null;
 type Ops = {
   at: string;
   settings: { searchGapSeconds: number; ispExclude: string[]; signupsOpen: boolean; costPerPointUsd: number; powerSave?: boolean; idleOffMinutes?: number; mobileCreditsPerPoint?: number; mobileForCustomers?: boolean; mobileFirst?: boolean; aiFlagsForCustomers?: boolean; pageOneShareForCustomers?: boolean; newPlansLive?: boolean; newPlansPreview?: string[] };
-  system: { templates?: { chrome: Tpl; maps: Tpl; google?: Tpl }; templatesReadAt?: string; traffic?: { limitBytes: number | null; usedBytes: number | null; leftBytes: number | null; todayBytes: number | null; expires: string | null; at: string } | null; trafficLow?: boolean; proxyDown?: { region: string; since: string }[]; proxyProviders?: string[]; mobileData?: boolean; mobileProvider?: string | null; mobileLogin?: string | null; mobileTraffic?: { leftBytes: number | null; todayBytes: number | null; limitBytes: number | null } | null; mobileTrafficLow?: boolean; trafficHours?: { hour: string; residentialBytes: number | null; mobileBytes: number | null; points: number; bytesPerPoint: number | null }[] } | null;
+  system: { templates?: { chrome: Tpl; maps: Tpl; google?: Tpl; apple?: Tpl }; appleMaps?: AppleCaptureHealth; templatesReadAt?: string; traffic?: { limitBytes: number | null; usedBytes: number | null; leftBytes: number | null; todayBytes: number | null; expires: string | null; at: string } | null; trafficLow?: boolean; proxyDown?: { region: string; since: string }[]; proxyProviders?: string[]; mobileData?: boolean; mobileProvider?: string | null; mobileLogin?: string | null; mobileTraffic?: { leftBytes: number | null; todayBytes: number | null; limitBytes: number | null } | null; mobileTrafficLow?: boolean; trafficHours?: { hour: string; residentialBytes: number | null; mobileBytes: number | null; points: number; bytesPerPoint: number | null }[] } | null;
   capacity: {
     completed24h: number; completedLastHour: number; started24h: number; timedPoints: number; medianSeconds: number | null; perPhoneHour: number | null;
     waiting: number; readyPhones: number; etaMinutes: number | null; cost24hUsd: number;
@@ -630,6 +631,10 @@ export function AdminOps() {
                 </p>
               );
             })}
+            <p className="mt-1 text-sm text-slate-200">
+              <span className="font-semibold">Apple Maps:</span>{' '}
+              <AppleTemplateStatus template={ops.system?.templates?.apple} capture={ops.system?.appleMaps} />
+            </p>
             <div className="mt-3 flex flex-wrap items-center gap-3">
               <button type="button" disabled={busy !== ''} className={btn + ' border border-slate-600 text-slate-200 hover:bg-slate-800'} onClick={() => run('templates', { action: 'reload_templates' }, () => 'The worker will re-read its templates within a minute.')}>
                 {busy === 'templates' ? 'Asking…' : 'Re-read templates'}
