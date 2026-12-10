@@ -4,7 +4,7 @@
  * (capturePoint). Everything Apple needs is here: the address the map opens on, the browser it
  * needs on the phone, its reader, and what its failures mean for the phone.
  */
-import { appleStartUrl } from '@stakeout/core/appleMaps';
+import { appleHomepageSearch, appleStartUrl } from '@stakeout/core/appleMaps';
 import { businessKey } from '@stakeout/core/locations';
 import { db } from '@stakeout/db';
 import type { LeasedDevice } from './duoplus';
@@ -16,7 +16,7 @@ import { appleCaptureMode, assertAppleCaptureReady } from './appleReadiness';
 import { APPLE_CHROME_RUNNER, captureAppleInChrome } from './appleChromeCapture';
 import { APPLE_FOCUS_RUNNER, captureAppleInFocus } from './appleFocusCapture';
 import { completeApprovedFocusSetup, focusSetupRequested } from './appleFocusSetup';
-import { validatedAppleFocusDumps } from './appleOrigin';
+import { assertAppleQueryEntry, validatedAppleFocusDumps } from './appleOrigin';
 
 export const isAppleScan = (targetType: string) => targetType === 'mobile_apple';
 
@@ -26,22 +26,26 @@ const APPLE: SurfaceRunner = {
   async prepare({ p, d, rpaMode, templateVars, capAt }) {
     const mode = appleCaptureMode();
     assertAppleCaptureReady(rpaMode, templateVars, mode);
-    // Apple Maps searches the part of the map on screen, not the phone's GPS: the template opens one
-    // address holding this point's coordinates and the keyword (its start_url). A template without
-    // that variable would search wherever the proxy's address happens to be, which is not a
-    // measurement at this point: it is not run.
-    const url = appleStartUrl(p.lat, p.lng, p.scan.keyword);
-    // Under this point's existing phone lease, provision the pinned official browser if absent.
     if (mode === 'rpa' || mode === 'adb_focus') await ensureAppleBrowser(d, capAt);
-    return { vars: { start_url: url }, proof: { appleCenter: `${p.lat.toFixed(6)},${p.lng.toFixed(6)}` } };
+    if (mode === 'rpa' && templateVars.includes('apple_search_method')) {
+      // Phone GPS was configured during provisioning. A manual Apple search may use a different area.
+      const vars: Record<string, string> = { apple_search_method: 'homepage_search' };
+      return { vars, proof: { appleSearchMethod: 'homepage_search', appleSearchArea: 'unverified',
+        configuredDeviceGps: { lat: p.lat, lng: p.lng } } };
+    }
+    return { vars: { start_url: appleStartUrl(p.lat, p.lng, p.scan.keyword) },
+      proof: { appleCenter: `${p.lat.toFixed(6)},${p.lng.toFixed(6)}` } };
   },
   // While this kind of scan is new, every run also logs what its snapshots said (the first, and the
   // one with the most on it), read or not, so the reader can be fitted to what the phones really show.
-  read(dumps, scan, tag) {
+  read(dumps, scan, tag, evidence) {
     // A completed capture is not proof of an Apple page. Native Firefox origin
     // evidence must precede every snapshot allowed to contribute businesses.
     const mode = appleCaptureMode();
-    const source = mode === 'rpa' || mode === 'adb_focus' ? validatedAppleFocusDumps(dumps)
+    const homepage = appleHomepageSearch(evidence?.proof);
+    if (homepage) assertAppleQueryEntry(evidence.appleQuery, scan.keyword);
+    else if (evidence?.appleQuery) throw new Error('APPLE_CAPTURE_QUERY_UNVERIFIED unexpected homepage capture for a coordinate template');
+    const source = mode === 'rpa' || mode === 'adb_focus' ? validatedAppleFocusDumps(dumps, homepage ? scan.keyword : undefined)
       : { dumps, originalIndices: dumps.map((_, i) => i) };
     const fullest = dumps.reduce((a, x) => (x.length > a.length ? x : a), '');
     console.log('[apple]', tag, 'first:', screenDigest(dumps[0] ?? '', 500));

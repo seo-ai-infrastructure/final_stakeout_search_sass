@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
-import { appleStartUrl } from '../packages/core/appleMaps';
+import { appleHomepageSearch, appleStartUrl } from '../packages/core/appleMaps';
 import { assertAppleCaptureReady, APPLE_TEMPLATE_VARIABLES, type AppleCaptureMode } from '../apps/worker/src/appleReadiness';
-import { validatedAppleFocusDumps } from '../apps/worker/src/appleOrigin';
+import { assertAppleQueryEntry, validatedAppleFocusDumps } from '../apps/worker/src/appleOrigin';
 
 // Exercise actual runner selection and preparation without importing the worker,
 // database, browser installers, or any device/network client.
@@ -21,7 +21,7 @@ function runnerFor(mode: AppleCaptureMode) {
   let installs = 0, parserCalls = 0;
   const focusAction = async () => ({}), chromeAction = async () => ({});
   const dependencies: Record<string, unknown> = {
-    '@stakeout/core/appleMaps': { appleStartUrl },
+    '@stakeout/core/appleMaps': { appleHomepageSearch, appleStartUrl },
     '@stakeout/core/locations': { businessKey: (s: string) => s.toLowerCase() },
     '@stakeout/db': { db: {} },
     './appleBrowser': { ensureAppleBrowser: async () => { installs++; } },
@@ -33,7 +33,7 @@ function runnerFor(mode: AppleCaptureMode) {
     './appleFocusCapture': { APPLE_FOCUS_RUNNER: { kind: 'adb_focus', browserPackage: 'org.mozilla.focus' }, captureAppleInFocus: focusAction },
     // The original approved pin must still use the explicit capture branch after setup.
     './appleFocusSetup': { focusSetupRequested: () => true, completeApprovedFocusSetup: async () => ({}) },
-    './appleOrigin': { validatedAppleFocusDumps },
+    './appleOrigin': { assertAppleQueryEntry, validatedAppleFocusDumps },
   };
   const exports: Record<string, any> = {};
   vm.runInNewContext(executable, {
@@ -82,4 +82,18 @@ test('adb_chrome retains its separate capture-origin contract', () => {
   const result = h.runner.read(['<hierarchy><node package="com.android.chrome"/></hierarchy>'], pin.scan, 'test');
   assert.equal(result.matchedDumpIndex, 0);
   assert.equal(h.counts().parserCalls, 1);
+});
+
+test('homepage template uses device GPS separately and requires its own Apple query receipt', async () => {
+  const h = runnerFor('rpa');
+  const prep = await h.runner.prepare({ p: pin, d: {}, rpaMode: true,
+    templateVars: ['keyword', 'pin_id', 'record_start', 'apple_search_method'] });
+  assert.deepEqual(Object.keys(prep.vars), ['apple_search_method']);
+  assert.equal(prep.vars.apple_search_method, 'homepage_search');
+  assert.equal(prep.proof.appleCenter, undefined);
+  assert.equal(prep.proof.appleSearchArea, 'unverified');
+  assert.equal(prep.proof.configuredDeviceGps.lat, pin.lat);
+  assert.throws(() => h.runner.read([], pin.scan, 'test', { proof: prep.proof, appleQuery: null }), /QUERY_UNVERIFIED/);
+  assert.throws(() => h.runner.read([], pin.scan, 'test', { proof: {}, appleQuery: '<hierarchy/>' }), /QUERY_UNVERIFIED/);
+  assert.equal(h.counts().parserCalls, 0);
 });

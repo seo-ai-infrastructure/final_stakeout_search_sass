@@ -1,8 +1,9 @@
 import { ispLabel } from './ispLabel';
-import { appleCapturedResults, appleRankObservation } from './appleMapsReport';
+import { appleCapturedResults, appleCaptureObservation, appleRankObservation, appleSessionFields } from './appleMapsReport';
 
 type Pin = {
   rowIdx: number; colIdx: number; lat: number; lng: number; zip: string; city: string; stateCode: string;
+  proxyMeta?: unknown;
   status?: string; rankFound: number | null; topCompetitors: unknown; hasAiOverview: boolean; targetCitedInAi: boolean;
   evidenceSha256: string | null; scan: { keyword: string; targetBusiness: string; targetType?: string };
 };
@@ -29,12 +30,22 @@ export function customerReceipt(full: Record<string, unknown>, pin: Pin) {
     },
   };
   if (pin.scan.targetType === 'mobile_apple') {
-    const point = { ...pin, status: pin.status ?? '' };
+    const session = appleSessionFields(pin.proxyMeta ?? full.proxyCheck);
+    const point = { ...pin, ...session, status: pin.status ?? '' };
     const observed = appleRankObservation(point, pin.scan.keyword);
-    return { ...base, surface: 'Apple Maps', result: {
-      state: observed.state, rank: observed.rank, depth: observed.depth, detail: observed.detail,
-      topResults: appleCapturedResults(point, pin.scan.keyword).map(row => row.name),
-    } };
+    const capture = appleCaptureObservation(point, pin.scan.keyword);
+    return {
+      ...base, surface: 'Apple Maps',
+      ...(session.appleSearchArea ? {
+        point: { ...base.point, coordinatesFor: 'Configured phone GPS' },
+        appleSearchArea: session.appleSearchArea,
+        phoneSession: { state: capture.state, rank: capture.rank, depth: capture.depth, detail: capture.detail },
+      } : {}),
+      result: {
+        state: observed.state, rank: observed.rank, depth: observed.depth, detail: observed.detail,
+        topResults: appleCapturedResults(point, pin.scan.keyword).map(row => row.name),
+      },
+    };
   }
   return {
     ...base,

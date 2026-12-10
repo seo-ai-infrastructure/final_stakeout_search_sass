@@ -10,6 +10,7 @@ import { ReportPointInspector } from './ReportPointInspector';
 import { ReportAioTracker } from './ReportAioTracker';
 import { ReportOrganicTracker } from './ReportOrganicTracker';
 import { AppleMapsReport } from './AppleMapsReport';
+import type { AppleSessionFields } from '@/lib/appleMapsReport';
 import { reportLocalStyle, reportAiStyle, reportAioTriggered, REPORT_RANK_LEGEND, REPORT_MAP_COLORS } from '@/lib/reportMapStyle';
 import './report-workspace.css';
 import { EvidencePanel } from './EvidencePanel';
@@ -154,7 +155,7 @@ function addGridColumns(m: maplibregl.Map, onPick: (id: string) => void) {
   m.on('mouseenter', 'grid-columns', () => (m.getCanvas().style.cursor = 'pointer'));
   m.on('mouseleave', 'grid-columns', () => (m.getCanvas().style.cursor = ''));
 }
-export type GridPinData = {
+export type GridPinData = AppleSessionFields & {
   id: string;
   rowIdx: number;
   colIdx: number;

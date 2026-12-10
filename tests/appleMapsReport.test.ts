@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appleRankObservation, appleReportSummary, appleCapturedResults, appleReportCsv } from '../apps/nextjs/src/lib/appleMapsReport';
+import { appleCaptureObservation, appleRankObservation, appleReportSummary, appleCapturedResults, appleReportCsv } from '../apps/nextjs/src/lib/appleMapsReport';
 
 test('Apple ranks, captured absence, explicit no results and unavailable captures stay separate', () => {
   assert.deepEqual(appleRankObservation({ status: 'COMPLETED', rankFound: 3, topCompetitors: ['A', 'B', 'Target'] }), {
@@ -138,4 +138,47 @@ test('Apple receipt agrees with the report and contains only the Apple capture r
   assert.deepEqual(receipt.result.topResults, []);
   assert.match(JSON.stringify(receipt), /"state":"unavailable"/);
   assert.doesNotMatch(JSON.stringify(receipt), /private-|aiOverview|googleLocation|namedInAi/i);
+});
+
+test('homepage results remain available on the receipt and never become a grid rank or geographic absence', async () => {
+  const { appleReportPoint } = await import('../apps/nextjs/src/lib/appleReportPoint');
+  const { customerReceipt } = await import('../apps/nextjs/src/lib/receipt');
+  const proxyMeta = { appleSearchMethod: 'homepage_search', appleSearchArea: 'unverified', appleSessionRank: 2, privateKey: 'private/proxy' };
+  const stored = {
+    id: 'p1', rowIdx: 0, colIdx: 1, status: 'COMPLETED', startedAt: null,
+    lat: 40, lng: -73, zip: '11743', city: 'Huntington', stateCode: 'NY', rankFound: null,
+    topCompetitors: ['A', 'Target'], proxyMeta, videoUrl: 'private/video', metaJsonUrl: 'private/meta', dumpsTarUrl: 'private/bundle',
+  };
+  for (const token of [null, 'share-token']) {
+    const point = appleReportPoint(stored, 'lawyer', token, false);
+    assert.equal(appleRankObservation(point).state, 'unavailable');
+    assert.equal(appleCaptureObservation(point).rank, 2);
+    assert.deepEqual(appleCapturedResults(point).map(row => [row.name, row.isTarget]), [['A', false], ['Target', true]]);
+    const summary = appleReportSummary([point]);
+    assert.deepEqual([summary.completed, summary.observed, summary.notFound, summary.top3Rate], [1, 0, 0, null]);
+    const csv = appleReportCsv({ id: 'scan', keyword: 'lawyer', targetBusiness: 'Target', pins: [point] });
+    assert.match(csv, /"COMPLETED","","Apple Maps search area unverified",2,"Yes","unverified",2,"Position 2 in the captured Apple Maps results"/);
+    assert.doesNotMatch(JSON.stringify(point), /proxyMeta|private\/|privateKey/);
+  }
+  const receipt = customerReceipt({ proxyCheck: proxyMeta }, {
+    ...stored, evidenceSha256: null, hasAiOverview: false, targetCitedInAi: false,
+    scan: { keyword: 'lawyer', targetBusiness: 'Target', targetType: 'mobile_apple' },
+  });
+  assert.equal(receipt.result.rank, null);
+  assert.deepEqual(receipt.result.topResults, ['A', 'Target']);
+  assert.ok('phoneSession' in receipt && receipt.phoneSession?.rank === 2);
+  assert.ok('appleSearchArea' in receipt && receipt.appleSearchArea === 'unverified');
+  assert.doesNotMatch(JSON.stringify(receipt), /private\/|privateKey/);
+  for (const topCompetitors of [[], ['Other']]) {
+    const absent = appleReportPoint({ ...stored, topCompetitors, proxyMeta: { ...proxyMeta, appleSessionRank: null } }, 'lawyer', null, false);
+    assert.equal(appleCaptureObservation(absent).state, 'not_found');
+    assert.equal(appleCaptureObservation(absent).noResults, !topCompetitors.length);
+    assert.equal(appleReportSummary([absent]).notFound, 0);
+  }
+  for (const appleSessionRank of [undefined, '2', 3, -1]) {
+    const invalid = appleReportPoint({ ...stored, proxyMeta: { ...proxyMeta, appleSessionRank } }, 'lawyer', null, false);
+    assert.equal(appleCaptureObservation(invalid).state, 'unavailable');
+    assert.deepEqual(appleCapturedResults(invalid), []);
+    assert.equal(invalid.appleSessionRank, undefined);
+  }
 });

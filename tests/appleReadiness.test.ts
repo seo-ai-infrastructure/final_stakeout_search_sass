@@ -54,3 +54,11 @@ for (const mode of ['adb_chrome', 'adb_focus'] as const) test(`explicit ${mode} 
   assert.throws(() => assertAppleCaptureReady(false, [], mode), /REQUIRES_ADB/);
   assert.throws(() => assertAppleCaptureReady(true, [], null), /CAPTURE_MODE_INVALID/);
 });
+
+test('homepage capture accepts its keyword binding without a coordinate URL', () => {
+  const variables = ['keyword','pin_id','record_start','apple_search_method'];
+  const ready = (keywordKey: string) => appleMapsReadiness(true, {variables, keywordKey}, {SEARCH_MODE: 'rpa'}).ready;
+  assert.equal(ready('keyword'), true);
+  assert.equal(ready('record_start'), false);
+  assert.doesNotThrow(() => assertAppleCaptureReady(true, variables));
+});

@@ -13,7 +13,9 @@ const wrongOrigin = (reason: string, transportError?: 'https_only' | 'connection
   throw error;
 };
 
-function screen(xml: string) {
+const keyboards = new Set(['com.google.android.inputmethod.latin', 'com.android.inputmethod.latin']);
+
+function screen(xml: string, queryEntry: boolean) {
   if (xml.length > 4000000 || /<!DOCTYPE/i.test(xml) || XMLValidator.validate(xml) !== true) return wrongOrigin('invalid UI XML');
   const roots = parser.parse(xml)?.hierarchy?.node as UiNode[] | undefined;
   if (!Array.isArray(roots) || !roots.length) return wrongOrigin('empty UI XML');
@@ -23,9 +25,12 @@ function screen(xml: string) {
     if (n['visible-to-user'] === 'false') return;
     const web = inWeb || /WebView|GeckoView/.test(String(n.class ?? '')) || n['resource-id'] === FOCUS + ':id/engineView';
     const dialog = inModal || /(?:^|\.)Dialog$/.test(String(n.class ?? '')) || /^(?:dialog|alertdialog)$/.test(String(n.role ?? ''));
-    nodes.push(n);
-    if (web) webNodes.push(n); else native.push(n);
-    if (dialog) modal.push(n);
+    // A focused field can bring up the keyboard. Its labels cannot witness a URL or a keyword.
+    if (!queryEntry || !keyboards.has(String(n.package))) {
+      nodes.push(n);
+      if (web) webNodes.push(n); else native.push(n);
+      if (dialog) modal.push(n);
+    }
     (n.node ?? []).forEach((child) => walk(child, web, dialog));
   };
   roots.forEach((n) => walk(n, false, false));
@@ -64,10 +69,10 @@ function screen(xml: string) {
 }
 
 /** Inspect one visible Focus screen without interacting with the browser. */
-export function validatedAppleFocusScreen(xml: string, previouslyVerifiedOrigin = false): {
+export function validatedAppleFocusScreen(xml: string, previouslyVerifiedOrigin = false, queryEntry = false): {
   originVerified: boolean; nativeUrls: string[]; nodes: FocusUiNode[]; webNodes: FocusUiNode[]; labels: string[];
 } {
-  const observed = screen(xml);
+  const observed = screen(xml, queryEntry);
   // URL query words are not prompts. The native URL field was excluded when
   // collecting these native/dialog labels; ordinary page text is not a prompt.
   if (observed.nativePromptLabels.some((s) => /terms of use|by continuing|set as default|make .{0,40}default|allow|permission/i.test(s)))
@@ -93,17 +98,49 @@ export function focusShowsExactAppleUrl(xml: string, expectedUrl: string): boole
   }
 }
 
+const appleQueryFailure = (message: string): never => { throw new Error('APPLE_CAPTURE_QUERY_UNVERIFIED ' + message); };
+
+const inputFields = (nodes: FocusUiNode[]) => nodes.filter(n =>
+  n.package === FOCUS && n['resource-id'] === 'mw-search-input' && n.class === 'android.widget.EditText',
+);
+
+/** The text as typed in Apple's editable field before the template presses Enter. */
+export function assertAppleQueryEntry(xml: string | null, keyword: string) {
+  if (!xml || !keyword.trim()) return appleQueryFailure('missing Apple query-entry receipt or keyword');
+  const observed = validatedAppleFocusScreen(xml, false, true);
+  const inputs = inputFields(observed.webNodes);
+  if (!observed.originVerified || inputs.length !== 1 || inputs[0].text !== keyword || inputs[0].focused !== 'true')
+    return appleQueryFailure('the focused Apple search field does not show the exact requested keyword');
+}
+
+/** A first post-submit frame needs its own origin and query. Reject stale or conflicting queries on later frames. */
+function assertAppleResultQuery(observed: ReturnType<typeof validatedAppleFocusScreen>, keyword: string, first: boolean) {
+  if (observed.webNodes.some(n => /^(?:Search suggestions|Suggestions)$/i.test(label(n))))
+    return appleQueryFailure('the Apple search suggestions are still visible');
+  const values = inputFields(observed.webNodes).map(n => String(n.text || '')).filter(Boolean);
+  let witnessed = values.includes(keyword);
+  for (const address of observed.nativeUrls) {
+    const url = new URL(address.includes('://') ? address : 'https://' + address);
+    const queries = [...url.searchParams.getAll('q'), ...url.searchParams.getAll('query')];
+    values.push(...queries);
+    if (/^\/search\/?$/.test(url.pathname) && queries.includes(keyword)) witnessed = true;
+  }
+  if (values.some(value => value !== keyword) || (first && (!observed.nativeUrls.length || !witnessed)))
+    return appleQueryFailure('the Apple results do not confirm the requested search');
+}
+
 /**
  * Only snapshots taken after a native Focus Apple URL can contribute ranked cards.
  * A toolbar hidden by later scrolling retains that verified origin. Any explicit
  * foreign URL, welcome, legal or error screen invalidates the whole capture batch.
  * Original indices keep matchedDumpIndex tied to the original evidence/video.
  */
-export function validatedAppleFocusDumps(dumps: string[]): { dumps: string[]; originalIndices: number[] } {
+export function validatedAppleFocusDumps(dumps: string[], homepageKeyword?: string): { dumps: string[]; originalIndices: number[] } {
   const accepted: string[] = [], originalIndices: number[] = [];
   let verified = false;
   dumps.forEach((xml, index) => {
     const observed = validatedAppleFocusScreen(xml, verified);
+    if (homepageKeyword !== undefined) assertAppleResultQuery(observed, homepageKeyword, index === 0);
     verified = observed.originVerified;
     if (verified) { accepted.push(xml); originalIndices.push(index); }
   });

@@ -71,3 +71,18 @@ test('a nominal Apple RPA run without a recording cannot publish a successful re
   await assert.rejects(run());
   await assert.rejects(readFile(join(rt, 'scan_pin', 'status')), { code: 'ENOENT' });
 });
+
+test('the separate Apple query receipt is fingerprinted, archived and cleaned without entering the ranked XML list', async t => {
+  const { run, marker, rt, root } = await observerFixture(t, 'apple_rpa');
+  const draft = '<hierarchy><node text="draft"/></hierarchy>';
+  const result = '<hierarchy><node text="result"/></hierarchy>';
+  await Promise.all([writeFile(join(marker,'run.done'),'done'), writeFile(join(marker,'run_apple_query.xml'), draft), writeFile(join(marker,'run_list_000.xml'),result)]);
+  await run();
+  const extracted = join(root,'extracted');
+  await mkdir(extracted);
+  const archive = await readBundleFile(join(rt,'scan_pin.tar.gz'),'scan_pin',extracted);
+  assert.equal(archive.appleQuery, draft);
+  assert.match(archive.fingerprints['apple_query.xml'], /^[a-f0-9]{64}$/);
+  assert.ok(archive.scroll.length > 0 && archive.scroll.every(xml => xml === result));
+  await assert.rejects(readFile(join(marker,'run_apple_query.xml')), { code: 'ENOENT' });
+});

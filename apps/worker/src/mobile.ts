@@ -1,3 +1,4 @@
+import { appleHomepageSearch } from '@stakeout/core/appleMaps';
 import { rpaTemplate } from './rpa';
 import { CONVERSATION_SURFACE } from '@stakeout/core/conversationCapture';
 import { runConversationCapture } from './conversationRunner';
@@ -1112,7 +1113,7 @@ export type SurfaceRunner = {
   /** A scoped setup step, recorded under the same lease before a remote template starts. */
   beforeRemote?: (c: SurfaceActionContext) => Promise<Record<string, unknown>>;
   /** Its results, from the run's snapshots in order. */
-  read?: (dumps: string[], scan: GridScan, tag: string) => SurfaceRead;
+  read?: (dumps: string[], scan: GridScan, tag: string, evidence: { appleQuery: string | null; proof?: Record<string, unknown> }) => SurfaceRead;
   rankSource?: string;
 };
 
@@ -1597,10 +1598,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
   // before the worker inspected it. Its verdict still owns this Apple attempt.
   const verdict = /^(?:surface_error|blocked)=(.*)$/m.exec(b.meta)?.[1]?.trim() || (/^done_status=failed/m.test(b.meta) ? 'template reported failure' : '');
   try {
-    if (appleRpa && verdict) {
-      await keepRefusedEvidence();
-      throw new Error('RPA_SURFACE_ERROR ' + verdict.slice(0, 160));
-    }
+    if (appleRpa && verdict) throw new Error('RPA_SURFACE_ERROR ' + verdict.slice(0, 160));
     if (
       /unusual traffic|not a robot|verify you are human/i.test(
         b.scroll.join(' '),
@@ -1628,8 +1626,12 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
       (surface === 'chrome' || surface === 'google') && b.final
         ? parseWebResults(b.final, b.scroll, aiDumps, scan.targetBusiness)
         : runner.read
-          ? { ...runner.read(b.final ? [...b.scroll, b.final] : b.scroll, scan, tag), locationSource: null, locationFromIp: false }
+          ? { ...runner.read(b.final ? [...b.scroll, b.final] : b.scroll, scan, tag, { appleQuery: b.appleQuery, proof: prep.proof }), locationSource: null, locationFromIp: false }
           : { ...parsePinXmlBundle(b.final ? [...b.scroll, b.final] : b.scroll, aiDumps, scan.targetBusiness), locationSource: null, locationFromIp: false };
+    if (appleRpa && appleHomepageSearch(prep.proof)) {
+      Object.assign(proof, { appleSessionRank: result.targetRank, rankSource: 'apple_maps_session_list' });
+      result.targetRank = null;
+    }
     // Google said it located this search by IP, so the pin's GPS was not used:
     // the result is not a measurement at this coordinate. Fail (and refund) it.
     // The Local Finder snapshot can lack Google's location line; the results page of the same search has it.
@@ -1781,7 +1783,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
       });
       // "Position zero": named in the answer's opening sentences, ahead of any list.
       if (b.aiCopy) Object.assign(proof, { aiLead: aiNamesFirst(b.aiCopy, scan.targetBusiness, scan.targetKgmid) });
-    } else Object.assign(proof, { rankSource: runner.rankSource ?? 'maps_list' });
+    } else if (!appleHomepageSearch(prep.proof)) Object.assign(proof, { rankSource: runner.rankSource ?? 'maps_list' });
     // The capture of the AI Overview (capture schema): its sentences and their citations, each
     // business by where it was matched (featured, with its placement: a card or a sentence
     // recommending it by Google's link on its name; its listing cited as a source; its website cited,
@@ -1862,7 +1864,8 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
       evidenceSha256: b.fingerprints['raw.tar.gz'],
     };
   } catch (e) {
-    await keepVideo();
+    if (appleRpa) await keepRefusedEvidence();
+    else await keepVideo();
     throw e;
   }
   } finally {

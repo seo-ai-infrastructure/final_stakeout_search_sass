@@ -1,3 +1,4 @@
+import { noLocalResults, localRankOf } from '../packages/core/localRank';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -104,4 +105,11 @@ test('an Apple Maps scan is a valid scan and tracks no AI Overview', () => {
   assert.equal(s.targetType, 'mobile_apple');
   assert.equal(s.trackAiOverviews, false);
   assert.throws(() => parseSpec({ ...base, targetType: 'mobile_bing' }));
+});
+
+test('a homepage search can rank a session but cannot establish rank at the configured coordinates', () => {
+  const meta = { appleSearchMethod: 'homepage_search', appleSearchArea: 'unverified', appleSessionRank: 2 };
+  assert.equal(noLocalResults(meta), true);
+  assert.equal(localRankOf(meta, 2), null);
+  assert.equal(noLocalResults({appleCenter: '40.8,-73.3'}), false);
 });

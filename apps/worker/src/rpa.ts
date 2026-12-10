@@ -202,6 +202,12 @@ export async function runRpaSearch(opts: {
   const version = t.vars.find((v) => v.key === 'template_version')?.value;
   const ran = (taskId: string | null) => ({ taskId, templateId: t.id, templateName: t.name, templateVersion: version == null || version === '' ? null : String(version) });
   if (!t.keywordKey) throw new Error('RPA_NO_KEYWORD_VARIABLE in template ' + t.name + ' (set DUOPLUS_RPA_KEYWORD_KEY)');
+  if (opts.surface === 'apple') {
+    const method = t.vars.find(v => v.key === 'apple_search_method');
+    if ((method && method.value !== 'homepage_search') || method?.value !== opts.vars?.apple_search_method ||
+      (method && t.keywordKey !== 'keyword'))
+      throw new Error('RPA_APPLE_TEMPLATE_INVALID the active Apple search method or keyword binding changed during setup');
+  }
   if (opts.surface === 'conversation' && version !== opts.vars?.template_version)
     throw new Error('CONVERSATION_TEMPLATE_CHANGED_DURING_SETUP');
   const extra = opts.surface === 'conversation'

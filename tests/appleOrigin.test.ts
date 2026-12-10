@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { focusShowsExactAppleUrl, validatedAppleFocusDumps, validatedAppleFocusScreen } from '../apps/worker/src/appleOrigin';
+import { assertAppleQueryEntry, focusShowsExactAppleUrl, validatedAppleFocusDumps, validatedAppleFocusScreen } from '../apps/worker/src/appleOrigin';
 import { parseAppleMaps } from '../apps/worker/src/appleParser';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
@@ -154,4 +154,30 @@ test('per-screen capture and result validation reject unresolved native and moda
     }
   }
   assert.equal(validatedAppleFocusScreen(page('A Law', 'maps.apple.com', n('Allow'))).originVerified, true);
+});
+
+const keyword = "L'été & cafés";
+const field = (value: string) => n(value, { class: 'android.widget.EditText', 'resource-id': 'mw-search-input', focused: 'true' });
+test('draft receipt binds the exact keyword to the focused Apple field, while allowing the keyboard only during entry', () => {
+  const draft = page('Apple Maps', 'maps.apple.com', field(keyword));
+  const ime = n('Allow', { package: 'com.google.android.inputmethod.latin' });
+  assert.doesNotThrow(() => assertAppleQueryEntry(draft.replace('</hierarchy>', ime + '</hierarchy>'), keyword));
+  for (const invalid of [null, page('Apple Maps', null, field(keyword)), page(keyword),
+    page('Apple Maps', 'maps.apple.com', field('another search')), draft.replace('focused="true"', 'focused="false"'),
+    draft.replace('mw-search-input','other-input'), draft.replace('android.webkit.WebView','android.widget.FrameLayout').replace('org.mozilla.focus:id/engineView','native'),
+    draft.replace('</hierarchy>', n('Allow', { package: 'com.android.permissioncontroller' }) + '</hierarchy>')])
+    assert.throws(() => assertAppleQueryEntry(invalid, keyword), /APPLE_CAPTURE_/);
+  assert.throws(() => validatedAppleFocusDumps([draft.replace('</hierarchy>', ime + '</hierarchy>')], keyword), /WRONG_ORIGIN/);
+});
+
+test('first post-Enter result needs Apple origin and query; later frames may hide both', () => {
+  const first = page('Cafe A', 'maps.apple.com', field(keyword));
+  const collapsed = page('Cafe B', null);
+  const search = 'maps.apple.com/search?query=' + encodeURIComponent(keyword);
+  assert.deepEqual(validatedAppleFocusDumps([first, collapsed], keyword).originalIndices, [0, 1]);
+  assert.doesNotThrow(() => validatedAppleFocusDumps([page('Cafe A', search)], keyword));
+  for (const invalid of [[page('Cafe A')], [page('Cafe A',null,field(keyword))], [page('Cafe A','maps.apple.com',field('old'))],
+    [first, page('Cafe B','maps.apple.com/search?q=old')], [page('Cafe A', search + '&q=old')],
+    [page('Cafe A', search, n('Search suggestions'))], [page('Cafe A', search, field('old'))]])
+    assert.throws(() => validatedAppleFocusDumps(invalid, keyword), /QUERY_UNVERIFIED/);
 });

@@ -1,9 +1,8 @@
-/**
- * Apple Maps scans: the search runs on maps.apple.com in Firefox Focus on the phone. Apple's site
- * does not read the phone's GPS for a search; it searches the part of the map on screen. So each
- * grid point opens one address that holds both the map centred on its own coordinates and the
- * keyword: the page opens straight on Apple's results for that spot, with nothing to tap or type.
- */
+/** The observed order of a homepage search is independent of the requested grid coordinates. */
+export function appleHomepageSearch(meta: unknown): boolean {
+  return (meta as { appleSearchMethod?: unknown } | null)?.appleSearchMethod === 'homepage_search';
+}
+
 /** The map's height and width in degrees around a point: Apple's own default view (about 3.5 miles tall). */
 export const APPLE_SPAN = { lat: 0.05, lng: 0.082 };
 
