@@ -16,9 +16,10 @@ export async function POST(req: Request, c: { params: Promise<{ scanId: string }
       throw new InputError('This conversation is still running. Investigate it once capture finishes.', 409);
     const watchlist = evidenceWatchlist(await req.json());
     const observations = await readConversationObservations(report, watchlist, req.signal);
+    let screenReadFailures=0;
     const screens = await collectConversationUiEvidence(report, observations.observations,
-      (scanId,pinId,attemptId,file,{maxBytes})=>readConversationReceipt(scanId,pinId,attemptId,file,maxBytes), req.signal);
-    const investigation = investigateConversation(report, observations, screens);
+      (scanId,pinId,attemptId,file,{maxBytes})=>readConversationReceipt(scanId,pinId,attemptId,file,maxBytes), req.signal, ()=>{screenReadFailures++;});
+    const investigation = investigateConversation(report, {...observations,readFailureCount:observations.readFailureCount+screenReadFailures}, screens);
     return Response.json(investigation, { headers: { 'Cache-Control': 'private, no-store', Vary: 'Cookie, Authorization' } });
   } catch (error) { return errorResponse(error); }
 }

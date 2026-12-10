@@ -125,3 +125,17 @@ test('final archive is one point receipt, distinct from observed turns or saved 
   assert.equal(turnCoverage(report)[3].repliesObserved,1);
   const hash=observationFingerprint(report);receipt.sha256='b'.repeat(64);assert.notEqual(observationFingerprint(report),hash);
 });
+
+test('a late literal match stays inside its exact excerpt, including NFKC labels and a competitor-only mention', () => {
+  const captured='Ｏﬃce Rene\u0301 Plumbers';
+  const passage='🧰 Ask for availability. '.repeat(28)+captured+' can take calls. '.repeat(45);
+  const submitted={submittedAt:'2026-12-01',exactPromptMatch:true};
+  for (const names of [['Office René Plumbers'],['Another company','Office René Plumbers']]) {
+    const row=observeFinalXmlReply('sample',2,submitted,retained([passage]),'f'.repeat(64),names);
+    const excerpt=row.finalXml?.excerpt;
+    assert.ok(excerpt && excerpt.includes(captured));
+    assert.ok(Array.from(excerpt).length<=300);
+    assert.ok(passage.includes(excerpt));
+    assert.ok(!excerpt.includes('�'));
+  }
+});

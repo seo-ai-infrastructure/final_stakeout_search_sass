@@ -21,6 +21,7 @@ export type InvestigatorFinding = {
 export type ConversationInvestigation = {
   totalPins: number;
   readableTurns: number;
+  readFailureCount:number;
   comparablePairs: number;
   finalXmlPoints:number;
   lossCount: number;
@@ -28,7 +29,7 @@ export type ConversationInvestigation = {
   nextStep: string;
 };
 
-type Observations = { names: string[]; observations: CandidateObservation[] };
+type Observations = { names: string[]; observations: CandidateObservation[]; readFailureCount?:number };
 type TurnEvidence = {
   number: number;
   prompt: string | null;
@@ -80,6 +81,7 @@ function finalFindings(scanId:string,pin:ReportPin,point:number,names:string[],r
     if (recording) receipts.push({pinId:pin.id,turn,name:recording.name,sha256:recording.sha256,label:'Point recording · segment 1'});
     const detail=found ? `The captured reply to this exact prompt names ${names[0]}.`
       : bound ? 'Part of this reply is available. Its retained passage does not establish a mention of the tracked business.'
+      : observation?.readError ? 'The final XML receipt could not be read or verified. Retry the evidence check to inspect this turn.'
       : archive ? 'The archive could not establish a readable reply for this exact submitted prompt.'
       : 'There is no final conversation XML receipt for this point.';
     return { id:`${pin.id}:${turn}:xml`, pinId:pin.id,point,turn,prompt,
@@ -134,7 +136,7 @@ function collectPoint(
       const promptFile = files.find(file => file.name === id + '.prompt.txt');
       if (promptFile) receipts.push(receipt(promptFile, number, `T${number} prompt`));
     }
-    let reason = 'the saved text could not be verified';
+    let reason = observation?.readError ? 'the saved text receipt could not be read or verified' : 'the saved text could not be verified';
     if (!turn?.submittedAt) reason = 'submission was unconfirmed';
     else if (turn.exactPromptMatch !== true) reason = 'the submitted prompt could not be matched';
     else if (!candidate) reason = 'the text receipt is missing';
@@ -235,12 +237,13 @@ export function investigateConversation(
   const loss = findings.find(finding => finding.kind === 'loss');
   const gap = findings.find(finding => finding.kind === 'gap');
   let nextStep = 'Review a pair of saved texts alongside the screen receipts to check how the business was described.';
-  if (loss) nextStep = `Review both texts at point ${loss.point}, T${loss.turn - 1} and T${loss.turn}, including alternate names. To test repeatability, repeat that point with the same question chain.`;
+  if(data.readFailureCount) nextStep='Retry the evidence check for the unreadable receipts before interpreting these gaps.';
+  else if (loss) nextStep = `Review both texts at point ${loss.point}, T${loss.turn - 1} and T${loss.turn}, including alternate names. To test repeatability, repeat that point with the same question chain.`;
   else if (reportOpen(report.status) && gap) nextStep = 'Reopen the investigation when the active scan finishes and more receipts are available.';
   else if (gap?.xmlExcerpt) nextStep = `Inspect point ${gap.point} at T${gap.turn}. Compare the retained reply with the recording to check whether the business was named.`;
   else if (gap) nextStep = `Inspect point ${gap.point} at T${gap.turn}. If its receipts cannot resolve the missing answer, rerun that point with the same question chain.`;
   else if (finalPoints.length) nextStep = 'Open the XML beside a reply and compare its retained passage with the captured conversation.';
   else if (!findings.length) nextStep = 'There are no captured points available to investigate.';
-  return { totalPins: report.totalPins ?? report.pins.length, finalXmlPoints: finalPoints.length, readableTurns, comparablePairs,
+  return { totalPins: report.totalPins ?? report.pins.length, finalXmlPoints: finalPoints.length, readableTurns, readFailureCount:data.readFailureCount??0, comparablePairs,
     lossCount: findings.filter(finding => finding.kind === 'loss').length, findings, nextStep };
 }

@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
-import { ArrowUpRight, ChevronDown, MapPin, Search } from 'lucide-react';
+import { useEffect, useId, useMemo, useState } from 'react';
+import { ArrowUpRight, ChevronDown, FileText, MapPin, Search, Video } from 'lucide-react';
 import type { ConversationInvestigation, InvestigatorFinding } from '@/lib/conversationInvestigator';
 import type { ConversationReport } from '@/lib/conversationReport';
 import { conversationFinished } from '@/lib/conversationInvestigatorStatus';
@@ -26,23 +26,33 @@ function ReceiptLink({ receipt, point, scanId }: {
   return (
     <a href={href} target="_blank" rel="noreferrer" className={styles.receiptLink}
       aria-label={'Point ' + point + ' · ' + receipt.label + ' (opens in a new tab)'}>
-      {receipt.label} <ArrowUpRight size={13} aria-hidden="true" />
+      {receipt.name.endsWith('.mp4') ? <Video size={15} aria-hidden="true" /> : <FileText size={15} aria-hidden="true" />}
+      <span>{receipt.label}</span> <ArrowUpRight size={13} aria-hidden="true" />
     </a>
   );
 }
 
-function FindingCard({ finding, scanId, onInspectPoint }: {
+function ReplyExcerpt({ text, business }: { text: string; business: string }) {
+  const name = business.trim();
+  if (!name) return <blockquote>{text}</blockquote>;
+  const match = new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').exec(text);
+  if (!match) return <blockquote>{text}</blockquote>;
+  return <blockquote>{text.slice(0, match.index)}<mark>{match[0]}</mark>{text.slice(match.index + match[0].length)}</blockquote>;
+}
+
+function FindingCard({ finding, scanId, business, onInspectPoint }: {
   finding: InvestigatorFinding;
   scanId: string;
+  business: string;
   onInspectPoint?: (pinId: string, turn: number) => void;
 }) {
+  const attached = finding.receipts.filter(receipt =>
+    !finding.screenEvidence?.some(screen => screen.turn === receipt.turn && screen.receiptName === receipt.name)
+  );
   return (
     <li className={styles.finding} data-kind={finding.kind}>
       <div className={styles.findingHeading}>
-        <div>
-          <p className={styles.point}>Point {finding.point} · Turn {finding.turn}</p>
-          <h4>{finding.title}</h4>
-        </div>
+        <p className={styles.point}><span>Turn {finding.turn}</span><span>Point {finding.point}</span></p>
         {onInspectPoint && (
           <button type="button" className={styles.mapButton}
             aria-label={'Show point ' + finding.point + ', turn ' + finding.turn + ' on map'}
@@ -51,33 +61,33 @@ function FindingCard({ finding, scanId, onInspectPoint }: {
           </button>
         )}
       </div>
-      {finding.prompt && <blockquote className={styles.prompt}>{finding.prompt}</blockquote>}
+      <h4>{finding.title}</h4>
+      {finding.prompt && <p className={styles.prompt}><span>Prompt</span> {finding.prompt}</p>}
       <p className={styles.detail}>{finding.detail}</p>
-      {finding.xmlExcerpt && <div className={styles.screen}>
-        <p>Turn {finding.turn} · Captured reply excerpt</p>
-        <blockquote>{finding.xmlExcerpt}</blockquote>
-      </div>}
+      {finding.xmlExcerpt && <figure className={styles.screen}>
+        <figcaption>Turn {finding.turn} · Captured reply excerpt</figcaption>
+        <ReplyExcerpt text={finding.xmlExcerpt} business={finding.kind === 'mention' ? business : ''} />
+      </figure>}
       {finding.screenEvidence?.map(screen => {
         const receipt = finding.receipts.find(file => file.turn === screen.turn && file.name === screen.receiptName);
         return receipt && (
-          <div className={styles.screen} key={screen.receiptName}>
-            <p>Turn {screen.turn} · Name visible in screen text</p>
-            <blockquote>{screen.snippet}</blockquote>
+          <figure className={styles.screen} key={screen.receiptName}>
+            <figcaption>Turn {screen.turn} · Name visible in screen text</figcaption>
+            <ReplyExcerpt text={screen.snippet} business={business} />
             <ReceiptLink receipt={receipt} point={finding.point} scanId={scanId} />
-          </div>
+          </figure>
         );
       })}
-      {finding.receipts.length > 0 ? (
-        <ul className={styles.receipts} aria-label={'Receipts for point ' + finding.point}>
-          {finding.receipts.filter(receipt =>
-            !finding.screenEvidence?.some(screen => screen.turn === receipt.turn && screen.receiptName === receipt.name)
-          ).map(receipt => (
+      {attached.length > 0 && (
+        <ul className={styles.receipts} aria-label={'Receipts for point ' + finding.point + ', turn ' + finding.turn}>
+          {attached.map(receipt => (
             <li key={receipt.pinId + '/' + receipt.name}>
               <ReceiptLink receipt={receipt} point={finding.point} scanId={scanId} />
             </li>
           ))}
         </ul>
-      ) : <p className={styles.noReceipt}>No receipt is available for this finding.</p>}
+      )}
+      {!finding.receipts.length && <p className={styles.noReceipt}>No receipt is available for this finding.</p>}
     </li>
   );
 }
@@ -90,7 +100,7 @@ export function ConversationInvestigatorEmpty() {
           <h2>Conversation Investigator</h2>
           <p>Available after your first Conversation Loop scan finishes.</p>
         </div>
-        <button type="button" className="report-button" disabled>
+        <button type="button" className={styles.trigger} disabled>
           <Search size={15} aria-hidden="true" /> Investigate this scan
         </button>
       </div>
@@ -107,18 +117,24 @@ export default function ConversationInvestigator({ report, watchlist = [], onIns
   const [retry, setRetry] = useState(0);
   const [filter, setFilter] = useState<FindingFilter>('all');
   const [limit, setLimit] = useState(4);
-  const [result, setResult] = useState<{ key: string; value: ConversationInvestigation } | null>(null);
+  const [result, setResult] = useState<{ key: string; scope: string; value: ConversationInvestigation } | null>(null);
   const [error, setError] = useState<{ key: string; message: string } | null>(null);
   const panelId = useId();
   const filterId = useId();
   const body = JSON.stringify({ watchlist });
-  const requestKey = JSON.stringify([report.id, body, retry]);
-  const investigation = result?.key === requestKey ? result.value : null;
-  const failure = !investigation && error?.key === requestKey ? error.message : '';
+  const evidence = useMemo(()=>JSON.stringify(report.pins.map(pin=>{
+    const p=pin.insights?.conversation?.progress;
+    return [pin.id,p?.attemptId,p?.turns,p?.artifacts.map(file=>[file.name,file.sha256])];
+  })),[report]);
+  const scope = JSON.stringify([report.id,report.status,report.targetBusiness,evidence,body]);
+  const requestKey = JSON.stringify([scope,retry]);
+  const investigation = result?.scope === scope ? result.value : null;
+  const complete = result?.key === requestKey;
+  const failure = error?.key === requestKey ? error.message : '';
   const running = !conversationFinished(report.status);
 
   useEffect(() => {
-    if (!open || running || investigation || failure) return;
+    if (!open || running || complete || failure) return;
     const controller = new AbortController();
     async function investigate() {
       try {
@@ -127,6 +143,7 @@ export default function ConversationInvestigator({ report, watchlist = [], onIns
           cache: 'no-store', signal: controller.signal,
         });
         if (!response.ok) {
+          if ([401,403,404].includes(response.status) && !controller.signal.aborted) setResult(null);
           const message = response.status === 401 ? 'Sign in again to investigate this scan.'
             : response.status === 403 ? 'This account does not have access to this investigation.'
             : response.status === 404 ? 'This conversation scan is unavailable.'
@@ -134,7 +151,7 @@ export default function ConversationInvestigator({ report, watchlist = [], onIns
           throw new Error(message);
         }
         const value: ConversationInvestigation = await response.json();
-        if (!controller.signal.aborted) setResult({ key: requestKey, value });
+        if (!controller.signal.aborted) setResult({ key: requestKey, scope, value });
       } catch (cause) {
         if (!controller.signal.aborted) {
           setError({ key: requestKey, message: cause instanceof Error && cause.name === 'Error'
@@ -144,20 +161,20 @@ export default function ConversationInvestigator({ report, watchlist = [], onIns
     }
     void investigate();
     return () => controller.abort();
-  }, [body, failure, investigation, open, report.id, requestKey, running]);
+  }, [body, complete, failure, open, report.id, requestKey, running, scope]);
 
   const findings = investigation?.findings ?? [];
   const filtered = findings.filter(finding => filter === 'all' || finding.kind === filter);
   return (
-    <section className={styles.panel} aria-label="Conversation Investigator">
+    <section className={styles.panel} data-results-open={open && !!investigation} aria-label="Conversation Investigator">
       <div className={styles.heading}>
         <div>
           <h2>Conversation Investigator</h2>
-          <p>{running ? 'Available when this scan finishes.' : 'Follow the tracked name across turns and inspect the original receipts.'}</p>
+          <p>{running ? 'Available when this scan finishes.' : report.targetBusiness ? <>Track mentions of <strong>{report.targetBusiness}</strong> across the four turns.</> : 'Track business mentions across the four turns.'}</p>
         </div>
-        <button type="button" className="report-button" disabled={running}
+        <button type="button" className={styles.trigger} disabled={running}
           onClick={() => setOpen(value => !value)} aria-expanded={open} aria-controls={panelId}>
-          <Search size={15} aria-hidden="true" />
+          {open ? <ChevronDown size={16} aria-hidden="true" /> : <Search size={16} aria-hidden="true" />}
           {open ? 'Hide investigation' : 'Investigate this scan'}
         </button>
       </div>
@@ -169,21 +186,30 @@ export default function ConversationInvestigator({ report, watchlist = [], onIns
             <button type="button" className="report-button" onClick={() => setRetry(value => value + 1)}>Try again</button>
           </div>
         )}
+        {open && !!investigation?.readFailureCount && !failure && (
+          <div className={styles.message} role="status">
+            <span>{investigation.readFailureCount} {investigation.readFailureCount===1?'receipt could':'receipts could'} not be read or verified.</span>
+            <button type="button" className="report-button" disabled={!complete}
+              onClick={()=>setRetry(value=>value+1)}>{complete?'Retry evidence':'Checking evidence…'}</button>
+          </div>
+        )}
         {open && investigation && (
           <div className={styles.result}>
-            <div className={styles.metrics} role="status">
-              <span><b>{investigation.readableTurns} / {investigation.totalPins * 4}</b> readable turns</span>
-              {investigation.finalXmlPoints>0 && <span><b>{investigation.finalXmlPoints}</b> {investigation.finalXmlPoints === 1 ? 'point' : 'points'} using final XML</span>}
-              {investigation.finalXmlPoints<investigation.totalPins && <span><b>{investigation.comparablePairs}</b> comparable text pairs</span>}
-              {investigation.comparablePairs > 0 && (
-                <span><b>{investigation.lossCount}</b> lost {investigation.lossCount === 1 ? 'mention' : 'mentions'} in saved text</span>
-              )}
-            </div>
-            {investigation.nextStep && <p className={styles.nextStep}><strong>Next check</strong> {investigation.nextStep}</p>}
+            <dl className={styles.metrics} aria-label="Investigation coverage">
+              <div><dt>Readable turns</dt><dd>{investigation.readableTurns}<small> / {investigation.totalPins * 4}</small></dd></div>
+              <div><dt>Scan points</dt><dd>{investigation.totalPins}</dd></div>
+              {investigation.finalXmlPoints > 0 && <div><dt>Points using final XML</dt><dd>{investigation.finalXmlPoints}</dd></div>}
+              {investigation.finalXmlPoints < investigation.totalPins && <div><dt>Comparable text pairs</dt><dd>{investigation.comparablePairs}</dd></div>}
+              {investigation.comparablePairs > 0 && <div><dt>Mentions lost in saved text</dt><dd>{investigation.lossCount}</dd></div>}
+            </dl>
             {findings.length > 0 ? (
               <>
                 <div className={styles.toolbar}>
-                  <label htmlFor={filterId}>Findings</label>
+                  <div>
+                    <h3>Turn findings</h3>
+                    <p role="status">Showing {Math.min(limit, filtered.length)} of {filtered.length} findings</p>
+                  </div>
+                  <label className={styles.srOnly} htmlFor={filterId}>Filter findings</label>
                   <select id={filterId} value={filter} onChange={event => {
                     setFilter(event.target.value as FindingFilter);
                     setLimit(4);
@@ -198,7 +224,7 @@ export default function ConversationInvestigator({ report, watchlist = [], onIns
                 {filtered.length > 0 ? (
                   <ul className={styles.list}>
                     {filtered.slice(0, limit).map(finding => (
-                      <FindingCard key={finding.id} finding={finding} scanId={report.id} onInspectPoint={onInspectPoint} />
+                      <FindingCard key={finding.id} finding={finding} scanId={report.id} business={report.targetBusiness || ''} onInspectPoint={onInspectPoint} />
                     ))}
                   </ul>
                 ) : <p className={styles.message}>No findings match this filter.</p>}
@@ -209,6 +235,9 @@ export default function ConversationInvestigator({ report, watchlist = [], onIns
                 )}
               </>
             ) : <p className={styles.message}>There are no point findings available for this scan.</p>}
+            {findings.length > 0 && investigation.nextStep && (
+              <p className={styles.nextStep}><strong>Next check</strong> {investigation.nextStep}</p>
+            )}
           </div>
         )}
       </div>

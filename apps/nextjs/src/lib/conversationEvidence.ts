@@ -10,15 +10,21 @@ type Progress = { templateVersion?:string; attemptId?:string; turns?:Conversatio
 function missing(pinId:string, turn:number, reason:string, sha256:string|null=null): CandidateObservation {
   return {pinId,turn,state:'UNAVAILABLE',reason,sha256,mentions:null,openingMentions:null,links:null};
 }
-async function finalObservations(scanId:string,pinId:string,p:Progress,names:string[]):Promise<CandidateObservation[]> {
+async function finalObservations(scanId:string,pinId:string,p:Progress,names:string[],read:typeof readConversationReceipt):Promise<CandidateObservation[]> {
   const file = p.artifacts?.find(f=>f.name===FINAL_XML_NAME && f.contentType==='application/xml');
   const turns = TURN_IDS.map(id=>p.turns?.find(t=>t.turn===id));
   if (!file) return turns.map((_,i)=>missing(pinId,i+1,'Final XML has not been received'));
+  let xml:string;
   try {
-    const xml = await readConversationReceipt(scanId,pinId,p.attemptId,file,FINAL_XML_BYTE_LIMIT);
+    xml=await read(scanId,pinId,p.attemptId,file,FINAL_XML_BYTE_LIMIT);
+  } catch {
+    return turns.map((_,i)=>({...missing(pinId,i+1,'The final XML receipt could not be read or verified.',file.sha256),
+      readError:'RECEIPT_READ_FAILED',finalXml:{name:FINAL_XML_NAME,sha256:file.sha256,excerpt:null}}));
+  }
+  try {
     const rows = readFinalConversationXml(xml,turns.map(t=>t?.prompt??''));
     return rows.map((row,i) => observeFinalXmlReply(pinId,i+1,turns[i],row,file.sha256,names));
-  } catch { return turns.map((_,i)=>missing(pinId,i+1,'Could not verify or read final XML',file.sha256)); }
+  } catch { return turns.map((_,i)=>missing(pinId,i+1,'The final XML could not be interpreted.',file.sha256)); }
 }
 
 export function evidenceWatchlist(body:unknown):string[] {
@@ -27,7 +33,7 @@ export function evidenceWatchlist(body:unknown):string[] {
   return b.watchlist.map((s:string)=>s.trim());
 }
 
-export async function readConversationObservations(scan:InvestigatorScan,watchlist:string[],signal?:AbortSignal){
+export async function readConversationObservations(scan:InvestigatorScan,watchlist:string[],signal?:AbortSignal,read=readConversationReceipt){
     const scanId=scan.id;
     const names:string[]=[scan.targetBusiness,...watchlist].filter((name,i,all)=>all.findIndex(x=>phraseKey(x)===phraseKey(name))===i);
     const jobs: (()=>Promise<CandidateObservation[]>)[]=[];
@@ -35,7 +41,7 @@ export async function readConversationObservations(scan:InvestigatorScan,watchli
       const p=(pin.insights as {conversation?:{progress?:Progress}}|null)?.conversation?.progress;
       if(p?.templateVersion===FINAL_XML_VERSION) {
         // One bounded object read serves all four turns on this point.
-        jobs.push(()=>finalObservations(scanId,pin.id,p,names));
+        jobs.push(()=>finalObservations(scanId,pin.id,p,names,read));
         continue;
       }
       for(const [index,id] of TURN_IDS.entries()) jobs.push(async()=>{
@@ -45,10 +51,11 @@ export async function readConversationObservations(scan:InvestigatorScan,watchli
         if(record.candidateReview!=='UNVERIFIED_CLIPBOARD_CANDIDATE')return unavailable('Candidate needs review');
         if(!files.some(x=>x.name.startsWith(id+'_')&&x.name.endsWith('_turn_complete.xml')))return unavailable('No turn-completion UI XML');
         try {
-          const text=await readConversationReceipt(scanId,pin.id,p?.attemptId,receipt,262144);
+          const text=await read(scanId,pin.id,p?.attemptId,receipt,262144);
           if(!text.trim())return unavailable('Empty candidate');
           return [{pinId:pin.id,turn,state:'READABLE_CANDIDATE',reason:null,sha256:receipt.sha256,...analyzeCandidate(text,names)}];
-        }catch{return unavailable('Receipt read failed');}
+        }catch{return [{...missing(pin.id,turn,'The saved text receipt could not be read or verified.',receipt.sha256),
+          readError:'RECEIPT_READ_FAILED'}];}
       });
     }
     const observations:CandidateObservation[]=[];
@@ -57,5 +64,7 @@ export async function readConversationObservations(scan:InvestigatorScan,watchli
       const batch=await Promise.all(jobs.slice(i,i+8).map(job=>job()));
       observations.push(...batch.flat());
     }
-    return {names,observations,generatedAt:new Date().toISOString()};
+    const failedFiles=new Set(observations.filter(o=>o.readError).map(o=>
+      o.pinId+':'+(o.finalXml?.name??'t0'+o.turn+'.copy_candidate.txt')));
+    return {names,observations,readFailureCount:failedFiles.size,generatedAt:new Date().toISOString()};
 }
