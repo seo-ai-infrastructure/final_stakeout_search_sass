@@ -1,3 +1,4 @@
+import { CONVERSATION_RERUN_PENDING } from '@stakeout/core/rerun';
 /**
  * Idle proxies (IDLE_PROXY_GROUP, a DuoPlus proxy group id): a phone that has been free for
  * IDLE_PROXY_AFTER_SECONDS (default 20) is bound to its own proxy from that group, one proxy (one
@@ -109,7 +110,7 @@ export async function idleProxyTick(busy: (imageId: string) => boolean = () => f
   // Points that can run (or are running). Points waiting for a network that is down are left
   // out: they retry one at a time and may wait for hours.
   const pending = await db.gridPin.findMany({
-    where: { status: 'PENDING', scan: { status: { in: ['QUEUED', 'RUNNING'] }, targetType: { not: 'desktop_aimode' } } },
+    where: { status: { in: ['PENDING', CONVERSATION_RERUN_PENDING] }, scan: { status: { in: ['QUEUED', 'RUNNING'] }, targetType: { not: 'desktop_aimode' } } },
     select: { rowIdx: true, colIdx: true, scan: { select: { proxyRegion: true, stateCode: true, network: true } } },
     take: 5000,
   });

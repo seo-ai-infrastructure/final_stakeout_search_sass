@@ -1,3 +1,4 @@
+import { CONVERSATION_RERUN_PENDING } from '@stakeout/core/rerun';
 /**
  * Power saving: the fleet's phones are off while no point is waiting and are switched on when a
  * scan arrives, so an idle phone never sits on a paid residential proxy.
@@ -65,7 +66,7 @@ export async function powerTick(): Promise<boolean> {
     resting = false;
     return false;
   }
-  const waiting = { status: 'PENDING' as const, scan: { status: { in: ['QUEUED', 'RUNNING'] as any }, targetType: { not: 'desktop_aimode' } } };
+  const waiting = { status: { in: ['PENDING', CONVERSATION_RERUN_PENDING] }, scan: { status: { in: ['QUEUED', 'RUNNING'] as any }, targetType: { not: 'desktop_aimode' } } };
   const pending = await db.gridPin.count({ where: waiting });
   const now = Date.now();
   if (pending > 0) {

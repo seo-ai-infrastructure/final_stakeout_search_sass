@@ -18,6 +18,7 @@ import '@fontsource/ibm-plex-sans/latin-500.css';
 import '@fontsource/ibm-plex-sans/latin-600.css';
 import ConversationHeadline from './ConversationHeadline';
 import ConversationAbsenceReview from './ConversationAbsenceReview';
+import ConversationRerun, { rerunNotice, type RerunResult } from './ConversationRerun';
 import ConversationBrief from './ConversationBrief';
 import ConversationBranches from './ConversationBranches';
 import ConversationTurnCompetitors from './ConversationTurnCompetitors';
@@ -52,6 +53,8 @@ export default function ConversationCanary({initialId='', initialCompetitors=fal
   const [listLoaded,setListLoaded]=useState(false);
   const [workerReason,setWorkerReason]=useState('Checking conversation worker readiness…');
   const [id,setId]=useState(initialId),[report,setReport]=useState<ConversationReport|null>(null);
+  const [reportRefresh,setReportRefresh]=useState(0);
+  const [rerunResult,setRerunResult]=useState<RerunResult|null>(null);
   const [selectedPinId,setSelectedPinId]=useState(''),[supportedPoints,setSupportedPoints]=useState<number[]>([]),[pointCount,setPointCount]=useState(16),[radiusMiles,setRadiusMiles]=useState(5);
   const [storedObservations,setObservations]=useState<(ObservationSet&{sourceKey:string})|null>(null);
   const [settledAnalysis,setSettledAnalysis]=useState<{requestKey:string;error:string}|null>(null);
@@ -88,11 +91,14 @@ export default function ConversationCanary({initialId='', initialCompetitors=fal
   },[]);
   useEffect(()=>{
     setReport(null);setInvestigatorOpen(false);setReceiptOrigin(null);setAllCompetitorPoints(false);setSelectedFamily(null);setSelectedPinId('');setLoadError('');setPlaying('');setSelectedArtifact('');setCandidateText(null);setCandidateError('');setBaselineId('');setWatchlist([]);setWatchlistText('');setWatchlistError('');setObservations(null);setSettledAnalysis(null);
+    setRerunResult(null);
+  },[id]);
+  useEffect(()=>{
     if(!id)return;let active=true;let timer:ReturnType<typeof setTimeout>|undefined;const c=new AbortController();
     async function tick(){let keepPolling=true;try{if(document.visibilityState!=='hidden'){const x=await jsonFetch(api+'/'+encodeURIComponent(id),c.signal);if(active){setReport(x);setLoadError('');keepPolling=reportOpen(x.status);}}}catch(e){if(active)setLoadError(e instanceof Error?e.message:'Report unavailable.');}
     if(active&&keepPolling)timer=setTimeout(tick,document.visibilityState==='hidden'?8000:3000);}
     void tick();return()=>{active=false;c.abort();if(timer)clearTimeout(timer)};
-  },[id]);
+  },[id,reportRefresh]);
   useEffect(()=>{setBaseline(null);setBaselineError('');if(!baselineId)return;const c=new AbortController();let active=true;
     jsonFetch(api+'/'+encodeURIComponent(baselineId),c.signal).then(x=>{if(active)setBaseline(x)}).catch(e=>{if(active)setBaselineError(e instanceof Error?e.message:'Baseline unavailable.')});
     return()=>{active=false;c.abort()};
@@ -103,6 +109,7 @@ export default function ConversationCanary({initialId='', initialCompetitors=fal
   const collectorErrorCount=progress?.errorCount??progress?.errors?.length??0;
   const submittedHere=turns.filter(t=>t.submittedAt).length;
   const pointIndex=report?.pins.findIndex(x=>x.id===pinId)??-1;
+  const failedPinKey=report?.pins.filter(point=>point.status==='FAILED').map(point=>point.id).join(',')??'';
   const modernReport=report?.pins.some(usesFinalXml)??false;
   const tab=selectedTab??'overview';
   useEffect(() => {
@@ -167,7 +174,12 @@ export default function ConversationCanary({initialId='', initialCompetitors=fal
   const candidateHash=useRef(candidate?.sha256);candidateHash.current=candidate?.sha256;
   const video=playing==='screenshot'?undefined:videoFiles.find(a=>a.name===playing)??videoFiles[0];
   const activeScan=scans.find(s=>reportOpen(s.status));
-  const receiptUrl=(a:Pick<ConversationReceipt,'name'|'sha256'>,pointId=pinId)=>api+'/'+encodeURIComponent(id)+'/artifact?'+new URLSearchParams({pinId:pointId,name:a.name,sha256:a.sha256}).toString();
+  function receiptUrl(a:Pick<ConversationReceipt,'name'|'sha256'>,pointId=pinId,attemptId?:string){
+    const attempt=attemptId??report?.pins.find(point=>point.id===pointId)?.insights?.conversation?.progress?.attemptId;
+    const params=new URLSearchParams({pinId:pointId,name:a.name,sha256:a.sha256});
+    if(attempt)params.set('attempt',attempt);
+    return api+'/'+encodeURIComponent(id)+'/artifact?'+params;
+  }
   const finalHref=finalFile?receiptUrl(finalFile):null;
   const finalXmlTable=modernReport&&report&&p?<FinalXmlPointTable report={report} point={p} data={observations} receiptHref={finalHref} onTurn={t=>openReceipt(pinId,t)}/>:null;
   const compare=report&&baseline?compareConversationReports(report,baseline):null;
@@ -191,6 +203,16 @@ export default function ConversationCanary({initialId='', initialCompetitors=fal
     setAnalysisRefresh(value => value + 1);
   }
   function chooseRun(next:string){selectedIdRef.current=next;setId(next);setReport(null);setObservations(null);setSettledAnalysis(null);setSelectedPinId('');setTurn(1);setSpotlight(false);setExecutive(false);setTab(null);setShowLaunch(false);router.replace('/admin/ai-conversations'+(next?'?scanId='+encodeURIComponent(next):''));}
+  function refreshRerunReport(scanId:string) {
+    if (selectedIdRef.current===scanId) setReportRefresh(value=>value+1);
+  }
+  function onRerunQueued(scanId:string,result:RerunResult) {
+    if (selectedIdRef.current!==scanId) return;
+    setRerunResult(result);
+    setReport(current=>current?.id===scanId ? {...current,status:'QUEUED'} : current);
+    refreshRerunReport(scanId);
+    if (result.credits>0) window.dispatchEvent(new Event('balance-change'));
+  }
   function chooseTurn(t:number){setSpotlight(true);turnRef.current=t;setTurn(t);setSelectedArtifact('');setCandidateText(null);setCandidateError('');}
   function choosePoint(next:string,t?:number){
     setSelectedPinId(next);pinRef.current=next;
@@ -268,6 +290,10 @@ export default function ConversationCanary({initialId='', initialCompetitors=fal
       {reportOpen(report?.status)&&<span role="status">Live · updates every 3 seconds</span>}
     </div>
     {(listError||loadError)&&<p className={styles.warning} role="alert">{listError||loadError}</p>}
+    {!executive && rerunResult?.scanId===id && <p role="status" className={ui.rerunStatus}>{rerunNotice(rerunResult)}</p>}
+    {!executive && report?.id===id && !reportOpen(report.status) && failedPinKey &&
+      <ConversationRerun key={id+':'+failedPinKey} scanId={id} completed={report.pins.filter(point=>point.status==='COMPLETED').length}
+        total={totalPoints} onQueued={onRerunQueued} onRefresh={refreshRerunReport}/>}
     {listLoaded&&!id&&!scans.length&&!listError&&<ConversationInvestigatorEmpty/>}
     {showLaunch&&<section className={styles.panel} aria-label="Scan setup"><div className={styles.panelHeading}><div><h3>Launch a conversation scan</h3></div>{report&&<button type="button" className="report-button" onClick={useCurrentSetup}>Use this business and question chain</button>}</div><p className={styles.note}>Four prompts run at each point. <Link href="/demo/ai-conversation?points=16" className={styles.link}>Preview the 16-point layout</Link>.</p>
       <form className={styles.launchForm} onSubmit={e=>{e.preventDefault();void launch()}}><div className={styles.fieldGrid}>
@@ -400,6 +426,16 @@ export default function ConversationCanary({initialId='', initialCompetitors=fal
           {tab==='optimization'&&!modernReport&&<div className={styles.stack}><LoopMetrics data={observations}/><OpeningPassageTable data={observations} totalPoints={totalPoints}/><MentionChart data={observations}/><section className={styles.panel}><h3>Outcomes still require separate evidence</h3><p className={styles.note}>Contact readiness, recommendation intent, calls and bookings are not measured by these clipboard observations. Review the original phone evidence before interpreting a name occurrence as a recommendation.</p></section></div>}
           {tab==='retests'&&<div className={styles.panel}><div className={styles.retestControls}><label htmlFor="conversation-baseline">Baseline run</label><select id="conversation-baseline" className={styles.select} value={baselineId} onChange={e=>setBaselineId(e.target.value)}><option value="">Choose a previous test</option>{scans.filter(s=>s.id!==id).map(s=><option key={s.id} value={s.id}>{s.keyword} · {s.status} · {new Date(s.createdAt).toLocaleString()}</option>)}</select></div>{baselineError&&<p className={styles.warning}>{baselineError}</p>}{compare?<>{!compare.comparable?<p className={styles.warning}>{compare.reasons.join(' ')}</p>:<><p className={styles.note}>Matched planned location and question chain. Search surface, observed location and recommendations are not yet verified.</p><table className={styles.table}><thead><tr><th>Receipt coverage</th><th>Baseline</th><th>Current</th><th>Delta</th></tr></thead><tbody>{compareFields.map(k=><tr key={k}><th>{k==='repliesObserved'?'Live reply checkpoints':k==='repliesArchived'?'Replies established from XML':k==='finalXml'?'Final XML archives':k==='matchedPrompts'?'Exact prompt matches':k.charAt(0).toUpperCase()+k.slice(1)}</th><td>{compare.previous[k]}</td><td>{compare.current[k]}</td><td>{compare.current[k]-compare.previous[k]}</td></tr>)}</tbody></table><p className={styles.note}>Semantic improvement: not measured.</p></>}</>:<p className={styles.note}>Select a separate completed or failed run to compare evidence coverage.</p>}</div>}
           {tab==='evidence'&&<><div className={styles.panelGrid}><div className={styles.panel}><h3>Original recordings</h3>{videoFiles.length?videoFiles.map(a=><div key={pinId+':'+a.name} style={{marginBottom:12}}><video controls preload="none" className={styles.previewImage} src={receiptUrl(a)}/><a className={styles.link} href={receiptUrl(a)} target="_blank" rel="noreferrer">{a.name}</a></div>):<p className={styles.note}>No validated video segments received.</p>}{progress?.recordingTerminal&&<p className={styles.note}>Recorder: {progress.recordingTerminal.reason} · {progress.recordingTerminal.completed} completed · {progress.recordingTerminal.failed} failed.</p>}</div><div className={styles.panel}><h3>{modernPoint?'Final conversation XML':`T${turn} UI evidence`}</h3>{modernPoint?<>{finalHref&&finalFile?<><a className={styles.link} href={finalHref} target="_blank" rel="noreferrer">Open final conversation XML</a><small className={styles.cellNote}>{finalFile.at} · {(finalFile.bytes/1024).toFixed(1)} KB</small></>:<p className={styles.note}>Final XML unavailable for this point.</p>}</>:<><p className={styles.note}>Current captures use session video and UI XML. Screenshots are optional historical receipts.</p>{xmlFiles.length?<ul className={styles.xmlList}>{xmlFiles.map(a=><li key={pinId+':'+a.name}><a className={styles.link} href={receiptUrl(a)} target="_blank" rel="noreferrer">{a.name}</a><small className={styles.cellNote}>{a.at} · {(a.bytes/1024).toFixed(1)} KB</small></li>)}</ul>:<p className={styles.note}>No validated UI XML received for this turn.</p>}</>}{screenshot&&<details><summary className={styles.link}>Archived screenshots · {screens.length}</summary><img key={pinId+':'+screenshot.name+':'+screenshot.sha256} className={styles.previewImage} src={receiptUrl(screenshot)} alt={'Archived phone screenshot for turn '+turn}/><select className={styles.select+' '+styles.screenshotSelect} value={screenshot.name} onChange={e=>setSelectedArtifact(e.target.value)} aria-label="Select archived screenshot">{screens.map(a=><option key={a.name} value={a.name}>{a.name}</option>)}</select></details>}</div></div><div className={styles.panel+' '+styles.tableScroll}><h3>Artifact ledger · {artifacts.length} validated files</h3><table className={styles.table}><thead><tr><th>File</th><th>Size</th><th>Captured UTC</th><th>SHA-256</th></tr></thead><tbody>{artifacts.map(a=><tr key={a.name}><td><a className={styles.link} href={receiptUrl(a)} target="_blank" rel="noreferrer">{a.name}</a></td><td>{(a.bytes/1024).toFixed(1)} KB</td><td>{a.at}</td><td title={a.sha256}>{a.sha256?.slice(0,16)}…</td></tr>)}</tbody></table>{!artifacts.length&&<p className={styles.note}>No files received yet.</p>}{collectorErrorCount>0&&<p className={styles.warning}>The collector reported {collectorErrorCount} {collectorErrorCount===1?'error':'errors'} at this point. Only validated files are listed.</p>}</div></>}
+          {tab==='evidence'&&p?.insights?.conversation?.previousCaptures?.map(capture=>
+            <details className={ui.archiveIndex} key={capture.attemptId}>
+              <summary>Previous run · Point {pointIndex+1} · {new Date(capture.archivedAt).toLocaleString()}</summary>
+              <div className={styles.panel+' '+styles.tableScroll}><table className={styles.table}>
+                <thead><tr><th>Saved receipt</th><th>Captured UTC</th></tr></thead>
+                <tbody>{capture.artifacts.map(file=><tr key={file.name}><td>
+                  <a className={styles.link} href={receiptUrl(file,p.id,capture.attemptId)} target="_blank" rel="noreferrer">{file.name}</a>
+                </td><td>{file.at}</td></tr>)}</tbody>
+              </table></div>
+            </details>)}
           {tab==='evidence'&&modernReport&&totalPoints>1&&<details className={ui.archiveIndex}><summary>XML receipts for all {totalPoints} points</summary><div className={styles.panel+' '+styles.tableScroll}>
             <h3>Final conversation receipts</h3>
             <table className={styles.table}><thead><tr><th>Point</th><th>Coordinates</th><th>Final XML</th></tr></thead><tbody>

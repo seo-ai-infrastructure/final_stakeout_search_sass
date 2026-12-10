@@ -1,6 +1,12 @@
 import { ARTIFACT_NAME, FINAL_XML_NAME, SAFE_ID, TURN_IDS, artifactType, type ConversationReceipt, type ConversationTurn } from '@stakeout/core/conversationCapture';
+import { CONVERSATION_RERUN_PENDING } from '@stakeout/core/rerun';
+
+export function conversationReportPinStatus(status:string) {
+  return status === CONVERSATION_RERUN_PENDING ? 'PENDING' : status;
+}
 
 export type ConversationReportReceipt = Omit<ConversationReceipt, 'key'>;
+export type PreviousConversationCapture = {attemptId:string; archivedAt:string; artifacts:ConversationReportReceipt[]};
 export type ConversationReportProgress = {
   session: string;
   templateVersion?: string;
@@ -18,7 +24,7 @@ export type ConversationReport = ConversationScanSummary & {
   targetBusiness: string;
   centerLat?:number;centerLng?:number;totalPins?:number;
   pins: { id: string; rowIdx?:number;colIdx?:number;status: string; lat: number; lng: number; city: string; stateCode: string;
-    insights?: { conversation?: { prompts?: string[]; templateVersion?: string; progress?: ConversationReportProgress } } | null }[];
+    insights?: { conversation?: { prompts?: string[]; templateVersion?: string; progress?: ConversationReportProgress; previousCaptures?:PreviousConversationCapture[] } } | null }[];
 };
 export const TURN_STATES: Record<string,string> = {
   REPLY_OBSERVED: 'Reply observed', REPLY_ARCHIVED: 'Reply retained in final XML', NOT_OBSERVED: 'Not observed', SUBMITTED: 'Submitted', CANDIDATE_UNVERIFIED: 'Candidate saved',
@@ -27,12 +33,46 @@ export const TURN_STATES: Record<string,string> = {
 const timestamp = (v:unknown) => typeof v==='string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(v) ? v : null;
 const versionLabel = (v:unknown) => typeof v==='string' && /^conversation-google-native-[a-z0-9.-]{1,48}$/i.test(v) ? v : undefined;
 
+function reportReceipts(files:ConversationReportReceipt[]|undefined):ConversationReportReceipt[] {
+  return (Array.isArray(files)?files:[]).filter(a =>
+    a && ARTIFACT_NAME.test(a.name) && /^[a-f0-9]{64}$/.test(a.sha256) && timestamp(a.at) && Number.isSafeInteger(a.bytes) && a.bytes>0
+  ).map(a => ({name:a.name, sha256:a.sha256, at:a.at, bytes:a.bytes, contentType:artifactType(a.name)}));
+}
+
+type ReceiptManifest = {attemptId?:string;artifacts?:ConversationReceipt[]};
+export type StoredConversationCaptures = {
+  conversation?: {progress?:ReceiptManifest};
+  conversationReruns?:Record<string,{archivedAt?:string;progress?:ReceiptManifest|null}>;
+};
+
+/** Pre-rerun links specified the file and its digest. Keep those receipts reachable after a retry. */
+export function findConversationManifest(insights:StoredConversationCaptures|null, attempt:string|null, name?:string, digest?:string|null) {
+  const current = insights?.conversation?.progress;
+  const history = Object.values(insights?.conversationReruns ?? {});
+  if (attempt !== null) {
+    if (!SAFE_ID.test(attempt)) return undefined;
+    return current?.attemptId === attempt ? current : history.find(item=>item?.progress?.attemptId === attempt)?.progress;
+  }
+  if (!name || !digest || !/^[a-f0-9]{64}$/.test(digest)) return current;
+  const matches = (capture?:ReceiptManifest|null) => capture?.artifacts?.some(file=>file.name===name && file.sha256===digest);
+  if (matches(current)) return current;
+  return history.find(item=>matches(item?.progress))?.progress ?? current;
+}
+
 /** Public report metadata excludes infrastructure details, object paths and raw worker errors. */
 export function publicConversationInsights(raw:unknown):ConversationReport['pins'][number]['insights'] {
   const c = (raw as ConversationReport['pins'][number]['insights'])?.conversation;
   if (!c) return null;
   const prompts = Array.isArray(c.prompts) ? c.prompts.slice(0,4).map(p => typeof p==='string'?p:'') : undefined;
-  const conversation = {prompts, templateVersion:versionLabel(c.templateVersion)};
+  const previousCaptures:PreviousConversationCapture[] = [];
+  for(const entry of Object.values((raw as StoredConversationCaptures).conversationReruns ?? {})) {
+    const attemptId=entry?.progress?.attemptId, archivedAt=timestamp(entry?.archivedAt);
+    if (!attemptId || !SAFE_ID.test(attemptId) || !archivedAt) continue;
+    const artifacts=reportReceipts(entry.progress?.artifacts);
+    if (artifacts.length) previousCaptures.push({attemptId,archivedAt,artifacts});
+  }
+  previousCaptures.sort((a,b)=>b.archivedAt.localeCompare(a.archivedAt));
+  const conversation = {prompts, templateVersion:versionLabel(c.templateVersion),...(previousCaptures.length?{previousCaptures}:{})};
   const p = c.progress;
   if (!p) return {conversation};
   const turns = (Array.isArray(p.turns)?p.turns:[]).filter(t => t && TURN_IDS.includes(t.turn)).map(t => ({
@@ -42,9 +82,7 @@ export function publicConversationInsights(raw:unknown):ConversationReport['pins
     exactPromptMatch:typeof t.exactPromptMatch==='boolean'?t.exactPromptMatch:null,
     recommendations:null, citations:null, contactReadiness:null,
   }));
-  const artifacts = (Array.isArray(p.artifacts)?p.artifacts:[]).filter(a =>
-    a && ARTIFACT_NAME.test(a.name) && /^[a-f0-9]{64}$/.test(a.sha256) && timestamp(a.at) && Number.isSafeInteger(a.bytes) && a.bytes>0
-  ).map(a => ({name:a.name, sha256:a.sha256, at:a.at, bytes:a.bytes, contentType:artifactType(a.name)}));
+  const artifacts = reportReceipts(p.artifacts);
   const rt = p.recordingTerminal, st = p.sessionTerminal, endAt = timestamp(st?.at);
   const terminalStates = ['FINAL_XML_SAVED','ALL_CANDIDATES_SAVED_UNVERIFIED','PARTIAL'];
   const recordStates = ['STOPPED','LIMIT','HEARTBEAT_TIMEOUT','RECORDER_ERROR'];

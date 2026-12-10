@@ -2,8 +2,9 @@ import { PutObjectCommand } from '@aws-sdk/client-s3';
 import { createHash, randomBytes } from 'node:crypto';
 import { db, type Prisma } from '@stakeout/db';
 import { bucket, r2 } from '@stakeout/core/r2';
-import { CONVERSATION_SURFACE, exactPrompts, conversationVars, validateConversationTemplate, FINAL_XML_VERSION, isFinalXmlCaptureComplete, canCleanFinalXmlCapture } from '@stakeout/core/conversationCapture';
-import { CONVERSATION_PILOT_COUNTS } from '@stakeout/core/conversationPilot';
+import { CONVERSATION_SURFACE, conversationRetryKey, exactPrompts, conversationVars, validateConversationTemplate, FINAL_XML_VERSION, isFinalXmlCaptureComplete, canCleanFinalXmlCapture } from '@stakeout/core/conversationCapture';
+import { conversationRetryPaid } from '@stakeout/core/conversationRerunBilling';
+import { mayRunConversationPin } from './conversationRetryJob';
 import { createConversationCollector } from './conversationCollector';
 import { runRpaSearch, rpaTemplate } from './rpa';
 import { shell, pull, transportFor } from './deviceShell';
@@ -14,17 +15,17 @@ import type { Pin, RunContext } from './mobile';
 const pause=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
 export async function runConversationCapture(p:Pin,d:LeasedDevice,run:RunContext,proof:object) {
   if(p.scan.targetType!==CONVERSATION_SURFACE)throw Error('CONVERSATION_WRONG_SURFACE');
+  const retryKey=conversationRetryKey(p.insights);
   const owner=await db.user.findUnique({where:{id:p.scan.userId},select:{role:true}});
-  if(owner?.role!=='ADMIN'||!(CONVERSATION_PILOT_COUNTS as readonly number[]).includes(p.scan.totalPins)||p.scan.creditsCharged!==0)throw Error('CONVERSATION_CANARY_ONLY');
+  if(!(await mayRunConversationPin(p,owner?.role,retryKey,conversationRetryPaid)))throw Error('CONVERSATION_CANARY_ONLY');
   if(transportFor(d)!=='adb')throw Error('CONVERSATION_NEEDS_ADB');
-  const raw=p.insights as {conversation?:{prompts?:unknown;templateVersion?:unknown;plan?:Prisma.InputJsonValue}}|null;
+  const raw=p.insights as (Prisma.JsonObject & {conversation?:Prisma.JsonObject})|null;
   const prompts=exactPrompts(raw?.conversation?.prompts);
-  const plan=raw?.conversation?.plan;
   if(prompts[0]!==p.scan.keyword)throw Error('CONVERSATION_KEYWORD_MISMATCH');
   // This is the only recorder in this execution path.
   const version=validateConversationTemplate((await rpaTemplate('conversation')).vars);
   const admittedVersion=raw?.conversation?.templateVersion;
-  if(admittedVersion!==undefined && admittedVersion!==version)throw Error('CONVERSATION_TEMPLATE_CHANGED_SINCE_ADMISSION');
+  if((retryKey || admittedVersion!==undefined) && admittedVersion!==version)throw Error('CONVERSATION_TEMPLATE_CHANGED_SINCE_ADMISSION');
   const attemptId=randomBytes(12).toString('hex');
   const deadline=run.capAt??Date.now()+720000;
   const actionDeadline=deadline-120000;
@@ -33,11 +34,12 @@ export async function runConversationCapture(p:Pin,d:LeasedDevice,run:RunContext
   let canClean=false;
   const save=async(snapshot:ReturnType<ReturnType<typeof createConversationCollector>['snapshot']>)=>{
     await d.assertOwned();
-    const saved=await db.gridPin.updateMany({where:{id:p.id,status:'PENDING',assignedDeviceId:d.imageId},data:{
-      assignedDeviceId:d.imageId,
-      insights:{conversation:{prompts,templateVersion:version,...(plan?{plan}:{}),progress:snapshot}} as unknown as Prisma.InputJsonObject,
-    }});
-    if(saved.count!==1)throw Error('CONVERSATION_POINT_NO_LONGER_PENDING');
+    // Update only this attempt's progress. Prior receipts and the authorized generation live alongside it.
+    const saved=await db.$executeRaw`UPDATE "GridPin"
+      SET insights=jsonb_set(insights,'{conversation,progress}',${JSON.stringify(snapshot)}::jsonb), "updatedAt"=NOW()
+      WHERE id=${p.id} AND status=${p.status} AND "assignedDeviceId"=${d.imageId}
+        AND (insights#>>'{conversation,retryKey}') IS NOT DISTINCT FROM ${retryKey}::text`;
+    if(saved!==1)throw Error('CONVERSATION_POINT_NO_LONGER_PENDING');
   };
   const collector=createConversationCollector({
     userId:p.scan.userId,scanId:p.scanId,pinId:p.id,attemptId,prompts,version,
@@ -65,7 +67,13 @@ export async function runConversationCapture(p:Pin,d:LeasedDevice,run:RunContext
     onAdded:()=>void(run.marks.added=Date.now()),onStarted:()=>void(run.marks.started=Date.now()),
     stopCheck:async()=>{
       if(collectorError||Date.now()>=actionDeadline)return true;
-      try{await d.assertOwned();return (await db.gridPin.findUnique({where:{id:p.id},select:{status:true}}))?.status!=='PENDING';}catch{return true}
+      try {
+        await d.assertOwned();
+        const [point]=await db.$queryRaw<{active:boolean}[]>`SELECT EXISTS(SELECT 1 FROM "GridPin"
+          WHERE id=${p.id} AND status=${p.status} AND "assignedDeviceId"=${d.imageId}
+            AND (insights#>>'{conversation,retryKey}') IS NOT DISTINCT FROM ${retryKey}::text) AS active`;
+        return !point.active;
+      } catch { return true; }
     },
     // Do not use the early .done shortcut: wait for the task to actually terminate.
   }).then(r=>{taskReceipt=r;},e=>{taskFailed=e;}).finally(()=>{taskEnded=true;});
@@ -100,7 +108,7 @@ export async function runConversationCapture(p:Pin,d:LeasedDevice,run:RunContext
     run.marks.bundle=Date.now();run.marks.stored=Date.now();run.marks.saved=Date.now();
     return {
       assignedDeviceId:d.imageId,rankFound:null,matchedDumpIdx:null,topCompetitors:[],
-      insights:{conversation:{prompts,templateVersion:version,...(plan?{plan}:{}),progress:result}} as unknown as Prisma.InputJsonObject,
+      insights:{...raw,conversation:{...raw?.conversation,prompts,templateVersion:version,progress:result}} as unknown as Prisma.InputJsonObject,
       hasAiOverview:false,targetCitedInAi:false,aiOverviewText:null,aiCitations:[],
       proxyMeta:{...proof,conversation:{attemptId,templateVersion:version,taskId:(taskReceipt as Awaited<ReturnType<typeof runRpaSearch>>|null)?.taskId??null,locationVerified:null,rank:'NOT_MEASURED'}} as Prisma.InputJsonObject,
       videoUrl:video.key,dumpsTarUrl:null,metaJsonUrl:collector.prefix+'/progress.json',evidenceSha256:null,

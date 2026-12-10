@@ -4,6 +4,14 @@
 .scanPicker { display:flex; align-items:center; gap:9px; min-width:0; max-width:100%; }
 .scanPicker label { white-space:nowrap; color:var(--report-muted); font-size:11px; }
 .scanPicker select { min-width:0; width:min(360px,100%); max-width:100%; }
+.rerun { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px 18px; min-width:0; margin:0 0 12px; padding:12px 14px; color:var(--report-text); background:var(--report-panel); border:1px solid var(--report-line); border-radius:6px; }
+.rerunCopy { min-width:0; flex:1 1 210px; }
+.rerunCopy strong { font-weight:600; font-size:14px; }
+.rerunCopy p,.rerunStatus { margin:3px 0 0; color:var(--report-muted); font-size:12px; line-height:1.5; }
+.rerunStatus { margin:0 0 12px; }
+.rerunCopy .rerunError { color:#e7bd95; overflow-wrap:anywhere; }
+.rerunActions { display:flex; gap:6px; align-items:center; flex-wrap:wrap; min-width:0; }
+.rerunActions button { min-height:40px; white-space:normal; }
 .analyst :global(.report-layer-controls) select { max-width:100%; width:100%; }
 .analyst :global(.report-content) { min-width:0; }
 .mapToolbar > div:first-child { order:0; margin:0; display:flex; align-items:center; }

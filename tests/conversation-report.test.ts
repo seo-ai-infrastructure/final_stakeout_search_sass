@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { publicConversationInsights, evidenceCounts, reportTurns, turnArtifacts, turnCoverage, observationFingerprint, compareConversationReports, type ConversationReport } from '../apps/nextjs/src/lib/conversationReport';
+import { publicConversationInsights, findConversationManifest, conversationReportPinStatus, evidenceCounts, reportTurns, turnArtifacts, turnCoverage, observationFingerprint, compareConversationReports, type ConversationReport } from '../apps/nextjs/src/lib/conversationReport';
 import { initialTurns, type ConversationReceipt } from '../packages/core/conversationCapture';
 const make=(id:string):ConversationReport=>({id,keyword:'test query',targetBusiness:'Example business',status:'FAILED',createdAt:'2026-12-08T00:00:00Z',pins:[{id:'pin',status:'FAILED',lat:28,lng:-81,city:'Example',stateCode:'FL',insights:{conversation:{prompts:['one','two','three','four']}}}]});
 test('missing evidence is not a negative semantic result and the planned chain is preserved',()=>{
@@ -64,6 +64,27 @@ test('report payload keeps receipt evidence and prevents operational error and d
  assert.equal(publicData?.conversation?.progress?.errorCount,1);
  assert.equal(publicData?.conversation?.progress?.artifacts[0].sha256,hash);
  assert.equal(publicData?.conversation?.progress?.turns[0].prompt,'one');
+});
+
+test('a rerun keeps earlier receipts addressable and separate from the current capture',()=>{
+ assert.equal(conversationReportPinStatus('RERUN_PENDING'),'PENDING');
+ assert.equal(conversationReportPinStatus('COMPLETED'),'COMPLETED');
+ const at='2026-12-10T20:00:00Z';
+ const file={name:'conversation_final.xml',sha256:'a'.repeat(64),at,bytes:128,contentType:'application/xml',key:'private-path'};
+ const previous={attemptId:'first',artifacts:[file]};
+ const active={attemptId:'second',artifacts:[{...file,sha256:'b'.repeat(64)}]};
+ const raw={conversation:{progress:active},conversationReruns:{retry:{archivedAt:at,lastError:'private-error',progress:previous}}};
+ const report=publicConversationInsights(raw)?.conversation;
+ assert.equal(report?.previousCaptures?.[0].artifacts[0].sha256,file.sha256);
+ assert.equal(report?.progress?.artifacts[0].sha256,active.artifacts[0].sha256);
+ assert.doesNotMatch(JSON.stringify(report),/private-|lastError/);
+ assert.equal(findConversationManifest(raw,'first'),previous);
+ assert.equal(findConversationManifest(raw,'second'),active);
+ assert.equal(findConversationManifest(raw,null),active);
+ assert.equal(findConversationManifest(raw,null,file.name,file.sha256),previous);
+ assert.equal(findConversationManifest(raw,null,file.name,active.artifacts[0].sha256),active);
+ assert.equal(findConversationManifest(raw,'other'),undefined);
+ assert.equal(findConversationManifest(raw,'../first'),undefined);
 });
 
 

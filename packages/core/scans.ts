@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { CONVERSATION_SURFACE } from './conversationCapture';
+import { CONVERSATION_SURFACE, conversationRetryKey } from './conversationCapture';
+import { conversationRetryAmount, conversationRetryRefundReason } from './conversationRerunBilling';
 import { noLocalResults } from './localRank';
 import { db, Prisma } from '@stakeout/db';
 import {
@@ -12,7 +13,7 @@ import {
   type ScanSpec,
 } from './grid';
 import { ispForPin } from './proxyGeo';
-import { RERUN_MARKER, rerunCharge, rerunIsp } from './rerun';
+import { RERUN_MARKER, CONVERSATION_RERUN_PENDING, rerunCharge, rerunIsp } from './rerun';
 import { nudgeAlerts, pushAlert, scanAlert, nudgePocket } from './alerts';
 import { creditsPerPoint, getSettings } from './settings';
 import { chooseNetwork } from './networkChoice';
@@ -142,25 +143,39 @@ export async function createScan(
 export async function settlePin(
   pinId: string,
   result: { data: Prisma.GridPinUpdateManyMutationInput } | { error: string },
+  fence?: { conversationRetryKey: string | null },
 ) {
   // Set when this point was the scan's last: the scan it finished.
   let finished: string | null = null;
   await db.$transaction(
     async (tx) => {
+      const pendingStatus = fence?.conversationRetryKey ? CONVERSATION_RERUN_PENDING : 'PENDING';
+      if (fence) {
+        // Lock the generation being settled. A delayed callback from an earlier phone
+        // attempt must not count, overwrite evidence, or refund a newly reopened point.
+        const generation = await tx.$queryRaw<{ id:string }[]>`
+          SELECT id FROM "GridPin" WHERE id = ${pinId} AND status = ${pendingStatus}
+          AND (insights #>> '{conversation,retryKey}') IS NOT DISTINCT FROM ${fence.conversationRetryKey}::text
+          FOR UPDATE`;
+        if (!generation.length) return;
+      }
       const pin = await tx.gridPin.findUniqueOrThrow({
         where: { id: pinId },
         include: { scan: true },
       });
       const failed = 'error' in result;
+      const retryKey = pin.scan.targetType===CONVERSATION_SURFACE ? conversationRetryKey(pin.insights) : null;
+      if (pin.status!==pendingStatus || (retryKey && fence?.conversationRetryKey!==retryKey)) return;
       // A failed point gives back what it cost (in a mixed network, mobile and home-internet points differ).
       // A point re-run at no charge kept its first refund, so failing again gives nothing back twice.
       const refund = !failed || pin.isRefunded
         ? 0
+        : retryKey ? await conversationRetryAmount(tx,pin.scanId,pin.id,pin.scan.userId,retryKey)
         : pin.scan.network === 'mix'
           ? pointPrice(pin.scan, await tx.gridPin.findMany({ where: { scanId: pin.scanId }, select: { rowIdx: true, colIdx: true } }))(pin)
           : pin.scan.creditsCharged / pin.scan.totalPins;
       const update = await tx.gridPin.updateMany({
-        where: { id: pinId, status: 'PENDING' },
+        where: { id: pinId, status: pendingStatus },
         data: failed
           ? {
               status: 'FAILED',
@@ -184,7 +199,7 @@ export async function settlePin(
           data: {
             userId: scan.userId,
             amount: refund,
-            reason: 'PIN_REFUND',
+            reason: retryKey ? conversationRetryRefundReason(retryKey) : 'PIN_REFUND',
             pinId,
             scanId: scan.id,
           },
@@ -347,8 +362,11 @@ export async function startFreeRescans(now = new Date()) {
  * Points already completed are kept. Returns how many points were stopped.
  */
 export async function stopScan(scanId: string, reason: string) {
-  const pending = await db.gridPin.findMany({ where: { scanId, status: 'PENDING' }, select: { id: true } });
-  for (const p of pending) await settlePin(p.id, { error: reason.slice(0, 200) });
+  const scan = await db.gridScan.findUnique({where:{id:scanId},select:{targetType:true}});
+  const conversation = scan?.targetType === CONVERSATION_SURFACE;
+  const pending = await db.gridPin.findMany({ where: { scanId, status: conversation ? {in:['PENDING',CONVERSATION_RERUN_PENDING]} : 'PENDING' }, select: { id: true, insights:conversation } });
+  for (const p of pending) await settlePin(p.id, { error: reason.slice(0, 200) },
+    conversation ? {conversationRetryKey: conversationRetryKey(p.insights)} : undefined);
   return pending.length;
 }
 
@@ -369,7 +387,7 @@ export async function requestRerun(scanId: string, userId: string, pinIds?: stri
         select: { id: true, targetType: true, creditsCharged: true, totalPins: true, ispMode: true, isps: true, network: true, speed: true },
       });
       if (!scan) throw new InputError('Scan unavailable.', 404);
-      if (scan.targetType === CONVERSATION_SURFACE) throw new InputError('Launch a new conversation canary instead.', 409);
+      if (scan.targetType === CONVERSATION_SURFACE) throw new InputError('Open the Conversation Loop report to rerun its failed pins.', 409);
       const points = await tx.gridPin.findMany({
         where: { scanId, status: 'FAILED', ...(pinIds?.length ? { id: { in: pinIds } } : {}) },
         select: { id: true, isRefunded: true, isp: true, lastError: true, rowIdx: true, colIdx: true },

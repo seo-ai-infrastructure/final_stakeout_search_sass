@@ -1,5 +1,8 @@
 /** Marks a point the worker queues again straight away; the worker clears it once queued. */
 export const RERUN_MARKER = 'RERUN_REQUESTED';
+export const CONVERSATION_RERUN_MARKER = 'CONVERSATION_RERUN_REQUESTED';
+/** Older workers only claim PENDING points. Paid Loop retries require generation-aware settlement. */
+export const CONVERSATION_RERUN_PENDING = 'RERUN_PENDING';
 
 /** Credits to re-run failed points: the normal price per point, only for points that were refunded. */
 export function rerunCharge(points: { isRefunded: boolean }[], creditsCharged: number, totalPins: number) {

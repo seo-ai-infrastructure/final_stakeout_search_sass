@@ -1,13 +1,13 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { db } from '@stakeout/db';
-import { redis } from '@stakeout/core/redis';
 import { wakeWorker } from '@stakeout/core/wake';
 import { createScan } from '@stakeout/core/scans';
 import { parseSpec, market, InputError } from '@stakeout/core/grid';
 import { requestKeyValid } from '@stakeout/core/requestKey';
 import { listsEnabled, prepareGridProxies } from '@stakeout/core/proxyLists';
 import { CONVERSATION_SURFACE, FINAL_XML_VERSION, isFinalXmlCaptureComplete, exactPrompts } from '@stakeout/core/conversationCapture';
-import { conversationPilotPlan, conversationPilotReadiness } from '@stakeout/core/conversationPilot';
+import { conversationPilotPlan } from '@stakeout/core/conversationPilot';
+import { conversationWorkerReadiness, withConversationLaunchLock } from '@/lib/conversationLaunch';
 import { getAuthenticatedUser } from '@/lib/auth';
 import { errorResponse } from '@/lib/api';
 export const maxDuration = 300;
@@ -18,16 +18,12 @@ async function admin() {
   if (u.role !== 'ADMIN') throw new InputError('Admins only.', 403);
   return u;
 }
-async function readiness() {
-  const h = await redis().get('stakeout:health').then(x => x ? JSON.parse(x) : null).catch(() => null);
-  return conversationPilotReadiness(h);
-}
 export async function GET() {
   try {
     const u = await admin();
     const scans = await db.gridScan.findMany({where:{userId:u.id,targetType:CONVERSATION_SURFACE},
       select:{id:true,keyword:true,status:true,createdAt:true,totalPins:true},orderBy:{createdAt:'desc'},take:30});
-    return Response.json({scans,...await readiness()},{headers:{'Cache-Control':'no-store'}});
+    return Response.json({scans,...await conversationWorkerReadiness()},{headers:{'Cache-Control':'no-store'}});
   } catch(e) { return errorResponse(e); }
 }
 export async function POST(req: Request) {
@@ -52,13 +48,10 @@ export async function POST(req: Request) {
     const key=u.id+':conversation:'+requestKey+':'+digest;
     const prior=await db.gridScan.findUnique({where:{requestKey:key}});
     if(prior?.userId===u.id && prior.targetType===CONVERSATION_SURFACE) return Response.json({scanId:prior.id},{status:202});
-    const worker = await readiness();
+    const worker = await conversationWorkerReadiness();
     if(!worker.ready) throw new InputError(worker.reason??'Conversation worker unavailable.',503);
     if(!worker.supportedPointCounts.includes(pointCount)) throw new InputError('The worker is still updating for this point count. Wait for its ready status, then retry.',503);
-    // Throttle concurrent launch requests, not the number of points within one plan.
-    const lockKey='stakeout:conversation-launch:'+u.id, lockToken=randomUUID();
-    if(!(await redis().set(lockKey,lockToken,'EX',300,'NX'))) throw new InputError('A conversation launch is already being prepared.',409);
-    try {
+    return await withConversationLaunchLock(u.id, async () => {
       const open=await db.gridScan.count({where:{userId:u.id,targetType:CONVERSATION_SURFACE,status:{in:['QUEUED','RUNNING','SCHEDULED']}}});
       if(open)throw new InputError('A conversation scan is already running.',409);
       // A successful one-point capture must demonstrate the active recording protocol.
@@ -82,8 +75,6 @@ export async function POST(req: Request) {
       const result=await createScan(u.id,spec,key,undefined,pins,{free:true});
       await wakeWorker('conversation evidence pilot');
       return Response.json({scanId:result.id},{status:202});
-    } finally {
-      await redis().eval('if redis.call("get",KEYS[1]) == ARGV[1] then return redis.call("del",KEYS[1]) else return 0 end',1,lockKey,lockToken).catch(()=>0);
-    }
+    });
   } catch(e) {return errorResponse(e);}
 }
