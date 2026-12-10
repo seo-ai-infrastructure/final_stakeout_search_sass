@@ -139,3 +139,45 @@ test('a late literal match stays inside its exact excerpt, including NFKC labels
     assert.ok(!excerpt.includes('�'));
   }
 });
+
+test('native styled spans form one bounded offer while list introductions and unrelated blocks stay separate', () => {
+  const view=(body:string)=>node('','android.view.View',body);
+  const span=(text:string)=>node(text,'android.view.View');
+  const paragraph=(...fragments:string[])=>view(fragments.join(''));
+  const issue='your heating problem';
+  const conditional='If you let me know '+issue+' (such as a broken fan), I can find a technician with the right equipment.';
+  const question='Which technician would you like to call, and what heat pump model do you need help with?';
+  const qualification='I can check tonight’s availability, though I can’t book an appointment.';
+  const preamble='To give the crew enough detail, let me know:';
+  const xml=doc(reply(questions[1]),
+    paragraph(node('If you let me know '),span(issue),node(' (such as a broken fan), I can find a technician with the right equipment.')),
+    end(questions[1]),reply(questions[3]),
+    view(node(qualification)+node(preamble)+paragraph(node('Which '),span('technician'),node(' would you like to call, and what '),
+      span('heat pump model'),node(' do you need help with?'))+node('A separate complete paragraph.')),
+    end(questions[3]));
+  const replies=readFinalConversationXml(xml,questions);
+  assert.deepEqual(replies[1],retained([conditional]));
+  assert.deepEqual(replies[3],retained([qualification,preamble,question,'A separate complete paragraph.'],true));
+  const sha='d'.repeat(64), submitted={submittedAt:'recorded',exactPromptMatch:true};
+  const rows=replies.map((reply,i)=>observeFinalXmlReply('demo-point',i+1,submitted,reply,sha,[]));
+  assert.deepEqual(rows[1].branchEvidence?.offers.map(e=>e.text),[conditional]);
+  assert.deepEqual(rows[3].branchEvidence?.offers,[{text:qualification,branches:['availability']},{text:question,branches:['service','technical','trust']}]);
+  assert.equal(rows[3].finalXml?.sha256,sha);
+  assert.equal(rows[2].branchEvidence,undefined);
+});
+
+test('styled reconstruction stops at interactive controls, complete sentences, distinct parents, and foreign or submitted text', () => {
+  const span=(text:string)=>node(text,'android.view.View');
+  const wrap=(...fragments:string[])=>node('','android.view.View',fragments.join(''));
+  const eligible=(...fragments:string[])=>readFinalConversationXml(doc(reply(questions[3]),...fragments,end(questions[3])),questions)[3].passages;
+  const left=node('Which '),right=node(' would you prefer?');
+  for (const fragments of [
+    [wrap(left),wrap(span('repair'),right)], [wrap(left,span('repair')),wrap(right)],
+    [wrap(left,span('repair').replace('bounds=','clickable="true" bounds='),right)],
+    [wrap(left,node('repair','android.widget.Button'),right)],
+    [wrap(left,node('repair','android.view.View','','foreign.app'),right)],
+    [wrap(left,span(questions[0]),right)],
+    [wrap(node('Earlier offer. '),span('Different paragraph'),right)],
+  ]) assert.ok(!eligible(...fragments).some(p=>p.startsWith('Which repair would') || p.startsWith('Earlier offer. Different')));
+  assert.deepEqual(eligible(wrap(node('What is your '),span('ZIP code'),node('?'))),['What is your ZIP code?']);
+});

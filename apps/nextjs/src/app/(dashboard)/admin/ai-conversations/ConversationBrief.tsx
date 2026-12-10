@@ -5,6 +5,7 @@ import { ArrowUpRight } from 'lucide-react';
 import { phraseKey, type CandidateObservation } from '@stakeout/core/conversationObservations';
 import { reportTurns, type ConversationReport, type ConversationReportReceipt } from '@/lib/conversationReport';
 import { finalXmlReceipt, receiptObservation, usesFinalXml, xmlReadState, type ObservationSet } from './ConversationCharts';
+import type { BranchReceiptStatus } from './ConversationBranches';
 import styles from './ConversationBrief.module.css';
 
 type Point=ConversationReport['pins'][number];
@@ -74,7 +75,7 @@ function BriefFollowUp({ row, excerpt }: { row:BranchTurnRow | undefined; excerp
   </div>;
 }
 
-export default function ConversationBrief({report,data}:{report:ConversationReport;data:ObservationSet|null}){
+export default function ConversationBrief({report,data,branchStatus='ready'}:{report:ConversationReport;data:ObservationSet|null;branchStatus?:BranchReceiptStatus}){
   const points=useMemo(()=>receiptSummary(report,data),[report,data]);
   const branches=useMemo(()=>buildConversationBranchReport(report,data),[report,data]);
   const shown=branches.groups.filter(group=>group.offerTurns||group.promptTurns||group.signalTurns);
@@ -89,7 +90,10 @@ export default function ConversationBrief({report,data}:{report:ConversationRepo
   const unreadReceipts=!data&&turns.some(turn=>turn.receipt);
   const date=new Date(report.createdAt);
   const unit=points.some(point=>!point.modern)?'text records':'reply excerpts';
-  const summary=seen.length
+  const reading=branchStatus==='loading';
+  const unavailable=branchStatus==='failed';
+  const summary=reading?`Reading the saved replies for ${report.targetBusiness}…`:
+    unavailable?`Receipt analysis for ${report.targetBusiness} is unavailable.`:seen.length
     ? planned===1
       ? `${report.targetBusiness} appears in ${seen.length===1?'turn':'turns'} ${listFormat.format(seen.map(turn=>String(turn.number)))}.`
       : `${report.targetBusiness} appears in the retained text at ${namedPoints} of ${planned} requested points.`
@@ -104,20 +108,20 @@ export default function ConversationBrief({report,data}:{report:ConversationRepo
         <span>{planned} requested {planned===1?'point':'points'}</span><span>{planned*4} planned turns</span></p>
     </header>
     <section className={styles.coverage} aria-label="Evidence coverage">
-      <dl><div><dt>Readable turns</dt><dd>{readable.length} <small>/ {planned*4}</small></dd></div>
+      <dl><div><dt>Readable turns</dt><dd>{reading||unavailable?'—':readable.length} <small>/ {planned*4}</small></dd></div>
         <div><dt>Turns naming the business</dt><dd>{readable.length?seen.length:'—'}</dd></div>
         {xmlPoints>0&&<div><dt>Point XML receipts</dt><dd>{xmlCount} <small>/ {xmlPoints===points.length?planned:xmlPoints}</small></dd></div>}
       </dl>
       {planned>1&&seen.length>0&&<p>{byTurn.filter(t=>t.count).map(({turn,count})=>'T'+turn+' at '+count+' '+(count===1?'point':'points')).join(' · ')}</p>}
       {points.some(p=>p.modern)&&<p>Only names present in attributable reply text can be confirmed. The final XML may omit earlier passages.</p>}
     </section>
-    {xmlPoints>0&&<section className={styles.branchSummary} aria-label="Conversation branch summary">
+    {xmlPoints>0&&<section className={styles.branchSummary} aria-busy={reading} aria-label="Conversation branch summary">
       <h3>Conversation branches</h3>
-      <p>{branches.totals.submittedTurns} verified prompts · {branches.totals.analyzedReplyTurns} replies analyzed for follow-ups.</p>
-      {shown.length>0&&<table><thead><tr><th>Branch family</th><th>Tested prompts</th><th>Reply signals</th><th>Follow-ups</th></tr></thead>
+      <p>{branches.totals.submittedTurns} verified prompts · {reading?'Reading final XML for follow-up offers…':unavailable?'Reply analysis unavailable.':`${branches.totals.analyzedReplyTurns} replies analyzed for follow-up offers.`}</p>
+      {branchStatus==='ready'&&shown.length>0&&<table><thead><tr><th>Branch family</th><th>Tested prompts</th><th>Turns with reply signals</th><th>Turns with follow-ups</th></tr></thead>
         <tbody>{shown.map(group=><tr key={group.id}><th scope="row">{group.label}</th><td>{group.promptTurns}</td><td>{branches.totals.analyzedReplyTurns?group.signalTurns:'—'}</td><td>{branches.totals.analyzedReplyTurns?group.offerTurns:'—'}</td></tr>)}</tbody>
       </table>}
-      {shown.length>0&&<small>Counts are per point and turn. One turn can address several families.</small>}
+      {branchStatus==='ready'&&shown.length>0&&<small>Counts are per point and turn. One turn can address several families.</small>}
     </section>}
     {points.map(({point,archive,turns:pointTurns,modern},index)=><section className={styles.point} key={point.id}>
       <header className={styles.pointHeader}>
@@ -130,7 +134,7 @@ export default function ConversationBrief({report,data}:{report:ConversationRepo
         <div className={styles.turnHead}><span>T{turn.number}</span><h4>{turn.prompt??'Prompt unavailable'}</h4></div>
         {turn.excerpt&&<blockquote cite={turn.receipt?receiptHref(report.id,point.id,turn.receipt):undefined}>{turn.excerpt}</blockquote>}
         {modern&&<BriefFollowUp row={branches.rows.find(row=>row.pinId===point.id&&row.turn===turn.number)} excerpt={turn.excerpt}/>}
-        {turn.description&&<p className={styles.note}>{turn.description}</p>}
+        {turn.description&&<p className={styles.note}>{modern&&archive&&reading?'Reading retained reply…':modern&&archive&&unavailable?'Reply analysis unavailable.':turn.description}</p>}
         {turn.readable&&<p className={styles.names}>{turn.names.length?
           <><strong>Named in {modern?'reply':'candidate'}</strong> {turn.names.join(' · ')}</>:
           modern?'Tracked-name mentions remain unknown.':'No tracked name appears in this candidate.'}</p>}

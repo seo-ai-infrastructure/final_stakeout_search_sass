@@ -47,7 +47,8 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
   const [workerReason,setWorkerReason]=useState('Checking conversation worker readiness…');
   const [id,setId]=useState(initialId),[report,setReport]=useState<ConversationReport|null>(null);
   const [selectedPinId,setSelectedPinId]=useState(''),[supportedPoints,setSupportedPoints]=useState<number[]>([]),[pointCount,setPointCount]=useState(16),[radiusMiles,setRadiusMiles]=useState(5);
-  const [storedObservations,setObservations]=useState<(ObservationSet&{fingerprint:string})|null>(null),[observationsBusy,setObservationsBusy]=useState(false),[observationError,setObservationError]=useState('');
+  const [storedObservations,setObservations]=useState<(ObservationSet&{sourceKey:string})|null>(null);
+  const [settledAnalysis,setSettledAnalysis]=useState<{requestKey:string;error:string}|null>(null);
   const [watchlistText,setWatchlistText]=useState(''),[watchlist,setWatchlist]=useState<string[]>([]),[watchlistError,setWatchlistError]=useState(''),[analysisRefresh,setAnalysisRefresh]=useState(0);
   const [error,setError]=useState(''),[loadError,setLoadError]=useState(''),[listError,setListError]=useState('');
   const [selectedTab,setTab]=useState<Section|null>(null),[turn,setTurn]=useState(1),[executive,setExecutive]=useState(false);
@@ -71,7 +72,7 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
     void tick();return()=>{active=false;c.abort();if(timer)clearTimeout(timer)};
   },[]);
   useEffect(()=>{
-    setReport(null);setSelectedPinId('');setLoadError('');setPlaying('');setSelectedArtifact('');setCandidateText(null);setCandidateError('');setBaselineId('');setWatchlist([]);setWatchlistText('');setWatchlistError('');setObservations(null);
+    setReport(null);setSelectedPinId('');setLoadError('');setPlaying('');setSelectedArtifact('');setCandidateText(null);setCandidateError('');setBaselineId('');setWatchlist([]);setWatchlistText('');setWatchlistError('');setObservations(null);setSettledAnalysis(null);
     if(!id)return;let active=true;let timer:ReturnType<typeof setTimeout>|undefined;const c=new AbortController();
     async function tick(){let keepPolling=true;try{if(document.visibilityState!=='hidden'){const x=await jsonFetch(api+'/'+encodeURIComponent(id),c.signal);if(active){setReport(x);setLoadError('');keepPolling=reportOpen(x.status);}}}catch(e){if(active)setLoadError(e instanceof Error?e.message:'Report unavailable.');}
     if(active&&keepPolling)timer=setTimeout(tick,document.visibilityState==='hidden'?8000:3000);}
@@ -93,18 +94,32 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
   const finalFile=finalXmlReceipt(p);
   const fingerprint=useMemo(()=>observationFingerprint(report),[report]);
   const watchKey=JSON.stringify(watchlist);
-  const observations=storedObservations?.fingerprint===fingerprint?storedObservations:null;
+  const sourceKey=JSON.stringify([fingerprint,watchKey]);
+  const requestKey=JSON.stringify([sourceKey,analysisRefresh]);
+  const observations=storedObservations?.sourceKey===sourceKey?storedObservations:null;
+  const hasReceiptText=counts.candidates>0||counts.finalXml>0;
+  const observationsBusy=hasReceiptText && settledAnalysis?.requestKey!==requestKey;
+  const observationError=settledAnalysis?.requestKey===requestKey?settledAnalysis.error:'';
+  const branchStatus=counts.finalXml>0&&!observations
+    ? observationsBusy?'loading':observationError?'failed':'ready'
+    : 'ready';
   const visibleSections=sections.filter(s=>modernReport?!['sources','optimization'].includes(s.id):s.id!=='branches');
   const namedPoints=useMemo(()=>new Set((report?.pins??[]).filter(point=>
     receiptObservation(observations,point,turn)?.mentions?.[0]===true).map(point=>point.id)),[report,observations,turn]);
   const selectedObservation=modernPoint?receiptObservation(observations,p,turn):observations?.observations.find(o=>o.pinId===pinId&&o.turn===turn);
   useEffect(()=>{
     if(!id||!report||report.id!==id)return;
-    if(!counts.candidates&&!counts.finalXml){setObservations(null);setObservationError('');setObservationsBusy(false);return;}
-    let active=true;const c=new AbortController();setObservationsBusy(true);setObservationError('');
-    fetch(api+'/'+encodeURIComponent(id)+'/observations',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({watchlist:JSON.parse(watchKey)}),signal:c.signal}).then(async r=>{const x=await r.json();if(!r.ok)throw Error(x.error||'Evidence observations unavailable.');if(active)setObservations({...x,fingerprint});}).catch(e=>{if(active)setObservationError(e instanceof Error?e.message:'Evidence observations unavailable.');}).finally(()=>{if(active)setObservationsBusy(false)});
+    if(!hasReceiptText){setObservations(null);setSettledAnalysis(null);return;}
+    let active=true;const c=new AbortController();
+    fetch(api+'/'+encodeURIComponent(id)+'/observations',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({watchlist:JSON.parse(watchKey)}),signal:c.signal})
+      .then(async response=>{
+        const value=await response.json();if(!response.ok)throw Error(value.error||'Evidence observations unavailable.');
+        if(active){setObservations({...value,sourceKey});setSettledAnalysis({requestKey,error:''});}
+      }).catch(cause=>{
+        if(active)setSettledAnalysis({requestKey,error:cause instanceof Error?cause.message:'Evidence observations unavailable.'});
+      });
     return()=>{active=false;c.abort()};
-  },[id,fingerprint,watchKey,analysisRefresh]);
+  },[id,sourceKey,requestKey,watchKey,hasReceiptText]);
   const selectedFiles=turnArtifacts(artifacts,turn),screens=selectedFiles.filter(a=>a.contentType==='image/png'),xmlFiles=selectedFiles.filter(a=>a.contentType==='application/xml');
   const screenshot=screens.find(a=>a.name===selectedArtifact)??screens.at(-1);
   const videoFiles=artifacts.filter(a=>a.contentType==='video/mp4'),candidate=selectedFiles.find(a=>a.name==='t0'+turn+'.copy_candidate.txt');
@@ -127,7 +142,7 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
     try{const x=await jsonFetch(receiptUrl(candidate)+'&preview=1');if(selectedIdRef.current===idAt&&turnRef.current===turnAt&&pinRef.current===pinAt&&candidateHash.current===hashAt&&x.name==='t0'+turnAt+'.copy_candidate.txt')setCandidateText(x.text);}
     catch(e){if(selectedIdRef.current===idAt&&turnRef.current===turnAt&&pinRef.current===pinAt&&candidateHash.current===hashAt)setCandidateError(e instanceof Error?e.message:'Candidate unavailable.');}
   }
-  function chooseRun(next:string){selectedIdRef.current=next;setId(next);setReport(null);setObservations(null);setSelectedPinId('');setTurn(1);setExecutive(false);setTab(null);setShowLaunch(false);router.replace('/admin/ai-conversations'+(next?'?scanId='+encodeURIComponent(next):''));}
+  function chooseRun(next:string){selectedIdRef.current=next;setId(next);setReport(null);setObservations(null);setSettledAnalysis(null);setSelectedPinId('');setTurn(1);setExecutive(false);setTab(null);setShowLaunch(false);router.replace('/admin/ai-conversations'+(next?'?scanId='+encodeURIComponent(next):''));}
   function chooseTurn(t:number){turnRef.current=t;setTurn(t);setSelectedArtifact('');setCandidateText(null);setCandidateError('');}
   function choosePoint(next:string,t=turn){setSelectedPinId(next);pinRef.current=next;chooseTurn(t);setPlaying('');}
   function openReceipt(next:string,t=turn){
@@ -199,7 +214,7 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
         {prompts.map((v,i)=><label key={i}>T{i+1} prompt<input className={styles.input} required maxLength={200} value={v} onChange={e=>setPrompts(a=>a.map((x,j)=>i===j?e.target.value:x))}/></label>)}
       </div><div className={styles.controls}><button className="report-button report-button-primary" disabled={!ready||!supportedPoints.includes(pointCount)||busy||!!activeScan} type="submit">{busy?'Submitting…':'Start '+pointCount+'-point scan'}</button><span className={styles.note}>{activeScan?'A scan is already running.':!ready?workerReason||'Conversation worker is not ready.':!supportedPoints.includes(pointCount)?'Waiting for a worker that supports '+pointCount+' points.':pointCount===9?'3 × 3 grid · one-mile spacing.':'Four prompts run at each requested location.'}</span></div>{error&&<p role="alert" className={styles.warning}>{error}</p>}</form>
     </section>}
-    {report&&<div className={executive?ui.executivePanel:ui.printOnly}><ConversationBrief report={report} data={observations}/></div>}
+    {report&&<div className={executive?ui.executivePanel:ui.printOnly}><ConversationBrief report={report} data={observations} branchStatus={branchStatus}/></div>}
     {!executive&&report&&<ConversationHeadline report={report} data={observations} loading={observationsBusy}/>}
     {!executive&&report&&report.id===id&&<ConversationInvestigator key={report.id} report={report} watchlist={watchlist} onInspectPoint={openReceipt}/>}
     {!executive&&report&&<div className={ui.analyst}>
@@ -241,7 +256,7 @@ export default function ConversationCanary({initialId=''}:{initialId?:string}){
             </>}
           </div>
         </div>}
-        {tab==='branches'&&<ConversationBranches report={report} data={observations} pinId={pinId} onInspect={openReceipt}/>}
+        {tab==='branches'&&<ConversationBranches report={report} data={observations} pinId={pinId} onInspect={openReceipt} branchStatus={branchStatus}/>}
         {tab!=='overview'&&tab!=='branches'&&<section className="report-standalone-panel">
           <div className="report-view-heading"><div><h2>{headings[tab].title}</h2><p>{headings[tab].description}</p></div></div>
           {tab==='lifecycle'&&modernPoint&&finalXmlTable}

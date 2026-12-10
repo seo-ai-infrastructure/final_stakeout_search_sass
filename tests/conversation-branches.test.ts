@@ -19,6 +19,8 @@ test('submitted prompt families follow the literal query and can repeat on any t
     ['The installation cost is $12500.', ['service','price']],
     ['The claim amount is 12345 USD.', ['price']], ['Ticket #33812', []],
     ['My intake number is 12345.', ['trust']], ['Model number 33812', ['technical']],
+    ['Immediate dispatch for a repair', ['service','availability']],
+    ['Immediate steps to stop water damage', []], ['Find the best specialist for my heat pump', ['service','technical']],
     ['Details in 12345 dollars.', ['price']], ['Please continue', []],
   ];
   for (const [text, expected] of cases) assert.deepEqual(classifyBranchText(text), expected, text);
@@ -32,9 +34,9 @@ test('explicit multi-branch and unclassified offers carry literal short quotes',
   const next = 'Which plumber(s) from the list you’d like to contact';
   const unknown = 'Would you like to know more?';
   const open = 'I can help reach out to compare dispatch times and rates.';
-  const check = 'I can check availability';
+  const check = 'I can check availability, though I can’t book an appointment.';
   const passages = [plumbing,technical,next+' (such as Budget Repairs, 24/7 Service, or Licensed Contractors)',
-    unknown,open,check+', though I can’t book an appointment.',plumbing];
+    unknown,open,check,plumbing];
   const evidence = conversationBranchEvidence(passages, []);
   assert.deepEqual(evidence, {offers:[
     {text:plumbing,branches:['availability','price']}, {text:technical,branches:['technical']},
@@ -59,6 +61,8 @@ test('constraints stay separate from questions, source controls, product names a
     'Ask the contractor: “Could you confirm the price for a same-day visit?”',
     'Ask if a dispatch fee is waived after a repair.', 'What is a heat pump?',
     'Services, prices and availability may vary.', 'Here are three businesses.',
+    'If you let me know', 'Would you like to check with, and which', 'Do you need help with?',
+    'To give the technicians the information, let me know:',
     'https://example.test/same-day-price', 'Example offers.',
   ], ['Call Now Roofing','Budget Dental']);
   assert.deepEqual(evidence, {
@@ -112,7 +116,7 @@ test('retain only the offered action when a different action is declined or attr
     'If the roof uses architectural shingles, the inspection requires photos.',
   ];
   assert.deepEqual(conversationBranchEvidence(answers, []),{
-    offers:[{text:positive,branches:['price']},{text:answers[3],branches:[]},
+    offers:[{text:answers[0],branches:['price']},{text:answers[3],branches:[]},
       {text:answers[4],branches:['geo','availability']}],
     signals:[{text:answers[5],branches:['service','technical']}],
   });

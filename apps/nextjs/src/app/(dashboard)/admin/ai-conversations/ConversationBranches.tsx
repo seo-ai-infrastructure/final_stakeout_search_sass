@@ -11,6 +11,7 @@ import styles from './ConversationBranches.module.css';
 type BranchReport = ReturnType<typeof buildConversationBranchReport>;
 type Turn = BranchReport['rows'][number];
 type Family = BranchReport['groups'][number];
+export type BranchReceiptStatus = 'loading' | 'failed' | 'ready';
 type Inspect = (pinId: string, turn: number) => void;
 
 const evidenceNotes: Record<Turn['evidenceState'], string> = {
@@ -27,12 +28,15 @@ function familyLabels(ids: Turn['promptBranches'], groups: Family[]) {
   return groups.filter(group => ids.includes(group.id)).map(group => group.label).join(' · ');
 }
 
-function TurnTrace({ row, groups, business, onInspect }: {
+function TurnTrace({ row, groups, business, onInspect, branchStatus }: {
   row: Turn;
   groups: Family[];
   business: string;
   onInspect: Inspect;
+  branchStatus: BranchReceiptStatus;
 }) {
+  const reading = branchStatus === 'loading' && !!row.xmlHref;
+  const unavailable = branchStatus === 'failed' && !!row.xmlHref;
   const prompt = row.submittedPrompt ?? row.plannedPrompt;
   const promptLabel = row.submittedPrompt ? 'Submitted prompt' : row.plannedPrompt ? 'Planned prompt' : 'Prompt';
   const tested = row.submittedPrompt ? familyLabels(row.promptBranches, groups) || 'Unclassified' : '';
@@ -65,7 +69,7 @@ function TurnTrace({ row, groups, business, onInspect }: {
                   </li>
                 ))}
               </ul>
-            ) : <p className={styles.note}>{evidenceNotes[row.evidenceState]}</p>}
+            ) : <p className={styles.note}>{reading ? 'Reading retained reply…' : unavailable ? 'Reply analysis unavailable.' : evidenceNotes[row.evidenceState]}</p>}
           </div>
           <div className={styles.next}>
             <h4>Next prompt tested</h4>
@@ -80,10 +84,10 @@ function TurnTrace({ row, groups, business, onInspect }: {
             ) : <p className={styles.note}>{row.turn === 4 ? 'End of the four-turn scan.' : 'No verified next submission.'}</p>}
           </div>
         </div>
-        <div className={styles.names}>
+        {!reading && <div className={styles.names}>
           <span><strong>{business || 'Tracked business'}</strong> · {row.targetNamed ? 'Named in retained reply' : 'Mention unknown'}</span>
           {competitors.length > 0 && <span><strong>Watched names found</strong> · {competitors.join(', ')}</span>}
-        </div>
+        </div>}
         {(hasExcerpt || signals.length > 0) && (
           <details className={styles.source}>
             <summary>Retained reply evidence <ChevronDown size={14} aria-hidden="true" /></summary>
@@ -119,10 +123,18 @@ function actionContext(group: Family) {
     : `${points} · ${group.replyTurns} ${group.replyTurns === 1 ? 'turn' : 'turns'} with reply evidence`;
 }
 
-function FamilySummary({ branchReport, coverageId, checksId }: {
-  branchReport: BranchReport; coverageId: string; checksId: string;
+function FamilySummary({ branchReport, coverageId, checksId, branchStatus }: {
+  branchReport: BranchReport; coverageId: string; checksId: string; branchStatus: BranchReceiptStatus;
 }) {
   const { groups, rows, totals } = branchReport;
+  if (branchStatus !== 'ready') return (
+    <section className={styles.panel} id={coverageId} tabIndex={-1} aria-busy={branchStatus === 'loading'} aria-label="Branch coverage across scan points">
+      <h3>Branch coverage across points</h3>
+      <p className={styles.caption}>{branchStatus === 'loading'
+        ? 'Reading retained replies to count follow-up offers and rank profile checks.'
+        : 'The receipt analysis could not be loaded. Retry receipt analysis to see branch coverage and ranked checks.'}</p>
+    </section>
+  );
   const read = totals.analyzedReplyTurns > 0;
   const actions = groups.filter(group => group.promptTurns > 0 || group.replyTurns > 0)
     .sort((a, b) => b.replyPoints - a.replyPoints || b.offerTurns - a.offerTurns ||
@@ -139,7 +151,7 @@ function FamilySummary({ branchReport, coverageId, checksId }: {
           {totals.submittedTurns} of {totals.plannedTurns} prompts verified · {totals.analyzedReplyTurns} replies analyzed across {totals.analyzedPoints} of {totals.plannedPoints} points.
         </p>
         {totals.offeredQuestions > 0 && <div className={styles.coverageFact}>
-          <p><strong>{totals.classifiedQuestions} of {totals.offeredQuestions}</strong> quoted follow-ups matched a family.</p>
+          <p><strong>{totals.classifiedQuestions} of {totals.offeredQuestions}</strong> quoted follow-up {totals.offeredQuestions === 1 ? 'offer' : 'offers'} matched a family.</p>
           {totals.unclassifiedQuestions > 0 && <details className={styles.unclassified}>
             <summary>Review {totals.unclassifiedQuestions} unclassified {totals.unclassifiedQuestions === 1 ? 'follow-up' : 'follow-ups'} <ChevronDown size={14} aria-hidden="true" /></summary>
             <ul>{unknown.map(({ row, quotes }) => (
@@ -169,7 +181,7 @@ function FamilySummary({ branchReport, coverageId, checksId }: {
             ))}</tbody>
           </table>
         </div>
-        <p className={styles.footnote}>A point counts when a retained question or passage addresses that family. A turn can cover several families.</p>
+        <p className={styles.footnote}>Each quoted offer counts once per point and turn. Point totals include retained questions and other reply passages. A turn can cover several families.</p>
       </section>
       {actions.length > 0 && <section className={styles.panel} id={checksId} tabIndex={-1} aria-label="Business profile and website checks">
         <h3>Profile and website checks</h3>
@@ -191,16 +203,17 @@ function FamilySummary({ branchReport, coverageId, checksId }: {
   );
 }
 
-export default function ConversationBranches({ report, data, pinId, onInspect }: {
+export default function ConversationBranches({ report, data, pinId, onInspect, branchStatus = 'ready' }: {
   report: ConversationReport;
   data: ObservationSet | null;
   pinId: string;
   onInspect: Inspect;
+  branchStatus?: BranchReceiptStatus;
 }) {
   const branchReport = useMemo(() => buildConversationBranchReport(report, data), [report, data]);
   const coverageId = useId();
   const checksId = useId();
-  const hasChecks = branchReport.groups.some(group => group.replyTurns > 0 || group.promptTurns > 0);
+  const hasChecks = branchStatus === 'ready' && branchReport.groups.some(group => group.replyTurns > 0 || group.promptTurns > 0);
   const rows = branchReport.rows.filter(row => row.pinId === pinId);
   const point = report.pins.find(item => item.id === pinId);
   const location = [point?.city, point?.stateCode].filter(Boolean).join(', ');
@@ -210,16 +223,19 @@ export default function ConversationBranches({ report, data, pinId, onInspect }:
         <header>
           <h2>Conversation branch trace</h2>
           {rows.length > 0 && <p className={styles.caption}>Point {rows[0].pointNumber}{location && ' · ' + location} · {rows.filter(row => row.submittedPrompt).length} of 4 prompts verified</p>}
+          {branchStatus !== 'ready' && <p className={styles.caption} role="status">
+            {branchStatus === 'loading' ? 'Reading the final XML for this branch trace…' : 'Receipt analysis unavailable.'}
+          </p>}
           <nav className={styles.jump} aria-label="Branch report sections">
             <a href={'#' + coverageId}>Branch coverage</a>
             {hasChecks && <a href={'#' + checksId}>Profile and website checks</a>}
           </nav>
         </header>
         {rows.length > 0 ? <ol className={styles.timeline} aria-label={`Turns at point ${rows[0].pointNumber}`}>
-          {rows.map(row => <TurnTrace key={row.turn} row={row} groups={branchReport.groups} business={report.targetBusiness} onInspect={onInspect} />)}
+          {rows.map(row => <TurnTrace key={row.turn} row={row} groups={branchReport.groups} business={report.targetBusiness} onInspect={onInspect} branchStatus={branchStatus} />)}
         </ol> : <p className={styles.caption}>Choose a scan point to inspect its conversation.</p>}
       </div>
-      <FamilySummary branchReport={branchReport} coverageId={coverageId} checksId={checksId} />
+      <FamilySummary branchReport={branchReport} coverageId={coverageId} checksId={checksId} branchStatus={branchStatus} />
     </section>
   );
 }
