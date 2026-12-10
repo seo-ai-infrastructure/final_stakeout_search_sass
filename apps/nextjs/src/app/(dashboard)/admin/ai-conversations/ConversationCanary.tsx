@@ -290,7 +290,7 @@ export default function ConversationCanary({initialId='', initialCompetitors=fal
   return <div className={'report-workspace '+styles.work+' '+ui.workspace}>
     <div className={ui.shell}>
     <header className={ui.masthead}>
-      <div className={ui.identity}><img src="/brand/stakeout-mark.png" width="32" height="32" alt=""/>
+      <div className={ui.identity}><img src="/favicon.ico" width="32" height="32" alt=""/>
         <div><span>Stakeout Search</span><h1>AI Conversation Loop Report</h1></div></div>
       {report&&<div className={ui.scanIdentity}><strong>{report.targetBusiness}</strong>
         <span>{market&&<>{market} · </>}{totalPoints} {totalPoints===1?'search location':'search locations'}</span></div>}
