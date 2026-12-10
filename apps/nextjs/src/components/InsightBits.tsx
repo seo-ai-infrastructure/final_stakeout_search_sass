@@ -42,7 +42,7 @@ export function Spark({ values, tone = '#34d399' }: { values: number[]; tone?: s
  * is also the switch for the chart below it (`active` when it is the one charted), and `spark`
  * draws the number's shape over the period along its foot.
  */
-export function Tile({ label, value, was, lowerIsBetter, digits = 0, unit = '', big, note, extra, compare = true, spark, active, onSelect, spots }: { label: string; value: number | null; was?: number | null; lowerIsBetter?: boolean; digits?: number; unit?: string; big?: boolean; note?: ReactNode; /** One more line under the change, such as a rate. */ extra?: ReactNode; compare?: boolean; /** A position: the change is given in places moved, up the page in green. */ spots?: boolean; spark?: number[]; active?: boolean; onSelect?: () => void }) {
+export function Tile({ label, value, was, lowerIsBetter, digits = 0, unit = '', big, note, extra, compare = true, spark, sparkTone, active, onSelect, spots }: { label: string; value: number | null; was?: number | null; lowerIsBetter?: boolean; digits?: number; unit?: string; big?: boolean; note?: ReactNode; /** One more line under the change, such as a rate. */ extra?: ReactNode; compare?: boolean; /** A position: the change is given in places moved, up the page in green. */ spots?: boolean; spark?: number[]; sparkTone?: string; active?: boolean; onSelect?: () => void }) {
   const body = (
     <>
       <p className="flex items-center gap-1.5 text-xs text-slate-400">{onSelect && <span className={'h-1.5 w-1.5 rounded-full ' + (active ? 'bg-emerald-400' : 'bg-slate-600')} aria-hidden />}{label}</p>
@@ -51,7 +51,7 @@ export function Tile({ label, value, was, lowerIsBetter, digits = 0, unit = '', 
         {compare && value !== null && was !== null && was !== undefined ? <>{spots ? <Spots now={value} was={was} /> : <Change now={value} was={was} lowerIsBetter={lowerIsBetter} fresh="" />} <span>was {fmt(was, digits)}{unit}</span></> : note ?? ' '}
       </p>
       {extra && <p className="mt-0.5 text-xs text-slate-400">{extra}</p>}
-      {spark && <div className="mt-auto pt-2"><Spark values={spark} tone={active || !onSelect ? '#34d399' : '#64748b'} /></div>}
+      {spark && <div className="mt-auto pt-2"><Spark values={spark} tone={sparkTone ?? (active || !onSelect ? '#34d399' : '#64748b')} /></div>}
     </>
   );
   const box = 'flex h-full min-w-0 flex-col rounded-lg border bg-slate-950 p-3 text-left ';
