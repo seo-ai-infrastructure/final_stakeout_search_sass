@@ -1,8 +1,9 @@
 'use client';
 import { aggregateObservations, phraseKey, type CandidateObservation } from '@stakeout/core/conversationObservations';
-import { FINAL_XML_NAME, FINAL_XML_VERSION } from '@stakeout/core/conversationCapture';
 import { reportTurns, turnCoverage, TURN_STATES, type ConversationReport } from '@/lib/conversationReport';
 import { CONVERSATION_RANK_SCALE, RECOMMENDED_GOLD, conversationRankAppearance, conversationRankTextColor } from '@/lib/conversationRankMarker';
+import { finalXmlReceipt, receiptObservation, usesFinalXml, captureMatrixStatus, xmlReadState, type XmlReadState } from '@/lib/conversationCurrentObservation';
+export { finalXmlReceipt, receiptObservation, usesFinalXml, xmlReadState, type XmlReadState };
 import { turnRankValue } from '@/lib/conversationTurnRank';
 import { ArrowUpRight, FileText } from 'lucide-react';
 import styles from './ConversationReport.module.css';
@@ -16,32 +17,6 @@ type Point = ConversationReport['pins'][number];
 
 function reviewedTargetAbsent(observation:CandidateObservation|undefined,firstName:string|undefined,target:string) {
   return !!firstName&&phraseKey(firstName)===phraseKey(target)&&turnRankValue(observation)==='absent';
-}
-
-export function finalXmlReceipt(point?:Point) {
-  return point?.insights?.conversation?.progress?.artifacts.find(file=>file.name===FINAL_XML_NAME);
-}
-
-export function usesFinalXml(point?:Point) {
-  const conversation=point?.insights?.conversation;
-  return (conversation?.progress?.templateVersion??conversation?.templateVersion)===FINAL_XML_VERSION||!!finalXmlReceipt(point);
-}
-
-export function receiptObservation(data:ObservationSet|null, point:Point|undefined, turn:number) {
-  const sha=finalXmlReceipt(point)?.sha256;
-  if(!sha)return undefined;
-  return data?.observations.find(o=>o.pinId===point?.id&&o.turn===turn&&o.sha256===sha&&
-    (o.finalXml ? o.finalXml.name===FINAL_XML_NAME&&o.finalXml.sha256===sha : o.state==='UNAVAILABLE'));
-}
-
-export type XmlReadState = 'readable' | 'noExcerpt' | 'unread' | 'failed' | 'noArchive';
-
-export function xmlReadState(point:Point, observation:CandidateObservation|undefined):XmlReadState {
-  if (!finalXmlReceipt(point)) return 'noArchive';
-  if (!observation) return 'unread';
-  if (observation.readError==='RECEIPT_READ_FAILED') return 'failed';
-  if (observation.state==='XML_REPLY'&&observation.finalXml?.excerpt) return 'readable';
-  return observation.finalXml ? 'noExcerpt' : 'failed';
 }
 
 const readLabels:Record<XmlReadState,string> = {
@@ -208,12 +183,7 @@ export function CaptureMatrix({report,pinId,turn,data,onSelect}:{report:Conversa
       const mention=modern&&literal!==true
         ?(readState==='readable'&&reviewedTargetAbsent(observation,data?.names[0],report.targetBusiness)?false:undefined)
         :literal;
-      const status=readState==='readable'?['Read','Readable reply, business mention unknown']:
-        readState==='unread'?['Unread','XML available, still unread']:
-        readState==='failed'?['Error','Could not read the XML receipt']:
-        readState==='noExcerpt'?['No text','No attributable reply excerpt']:
-        t.state==='REPLY_OBSERVED'?['Live','Live reply checkpoint, no verified receipt']:
-        t.state==='REPLY_ARCHIVED'?['Saved','Reply archived, no verified receipt']:t.submittedAt?['S','Submission recorded']:['—','No submission recorded'];
+      const status=captureMatrixStatus(readState,t);
       const rank = modern && readState==='readable' && data?.names[0] && phraseKey(data.names[0])===phraseKey(report.targetBusiness) ? turnRankValue(observation) : null;
       const appearance = rank!==null ? conversationRankAppearance(rank) : null;
       const symbol=modern?(appearance?.label ?? (mention===true?'Seen':status[0]))

@@ -77,6 +77,8 @@ export default function ConversationCanary({initialId='', initialCompetitors=fal
   const [settingsOpen,setSettingsOpen]=useState(false);
   const [shareUrl,setShareUrl]=useState('');
   const [shareCopied,setShareCopied]=useState(false);
+  const [sharing,setSharing]=useState(false),[shareError,setShareError]=useState('');
+  const shareRequest=useRef<AbortController|null>(null);
   const [legendHost,setLegendHost]=useState<HTMLDivElement|null>(null);
   const [selectedFamily, setSelectedFamily] = useState<BranchId | null>(null);
   const branchNav = useRef<HTMLButtonElement>(null);
@@ -107,7 +109,8 @@ export default function ConversationCanary({initialId='', initialCompetitors=fal
   },[]);
   useEffect(()=>{
     setReport(null);setShareUrl('');setShareCopied(false);setInvestigatorOpen(false);setReceiptOrigin(null);setAllCompetitorPoints(false);setSelectedFamily(null);setSelectedPinId('');setLoadError('');setPlaying('');setSelectedArtifact('');setCandidateText(null);setCandidateError('');setBaselineId('');setWatchlist([]);setWatchlistText('');setWatchlistError('');setObservations(null);setSettledAnalysis(null);
-    setRerunResult(null);
+    setRerunResult(null);setSharing(false);setShareError('');
+    return ()=>{shareRequest.current?.abort();shareRequest.current=null;};
   },[id]);
   useEffect(()=>{
     if(!id)return;let active=true;let timer:ReturnType<typeof setTimeout>|undefined;const c=new AbortController();
@@ -279,13 +282,36 @@ export default function ConversationCanary({initialId='', initialCompetitors=fal
       <div className={styles.pointControls}><div><label htmlFor="conversation-point">Inspect point</label><select id="conversation-point" className={styles.select} value={pinId} disabled={!report?.pins.length} onChange={e=>{choosePoint(e.target.value);if(tab==='competition')setAllCompetitorPoints(false)}}>{!report?.pins.length&&<option value="">No point selected</option>}{report?.pins.map((point,i)=><option value={point.id} key={point.id}>Point {String(i+1).padStart(2,'0')} · {point.status}</option>)}</select></div><span className={styles.statusline}>{p?submittedHere+' / 4 prompts submitted at this point':''}</span><div className={styles.analysisStatus} role="status">{(observationError||!!observations?.readFailureCount)?<><span>Some receipt text could not be read.</span><button type="button" className={styles.link} onClick={()=>setAnalysisRefresh(x=>x+1)}>Retry</button></>:observationsBusy?(counts.finalXml?'Reading final XML…':'Reading candidate evidence…'):observations?'Receipt analysis ready':(counts.finalXml||counts.candidates)?'Awaiting text analysis':modernReport?'Awaiting final XML':'Awaiting readable candidates'}</div></div>
   );
   const market=scanLocality(report);
-  function toggleShare(){
-    if (shareUrl) {setShareUrl('');return;}
-    if (!report) return;
-    const url=new URL('/admin/ai-conversations',window.location.origin);
-    url.searchParams.set('scanId',report.id);
-    if(tab==='competition') url.searchParams.set('tab','competitors');
-    setShareCopied(false);setShareUrl(url.toString());
+  const canShareWithGuests=modernReport && report?.status==='COMPLETED';
+  const guestLinkDisplayed=!!shareUrl && new URL(shareUrl).pathname.startsWith('/share/conversation/');
+  async function toggleShare(){
+    if(shareUrl){setShareUrl('');return;}
+    if(!report || report.id!==id || shareRequest.current)return;
+    setShareCopied(false);setShareError('');
+    if(!canShareWithGuests){
+      const adminUrl=new URL('/admin/ai-conversations',window.location.origin);
+      adminUrl.searchParams.set('scanId',report.id);
+      if(tab==='competition')adminUrl.searchParams.set('tab','competitors');
+      setShareUrl(adminUrl.href);return;
+    }
+    const controller=new AbortController();
+    shareRequest.current=controller;
+    setSharing(true);
+    try{
+      const response=await fetch(api+'/'+encodeURIComponent(report.id)+'/share',{
+        method:'POST',cache:'no-store',signal:controller.signal,
+      });
+      if(!response.ok)throw Error('Could not create the guest link. Try sharing again.');
+      const {url}=await response.json();
+      if(typeof url!=='string' || !/^\/share\/conversation\/[A-Za-z0-9_-]+$/.test(url))throw Error('The guest link was unavailable. Try again.');
+      const guestUrl=new URL(url,window.location.origin);
+      if(tab==='competition')guestUrl.searchParams.set('tab','competitors');
+      if(!controller.signal.aborted && selectedIdRef.current===report.id)setShareUrl(guestUrl.href);
+    }catch(cause){
+      if(!controller.signal.aborted && selectedIdRef.current===report.id)setShareError(cause instanceof Error?cause.message:'Could not share this report.');
+    }finally{
+      if(shareRequest.current===controller){shareRequest.current=null;setSharing(false);}
+    }
   }
   return <div className={'report-workspace '+styles.work+' '+ui.workspace}>
     <div className={ui.shell}>
@@ -304,18 +330,19 @@ export default function ConversationCanary({initialId='', initialCompetitors=fal
       <div className={ui.commands}>
         {executive&&<button type="button" className="report-button" onClick={()=>setExecutive(false)}><MapPin size={15}/>Analyst view</button>}
         <button type="button" disabled={!report} onClick={()=>window.print()} className="report-button" title="Print or save the executive brief as a PDF"><Download size={15}/>Export PDF</button>
-        <button type="button" disabled={!report} className="report-button" aria-expanded={!!shareUrl} onClick={toggleShare}><Share2 size={15}/>Share report</button>
+        <button type="button" disabled={!report || sharing} className="report-button" aria-expanded={!!shareUrl} onClick={toggleShare}><Share2 size={15}/>{sharing?'Preparing link…':'Share report'}</button>
         <button type="button" className="report-button" aria-expanded={settingsOpen||!id} aria-controls="loop-report-settings" onClick={()=>setSettingsOpen(open=>!open)}><SlidersHorizontal size={15}/>Settings</button>
       </div>
     </div>
+    {shareError&&<p role="alert" className={styles.warning}>{shareError}</p>}
     {shareUrl&&<section aria-label="Share report" className={ui.sharePanel}>
-      <div><strong>Share with an admin</strong><p>This link requires an admin sign-in. Use Export PDF for a client copy.</p></div>
-      <input aria-label="Admin report link" readOnly value={shareUrl} onFocus={e=>e.currentTarget.select()}/>
+      <div><strong>{guestLinkDisplayed?'Share this report':'Share with an admin'}</strong><p>{guestLinkDisplayed?'Anyone with this link can explore a read-only copy of this scan.':'This version of the report is available to signed-in admins.'}</p></div>
+      <input aria-label={guestLinkDisplayed?'Guest report link':'Admin report link'} readOnly value={shareUrl} onFocus={e=>e.currentTarget.select()}/>
       <button type="button" className="report-button" onClick={async e=>{
         const input=e.currentTarget.previousElementSibling as HTMLInputElement;
         try{await navigator.clipboard.writeText(shareUrl);setShareCopied(true);}catch{input.focus();input.select();}
       }}>{shareCopied?'Copied':'Copy link'}</button>
-      <span className={styles.srOnly} role="status">{shareCopied?'Admin report link copied.':''}</span>
+      <span className={styles.srOnly} role="status">{shareCopied?'Report link copied.':''}</span>
     </section>}
     <section id="loop-report-settings" aria-label="Report settings" hidden={!settingsOpen&&!!id} className={ui.settings}>
     <div className={'report-snapshot '+ui.snapshot}>

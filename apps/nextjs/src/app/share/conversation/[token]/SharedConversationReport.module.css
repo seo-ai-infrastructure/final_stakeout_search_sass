@@ -1,0 +1,12 @@
+@media print {
+  .print { color:#161a1f; font:10pt/1.4 'IBM Plex Sans',sans-serif; }
+  .print header { border-bottom:2px solid #de2529; padding-bottom:5mm; }
+  .print h1 { font-size:20pt; margin:1mm 0; } .print h2 { font-size:13pt; margin:5mm 0 1mm; }
+  .print dl { display:grid;grid-template-columns:repeat(4,1fr);gap:4mm; margin:5mm 0; }
+  .print dt { color:#45505a; font-size:9pt; } .print dd { font-size:14pt; font-weight:600; }
+  .print table { width:100%; border-collapse:collapse; }
+  .print th,.print td { padding:.9mm 2mm; border-bottom:.2mm solid #ccd2d9; text-align:center; }
+  .print th:first-child { text-align:left; }
+  .print h2,.print tr { break-inside:avoid; }
+  .print ol { list-style:decimal; padding-left:5mm; }
+}

@@ -135,12 +135,25 @@ model GridScan {
   /// A Live 5G Proof audit: its points run on the unlimited 5G lines only, never on another network.
   laneOnly         Boolean   @default(false)
   pins             GridPin[]
+  conversationReportShares ConversationReportShare[]
   createdAt        DateTime  @default(now())
   completedAt      DateTime?
 
   @@index([userId, createdAt])
   @@index([status, runAt])
   @@index([freeRescanAt])
+}
+
+/// An explicitly published, read-only Conversation Loop snapshot.
+model ConversationReportShare {
+  token        String   @id
+  scanId       String
+  scan         GridScan @relation(fields: [scanId], references: [id], onDelete: Cascade)
+  snapshotHash String
+  snapshot     Json
+  createdAt    DateTime @default(now())
+
+  @@unique([scanId, snapshotHash])
 }
 
 model GridPin {
