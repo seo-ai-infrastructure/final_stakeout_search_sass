@@ -23,18 +23,41 @@ test('each retried pin requires its own paid ledger entry even when the original
   const key='c'.repeat(64);
   const pin={id:'point',scanId:'scan',scan:{userId:'owner',creditsCharged:0,totalPins:16}};
   const checks:string[][]=[];
+  const initialUnpaid=async()=>false;
   const paid=async(...args:string[])=>{checks.push(args); return args.join('/')===['scan','point','owner',key].join('/');};
-  assert.equal(await mayRunConversationPin(pin,'ADMIN',null,paid),true);
-  assert.equal(await mayRunConversationPin({...pin,scan:{...pin.scan,creditsCharged:6}},'ADMIN',null,paid),false);
-  assert.equal(await mayRunConversationPin(pin,'AGENCY',key,paid),false);
-  assert.equal(await mayRunConversationPin({...pin,scan:{...pin.scan,totalPins:6}},'ADMIN',key,paid),false);
+  assert.equal(await mayRunConversationPin(pin,'ADMIN',null,paid,initialUnpaid),true);
+  assert.equal(await mayRunConversationPin({...pin,scan:{...pin.scan,creditsCharged:6}},'ADMIN',null,paid,initialUnpaid),false);
+  assert.equal(await mayRunConversationPin(pin,'AGENCY',key,paid,initialUnpaid),false);
+  assert.equal(await mayRunConversationPin({...pin,scan:{...pin.scan,totalPins:6}},'ADMIN',key,paid,initialUnpaid),false);
   assert.equal(checks.length,0);
-  assert.equal(await mayRunConversationPin({...pin,scan:{...pin.scan,creditsCharged:6}},'ADMIN',key,paid),true);
-  assert.equal(await mayRunConversationPin({...pin,id:'other'},'ADMIN',key,paid),false);
-  assert.equal(await mayRunConversationPin(pin,'ADMIN','d'.repeat(64),paid),false);
+  assert.equal(await mayRunConversationPin({...pin,scan:{...pin.scan,creditsCharged:6}},'ADMIN',key,paid,initialUnpaid),true);
+  assert.equal(await mayRunConversationPin({...pin,id:'other'},'ADMIN',key,paid,initialUnpaid),false);
+  assert.equal(await mayRunConversationPin(pin,'ADMIN','d'.repeat(64),paid,initialUnpaid),false);
   assert.deepEqual(checks[0],['scan','point','owner',key]);
 });
 
+
+test('initial member jobs must match their dedicated scan debit before a phone is taken',async()=>{
+  const pin={id:'point',scanId:'scan',scan:{userId:'workspace',totalPins:16,creditsCharged:32}};
+  let lookups=0;
+  const initial=async(scanId:string,userId:string,amount:number)=>{
+    lookups++;
+    return scanId==='scan' && userId==='workspace' && amount===32;
+  };
+  const retry=async()=>false;
+  const run=(p: typeof pin, role: string|undefined='AGENCY')=>mayRunConversationPin(p,role,null,retry,initial);
+  assert.equal(await run(pin),true);
+  assert.equal(await run(pin,'ADMIN'),true);
+  assert.equal(await run({...pin,scanId:'other'}),false);
+  assert.equal(await run({...pin,scan:{...pin.scan,userId:'other'}}),false);
+  assert.equal(await run({...pin,scan:{...pin.scan,creditsCharged:16}}),false);
+  assert.equal(lookups,5);
+  for (const totalPins of [0,2,17,32]) assert.equal(await run({...pin,scan:{...pin.scan,totalPins}}),false);
+  for (const creditsCharged of [0,-1,1,17,NaN]) assert.equal(await run({...pin,scan:{...pin.scan,creditsCharged}}),false);
+  assert.equal(await mayRunConversationPin(pin,undefined,null,retry,initial),false);
+  assert.equal(await mayRunConversationPin(pin,'AGENCY','different-generation',retry,initial),false);
+  assert.equal(lookups,5);
+});
 
 test('a rolling deployment or replay delivers each unclaimed paid point to a capable worker',async()=>{
   const key='c'.repeat(64), paidId=conversationMeasureJob('pin',key).jobId;

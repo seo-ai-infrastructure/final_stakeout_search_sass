@@ -34,10 +34,15 @@ type PilotPin = {
   scan: {userId:string; totalPins:number; creditsCharged:number};
 };
 
-/** First runs are admin pilots. Each new execution requires the debit for that owner, pin and generation. */
+/** Free pilots and paid retries keep their admin gates. A paid initial run needs its member-launch debit. */
 export async function mayRunConversationPin(pin: PilotPin, role: string | undefined, retryKey: string | null,
   paid: (scanId:string, pinId:string, userId:string, retryKey:string) => Promise<boolean>,
+  initialPaid: (scanId:string, userId:string, credits:number) => Promise<boolean>,
 ) {
-  if (role !== 'ADMIN' || !CONVERSATION_PILOT_COUNTS.some(n=>n === pin.scan.totalPins)) return false;
-  return retryKey ? paid(pin.scanId, pin.id, pin.scan.userId, retryKey) : pin.scan.creditsCharged === 0;
+  if (!role || !CONVERSATION_PILOT_COUNTS.some(n => n === pin.scan.totalPins)) return false;
+  if (retryKey) return role === 'ADMIN' && paid(pin.scanId, pin.id, pin.scan.userId, retryKey);
+  const credits = pin.scan.creditsCharged;
+  if (credits === 0) return role === 'ADMIN';
+  if (!Number.isSafeInteger(credits) || credits < pin.scan.totalPins || credits % pin.scan.totalPins !== 0) return false;
+  return initialPaid(pin.scanId, pin.scan.userId, credits);
 }

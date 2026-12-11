@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { db, type Prisma } from '@stakeout/db';
 import { bucket, r2 } from '@stakeout/core/r2';
 import { CONVERSATION_SURFACE, conversationRetryKey, exactPrompts, conversationVars, validateConversationTemplate, FINAL_XML_VERSION, isFinalXmlCaptureComplete, canCleanFinalXmlCapture } from '@stakeout/core/conversationCapture';
-import { conversationRetryPaid } from '@stakeout/core/conversationRerunBilling';
+import { conversationRetryPaid, labConversationScanPaid } from '@stakeout/core/conversationRerunBilling';
 import { mayRunConversationPin } from './conversationRetryJob';
 import { createConversationCollector } from './conversationCollector';
 import { runRpaSearch, rpaTemplate } from './rpa';
@@ -17,7 +17,7 @@ export async function runConversationCapture(p:Pin,d:LeasedDevice,run:RunContext
   if(p.scan.targetType!==CONVERSATION_SURFACE)throw Error('CONVERSATION_WRONG_SURFACE');
   const retryKey=conversationRetryKey(p.insights);
   const owner=await db.user.findUnique({where:{id:p.scan.userId},select:{role:true}});
-  if(!(await mayRunConversationPin(p,owner?.role,retryKey,conversationRetryPaid)))throw Error('CONVERSATION_CANARY_ONLY');
+  if(!(await mayRunConversationPin(p,owner?.role,retryKey,conversationRetryPaid,labConversationScanPaid)))throw Error('CONVERSATION_CANARY_ONLY');
   if(transportFor(d)!=='adb')throw Error('CONVERSATION_NEEDS_ADB');
   const raw=p.insights as (Prisma.JsonObject & {conversation?:Prisma.JsonObject})|null;
   const prompts=exactPrompts(raw?.conversation?.prompts);
