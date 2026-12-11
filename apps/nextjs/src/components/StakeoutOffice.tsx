@@ -17,6 +17,7 @@ import { officeSpecialistLabel, type OfficeRole } from '@stakeout/core/officeSpe
 import { OFFICE_MODEL_VALIDATION_LABELS, sanitizeOfficeModelValidation, type OfficeModelValidationPath } from '@stakeout/core/officeModelTypes';
 import OfficeModelSettings, { officeModelMoney, type OfficeModelSettingsValue } from './OfficeModelSettings';
 import OfficeAutomationPanel from './OfficeAutomationPanel';
+import OfficeGeoLoopPanel from './OfficeGeoLoopPanel';
 import OfficeSpecialistWorkspace, { OfficeSpecialistReportView, type OfficeSpecialistRequest, type OfficeSpecialistSources, type OfficeSpecialistScanChoice } from './OfficeSpecialistWorkspace';
 import OfficeExperience, { type OfficeExperienceBilling } from './office3d/OfficeExperience';
 import { OFFICE_DESK_IDS, OFFICE_ROSTER } from './office3d/officeRoster';
@@ -568,6 +569,8 @@ export default function StakeoutOffice() {
                 </div>
               )}
             </section>
+
+            <OfficeGeoLoopPanel canAnalyze={canAnalyze} />
           </div>
 
           <div className={styles.supportingWork}>
