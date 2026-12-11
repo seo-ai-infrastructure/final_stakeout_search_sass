@@ -8,7 +8,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY bandit.py cloudflare_ai.py db.py memory.py migrate.py rewards.py schema.sql server.py slow_loop_cron.py worker_db.py mcp_tools.py ./
+COPY *.py schema.sql ./
 
 EXPOSE 8080
 
