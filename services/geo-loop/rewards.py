@@ -23,6 +23,9 @@ class FastLoopResult:
     unverified_claim_count: int = 0
     nap_preserved: bool = True
     schema_preserved: bool = True
+    pre_word_count: Optional[int] = None
+    post_word_count: Optional[int] = None
+    truncation_ratio: float = 0.0
 
 
 def evaluate_fast_loop(
@@ -43,18 +46,28 @@ def evaluate_fast_loop(
     unverified_claim_count: int = 0,
     nap_preserved: bool = True,
     schema_preserved: bool = True,
+    pre_word_count: Optional[int] = None,
+    post_word_count: Optional[int] = None,
+    max_truncation_ratio: float = 0.30,
+    min_truncation_words: int = 25,
 ) -> FastLoopResult:
     """
-    Phase 1: hard negative kill-gate + MAGEO-inspired Fidelity & Attribution Gate.
+    Phase 1: hard negative kill-gate + Fidelity, Attribution & Truncation Gate.
     Vetoes any candidate that:
       - breaks NAP consistency or drops existing structured schema (AGENTS.md Rule 4)
       - introduces unverified/hallucinated claims (unverified_claim_count > 0)
+      - aggressively truncates copy (> 30% word-count drop on pages >= 25 words; Agent2UCB Table I guard)
       - violates faithfulness floor (< fidelity_floor) or regresses fidelity (> fidelity_epsilon)
       - regresses attribution accuracy (> attribution_drop_threshold)
       - drops BGE reranker score > 0.04 or regresses EEAT-R > 0.08 (AGENTS.md Rule 2)
     """
     maxsim_delta = post_maxsim - pre_maxsim
     reranker_delta = post_reranker - pre_reranker
+    truncation_ratio = (
+        round((pre_word_count - post_word_count) / pre_word_count, 4)
+        if pre_word_count is not None and post_word_count is not None and pre_word_count > 0
+        else 0.0
+    )
 
     veto = False
     reason: Optional[str] = None
@@ -68,6 +81,14 @@ def evaluate_fast_loop(
     elif unverified_claim_count > 0:
         veto = True
         reason = f"unverified_claims_{unverified_claim_count}"
+    elif (
+        pre_word_count is not None
+        and post_word_count is not None
+        and pre_word_count >= min_truncation_words
+        and truncation_ratio > max_truncation_ratio
+    ):
+        veto = True
+        reason = f"word_count_truncation_gt_{int(max_truncation_ratio * 100)}pct"
     elif fidelity_post is not None and fidelity_post < fidelity_floor:
         veto = True
         reason = f"fidelity_below_floor_{fidelity_floor}"
@@ -104,6 +125,9 @@ def evaluate_fast_loop(
         unverified_claim_count=unverified_claim_count,
         nap_preserved=nap_preserved,
         schema_preserved=schema_preserved,
+        pre_word_count=pre_word_count,
+        post_word_count=post_word_count,
+        truncation_ratio=truncation_ratio,
     )
 
 

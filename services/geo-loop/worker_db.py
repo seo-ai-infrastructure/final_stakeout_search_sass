@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional, Set
 
 from bandit import dual_ucb_score, init_policy_state, select_arm, update_policy
 from cloudflare_ai import score_candidates
+from eeatr import compare_eeatr, compute_deficit_priors, score_eeatr
 from db import (
     complete_context,
     create_context,
@@ -169,12 +170,33 @@ class StakeoutGeoWorker:
 
         post_texts = [cand["post_text"] for cand in candidate_rewrites]
         batch_scores = score_candidates(target_query, pre_text, post_texts)
+        pre_eeatr_report = score_eeatr(pre_text, query=target_query)
+        deficit_priors = compute_deficit_priors(
+            pre_eeatr_report,
+            arm_keys=[c["arm_key"] for c in candidate_rewrites],
+        )
+        eeatr_diffs: Dict[str, Dict[str, Any]] = {}
 
         for cand, (pre_ms, post_ms, pre_rr, post_rr) in zip(
             candidate_rewrites, batch_scores
         ):
             arm_key = cand["arm_key"]
-            eeatr_delta = float(cand.get("eeatr_delta", 0.0))
+            nap_ok = bool(cand.get("nap_preserved", True))
+            schema_ok = bool(cand.get("schema_preserved", True))
+            diff = compare_eeatr(
+                pre_text,
+                cand["post_text"],
+                query=target_query,
+                nap_preserved=nap_ok,
+                schema_preserved=schema_ok,
+            )
+            eeatr_diffs[arm_key] = diff
+            explicit_eeatr = cand.get("eeatr_delta")
+            eeatr_delta = (
+                float(explicit_eeatr)
+                if explicit_eeatr is not None
+                else float(diff["deltas"]["normalized_delta"])
+            )
             edit_ops = parse_edit_ops(cand.get("edit_ops"))
 
             result = evaluate_fast_loop(
@@ -188,8 +210,10 @@ class StakeoutGeoWorker:
                 fidelity_post=cand.get("fidelity_post"),
                 attribution_delta=float(cand.get("attribution_delta", 0.0)),
                 unverified_claim_count=int(cand.get("unverified_claim_count", 0)),
-                nap_preserved=bool(cand.get("nap_preserved", True)),
-                schema_preserved=bool(cand.get("schema_preserved", True)),
+                nap_preserved=nap_ok,
+                schema_preserved=schema_ok,
+                pre_word_count=diff["pre_word_count"],
+                post_word_count=diff["post_word_count"],
             )
 
             eval_id = insert_fast_eval(
@@ -234,6 +258,7 @@ class StakeoutGeoWorker:
             t=total_t,
             feature_vector=feature_vector,
             vetoed_arms=vetoed,
+            agent_priors=deficit_priors,
         )
 
         if chosen:
@@ -248,6 +273,8 @@ class StakeoutGeoWorker:
             "passed": passed_arms,
             "vetoed": list(vetoed),
             "veto_reasons": veto_reasons,
+            "deficit_priors": deficit_priors,
+            "eeatr_diffs": eeatr_diffs,
         }
 
     def finalize_reward(

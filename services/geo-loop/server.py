@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from bandit import init_policy_state, select_arm
 from cloudflare_ai import ai_credentials_configured, score_candidates
 from db import get_conn, get_geo_overview, load_policy_states
+from eeatr import compare_eeatr, compare_urls_eeatr, compute_deficit_priors, score_eeatr
 from rewards import evaluate_fast_loop, resolve_organic_drop
 from slow_loop_cron import run_due_slow_loop
 from worker_db import ActiveLockError, StakeoutGeoWorker
@@ -106,7 +107,7 @@ class EditOpModel(BaseModel):
 class CandidateRewriteModel(BaseModel):
     arm_key: str
     post_text: str
-    eeatr_delta: float = 0.0
+    eeatr_delta: Optional[float] = None
     fidelity_pre: Optional[float] = None
     fidelity_post: Optional[float] = None
     attribution_delta: float = 0.0
@@ -114,6 +115,20 @@ class CandidateRewriteModel(BaseModel):
     nap_preserved: bool = True
     schema_preserved: bool = True
     edit_ops: Optional[List[EditOpModel]] = None
+
+
+class LighthouseCompetitorModel(BaseModel):
+    label: str
+    text: str
+    geo_cite_rate: Optional[float] = None
+
+
+class LighthouseRequest(BaseModel):
+    query: str
+    target_label: str = "Target Page"
+    target_text: str
+    target_geo_rate: Optional[float] = None
+    competitors: List[LighthouseCompetitorModel] = Field(default_factory=list)
 
 
 class EvaluateRequest(BaseModel):
@@ -239,30 +254,53 @@ def geo_preference_profile(req: PreferenceProfileRequest) -> Dict[str, Any]:
 def geo_evaluate_and_select(req: EvaluateRequest) -> Dict[str, Any]:
     candidates = [c.model_dump() for c in req.candidate_rewrites]
 
-    # Dry-run mode: execute real chunked MaxSim + BGE Reranker + Fidelity/NAP/Schema
-    # kill-gate + Dual-UCB scoring without persisting a 14-day entity lock.
+    # Dry-run mode: execute real chunked MaxSim + BGE Reranker + 5x20 EEAT-R
+    # Lighthouse + Truncation/Fidelity/NAP/Schema kill-gate + Dual-UCB scoring
+    # without persisting a 14-day entity lock.
     if req.dry_run:
         post_texts = [c["post_text"] for c in candidates]
         batch_scores = score_candidates(req.target_query, req.pre_text, post_texts)
+        pre_report = score_eeatr(req.pre_text, query=req.target_query)
+        deficit_priors = compute_deficit_priors(
+            pre_report,
+            arm_keys=[c["arm_key"] for c in candidates],
+        )
         evaluations = []
         passed_arms = []
         vetoed = set()
         veto_reasons: Dict[str, str] = {}
 
         for cand, (pre_ms, post_ms, pre_rr, post_rr) in zip(candidates, batch_scores):
+            nap_ok = bool(cand.get("nap_preserved", True))
+            schema_ok = bool(cand.get("schema_preserved", True))
+            diff = compare_eeatr(
+                req.pre_text,
+                cand["post_text"],
+                query=req.target_query,
+                nap_preserved=nap_ok,
+                schema_preserved=schema_ok,
+            )
+            explicit_eeatr = cand.get("eeatr_delta")
+            eeatr_delta = (
+                float(explicit_eeatr)
+                if explicit_eeatr is not None
+                else float(diff["deltas"]["normalized_delta"])
+            )
             res = evaluate_fast_loop(
                 arm_key=cand["arm_key"],
                 pre_maxsim=pre_ms,
                 post_maxsim=post_ms,
                 pre_reranker=pre_rr,
                 post_reranker=post_rr,
-                eeatr_delta=float(cand.get("eeatr_delta", 0.0)),
+                eeatr_delta=eeatr_delta,
                 fidelity_pre=cand.get("fidelity_pre"),
                 fidelity_post=cand.get("fidelity_post"),
                 attribution_delta=float(cand.get("attribution_delta", 0.0)),
                 unverified_claim_count=int(cand.get("unverified_claim_count", 0)),
-                nap_preserved=bool(cand.get("nap_preserved", True)),
-                schema_preserved=bool(cand.get("schema_preserved", True)),
+                nap_preserved=nap_ok,
+                schema_preserved=schema_ok,
+                pre_word_count=diff["pre_word_count"],
+                post_word_count=diff["post_word_count"],
             )
             evaluations.append(
                 {
@@ -274,6 +312,13 @@ def geo_evaluate_and_select(req: EvaluateRequest) -> Dict[str, Any]:
                     "post_reranker": round(post_rr, 4),
                     "reranker_delta": round(res.reranker_delta, 4),
                     "eeatr_delta": round(res.eeatr_delta, 4),
+                    "eeatr_pre": diff["pre"],
+                    "eeatr_post": diff["post"],
+                    "eeatr_deltas": diff["deltas"],
+                    "pre_word_count": diff["pre_word_count"],
+                    "post_word_count": diff["post_word_count"],
+                    "truncation_ratio": diff["truncation_ratio"],
+                    "agent_prior": deficit_priors.get(cand["arm_key"]),
                     "passed_gate": res.passed_gate,
                     "safety_veto": res.safety_veto,
                     "veto_reason": res.veto_reason,
@@ -300,7 +345,11 @@ def geo_evaluate_and_select(req: EvaluateRequest) -> Dict[str, Any]:
         }
         total_t = max(sum(s.observation_count for s in all_states.values()) + 1, 2)
         chosen, score = select_arm(
-            cand_states, t=total_t, feature_vector=req.feature_vector, vetoed_arms=vetoed
+            cand_states,
+            t=total_t,
+            feature_vector=req.feature_vector,
+            vetoed_arms=vetoed,
+            agent_priors=deficit_priors,
         )
         return jsonable_encoder(
             {
@@ -310,6 +359,7 @@ def geo_evaluate_and_select(req: EvaluateRequest) -> Dict[str, Any]:
                 "passed": passed_arms,
                 "vetoed": list(vetoed),
                 "veto_reasons": veto_reasons,
+                "deficit_priors": deficit_priors,
                 "evaluations": evaluations,
                 "cf_ai_configured": ai_credentials_configured(),
             }
@@ -368,6 +418,23 @@ def geo_finalize_reward(req: FinalizeRequest) -> Dict[str, Any]:
             "organic_drop": resolved_drop,
             "organic_guardrail_breach": resolved_drop > 2.0,
         }
+    )
+
+
+@app.post("/api/geo/lighthouse", dependencies=[Depends(_verify_auth)])
+def geo_lighthouse(req: LighthouseRequest) -> Dict[str, Any]:
+    """
+    0-token deterministic 5x20 EEAT-R ("GEO Lighthouse") audit + Client vs. Local Rival
+    comparison table + per-page deficit-driven offline bandit priors.
+    """
+    return jsonable_encoder(
+        compare_urls_eeatr(
+            query=req.query,
+            target_label=req.target_label,
+            target_text=req.target_text,
+            target_geo_rate=req.target_geo_rate,
+            competitors=[c.model_dump() for c in req.competitors],
+        )
     )
 
 

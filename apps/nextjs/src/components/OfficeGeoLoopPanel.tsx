@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Check,
   Cpu,
+  Gauge,
   Loader2,
   LockKeyhole,
   RefreshCw,
@@ -80,6 +81,18 @@ type GeoOverview = {
   }[];
 };
 
+type EeatrReport = {
+  experience: number;
+  expertise: number;
+  authoritativeness: number;
+  trustworthiness: number;
+  readability: number;
+  overall_score: number;
+  word_count: number;
+  signals: Record<string, { name: string; score: number; max_score: number; explanation: string }[]>;
+  suggestions: string[];
+};
+
 type DryRunEval = {
   arm_key: string;
   pre_maxsim: number;
@@ -89,9 +102,35 @@ type DryRunEval = {
   post_reranker: number;
   reranker_delta: number;
   eeatr_delta: number;
+  eeatr_pre?: EeatrReport;
+  eeatr_post?: EeatrReport;
+  eeatr_deltas?: Record<string, number>;
+  pre_word_count?: number;
+  post_word_count?: number;
+  truncation_ratio?: number;
+  agent_prior?: number;
   passed_gate: boolean;
   safety_veto: boolean;
   veto_reason: string | null;
+};
+
+type LighthouseResponse = {
+  query: string;
+  comparison_table: {
+    label: string;
+    is_target: boolean;
+    geo_cite_rate?: number | null;
+    experience: number;
+    expertise: number;
+    authoritativeness: number;
+    trustworthiness: number;
+    readability: number;
+    overall_score: number;
+    word_count: number;
+  }[];
+  target_report: EeatrReport;
+  rival_gaps: { dimension: string; target: number; top_rival: number; gap: number }[];
+  deficit_priors: { arm_key: string; agent_prior: number }[];
 };
 
 type EvalResponse = {
@@ -140,7 +179,7 @@ export default function OfficeGeoLoopPanel({
   canAnalyze: boolean;
   defaultQuery?: string;
 }) {
-  const [tab, setTab] = useState<'fast' | 'locks' | 'bandit'>('fast');
+  const [tab, setTab] = useState<'fast' | 'lighthouse' | 'locks' | 'bandit'>('fast');
   const [overview, setOverview] = useState<GeoOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -159,6 +198,16 @@ export default function OfficeGeoLoopPanel({
   const [running, setRunning] = useState(false);
   const [evalError, setEvalError] = useState('');
   const [lastResult, setLastResult] = useState<EvalResponse | null>(null);
+
+  // GEO Lighthouse Rival Compare state (0-token 5x20 EEAT-R)
+  const [rivalLabel, setRivalLabel] = useState('Top Local Rival (#1 in 5G scan)');
+  const [rivalText, setRivalText] = useState('');
+  const [targetGeoPct, setTargetGeoPct] = useState('28');
+  const [rivalGeoPct, setRivalGeoPct] = useState('72');
+  const [lhLoading, setLhLoading] = useState(false);
+  const [lhError, setLhError] = useState('');
+  const [lhData, setLhData] = useState<LighthouseResponse | null>(null);
+  const [lhDim, setLhDim] = useState<'experience' | 'expertise' | 'authoritativeness' | 'trustworthiness' | 'readability'>('trustworthiness');
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -227,6 +276,47 @@ export default function OfficeGeoLoopPanel({
     }
   }
 
+  async function runLighthouse() {
+    if (!canAnalyze || lhLoading) return;
+    if (!targetQuery.trim() || !preText.trim()) {
+      setLhError('Enter a target local query and your current live page copy first.');
+      return;
+    }
+    setLhLoading(true);
+    setLhError('');
+    try {
+      const tRate = Number(targetGeoPct);
+      const rRate = Number(rivalGeoPct);
+      const res = await fetch('/api/office/geo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'lighthouse',
+          query: targetQuery.trim(),
+          target_label: targetUrl.trim() || 'Client Target Page',
+          target_text: preText,
+          target_geo_rate: Number.isFinite(tRate) ? tRate / 100 : null,
+          competitors: rivalText.trim()
+            ? [
+                {
+                  label: rivalLabel.trim() || 'Local Rival #1',
+                  text: rivalText.trim(),
+                  geo_cite_rate: Number.isFinite(rRate) ? rRate / 100 : null,
+                },
+              ]
+            : [],
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(typeof data.error === 'string' ? data.error : 'GEO Lighthouse check failed.');
+      setLhData(data as LighthouseResponse);
+    } catch (err) {
+      setLhError(err instanceof Error ? err.message : 'GEO Lighthouse check failed.');
+    } finally {
+      setLhLoading(false);
+    }
+  }
+
   const arms = overview?.arms_library?.length
     ? overview.arms_library.map((a) => ({ arm_key: a.arm_key, level: a.level, name: `L${a.level} · ${a.name}` }))
     : DEFAULT_ARMS;
@@ -258,13 +348,16 @@ export default function OfficeGeoLoopPanel({
 
       <div className={styles.tabs} role="tablist" aria-label="GEO Control Loop views">
         <button type="button" role="tab" aria-selected={tab === 'fast'} onClick={() => setTab('fast')}>
-          <Zap size={14} /> Fast Loop Scorer (ColBERT + Reranker)
+          <Zap size={14} /> Fast Loop Scorer
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'lighthouse'} onClick={() => setTab('lighthouse')}>
+          <Gauge size={14} /> GEO Lighthouse &amp; Rivals
         </button>
         <button type="button" role="tab" aria-selected={tab === 'locks'} onClick={() => setTab('locks')}>
-          <Timer size={14} /> 14-Day Locks &amp; DiD Rewards ({overview?.active_locks?.length ?? 0})
+          <Timer size={14} /> 14-Day Locks ({overview?.active_locks?.length ?? 0})
         </button>
         <button type="button" role="tab" aria-selected={tab === 'bandit'} onClick={() => setTab('bandit')}>
-          <Cpu size={14} /> Bandit &amp; Strategy Memory ({overview?.bandit_arms?.length ?? 0})
+          <Cpu size={14} /> Bandit &amp; Memory ({overview?.bandit_arms?.length ?? 0})
         </button>
       </div>
 
@@ -419,22 +512,49 @@ export default function OfficeGeoLoopPanel({
                     </span>
                   </div>
                   {lastResult.evaluations?.map((ev) => (
-                    <div key={ev.arm_key} className={styles.evalMetrics}>
-                      <div>
-                        <span>Chunked MaxSim (BGE-M3)</span>
-                        <strong>{fmtNum(ev.pre_maxsim)} → {fmtNum(ev.post_maxsim)}</strong>
-                        <small data-pos={ev.maxsim_delta >= 0}>{fmtNum(ev.maxsim_delta, true)}</small>
+                    <div key={ev.arm_key}>
+                      <div className={styles.evalMetrics}>
+                        <div>
+                          <span>Chunked MaxSim (BGE-M3)</span>
+                          <strong>{fmtNum(ev.pre_maxsim)} → {fmtNum(ev.post_maxsim)}</strong>
+                          <small data-pos={ev.maxsim_delta >= 0}>{fmtNum(ev.maxsim_delta, true)}</small>
+                        </div>
+                        <div>
+                          <span>BGE Reranker</span>
+                          <strong>{fmtNum(ev.pre_reranker)} → {fmtNum(ev.post_reranker)}</strong>
+                          <small data-pos={ev.reranker_delta >= -0.04}>{fmtNum(ev.reranker_delta, true)}</small>
+                        </div>
+                        <div>
+                          <span>Dual-UCB (Deficit Prior {ev.agent_prior !== undefined ? ev.agent_prior.toFixed(2) : '—'})</span>
+                          <strong>{fmtNum(lastResult.score)}</strong>
+                          <small data-pos={ev.passed_gate}>{ev.passed_gate ? 'Cleared all kill-gates' : `Veto: ${ev.veto_reason}`}</small>
+                        </div>
                       </div>
-                      <div>
-                        <span>BGE Reranker</span>
-                        <strong>{fmtNum(ev.pre_reranker)} → {fmtNum(ev.post_reranker)}</strong>
-                        <small data-pos={ev.reranker_delta >= -0.04}>{fmtNum(ev.reranker_delta, true)}</small>
-                      </div>
-                      <div>
-                        <span>Dual-UCB Score</span>
-                        <strong>{fmtNum(lastResult.score)}</strong>
-                        <small data-pos={ev.passed_gate}>{ev.passed_gate ? 'Cleared all kill-gates' : `Veto: ${ev.veto_reason}`}</small>
-                      </div>
+                      {ev.eeatr_pre && ev.eeatr_post && (
+                        <div className={styles.eeatrStrip}>
+                          <div className={styles.eeatrHead}>
+                            <span>5×20 EEAT-R DIFF (0 TOKENS) · {ev.eeatr_pre.overall_score.toFixed(1)} → {ev.eeatr_post.overall_score.toFixed(1)} / 100</span>
+                            <small>
+                              Words: {ev.pre_word_count ?? ev.eeatr_pre.word_count} → {ev.post_word_count ?? ev.eeatr_post.word_count}
+                              {typeof ev.truncation_ratio === 'number' && ev.truncation_ratio > 0 ? ` (-${Math.round(ev.truncation_ratio * 100)}%)` : ' (preserved)'}
+                            </small>
+                          </div>
+                          <div className={styles.eeatrGrid}>
+                            {(['experience', 'expertise', 'authoritativeness', 'trustworthiness', 'readability'] as const).map((dim) => {
+                              const before = ev.eeatr_pre![dim];
+                              const after = ev.eeatr_post![dim];
+                              const d = after - before;
+                              return (
+                                <div key={dim} className={styles.eeatrCell}>
+                                  <span>{dim}</span>
+                                  <strong>{before.toFixed(1)} → {after.toFixed(1)}</strong>
+                                  <small data-pos={d >= 0}>{d >= 0 ? `+${d.toFixed(1)}` : d.toFixed(1)}</small>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ))}
                   {preText.trim() && postText.trim() && (
@@ -458,6 +578,193 @@ export default function OfficeGeoLoopPanel({
                   )}
                 </>
               )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'lighthouse' && (
+        <div className={styles.body}>
+          <p className={styles.intro}>
+            Run a deterministic <strong>0-token 5×20 EEAT-R (&ldquo;GEO Lighthouse&rdquo;)</strong> audit comparing your live page against a top local rival from your 5G scan, and compute per-page <strong>deficit-driven offline bandit priors</strong>.
+          </p>
+
+          <div className={styles.formGrid}>
+            <label className={styles.field}>
+              <span>Target local query</span>
+              <input
+                type="text"
+                placeholder="emergency plumber lakeland fl"
+                value={targetQuery}
+                onChange={(e) => setTargetQuery(e.target.value)}
+              />
+            </label>
+            <label className={styles.field}>
+              <span>Rival label</span>
+              <input
+                type="text"
+                placeholder="Top Local Rival (#1 in 5G scan)"
+                value={rivalLabel}
+                onChange={(e) => setRivalLabel(e.target.value)}
+              />
+            </label>
+            <label className={styles.field}>
+              <span>Client 5G AI Citation Rate (%)</span>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={targetGeoPct}
+                onChange={(e) => setTargetGeoPct(e.target.value)}
+              />
+            </label>
+            <label className={styles.field}>
+              <span>Rival 5G AI Citation Rate (%)</span>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={rivalGeoPct}
+                onChange={(e) => setRivalGeoPct(e.target.value)}
+              />
+            </label>
+            <label className={styles.field}>
+              <span>Client target page copy</span>
+              <textarea
+                rows={4}
+                placeholder="Paste your client's live page copy…"
+                value={preText}
+                onChange={(e) => setPreText(e.target.value)}
+              />
+            </label>
+            <label className={styles.field}>
+              <span>Local rival page copy (optional)</span>
+              <textarea
+                rows={4}
+                placeholder="Paste the top-cited rival's page copy to compare EEAT-R gaps…"
+                value={rivalText}
+                onChange={(e) => setRivalText(e.target.value)}
+              />
+            </label>
+          </div>
+
+          {lhError && (
+            <div className={styles.alert} role="alert">
+              <TriangleAlert size={15} />
+              <span>{lhError}</span>
+            </div>
+          )}
+
+          <div className={styles.actionRow}>
+            <button
+              type="button"
+              className={styles.btnPrimary}
+              disabled={!canAnalyze || lhLoading || !overview?.configured}
+              onClick={() => void runLighthouse()}
+            >
+              {lhLoading ? <Loader2 size={15} className={styles.spin} /> : <Gauge size={15} />}
+              Run 5×20 GEO Lighthouse Audit (0 tokens)
+            </button>
+          </div>
+
+          {lhData && (
+            <div className={styles.resultBox}>
+              <div className={styles.subSection}>
+                <h3>Client vs. Local Rival EEAT-R &amp; 5G GEO Comparison</h3>
+                <div className={styles.tableWrap}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Page</th>
+                        <th>Exp</th>
+                        <th>Expt</th>
+                        <th>Auth</th>
+                        <th>Trust</th>
+                        <th>Read</th>
+                        <th>Total</th>
+                        <th>5G GEO</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {lhData.comparison_table.map((row) => (
+                        <tr key={row.label}>
+                          <td>
+                            <strong>{row.label}</strong>
+                            {row.is_target && <small className={styles.urlSmall}>Target · {row.word_count} words</small>}
+                          </td>
+                          <td className={styles.mono}>{row.experience.toFixed(1)}</td>
+                          <td className={styles.mono}>{row.expertise.toFixed(1)}</td>
+                          <td className={styles.mono}>{row.authoritativeness.toFixed(1)}</td>
+                          <td className={styles.mono}>{row.trustworthiness.toFixed(1)}</td>
+                          <td className={styles.mono}>{row.readability.toFixed(1)}</td>
+                          <td className={styles.accentMono}>{row.overall_score.toFixed(1)}</td>
+                          <td className={styles.mono}>
+                            {row.geo_cite_rate !== null && row.geo_cite_rate !== undefined
+                              ? `${Math.round(row.geo_cite_rate * 100)}%`
+                              : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className={styles.subSection}>
+                <h3>Signal Breakdown (Target Page)</h3>
+                <div className={styles.dimTabs}>
+                  {(['experience', 'expertise', 'authoritativeness', 'trustworthiness', 'readability'] as const).map((dim) => (
+                    <button
+                      key={dim}
+                      type="button"
+                      aria-pressed={lhDim === dim}
+                      onClick={() => setLhDim(dim)}
+                    >
+                      {dim} ({lhData.target_report[dim].toFixed(1)}/20)
+                    </button>
+                  ))}
+                </div>
+                <div className={styles.tableWrap}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Signal</th>
+                        <th>Score</th>
+                        <th>Diagnostic</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(lhData.target_report.signals[lhDim] ?? []).map((sig) => (
+                        <tr key={sig.name}>
+                          <td><strong>{sig.name}</strong></td>
+                          <td className={styles.accentMono}>{sig.score.toFixed(1)}/{sig.max_score.toFixed(0)}</td>
+                          <td>{sig.explanation}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className={styles.subSection}>
+                <h3>Top Deficit-Driven Offline Bandit Priors (μ̂<sub>agt</sub>)</h3>
+                <div className={styles.priorChips}>
+                  {lhData.deficit_priors.slice(0, 5).map((p) => (
+                    <button
+                      key={p.arm_key}
+                      type="button"
+                      className={styles.priorChip}
+                      onClick={() => {
+                        setArmKey(p.arm_key);
+                        setTab('fast');
+                      }}
+                    >
+                      <span>{p.arm_key}</span>
+                      <strong>prior {p.agent_prior.toFixed(2)}</strong>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
         </div>

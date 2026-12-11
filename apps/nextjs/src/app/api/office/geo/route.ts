@@ -110,6 +110,20 @@ export async function POST(req: Request) {
       return officeResponse(payload);
     }
 
+    if (action === 'lighthouse') {
+      const payload = await callGeoService('/api/geo/lighthouse', {
+        method: 'POST',
+        body: JSON.stringify({
+          query: body.query,
+          target_label: body.target_label ?? 'Target Page',
+          target_text: body.target_text,
+          target_geo_rate: body.target_geo_rate ?? null,
+          competitors: Array.isArray(body.competitors) ? body.competitors : [],
+        }),
+      });
+      return officeResponse(payload);
+    }
+
     if (action === 'finalize_due') {
       if (user.role !== 'ADMIN') {
         throw new InputError('Only admins can manually trigger the 14-day slow-loop sweep.', 403);

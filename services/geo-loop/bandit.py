@@ -33,13 +33,34 @@ def dual_ucb_score(
     state: PolicyState,
     t: int,
     feature_vector: Optional[FeatureVector] = None,
+    agent_prior_override: Optional[float] = None,
 ) -> float:
     """
-    Dual-UCB score blending empirical mean (or LinUCB estimate when contextual
-    features and matrices are present) with the prior.
+    Agent2UCB (Algorithm 1) Dual-UCB score with optional contextual LinUCB.
+
+    First UCB:
+      U1_k = mu_bar_k + alpha * sqrt(log(t) / n_k)
+    Second UCB (prior-regularized with pseudo-count n_aux = kappa):
+      U2_k = (n_k * mu_bar_k + kappa * mu_agt_k) / (n_k + kappa)
+             + alpha * sqrt(log(t) / (n_k + kappa))
+    Score = min(U1_k, U2_k)
+
+    When `agent_prior_override` is provided (per-page EEAT-R deficit prior),
+    it blends 50/50 with the pooled vertical x intent `prior_mean` so cold-start
+    pages benefit from both vertical priors and item-level deficits.
     """
     n = state.observation_count
-    kappa = state.prior_weight
+    kappa = max(state.prior_weight, 0.0)
+    mu_agt = (
+        state.prior_mean
+        if agent_prior_override is None
+        else (
+            agent_prior_override
+            if state.prior_mean == 0.0
+            else 0.5 * state.prior_mean + 0.5 * agent_prior_override
+        )
+    )
+    log_t = math.log(max(t, 2))
 
     # Contextual LinUCB path when features and initialized matrices match
     if (
@@ -56,29 +77,26 @@ def dual_ucb_score(
                 variance = 1.0
             lin_exploration = state.explore_alpha * math.sqrt(variance)
             if n == 0:
-                return state.prior_mean + lin_exploration
+                return mu_agt + lin_exploration
             lin_mean = float((x.T @ state.theta).item())
-            blended = (lin_mean * n + state.prior_mean * kappa) / (n + kappa)
-            return min(lin_mean + lin_exploration, blended + lin_exploration * 0.5)
+            blended = (lin_mean * n + mu_agt * kappa) / (n + kappa)
+            shrink = math.sqrt(n / (n + kappa)) if (n + kappa) > 0 else 1.0
+            return min(lin_mean + lin_exploration, blended + lin_exploration * shrink)
 
     if n == 0:
-        # Cold start: prior + exploration
-        return state.prior_mean + state.explore_alpha * math.sqrt(math.log(max(t, 2)))
+        # Algorithm 1 cold start with auxiliary prior pseudo-count kappa
+        denom = max(kappa, 1.0)
+        return mu_agt + state.explore_alpha * math.sqrt(log_t / denom)
 
-    # Empirical mean
+    # First UCB (pure empirical)
     empirical = state.mean_reward
+    u1 = empirical + state.explore_alpha * math.sqrt(log_t / n)
 
-    # Prior-blended mean
-    blended = (empirical * n + state.prior_mean * kappa) / (n + kappa)
+    # Second UCB (prior-blended with tighter confidence radius sqrt(log t / (n + kappa)))
+    blended_mean = (empirical * n + mu_agt * kappa) / (n + kappa)
+    u2 = blended_mean + state.explore_alpha * math.sqrt(log_t / (n + kappa))
 
-    # Exploration bonus
-    exploration = state.explore_alpha * math.sqrt(math.log(max(t, 2)) / (n + 1))
-
-    # Conservative score (min of pure empirical UCB and blended)
-    pure_ucb = empirical + exploration
-    blended_ucb = blended + exploration * 0.5
-
-    return min(pure_ucb, blended_ucb)
+    return min(u1, u2)
 
 
 def select_arm(
@@ -88,6 +106,7 @@ def select_arm(
     vetoed_arms: Optional[Set[str]] = None,
     max_breach_rate: float = 0.15,
     min_breach_obs: int = 3,
+    agent_priors: Optional[Dict[str, float]] = None,
 ) -> Tuple[Optional[str], Optional[float]]:
     """
     Pick the arm with the highest Dual-UCB score among safe, non-vetoed arms.
@@ -98,6 +117,7 @@ def select_arm(
     Returns (None, None) if no eligible arm remains.
     """
     vetoed_arms = vetoed_arms or set()
+    agent_priors = agent_priors or {}
     best_arm: Optional[str] = None
     best_score: Optional[float] = None
 
@@ -109,7 +129,12 @@ def select_arm(
             and state.safety_breach_rate > max_breach_rate
         ):
             continue
-        score = dual_ucb_score(state, t, feature_vector)
+        score = dual_ucb_score(
+            state,
+            t,
+            feature_vector=feature_vector,
+            agent_prior_override=agent_priors.get(arm_key),
+        )
         if best_score is None or score > best_score:
             best_score = score
             best_arm = arm_key

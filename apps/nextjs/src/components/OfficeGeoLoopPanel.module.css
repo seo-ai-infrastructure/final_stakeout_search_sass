@@ -377,6 +377,125 @@
   color: #e6ebe6;
 }
 
+.eeatrStrip {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #303a32;
+  background: #141916;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.eeatrHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-family: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: #a7c0aa;
+  letter-spacing: 0.06em;
+}
+
+.eeatrHead small {
+  color: #b1b9ae;
+}
+
+.eeatrGrid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.eeatrCell {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #303a32;
+  background: #0d100f;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.eeatrCell span {
+  font-family: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  color: #8f9b91;
+}
+
+.eeatrCell strong {
+  font-family: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  color: #f4f0e7;
+}
+
+.eeatrCell small {
+  font-family: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: #f0897e;
+}
+
+.eeatrCell small[data-pos='true'] {
+  color: #a7c0aa;
+}
+
+.dimTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.dimTabs button {
+  padding: 6px 11px;
+  border-radius: 8px;
+  border: 1px solid #303a32;
+  background: #141916;
+  color: #b1b9ae;
+  font-family: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  text-transform: capitalize;
+  cursor: pointer;
+}
+
+.dimTabs button[aria-pressed='true'] {
+  border-color: #ff6a28;
+  background: #27160f;
+  color: #f4f0e7;
+}
+
+.priorChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.priorChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  border: 1px solid #465041;
+  background: #141916;
+  color: #f4f0e7;
+  font-family: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.priorChip:hover {
+  border-color: #ff6a28;
+}
+
+.priorChip strong {
+  color: #a7c0aa;
+}
+
 .subSection h3 {
   margin: 0 0 12px;
   font-family: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, monospace;
@@ -467,5 +586,8 @@
   .evalMetrics,
   .diffGrid {
     grid-template-columns: 1fr;
+  }
+  .eeatrGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
