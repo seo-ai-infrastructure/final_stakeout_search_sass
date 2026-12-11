@@ -45,79 +45,79 @@ const STACK_LAYERS: { num: string; layer: string; title: string; copy: string }[
     num: '01',
     layer: 'PHYSICAL CAPTURE',
     title: 'Real 5G Android Fleet',
-    copy: 'Zero rented scrapers. Real hardware on live carrier networks capturing AI Overviews, Map Packs, OneBoxes, and video proof at every grid pin.',
+    copy: 'Real handsets on live carrier networks capture AI Overviews, Map Packs, OneBoxes, and video-verified search proof—without relying on rented SERP scrapers for search capture.',
   },
   {
     num: '02',
     layer: 'PRE-DEPLOY SCORING',
     title: 'ColBERT MaxSim + Reranker',
-    copy: 'Every candidate edit is scored in seconds with late-interaction MaxSim (BGE-M3), cross-encoder reranking, and hard Fidelity/NAP/Schema vetoes.',
+    copy: 'Candidate edits are scored in seconds using late-interaction MaxSim (BGE-M3) against local proof phrases, cross-encoder BGE reranking, and hard veto gates before anything goes live.',
   },
   {
     num: '03',
     layer: 'DECISION ENGINE',
-    title: 'In-House Multi-Armed Bandit',
-    copy: 'Our own Contextual Dual-UCB / LinUCB bandit selects the highest-upside isolated arm pooled by vertical × search intent.',
+    title: 'Contextual Dual-UCB / LinUCB',
+    copy: 'Our in-house contextual bandit selects the highest-upside isolated arm pooled by vertical × search intent, balancing expected lift against uncertainty without leaking private client data.',
   },
   {
     num: '04',
     layer: 'COMPOUNDING MEMORY',
     title: '14-Day DiD Strategy Memory',
-    copy: 'Real 14-day competitor-controlled 5G lift promotes only verified winning edit patterns so every cycle makes the whole system smarter.',
+    copy: 'Each URL or listing runs one isolated arm for 14 days against local rivals on real 5G phones. Verified lift promotes winning edit patterns into reusable strategy memory.',
   },
 ];
 
 const COMPARE_ROWS: [string, string, string][] = [
   [
-    'Underlying infrastructure',
-    'Rented LLM prompt wrapper bolted onto third-party SERP scrapers',
-    'Owned end-to-end: physical 5G Android fleet + ColBERT scoring + Dual-UCB bandit + strategy memory',
+    'Search Capture',
+    'Rented third-party SERP scrapers',
+    'Real 5G Android fleet capturing live AI Overviews, Map Packs, and OneBoxes',
   ],
   [
-    'Pre-deploy scoring',
-    'Ships unverified AI prose and hopes Google likes it',
-    'ColBERT late-interaction MaxSim + cross-encoder BGE Reranker + Fidelity/NAP/Schema kill-gate before publish',
+    'Pre-Deploy Scoring',
+    'Ships unverified AI prose with no gate',
+    'ColBERT late-interaction MaxSim + BGE Reranker + hard vetoes before ship',
   ],
   [
-    'Strategy selection',
-    'Same generic prompt template on every page and vertical',
-    'Contextual Multi-Armed Bandit (Dual-UCB / LinUCB) pooled by vertical × search intent',
+    'Strategy Selection',
+    'Generic prompt applied across accounts',
+    'Contextual Dual-UCB / LinUCB pooled by vertical × search intent',
   ],
   [
-    'Feedback & ground truth',
-    'No loop, or grades itself with an LLM simulator',
-    'Two feedback loops: seconds-fast pre-deploy veto + 14-day real 5G Android geo-grid DiD lift',
+    'Attribution & Loops',
+    'Single-pass output or LLM self-grading',
+    'Fast pre-deploy kill-gate + 14-day isolated 5G DiD lift vs. local rivals',
   ],
   [
-    'Organic rank protection',
-    'Overwrites working copy and can tank rankings silently',
-    'Hard safety guardrail: single isolated arm per 14-day window; >2-spot organic drop triggers penalty & veto',
+    'Organic Rank Safety',
+    'Overwrites live copy without rank guardrails',
+    'Single-arm 14-day isolation; >2-spot organic drop triggers hard penalty & veto',
   ],
   [
-    'Compounding intelligence',
-    'Starts from scratch on every new client',
-    'Hierarchical strategy memory promotes proven 14-day winners so new clients inherit real priors day one',
+    'Token & Session Cost',
+    'Unpredictable per-action token burn',
+    '0 extra phone sessions & 0 metered tokens on deterministic briefs/audits/reports; BYOK or allowance for LLM drafts',
   ],
 ];
 
 const ARM_LAYERS: { level: string; title: string; arms: string[]; note: string }[] = [
   {
     level: 'L1 // ENTITY',
-    title: 'Google Business Profile & Local Schema',
-    arms: ['GBP service sync + canonical Q&A', 'Service + neighborhood review replies', 'Local Service + OfferCatalog pricing schema'],
-    note: 'Highest safety margin; strengthens entity grounding directly where Google pulls local AIO citations.',
+    title: 'GBP & Local Schema',
+    arms: ['Service sync + Q&A', 'Localized review replies', 'Service + OfferCatalog pricing schema'],
+    note: 'Strengthens entity grounding directly where Google pulls local AI Overview citations.',
   },
   {
     level: 'L2 // PAGE',
-    title: 'Landing Page Evidence & Structure',
-    arms: ['Hyper-local proof-of-presence blocks', 'Question-led direct-answer extraction blocks', 'Verifiable local stats & pricing matrices'],
-    note: 'Scored by ColBERT MaxSim + BGE Reranker and gated for zero unverified claims before anything ships.',
+    title: 'Landing Page Evidence',
+    arms: ['Hyper-local proof-of-presence blocks', 'Direct-answer extraction sections', 'Verifiable pricing/service matrices'],
+    note: 'Scored by ColBERT-style MaxSim (BGE-M3) + BGE Reranker and gated before publish.',
   },
   {
     level: 'L3 // SUPPORTING',
     title: 'Off-Page Corroboration',
-    arms: ['Directory service & NAP alignment', 'Service + city review topic prompts'],
-    note: 'Reinforces consistent entity signals across third-party sources frequently cited by AI Overviews.',
+    arms: ['Directory service/NAP alignment', 'Local service + city review topic prompts'],
+    note: 'Reinforces consistent entity signals across third-party sources cited by AI Overviews.',
   },
 ];
 
@@ -278,18 +278,18 @@ export default function StakeoutOfficePage() {
             <div className={styles.mastheadGrid}>
               <div>
                 <h1 className={styles.headline}>
-                  We built our own AI infrastructure.
-                  <em>Nothing on the market comes close.</em>
+                  Stop shipping blind AI rewrites
+                  <em>on rented scrapers.</em>
                 </h1>
                 <p className={styles.standfirst}>
-                  Everyone else sells a content rewriter or an AI prompt bolted onto rented scrapers. You don’t need another prompt — you need a team running on owned infrastructure that adapts to live search results in real time and gets smarter every cycle: <strong>real 5G Android phones</strong>, a <strong>ColBERT-style pre-deploy scoring model</strong>, our own <strong>contextual multi-armed bandit</strong>, and <strong>two feedback loops (Fast + 14-Day Slow)</strong>.
+                  Most SEO tools wrap a generic LLM prompt around third-party SERP scrapers and overwrite live pages without proof. Stakeout Office gives your agency an owned optimization system built on <strong>real 5G Android device captures</strong>, <strong>pre-deploy ColBERT + reranker kill-gates</strong>, <strong>contextual Dual-UCB / LinUCB selection</strong>, and <strong>14-day isolated Difference-in-Differences (DiD) attribution</strong>.
                 </p>
                 <div className={styles.heroActions}>
                   <a href={HREF.officeBuy} className={styles.btnPrimary}>
                     Unlock Stakeout Office · {usd(monthly)}/mo <ArrowRight size={16} />
                   </a>
                   <a href="#two-loops" className={styles.btnQuiet}>
-                    Inspect the infrastructure
+                    Inspect the Architecture ↓
                   </a>
                 </div>
               </div>
@@ -298,11 +298,11 @@ export default function StakeoutOfficePage() {
                 <span className={styles.editionLabel}>SUBSCRIPTION SPEC</span>
                 <dl>
                   <div>
-                    <dt>Monthly add-on</dt>
+                    <dt>Monthly add-on (flat/account)</dt>
                     <dd>{usd(monthly)}</dd>
                   </div>
                   <div>
-                    <dt>Yearly (2 mo free)</dt>
+                    <dt>Yearly plan (2 mo free)</dt>
                     <dd>{usd(yearly)}</dd>
                   </div>
                   <div>
@@ -311,7 +311,7 @@ export default function StakeoutOfficePage() {
                   </div>
                 </dl>
                 <p>
-                  Flat per account. Deterministic briefs, GBP audits, and client reports charge 0 extra phone sessions and 0 model tokens.
+                  Deterministic briefs, GBP audits, and client reports charge <strong style={{ color: '#f4f0e7' }}>0 extra phone sessions and 0 metered platform tokens</strong>. LLM-backed drafts follow your BYOK keys or plan allowance.
                 </p>
               </aside>
             </div>
@@ -319,19 +319,19 @@ export default function StakeoutOfficePage() {
             <div className={styles.kpiStrip}>
               <div className={styles.tile}>
                 <p className={`${styles.tileNum} ${styles.tileAccent}`}>2 loops</p>
-                <p className={styles.tileLabel}>Fast pre-deploy kill-gate + 14-day real-phone Slow Loop</p>
+                <p className={styles.tileLabel}>Fast pre-deploy kill-gate (seconds) + 14-day isolated real-5G Slow Loop</p>
               </div>
               <div className={styles.tile}>
                 <p className={styles.tileNum}>ColBERT</p>
-                <p className={styles.tileLabel}>Late-interaction MaxSim + reranker scores edits before ship</p>
+                <p className={styles.tileLabel}>ColBERT-style MaxSim (BGE-M3) + BGE Reranker + hard schema/fidelity vetoes before publish</p>
               </div>
               <div className={styles.tile}>
                 <p className={styles.tileNum}>Dual-UCB</p>
-                <p className={styles.tileLabel}>Contextual multi-armed bandit pooled by vertical × intent</p>
+                <p className={styles.tileLabel}>Contextual Dual-UCB / LinUCB pooled by vertical × search intent</p>
               </div>
               <div className={styles.tile}>
                 <p className={styles.tileNum}>14 days</p>
-                <p className={styles.tileLabel}>Isolated single-arm DiD attribution vs. local competitors</p>
+                <p className={styles.tileLabel}>14-day isolated single-arm DiD vs. neighborhood rivals on real 5G phones</p>
               </div>
             </div>
           </div>
@@ -343,10 +343,10 @@ export default function StakeoutOfficePage() {
             <div className={styles.sectionHeader}>
               <div>
                 <p className={styles.eyebrow}>OWNED STACK VS. RENTED WRAPPERS</p>
-                <h2>Other tools wrap ChatGPT around a scraper. We built the whole machine.</h2>
+                <h2>Other tools guess with rented wrappers. We run the physical and statistical loop.</h2>
               </div>
               <p>
-                You can’t buy real-time adaptation from a prompt library. Owning capture, scoring, selection, and attribution in one closed loop is why nothing on the market comes close.
+                Owned capture, pre-deploy scoring, contextual bandit selection, and 14-day causal attribution in one closed loop.
               </p>
             </div>
 
@@ -364,14 +364,14 @@ export default function StakeoutOfficePage() {
             </div>
 
             <div className={styles.figure} style={{ marginTop: 28 }}>
-              <div className={styles.figureBar}>TABLE 1 // RENTED-API WRAPPERS VS. STAKEOUT PROPRIETARY AI INFRASTRUCTURE</div>
+              <div className={styles.figureBar}>TABLE 1 // TYPICAL AI REWRITER VS. STAKEOUT OFFICE INFRASTRUCTURE</div>
               <div className={styles.tableWrap}>
                 <table>
                   <thead>
                     <tr>
                       <th scope="col" style={{ width: '22%' }}>Layer</th>
-                      <th scope="col" style={{ width: '36%' }}>Typical AI rewriter / prompt wrapper</th>
-                      <th scope="col" style={{ width: '42%' }}>Stakeout Office Infrastructure</th>
+                      <th scope="col" style={{ width: '34%' }}>Typical AI Rewriter / Prompt Wrapper</th>
+                      <th scope="col" style={{ width: '44%' }}>Stakeout Office Infrastructure</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -395,10 +395,10 @@ export default function StakeoutOfficePage() {
             <div className={styles.sectionHeader}>
               <div>
                 <p className={styles.eyebrow}>ARCHITECTURE // FAST LOOP + 14-DAY SLOW LOOP</p>
-                <h2>Score every edit before it goes live. Train the bandit on real 5G outcomes.</h2>
+                <h2>Stress-test every edit in seconds. Prove real lift over 14 days.</h2>
               </div>
               <p>
-                Simulated LLM judges hallucinate what Google wants. We separate fast pre-flight filtering from slow real-device truth so bad edits never ship and winning strategies compound.
+                Real 5G search scans pair with 14-day causal windows to separate live search adaptation from noise—giving you fast pre-publish protection without pretending a two-week experiment finishes in a second.
               </p>
             </div>
 
@@ -407,16 +407,16 @@ export default function StakeoutOfficePage() {
               <article className={styles.loopCard}>
                 <div className={styles.loopTop}>
                   <span className={styles.loopBadgeFast}><Zap size={13} /> LOOP 01 // FAST LOOP · SECONDS</span>
-                  <span className={styles.loopMeta}>Pre-deploy kill-gate</span>
+                  <span className={styles.loopMeta}>Pre-Deploy Kill-Gate</span>
                 </div>
-                <h3>ColBERT MaxSim + Reranker Scoring Before Anything Ships</h3>
+                <h3>ColBERT-Style MaxSim + BGE Reranker Before Anything Ships</h3>
                 <p className={styles.loopLead}>
-                  Most SEO tools either don’t score edits or rely on single-vector cosine similarity — compressing an entire 1,500-word service page into one blurry average that misses specific local proof. Our Fast Loop runs <strong>ColBERT-style late-interaction MaxSim (BGE-M3)</strong> — scoring token-level alignment between the exact local query and every phrase in your candidate rewrite — followed by a <strong>cross-encoder BGE Reranker</strong> that reads query and page jointly, plus deterministic fidelity and schema checks.
+                  Single-vector embeddings squash a full page into one average and miss local proof mismatches. Stakeout Office scores candidate edits in seconds with <strong>ColBERT-style late-interaction MaxSim (BGE-M3)</strong> and <strong>BGE reranking</strong> before anything reaches the &ldquo;Needs You&rdquo; approval queue or live site.
                 </p>
                 <div className={styles.plainEnglish}>
-                  <span>IN PLAIN ENGLISH // WHY THIS MATTERS</span>
+                  <span>WHY THIS MATTERS</span>
                   <p>
-                    Think of it as a <strong>flight simulator before takeoff</strong>. Instead of letting AI overwrite a client’s money page and praying Google doesn’t drop it from #2 to #9, we stress-test every edit in seconds before it goes live. If a draft weakens relevance, hallucinates a stat, or alters NAP/schema, it gets killed automatically — before your client ever loses a phone call.
+                    A <strong>flight simulator before takeoff</strong>. Instead of letting an unvetted draft overwrite a money page and drop a client from #2 to #9, risky edits are blocked before they ever cost a call.
                   </p>
                 </div>
                 <div className={styles.gateList}>
@@ -438,7 +438,7 @@ export default function StakeoutOfficePage() {
                   </div>
                 </div>
                 <p className={styles.loopFoot}>
-                  <ShieldCheck size={14} /> Only candidates that clear every safety gate reach the bandit selector and human approval.
+                  <ShieldCheck size={14} /> Only candidates that clear every veto gate reach the bandit selector and approval queue.
                 </p>
               </article>
 
@@ -446,28 +446,30 @@ export default function StakeoutOfficePage() {
               <article className={`${styles.loopCard} ${styles.loopCardSlow}`}>
                 <div className={styles.loopTop}>
                   <span className={styles.loopBadgeSlow}><Timer size={13} /> LOOP 02 // SLOW LOOP · 14 DAYS</span>
-                  <span className={styles.loopMeta}>Real 5G ground truth</span>
+                  <span className={styles.loopMeta}>Real 5G Ground Truth</span>
                 </div>
-                <h3>14-Day Isolated Window + Real-Phone Difference-in-Differences</h3>
+                <h3>14-Day Isolated Window + Real 5G Ground Truth</h3>
                 <p className={styles.loopLead}>
-                  Single-loop AI tools grade their own homework with an LLM simulator — measuring only what ChatGPT <em>thinks</em> Google wants. We separate <strong>speed</strong> from <strong>ground truth</strong>: Stakeout locks the target URL or listing to <strong>one isolated arm for 14 days</strong>, then pulls live 5G Android geo-grid captures to measure causal <strong>Difference-in-Differences (DiD)</strong> lift against matched local competitors.
+                  LLMs grading their own work cannot prove search lift. Stakeout Office locks a URL or listing to <strong>one isolated arm for 14 days</strong> and measures causal <strong>Difference-in-Differences (DiD)</strong> performance on real 5G Android phones against local competitors.
                 </p>
                 <div className={styles.plainEnglish}>
-                  <span>IN PLAIN ENGLISH // WHY THIS MATTERS</span>
+                  <span>WHY THIS MATTERS</span>
                   <p>
-                    If you change five things on a site in one week and rankings move, nobody knows what actually worked — or what broke it. Locking one clean move for 14 days and comparing your client against rivals in the exact same neighborhood on real phones proves <strong>true cause and effect</strong>, even when Google rolls out an algorithm update mid-month.
+                    Changing five levers at once hides what worked and what broke. <strong>One isolated lever over a 14-day window</strong>—benchmarked against neighborhood rivals—filters out broad SERP volatility and shows true cause and effect.
                   </p>
                 </div>
                 <div className={styles.formulaBox}>
                   <span className={styles.formulaLabel}>COMPOSITE SLOW-LOOP REWARD (DiD)</span>
                   <code>
-                    R = 0.45·ΔCite<sub>DiD</sub> + 0.25·ΔProm + 0.15·ΔMapSoLV + 0.15·ΔTurn2 − λ·I(OrganicDrop &gt; 2)
+                    R = 0.45·ΔCite(DiD) + 0.25·ΔProm + 0.15·ΔMapSoLV + 0.15·ΔTurn2 − λ·I(OrganicDrop &gt; 2)
                   </code>
                 </div>
                 <ul className={styles.loopBullets}>
-                  <li><Check size={15} /> Subtracts local competitor movement (DiD) so market-wide Google updates don’t corrupt learning.</li>
-                  <li><Check size={15} /> Any organic rank drop beyond 2 spots triggers a hard safety penalty and blocks strategy promotion.</li>
-                  <li><Check size={15} /> Verified wins update the bandit and promote reusable edit patterns into strategy memory.</li>
+                  <li><Check size={15} /> <span><strong>ΔCite(DiD) (45%):</strong> Competitor-controlled AI citation lift on real 5G devices.</span></li>
+                  <li><Check size={15} /> <span><strong>ΔProm (25%):</strong> Prominence lift across priority local search surfaces.</span></li>
+                  <li><Check size={15} /> <span><strong>ΔMapSoLV (15%):</strong> Map Share of Local Voice gain relative to local rivals.</span></li>
+                  <li><Check size={15} /> <span><strong>ΔTurn2 (15%):</strong> Conversational follow-up capture in multi-turn search.</span></li>
+                  <li><Check size={15} /> <span><strong>−λ·I(OrganicDrop &gt; 2):</strong> Hard penalty when an organic ranking drops more than two spots, isolating real gains from ranking regressions.</span></li>
                 </ul>
               </article>
             </div>
@@ -475,17 +477,14 @@ export default function StakeoutOfficePage() {
             {/* Multi-Armed Bandit Engine Card */}
             <div className={styles.banditBox}>
               <div className={styles.banditCopy}>
-                <p className={styles.eyebrow}><Cpu size={13} /> OUR OWN MULTI-ARMED BANDIT // DUAL-UCB + LINUCB</p>
-                <h3>Every client makes the next client smarter — without leaking client data.</h3>
+                <p className={styles.eyebrow}><Cpu size={13} /> CONTEXTUAL MULTI-ARMED BANDIT // DUAL-UCB + LINUCB</p>
+                <h3>Every client makes the next client smarter—without leaking client data.</h3>
                 <p>
-                  Instead of running the same static checklist on every account, our <strong>Contextual Dual-UCB / LinUCB bandit</strong> models both expected real-phone lift and uncertainty for every intervention arm, pooling anonymized priors by <strong>vertical × search intent</strong> (for example, <code>plumbing × emergency_service</code> or <code>personal_injury × city_hub</code>). It balances safe exploration of untested plays with exploiting proven winners, while hierarchical strategy memory promotes only verified 14-day winning edit patterns.
+                  Search levers shift as AI Overviews and local packs evolve. Our contextual <strong>Dual-UCB / LinUCB</strong> engine models expected lift and uncertainty by <strong>vertical × search intent</strong>, pooling anonymized priors so new clients start with stronger priors while keeping private client data isolated.
                 </p>
-                <div className={styles.plainEnglish}>
-                  <span>IN PLAIN ENGLISH // WHY A MULTI-ARMED BANDIT MATTERS</span>
-                  <p>
-                    Imagine 10 different SEO levers — GBP Q&amp;As, local proof-of-presence blocks, pricing tables, schema, review prompts — and the payoff of each lever shifts whenever Google changes AI Overviews. A static tool pulls the exact same lever forever. A <strong>multi-armed bandit</strong> watches which levers are actually paying out <em>right now</em> for plumbers vs. law firms, tests promising new moves without risking your winners, and lets every new client start with what already works — without ever sharing private client data.
-                  </p>
-                </div>
+                <p className={styles.eyebrow} style={{ marginTop: 18 }}>
+                  LEVER LAYERS (SINGLE-ARM 14-DAY ISOLATION)
+                </p>
               </div>
 
               <div className={styles.armGrid}>
@@ -515,7 +514,7 @@ export default function StakeoutOfficePage() {
                 <h2>Seven desks turning live captures into briefs, drafts, and receipts.</h2>
               </div>
               <p>
-                Every desk reads frozen, authorized account sources (scans, GBP, Search Console, GA4) and outputs structured tables with clickable device evidence — zero extra phone sessions.
+                Every desk reads frozen, authorized account sources (scans, GBP, Search Console, GA4) and outputs structured tables with clickable device evidence — 0 extra phone sessions and 0 metered platform tokens on deterministic briefs.
               </p>
             </div>
 
@@ -643,15 +642,15 @@ export default function StakeoutOfficePage() {
                   Add to Scout, Agency, Scale, or legacy seat accounts — or run standalone on connected GBP, Search Console, and GA4 properties.
                 </p>
                 <ul className={styles.checkList}>
-                  <li><Check size={16} /> All 7 specialist intelligence desks live immediately</li>
-                  <li><Check size={16} /> ColBERT-style MaxSim + Reranker pre-deploy scoring &amp; safety gates</li>
-                  <li><Check size={16} /> Contextual Dual-UCB bandit + 14-day DiD slow-loop learning</li>
-                  <li><Check size={16} /> 0 extra phone sessions and 0 token charges on verified briefs</li>
+                  <li><Check size={16} /> All 7 specialist desks live immediately</li>
+                  <li><Check size={16} /> <strong>0 extra phone sessions &amp; 0 metered tokens</strong> on deterministic briefs, GBP audits, and client reports</li>
+                  <li><Check size={16} /> LLM-backed drafts follow your BYOK keys or plan allowance</li>
                   <li><Check size={16} /> Approval-gated GBP review replies, descriptions &amp; posts</li>
-                  <li><Check size={16} /> Cancel anytime — saved briefs and receipts stay accessible</li>
+                  <li><Check size={16} /> Automatic future scan reviews (up to <strong>20 briefs / day</strong>)</li>
+                  <li><Check size={16} /> ColBERT-style MaxSim + BGE Reranker pre-deploy kill-gate &amp; 14-day DiD bandit</li>
                 </ul>
                 <a href={HREF.officeBuy} className={styles.btnPrimary} style={{ width: '100%', marginTop: 'auto' }}>
-                  Unlock Stakeout Office <ArrowRight size={16} />
+                  Unlock Stakeout Office ({interval === 'year' ? `${usd(yearly)}/yr` : `${usd(monthly)}/mo`}) <ArrowRight size={16} />
                 </a>
               </div>
 
@@ -670,13 +669,13 @@ export default function StakeoutOfficePage() {
                 </p>
                 <ul className={styles.checkList}>
                   <li><Check size={16} /> <strong>Stakeout Office included free</strong> (saves {usd(monthly)}/mo)</li>
+                  <li><Check size={16} /> Unlimited clients &amp; seats</li>
                   <li><Check size={16} /> {ACCOUNT_PLANS.P_MAX.points.toLocaleString('en-US')} real-phone sessions / month (2-month rollover)</li>
                   <li><Check size={16} /> {ACCOUNT_PLANS.P_MAX.briefs} Revenue Reports / month + white-label domain</li>
-                  <li><Check size={16} /> Unlimited tracked businesses &amp; unlimited team seats</li>
-                  <li><Check size={16} /> Priority 5G phone queue, live embeds, and scan webhooks</li>
+                  <li><Check size={16} /> Priority 5G phone queue, live embeds &amp; webhooks</li>
                 </ul>
                 <a href={HREF.plans} className={styles.btnQuiet} style={{ width: '100%', marginTop: 'auto' }}>
-                  Start Agency Max <ArrowRight size={16} />
+                  Start Agency Max ({usd(ACCOUNT_PLANS.P_MAX.tiers[0].cents)}/mo) <ArrowRight size={16} />
                 </a>
               </div>
             </div>
@@ -684,7 +683,7 @@ export default function StakeoutOfficePage() {
         </section>
       </main>
 
-      <SiteFoot note="Stakeout Office prices in US dollars. Deterministic specialist briefs use zero phone sessions and zero model tokens." />
+      <SiteFoot note="Stakeout Office prices in US dollars. Deterministic briefs, GBP audits, and client reports charge 0 extra phone sessions and 0 metered platform tokens; LLM-backed drafts follow your BYOK keys or plan allowance." />
     </div>
   );
 }

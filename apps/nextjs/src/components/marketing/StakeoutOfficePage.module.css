@@ -727,6 +727,12 @@
   margin-top: 3px;
 }
 
+.loopBullets strong {
+  color: var(--sage);
+  font-family: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+}
+
 .banditBox {
   margin-top: 28px;
   padding: 30px 32px;
