@@ -44,3 +44,9 @@ test('encoded separators, malformed escapes, and traversal cannot evade the rout
     '/services%2Felsewhere', '/scans/%00', '/scans/%0a', '/scans/%20', '/scans/%',
   ]) assert.equal(loginDestination(next), '/scans', next);
 });
+
+test('members return to their Conversation Loop launcher or private scan after login', () => {
+  for (const path of ['/intelligence-lab/ai-conversations', '/intelligence-lab/ai-conversations/scan-1']) {
+    assert.equal(loginDestination(path), path);
+  }
+});
