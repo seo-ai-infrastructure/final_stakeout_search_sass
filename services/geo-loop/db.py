@@ -9,6 +9,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import numpy as np
 import psycopg2
@@ -25,8 +26,33 @@ except ImportError:
     pass
 
 
+_PRISMA_ONLY_QUERY_PARAMS = frozenset({
+    "pgbouncer",
+    "connection_limit",
+    "pool_timeout",
+    "schema",
+    "statement_cache_size",
+})
+
+
+def _sanitize_dsn(url: str) -> str:
+    """Strip Prisma-only query params (e.g. pgbouncer=true) that libpq/psycopg2 reject."""
+    if not url or "://" not in url:
+        return url
+    parts = urlsplit(url)
+    if not parts.query:
+        return url
+    filtered = [
+        (k, v)
+        for k, v in parse_qsl(parts.query, keep_blank_values=True)
+        if k.lower() not in _PRISMA_ONLY_QUERY_PARAMS
+    ]
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(filtered), parts.fragment))
+
+
 def _database_url() -> str:
-    return os.getenv("DATABASE_URL", "postgresql://localhost/stakeout")
+    raw = os.getenv("DATABASE_URL") or os.getenv("DATABASE_URL_UNPOOLED") or "postgresql://localhost/stakeout"
+    return _sanitize_dsn(raw)
 
 
 @contextmanager
