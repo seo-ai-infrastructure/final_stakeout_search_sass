@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ACCOUNT_PLANS, ACCOUNT_PLAN_ORDER, ANNUAL_MONTHS_PAID, FOUNDING, FOUNDING_PLANS, LINES, carryCap, monthlyPoints, rolloverMonths, yearCents, type AccountPlan } from '@stakeout/core/gbpPlans';
+import { OFFICE_PLAN, officeYearCents } from '@stakeout/core/officePlan';
 import { shapeSkips } from '@stakeout/core/gridSizes';
 import { BOOST, BOOST_BELOW, BRIEF_PACKS, CLOSER, usd } from '@/lib/pricing';
 import { ACCENT, Check, Faq, HREF, MONO, OfferBanner, SiteFoot, SiteNav, TONE, type FaqItem } from './SiteKit';
@@ -79,6 +80,7 @@ export function PlanCards({ style, yearly = false, foundingLeft = 0 }: { style?:
           ...(d.priority ? ['Priority queue: first to the phones and the 5G lines'] : []),
           ...(d.embeds ? ['Live report embeds for client dashboards'] : []),
           ...(d.webhooks ? ['Webhooks when a scan finishes'] : []),
+          ...(d.includesOffice ? ['Stakeout Office included free (all 7 specialist desks)'] : []),
           `Unused sessions ${rollover(p, yearly)}`,
         ];
         return (
@@ -134,6 +136,7 @@ function CompareTable({ yearly }: { yearly: boolean }) {
     ['Client reports', ACCOUNT_PLAN_ORDER.map((p) => (ACCOUNT_PLANS[p].whiteLabel ? 'White-label on your own domain' : 'Share links with the Stakeout badge'))],
     ['Live report embeds (an iframe for client dashboards)', ACCOUNT_PLAN_ORDER.map((p) => (ACCOUNT_PLANS[p].embeds ? 'Included' : '—'))],
     ['Webhooks when a scan finishes (Zapier, Make, GoHighLevel)', ACCOUNT_PLAN_ORDER.map((p) => (ACCOUNT_PLANS[p].webhooks ? 'Included' : '—'))],
+    ['Stakeout Office (7 specialist desks, 0 extra phone sessions)', ACCOUNT_PLAN_ORDER.map((p) => (ACCOUNT_PLANS[p].includesOffice ? 'Included free' : `${usd(OFFICE_PLAN.monthlyCents)} / month add-on`))],
     ['Unused sessions', ACCOUNT_PLAN_ORDER.map((p) => (p === 'P_SCOUT' ? `${cap(rollover(p, false))} (one month rolls over on yearly)` : cap(rollover(p, yearly))))],
     ['Print, PDF and offline copies of reports', all('Included')],
   ];
@@ -240,8 +243,30 @@ export function ExtrasSection() {
     <section id="extras" style={SECTION}>
       <div style={WRAP}>
         <Eyebrow>ON TOP OF ANY PLAN</Eyebrow>
-        <h2 style={H2}>Add listings and Revenue Reports as you need them.</h2>
+        <h2 style={H2}>Add Stakeout Office, listings, and Revenue Reports as you need them.</h2>
         <div style={{ marginTop: 36, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 20 }}>
+          <Box title="Stakeout Office" price={`${usd(OFFICE_PLAN.monthlyCents)} / month`}>
+            <p style={{ margin: '8px 0 0', fontSize: 13.5, lineHeight: 1.55, color: '#a7c0aa' }}>
+              {usd(officeYearCents())} / year (2 months free) · Included free on Agency Max.
+            </p>
+            <p style={{ margin: '12px 0 0', fontSize: 15, lineHeight: 1.65, color: '#CBD5E1' }}>
+              Seven specialist desks running on your saved scans, listings, Search Console and GA4:
+            </p>
+            <ul style={{ listStyle: 'none', padding: 0, margin: '12px 0 0', display: 'grid', gap: 9, fontSize: 14.5, lineHeight: 1.5, color: '#CBD5E1' }}>
+              {[
+                'Visibility Analyst, GBP Specialist, Reporting, Data Scientist, Conversion, AI Visibility & Map/OneBox desks',
+                '0 extra phone sessions & 0 metered platform tokens on deterministic briefs, GBP audits & reports (LLM drafts use BYOK or plan allowance)',
+                'Approval-gated GBP review replies, descriptions & posts',
+                'Automatic future scan reviews (up to 20 briefs / day)',
+              ].map((f) => (
+                <li key={f} style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}><Check size={16} top={3} /><span>{f}</span></li>
+              ))}
+            </ul>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 18 }}>
+              <a className="so-btn" href={HREF.officeBuy} style={{ ...btnPrimary, padding: '10px 16px' }}>Unlock Stakeout Office</a>
+              <a className="so-btn" href={HREF.office} style={{ ...btnQuiet, padding: '10px 16px' }}>See the 7 desks</a>
+            </div>
+          </Box>
           <Box title="Listing add-on" price={`${usd(ADDON.tiers[0].cents)} / listing / month`}>
             {ADDON.tiers.length > 1 && <p style={{ margin: '8px 0 0', fontSize: 13.5, lineHeight: 1.55, color: '#94A3B8' }}>{ADDON.tiers.slice(1).map((t, i) => `${usd(t.cents)} each with ${(ADDON.tiers[i].upTo ?? 0) + 1} or more listings`).join(', ')}.</p>}
             <p style={{ margin: '12px 0 0', fontSize: 15, lineHeight: 1.65, color: '#CBD5E1' }}>For each client Google listing you manage here:</p>
@@ -274,6 +299,7 @@ export const PLANS_FAQ: FaqItem[] = [
   ['How do team seats work?', `Add people by email on the Plan and billing page. They sign in with their own email and password and work in your account: they run scans and open reports, using its phone sessions. The plan, billing and API keys stay with you, and you can take anyone off at any time. Agency has ${ACCOUNT_PLANS.P_AGENCY.seats} seats, Scale ${ACCOUNT_PLANS.P_SCALE.seats} and Agency Max no limit, you included; Scout is for one person.`],
   ['What is a live report embed?', 'One line of code (an iframe) you paste into a client dashboard such as GoHighLevel, AgencyAnalytics or Notion, or into any web page. It always shows the newest finished scan of that business, keyword and grid, with your white label. It comes with Agency, Scale and Agency Max. Embeds you have made keep working if you move to Scout, with the Stakeout badge in place of your brand.'],
   ['What do webhooks send?', 'When a scan finishes, its summary goes as JSON to an address you choose: the business, keyword and grid, average rank, share of local voice, points in the top 3, the AI Overview and links to the report. Each delivery is signed, and tried again for half an hour if your address does not answer. Paste a Zapier, Make or GoHighLevel inbound webhook to pass results on. Webhooks come with Scale and Agency Max.'],
+  ['What does Stakeout Office include?', `All seven specialist intelligence desks — Visibility Analyst, GBP Specialist, Reporting, Data Scientist, Conversion Optimization, AI Visibility Strategist, and Map & OneBox — plus ColBERT-style MaxSim + reranker pre-deploy scoring, contextual Dual-UCB / LinUCB selection, 14-day DiD attribution, and automatic reviews of future scans (up to 20 briefs/day). Deterministic briefs, GBP audits, and client reports charge 0 extra phone sessions and 0 metered platform tokens; LLM-backed drafts follow your BYOK keys or plan allowance. Stakeout Office is ${usd(OFFICE_PLAN.monthlyCents)} a month (${usd(officeYearCents())} a year, two months free) per account, and is included free with Agency Max.`],
   ['What does the listing add-on add?', `For ${usd(ADDON.tiers[0].cents)} a month per Google listing, on top of any plan: the listing tools (safe edits, posts to Google, Facebook and LinkedIn, review replies, the change watchdog, rival gaps), your AI agent reading and working on that listing, ${n(ADDON.points)} more phone sessions and ${ADDON.briefs} more Revenue Report a month. With 10 or more listings each one is ${usd(ADDON.tiers[1]?.cents ?? ADDON.tiers[0].cents)}, and with 25 or more each one is ${usd(ADDON.tiers[2]?.cents ?? ADDON.tiers[0].cents)}.`],
   ['Can I use Claude or ChatGPT with Stakeout?', 'Yes, on every account. Add Stakeout to Claude or ChatGPT as a custom connector, or give Claude Code, Cursor or your own agent a key. It can read Search Console, Analytics and your scans and start new scans from chat. Reading or changing a Google listing takes the listing add-on on that listing: then it can read the listing’s own numbers and reviews, edit it, post for it and reply to reviews, but never change its name, categories, phone, website or address.'],
   ['Can I try it before a plan?', `Yes: the ${CLOSER.name} is ${usd(CLOSER.cents)} once, no subscription. ${n(CLOSER.credits)} phone sessions run on our 5G lines (two 5×5 audits) and ${CLOSER.briefs} Revenue Report, which never expire. One per account.`],

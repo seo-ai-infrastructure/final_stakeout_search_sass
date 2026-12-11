@@ -11,6 +11,7 @@ import type { OfficeModelSelection, OfficeModelEnrichment } from './officeModelT
 import { validOfficeModelSelection, normalizeOfficeGoogleConnection, normalizeOfficeAnthropicConnection } from './officeModelStore';
 import { OFFICE_GBP_WORKFLOW_VERSION, OFFICE_REPORTING_WORKFLOW_VERSION, OFFICE_DATA_SCIENTIST_WORKFLOW_VERSION, OFFICE_CONVERSION_WORKFLOW_VERSION, OFFICE_AI_VISIBILITY_WORKFLOW_VERSION, OFFICE_MAP_ONEBOX_WORKFLOW_VERSION, OFFICE_SPECIALIST_WORKFLOWS, officeSpecialistForWorkflow, officeSpecialistLabel, type OfficeRole, type OfficeSpecialist, type OfficeSpecialistReport } from './officeSpecialistTypes';
 import { OFFICE_SPECIALISTS_SCHEMA_SQL, isOfficeSpecialistInput, validateOfficeSpecialistInput, buildOfficeSpecialistReport, validOfficeSpecialistReport, officeSpecialistStepLabel, specialistWorkflow, type OfficeSpecialistInput } from './officeSpecialists';
+import { OFFICE_BILLING_SCHEMA_SQL } from './officePlan';
 import {
   OFFICE_WORKFLOW_VERSION, OFFICE_AI_WORKFLOW_VERSION, OFFICE_STEP_KEYS, OFFICE_AI_STEP_KEYS, OFFICE_STEP_LABELS,
   type OfficeStepKey, type OfficeStepStatus, type OfficeWorkStatus,
@@ -89,6 +90,7 @@ export async function bootstrapOfficeRuntime(): Promise<void> {
     for (const sql of OFFICE_SCHEMA_SQL) await tx.$executeRawUnsafe(sql);
     for (const sql of OFFICE_AI_UPGRADE_SQL) await tx.$executeRawUnsafe(sql);
     for (const sql of OFFICE_SPECIALISTS_SCHEMA_SQL) await tx.$executeRawUnsafe(sql);
+    for (const sql of OFFICE_BILLING_SCHEMA_SQL) await tx.$executeRawUnsafe(sql);
   }, { timeout: 30_000 });
 }
 
@@ -196,13 +198,27 @@ async function dispatchIntent(tx: Tx, stepId: string, generation: number): Promi
 export async function officeAccountAllowed(tx: Tx, userId: string): Promise<boolean> {
   const row = (await tx.$queryRaw<{ allowed: boolean }[]>`
     SELECT CASE WHEN u."role"='BLOCKED' THEN FALSE WHEN u."role"='ADMIN' THEN TRUE
+      WHEN EXISTS (
+        SELECT 1 FROM "GbpSub" g WHERE g."userId"=u."id"
+          AND g."accountPlan"='P_MAX' AND g."status" IN ('active','trialing')
+      ) THEN TRUE
       WHEN a.user_id IS NOT NULL THEN a.revoked_at IS NULL
       ELSE u."emailVerifiedAt" IS NOT NULL AND EXISTS (
         SELECT 1 FROM lab_seats l WHERE lower(l.email)=lower(u."email") AND l.paid_at IS NOT NULL
       ) END AS allowed
     FROM "User" u LEFT JOIN platform_product_access a ON a.user_id=u."id" AND a.product='office'
     WHERE u."id"=${userId}`)[0];
-  return row?.allowed === true;
+  if (row?.allowed === true) return true;
+  // Also honor direct active OfficeSubscription rows (e.g., if webhook updated subscription first).
+  try {
+    const sub = (await tx.$queryRaw<{ allowed: boolean }[]>`
+      SELECT (u."role" <> 'BLOCKED' AND s."status" IN ('active','trialing')) AS allowed
+      FROM "User" u JOIN "OfficeSubscription" s ON s."userId"=u."id"
+      WHERE u."id"=${userId}`)[0];
+    return sub?.allowed === true;
+  } catch {
+    return false;
+  }
 }
 
 async function cancelForAccess(tx: Tx, orderId: string, rulePaused = false): Promise<void> {

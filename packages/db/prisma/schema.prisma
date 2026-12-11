@@ -857,6 +857,22 @@ model TemporalForecast {
   @@index([scanId])
 }
 
+/// A customer's Stakeout Office subscription (monthly or yearly add-on, independent of phone sessions).
+model OfficeSubscription {
+  userId          String    @id
+  customerId      String
+  subscriptionId  String?   @unique
+  status          String    @default("none")
+  billingInterval String    @default("month")
+  periodStart     DateTime?
+  periodEnd       DateTime?
+  cancelAtEnd     Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @default(now())
+
+  @@index([status])
+}
+
 /// Observed search dynamics, separate from uncalibrated forecast probabilities.
 model ScanDynamics {
   id String @id @default(cuid())

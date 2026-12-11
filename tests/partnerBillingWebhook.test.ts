@@ -27,6 +27,7 @@ function webhookHarness(failServiceSync = false) {
     '@/lib/gbpBilling': { activate: record('activate'), grantPoints: record('grantPoints'), subscriptionEvent: record('subscriptionEvent') },
     '@/lib/creditSub': { settle: record('settle') },
     '@/lib/services': { confirmService: record('confirmService'), serviceSubEvent: record('serviceSubEvent'), serviceCheckoutExpired: record('serviceCheckoutExpired') },
+    '@/lib/officeBilling': { confirmOfficeCheckout: record('confirmOfficeCheckout'), officeSubscriptionEvent: record('officeSubscriptionEvent') },
     '@/lib/stripe': { stripeSignatureValid },
     '@/lib/adClick': { adClickToStripe: record('adClickToStripe') },
   };
@@ -80,6 +81,12 @@ test('partner billing webhook: lifecycle events reconcile service orders without
   const credits = webhookHarness();
   assert.equal((await credits.deliver('customer.subscription.deleted', { id: 'sub_credit', metadata: { kind: 'credits' } })).status, 200);
   assert.deepEqual(credits.calls, [{ name: 'settle', args: ['sub_credit'] }]);
+  const officeSub = webhookHarness();
+  assert.equal((await officeSub.deliver('customer.subscription.updated', { id: 'sub_office', metadata: { kind: 'office' } })).status, 200);
+  assert.deepEqual(officeSub.calls, [{ name: 'officeSubscriptionEvent', args: ['sub_office'] }]);
+  const officeCheckout = webhookHarness();
+  assert.equal((await officeCheckout.deliver('checkout.session.completed', { id: 'cs_office', mode: 'subscription', subscription: 'sub_office', metadata: { kind: 'office' } })).status, 200);
+  assert.deepEqual(officeCheckout.calls.filter(c => c.name === 'confirmOfficeCheckout'), [{ name: 'confirmOfficeCheckout', args: ['cs_office'] }]);
 });
 
 test('partner billing webhook: paid service checkout confirms its order and expiration only releases service reservations', async () => {
