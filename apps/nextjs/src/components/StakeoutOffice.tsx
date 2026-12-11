@@ -17,6 +17,7 @@ import { officeSpecialistLabel, type OfficeRole } from '@stakeout/core/officeSpe
 import { OFFICE_MODEL_VALIDATION_LABELS, sanitizeOfficeModelValidation, type OfficeModelValidationPath } from '@stakeout/core/officeModelTypes';
 import OfficeModelSettings, { officeModelMoney, type OfficeModelSettingsValue } from './OfficeModelSettings';
 import OfficeAutomationPanel from './OfficeAutomationPanel';
+import OfficeCommandBar from './OfficeCommandBar';
 import OfficeGeoLoopPanel from './OfficeGeoLoopPanel';
 import OfficeSpecialistWorkspace, { OfficeSpecialistReportView, type OfficeSpecialistRequest, type OfficeSpecialistSources, type OfficeSpecialistScanChoice } from './OfficeSpecialistWorkspace';
 import OfficeExperience, { type OfficeExperienceBilling } from './office3d/OfficeExperience';
@@ -570,7 +571,7 @@ export default function StakeoutOffice() {
               )}
             </section>
 
-            <OfficeGeoLoopPanel canAnalyze={canAnalyze} />
+            <OfficeGeoLoopPanel canAnalyze={canAnalyze} defaultQuery={selectedScan?.keyword} />
           </div>
 
           <div className={styles.supportingWork}>
@@ -580,6 +581,26 @@ export default function StakeoutOffice() {
           </div>
         </div>
       </div>
+      <OfficeCommandBar
+        selectedClient={selectedClient}
+        activeOrder={activeOrder}
+        attentionCount={attentionOrders.length}
+        workerOnline={workerOnline}
+        canAnalyze={canAnalyze}
+        selectedScanKeyword={selectedScan?.keyword}
+        selectedScanBusiness={selectedScan?.targetBusiness}
+        onOpenRole={openAssignmentForm}
+        onOpenNeedsYou={openNeedsYou}
+        onOpenWork={(orderId) => openSavedWork(orderId)}
+        onOpenGeoLoop={() => {
+          const el = document.getElementById('office-geo-loop');
+          el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }}
+        onRefresh={() => {
+          void loadInventory();
+          setDetailRevision((value) => value + 1);
+        }}
+      />
       {evidence && detail && <EvidenceDrawer evidence={evidence} orderId={detail.id} baseline={evidence.scanId !== detail.scanId} onClose={() => setEvidence(null)} />}
       {modelSettingsOpen && <OfficeModelSettings settings={modelSettings} canManage={modelCanManage} canSave={canAnalyze} loading={modelLoading} error={modelError} onRetry={() => void loadModelSettings()} onClose={() => setModelSettingsOpen(false)} onSaved={(settings) => { setModelSettings(settings); setModelError(''); requestKey.current = null; void loadInventory(); }} />}
     </div>

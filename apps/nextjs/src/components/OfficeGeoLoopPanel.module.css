@@ -326,6 +326,57 @@
   color: #a7c0aa;
 }
 
+.diffGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.diffBefore,
+.diffAfter {
+  padding: 12px 14px;
+  border-radius: 9px;
+  background: #141916;
+  border: 1px solid #303a32;
+}
+
+.diffBefore {
+  border-color: rgba(240, 137, 126, 0.3);
+  background: rgba(42, 22, 19, 0.35);
+}
+
+.diffAfter {
+  border-color: rgba(167, 192, 170, 0.35);
+  background: rgba(20, 34, 25, 0.45);
+}
+
+.diffBefore span,
+.diffAfter span {
+  display: block;
+  font-family: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin-bottom: 6px;
+}
+
+.diffBefore span {
+  color: #f0897e;
+}
+
+.diffAfter span {
+  color: #a7c0aa;
+}
+
+.diffBefore p,
+.diffAfter p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #e6ebe6;
+}
+
 .subSection h3 {
   margin: 0 0 12px;
   font-family: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, monospace;
@@ -413,7 +464,8 @@
 
 @media (max-width: 760px) {
   .formGrid,
-  .evalMetrics {
+  .evalMetrics,
+  .diffGrid {
     grid-template-columns: 1fr;
   }
 }

@@ -31,7 +31,7 @@
 .container {
   width: min(100% - 48px, 1280px);
   margin: 0 auto;
-  padding: 28px 0 72px;
+  padding: 28px 0 144px;
   display: flex;
   flex-direction: column;
   gap: 26px;

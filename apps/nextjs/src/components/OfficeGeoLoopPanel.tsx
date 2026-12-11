@@ -133,7 +133,13 @@ const daysRemaining = (iso: string) => {
   return `${days}d remaining`;
 };
 
-export default function OfficeGeoLoopPanel({ canAnalyze }: { canAnalyze: boolean }) {
+export default function OfficeGeoLoopPanel({
+  canAnalyze,
+  defaultQuery,
+}: {
+  canAnalyze: boolean;
+  defaultQuery?: string;
+}) {
   const [tab, setTab] = useState<'fast' | 'locks' | 'bandit'>('fast');
   const [overview, setOverview] = useState<GeoOverview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -141,7 +147,7 @@ export default function OfficeGeoLoopPanel({ canAnalyze }: { canAnalyze: boolean
 
   // Fast Loop form state
   const [targetUrl, setTargetUrl] = useState('');
-  const [targetQuery, setTargetQuery] = useState('');
+  const [targetQuery, setTargetQuery] = useState(defaultQuery || '');
   const [vertical, setVertical] = useState('plumbing');
   const [intent, setIntent] = useState('emergency_service');
   const [armKey, setArmKey] = useState('l2_proof_of_presence');
@@ -172,6 +178,12 @@ export default function OfficeGeoLoopPanel({ canAnalyze }: { canAnalyze: boolean
   useEffect(() => {
     void loadOverview();
   }, [loadOverview]);
+
+  useEffect(() => {
+    if (defaultQuery && !targetQuery) {
+      setTargetQuery(defaultQuery);
+    }
+  }, [defaultQuery, targetQuery]);
 
   async function runEvaluate(dryRun: boolean) {
     if (!canAnalyze || running) return;
@@ -220,7 +232,7 @@ export default function OfficeGeoLoopPanel({ canAnalyze }: { canAnalyze: boolean
     : DEFAULT_ARMS;
 
   return (
-    <section className={styles.panel} aria-labelledby="geo-control-loop-title">
+    <section id="office-geo-loop" className={styles.panel} aria-labelledby="geo-control-loop-title">
       <div className={styles.header}>
         <div>
           <span className={styles.eyebrow}>
@@ -425,6 +437,18 @@ export default function OfficeGeoLoopPanel({ canAnalyze }: { canAnalyze: boolean
                       </div>
                     </div>
                   ))}
+                  {preText.trim() && postText.trim() && (
+                    <div className={styles.diffGrid}>
+                      <div className={styles.diffBefore}>
+                        <span>BEFORE // CURRENT LIVE COPY</span>
+                        <p>{preText}</p>
+                      </div>
+                      <div className={styles.diffAfter}>
+                        <span>AFTER // PROPOSED SINGLE-ARM REWRITE</span>
+                        <p>{postText}</p>
+                      </div>
+                    </div>
+                  )}
                   {!lastResult.evaluations && (
                     <p className={styles.helper}>
                       {lastResult.chosen_arm
