@@ -5,12 +5,18 @@ import {
   ArrowRight,
   BarChart3,
   Check,
+  Cpu,
   FileText,
+  GitBranch,
+  Layers,
   MapPin,
   Radar,
   Search,
+  ShieldCheck,
   Sparkles,
   Target,
+  Timer,
+  Zap,
 } from 'lucide-react';
 import { ACCOUNT_PLANS } from '@stakeout/core/gbpPlans';
 import { OFFICE_PLAN, officeYearCents, officeYearlyMonthlyCents, type OfficeBillingInterval } from '@stakeout/core/officePlan';
@@ -33,6 +39,55 @@ type DeskSpec = {
   sampleHeaders: [string, string, string];
   icon: typeof Search;
 };
+
+const COMPARE_ROWS: [string, string, string][] = [
+  [
+    'Pre-deploy scoring',
+    'Ships unverified AI prose and hopes Google likes it',
+    'ColBERT late-interaction MaxSim + cross-encoder BGE Reranker + Fidelity/NAP/Schema kill-gate before publish',
+  ],
+  [
+    'Strategy selection',
+    'Same generic prompt template on every page and vertical',
+    'Contextual Multi-Armed Bandit (Dual-UCB / LinUCB) pooled by vertical × search intent',
+  ],
+  [
+    'Feedback & ground truth',
+    'No loop, or grades itself with an LLM simulator',
+    'Two feedback loops: seconds-fast pre-deploy veto + 14-day real 5G Android geo-grid DiD lift',
+  ],
+  [
+    'Organic rank protection',
+    'Overwrites working copy and can tank rankings silently',
+    'Hard safety guardrail: single isolated arm per 14-day window; >2-spot organic drop triggers penalty & veto',
+  ],
+  [
+    'Compounding intelligence',
+    'Starts from scratch on every new client',
+    'Hierarchical strategy memory promotes proven 14-day winners so new clients inherit real priors day one',
+  ],
+];
+
+const ARM_LAYERS: { level: string; title: string; arms: string[]; note: string }[] = [
+  {
+    level: 'L1 // ENTITY',
+    title: 'Google Business Profile & Local Schema',
+    arms: ['GBP service sync + canonical Q&A', 'Service + neighborhood review replies', 'Local Service + OfferCatalog pricing schema'],
+    note: 'Highest safety margin; strengthens entity grounding directly where Google pulls local AIO citations.',
+  },
+  {
+    level: 'L2 // PAGE',
+    title: 'Landing Page Evidence & Structure',
+    arms: ['Hyper-local proof-of-presence blocks', 'Question-led direct-answer extraction blocks', 'Verifiable local stats & pricing matrices'],
+    note: 'Scored by ColBERT MaxSim + BGE Reranker and gated for zero unverified claims before anything ships.',
+  },
+  {
+    level: 'L3 // SUPPORTING',
+    title: 'Off-Page Corroboration',
+    arms: ['Directory service & NAP alignment', 'Service + city review topic prompts'],
+    note: 'Reinforces consistent entity signals across third-party sources frequently cited by AI Overviews.',
+  },
+];
 
 const DESKS: DeskSpec[] = [
   {
@@ -95,8 +150,8 @@ const DESKS: DeskSpec[] = [
     name: 'Data Scientist',
     workflow: 'data_scientist.v1',
     anchor: 'Owned scan/listing + explicit performance series',
-    summary: 'Separates real demand shifts from measurement noise with daily variance tracking, bounded segment contributions, and explicit missingness reporting.',
-    deliverable: 'Measurement quality audit + anomaly breakdown + daily coverage log',
+    summary: 'Separates real demand shifts from measurement noise with daily variance tracking, bounded segment contributions, and Difference-in-Differences verification.',
+    deliverable: 'Measurement quality audit + anomaly breakdown + DiD coverage log',
     sampleTitle: 'TABLE 4 // DAILY VARIANCE & MEASUREMENT QUALITY CHECK',
     sampleMetric: { label: 'SERIES COMPLETENESS', value: '98.4%', delta: '1 missing GA4 day flagged' },
     sampleHeaders: ['Signal check', 'Finding', 'Confidence note'],
@@ -131,7 +186,7 @@ const DESKS: DeskSpec[] = [
     name: 'AI Visibility Strategist',
     workflow: 'ai_visibility_strategist.v1',
     anchor: 'Saved Google Search or AI Mode capture',
-    summary: 'Separates AI Overview presence, business naming, featuring, listing citations, and website citations — backed by exact captured text and pin receipts.',
+    summary: 'Separates AI Overview presence, business naming, featuring, listing citations, and website citations — feeding real SERP preferences directly back into the bandit.',
     deliverable: 'AI citation matrix + cited-source breakdown + pin-level receipts',
     sampleTitle: 'TABLE 6 // AI OVERVIEW CITATION RATE BY MAP POSITION',
     sampleMetric: { label: 'CITED WHEN TOP 3', value: '17 of 17', delta: 'vs. 4 of 8 outside Top 3' },
@@ -164,7 +219,7 @@ const DESKS: DeskSpec[] = [
 ];
 
 export default function StakeoutOfficePage() {
-  const [activeId, setActiveId] = useState(DESKS[0].id);
+  const [activeId, setActiveId] = useState(DESKS[5].id);
   const [interval, setInterval] = useState<OfficeBillingInterval>('month');
   const activeDesk = DESKS.find((d) => d.id === activeId) ?? DESKS[0];
 
@@ -187,22 +242,22 @@ export default function StakeoutOfficePage() {
         {/* Editorial Masthead */}
         <section className={styles.mastheadSection}>
           <div className={styles.container}>
-            <p className={styles.eyebrow}>STAKEOUT OFFICE // SEVEN SPECIALIST DESKS</p>
+            <p className={styles.eyebrow}>STAKEOUT OFFICE // CLOSED-LOOP GEO ENGINE</p>
             <div className={styles.mastheadGrid}>
               <div>
                 <h1 className={styles.headline}>
-                  Seven specialist desks,
-                  <em>built on your real-phone evidence.</em>
+                  You don’t need another AI rewriter.
+                  <em>You need a team that adapts to live SERPs and gets smarter over time.</em>
                 </h1>
                 <p className={styles.standfirst}>
-                  Turn completed Stakeout phone scans, connected Google Business Profiles, Search Console, and GA4 into client-ready intelligence briefs, approval-gated drafts, and automated future scan reviews — using <strong>zero extra phone sessions</strong>.
+                  A prompt doesn’t know what Google’s AI Overview cited in your client’s zip code five minutes ago — and it never learns if an edit helped or hurt. Stakeout Office pairs seven specialist desks with a <strong>ColBERT-style pre-deploy scoring model</strong>, our own <strong>contextual multi-armed bandit</strong>, and <strong>two feedback loops (Fast + 14-Day Slow)</strong> grounded in real 5G phone captures.
                 </p>
                 <div className={styles.heroActions}>
                   <a href={HREF.officeBuy} className={styles.btnPrimary}>
                     Unlock Stakeout Office · {usd(monthly)}/mo <ArrowRight size={16} />
                   </a>
-                  <a href="#pricing" className={styles.btnQuiet}>
-                    Compare add-on vs. Agency Max
+                  <a href="#two-loops" className={styles.btnQuiet}>
+                    See how the two-speed loop works
                   </a>
                 </div>
               </div>
@@ -224,27 +279,165 @@ export default function StakeoutOfficePage() {
                   </div>
                 </dl>
                 <p>
-                  Flat per account. Deterministic briefs, GBP audits, and client reports charge 0 phone sessions and 0 model tokens.
+                  Flat per account. Deterministic briefs, GBP audits, and client reports charge 0 extra phone sessions and 0 model tokens.
                 </p>
               </aside>
             </div>
 
             <div className={styles.kpiStrip}>
               <div className={styles.tile}>
-                <p className={styles.tileNum}>7</p>
-                <p className={styles.tileLabel}>specialist workflows live on one workspace</p>
+                <p className={`${styles.tileNum} ${styles.tileAccent}`}>2 loops</p>
+                <p className={styles.tileLabel}>Fast pre-deploy kill-gate + 14-day real-phone Slow Loop</p>
               </div>
               <div className={styles.tile}>
-                <p className={`${styles.tileNum} ${styles.tileAccent}`}>0</p>
-                <p className={styles.tileLabel}>phone sessions charged per brief or audit</p>
+                <p className={styles.tileNum}>ColBERT</p>
+                <p className={styles.tileLabel}>Late-interaction MaxSim + reranker scores edits before ship</p>
               </div>
               <div className={styles.tile}>
-                <p className={styles.tileNum}>100%</p>
-                <p className={styles.tileLabel}>frozen pin-level receipts &amp; source provenance</p>
+                <p className={styles.tileNum}>Dual-UCB</p>
+                <p className={styles.tileLabel}>Contextual multi-armed bandit pooled by vertical × intent</p>
               </div>
               <div className={styles.tile}>
-                <p className={styles.tileNum}>20/day</p>
-                <p className={styles.tileLabel}>opt-in automatic briefs on future scans</p>
+                <p className={styles.tileNum}>14 days</p>
+                <p className={styles.tileLabel}>Isolated single-arm DiD attribution vs. local competitors</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Prompt vs. Closed-Loop Comparison Table */}
+        <section className={styles.section} id="why-closed-loop">
+          <div className={styles.container}>
+            <div className={styles.sectionHeader}>
+              <div>
+                <p className={styles.eyebrow}>WHY PROMPTS HIT A CEILING</p>
+                <h2>Static prompts guess once. A closed-loop team measures, vetoes, and compounds.</h2>
+              </div>
+              <p>
+                Every generic GEO tool stops at text generation. Stakeout Office treats local AI visibility as a controlled experiment with hard safety rails.
+              </p>
+            </div>
+
+            <div className={styles.figure}>
+              <div className={styles.figureBar}>TABLE 1 // AI CONTENT REWRITERS VS. STAKEOUT OFFICE CONTROL LOOP</div>
+              <div className={styles.tableWrap}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col" style={{ width: '22%' }}>Capability</th>
+                      <th scope="col" style={{ width: '36%' }}>Typical AI rewriter / prompt</th>
+                      <th scope="col" style={{ width: '42%' }}>Stakeout Office</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {COMPARE_ROWS.map(([cap, generic, stakeout]) => (
+                      <tr key={cap}>
+                        <td><strong style={{ color: '#f4f0e7' }}>{cap}</strong></td>
+                        <td style={{ color: '#8f9b91' }}>{generic}</td>
+                        <td className={styles.winCell}>{stakeout}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Two-Speed Feedback Loops + ColBERT + Multi-Armed Bandit Architecture */}
+        <section className={styles.section} id="two-loops">
+          <div className={styles.container}>
+            <div className={styles.sectionHeader}>
+              <div>
+                <p className={styles.eyebrow}>ARCHITECTURE // FAST LOOP + 14-DAY SLOW LOOP</p>
+                <h2>Score every edit before it goes live. Train the bandit on real 5G outcomes.</h2>
+              </div>
+              <p>
+                Simulated LLM judges hallucinate what Google wants. We separate fast pre-flight filtering from slow real-device truth so bad edits never ship and winning strategies compound.
+              </p>
+            </div>
+
+            <div className={styles.loopGrid}>
+              {/* Fast Loop */}
+              <article className={styles.loopCard}>
+                <div className={styles.loopTop}>
+                  <span className={styles.loopBadgeFast}><Zap size={13} /> LOOP 01 // FAST LOOP · SECONDS</span>
+                  <span className={styles.loopMeta}>Pre-deploy kill-gate</span>
+                </div>
+                <h3>ColBERT MaxSim + Reranker Scoring Before Anything Ships</h3>
+                <p className={styles.loopLead}>
+                  Before an edit ever touches a client’s landing page or Google Business Profile, our Fast Loop scores every candidate rewrite against the target local query using <strong>ColBERT-style late-interaction MaxSim (BGE-M3)</strong> and a <strong>cross-encoder BGE Reranker</strong>, paired with deterministic fidelity and schema checks.
+                </p>
+                <div className={styles.gateList}>
+                  <div className={styles.gateRow}>
+                    <span className={styles.gateRule}>Reranker drop &gt; 0.04</span>
+                    <span className={styles.gateAction}>HARD VETO</span>
+                  </div>
+                  <div className={styles.gateRow}>
+                    <span className={styles.gateRule}>EEAT-R regression &gt; 0.08</span>
+                    <span className={styles.gateAction}>HARD VETO</span>
+                  </div>
+                  <div className={styles.gateRow}>
+                    <span className={styles.gateRule}>Unverified claim or fidelity &lt; 0.85</span>
+                    <span className={styles.gateAction}>HARD VETO</span>
+                  </div>
+                  <div className={styles.gateRow}>
+                    <span className={styles.gateRule}>NAP or structured schema altered</span>
+                    <span className={styles.gateAction}>HARD VETO</span>
+                  </div>
+                </div>
+                <p className={styles.loopFoot}>
+                  <ShieldCheck size={14} /> Only candidates that clear every safety gate reach the bandit selector and human approval.
+                </p>
+              </article>
+
+              {/* Slow Loop */}
+              <article className={`${styles.loopCard} ${styles.loopCardSlow}`}>
+                <div className={styles.loopTop}>
+                  <span className={styles.loopBadgeSlow}><Timer size={13} /> LOOP 02 // SLOW LOOP · 14 DAYS</span>
+                  <span className={styles.loopMeta}>Real 5G ground truth</span>
+                </div>
+                <h3>14-Day Isolated Window + Real-Phone Difference-in-Differences</h3>
+                <p className={styles.loopLead}>
+                  Search engines don’t re-index and settle in five minutes. Stakeout locks the target URL or listing to <strong>one single intervention arm for 14 days</strong> — no overlapping edits — then pulls real Android 5G geo-grid captures to measure true causal lift against matched local competitors.
+                </p>
+                <div className={styles.formulaBox}>
+                  <span className={styles.formulaLabel}>COMPOSITE SLOW-LOOP REWARD (DiD)</span>
+                  <code>
+                    R = 0.45·ΔCite<sub>DiD</sub> + 0.25·ΔProm + 0.15·ΔMapSoLV + 0.15·ΔTurn2 − λ·I(OrganicDrop &gt; 2)
+                  </code>
+                </div>
+                <ul className={styles.loopBullets}>
+                  <li><Check size={15} /> Subtracts local competitor movement (DiD) so market-wide Google updates don’t corrupt learning.</li>
+                  <li><Check size={15} /> Any organic rank drop beyond 2 spots triggers a hard safety penalty and blocks strategy promotion.</li>
+                  <li><Check size={15} /> Verified wins update the bandit and promote reusable edit patterns into strategy memory.</li>
+                </ul>
+              </article>
+            </div>
+
+            {/* Multi-Armed Bandit Engine Card */}
+            <div className={styles.banditBox}>
+              <div className={styles.banditCopy}>
+                <p className={styles.eyebrow}><Cpu size={13} /> OUR OWN MULTI-ARMED BANDIT // DUAL-UCB + LINUCB</p>
+                <h3>Every client makes the next client smarter — without leaking client data.</h3>
+                <p>
+                  Instead of running the same static checklist on every account, our <strong>Contextual Dual-UCB / LinUCB bandit</strong> pools anonymized outcome priors by <strong>vertical × search intent</strong> (for example, <code>plumbing × emergency_service</code> or <code>personal_injury × city_hub</code>). It balances exploring untested high-upside arms with exploiting proven winners, while hierarchical strategy memory remembers which exact structural edits actually moved Google AI Overviews on real phones.
+                </p>
+              </div>
+
+              <div className={styles.armGrid}>
+                {ARM_LAYERS.map((layer) => (
+                  <div key={layer.level} className={styles.armCard}>
+                    <span className={styles.eyebrow}>{layer.level}</span>
+                    <h4>{layer.title}</h4>
+                    <ul>
+                      {layer.arms.map((arm) => (
+                        <li key={arm}><GitBranch size={13} /> {arm}</li>
+                      ))}
+                    </ul>
+                    <p>{layer.note}</p>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
@@ -255,11 +448,11 @@ export default function StakeoutOfficePage() {
           <div className={styles.container}>
             <div className={styles.sectionHeader}>
               <div>
-                <p className={styles.eyebrow}>INSIDE THE WORKSPACE // NO CARTOONS, PURE EVIDENCE</p>
-                <h2>Inspect all seven intelligence desks.</h2>
+                <p className={styles.eyebrow}><Layers size={13} /> THE OPERATIONAL TEAM // SEVEN SPECIALIST DESKS</p>
+                <h2>Seven desks turning live captures into briefs, drafts, and receipts.</h2>
               </div>
               <p>
-                Every desk reads frozen, authorized account sources and outputs structured findings, tables, and clickable device receipts.
+                Every desk reads frozen, authorized account sources (scans, GBP, Search Console, GA4) and outputs structured tables with clickable device evidence — zero extra phone sessions.
               </p>
             </div>
 
@@ -352,7 +545,7 @@ export default function StakeoutOfficePage() {
             <div className={styles.sectionHeader}>
               <div>
                 <p className={styles.eyebrow}>PRICING // FLAT PER ACCOUNT</p>
-                <h2>Add Stakeout Office to any account, or get it included in Agency Max.</h2>
+                <h2>Add Stakeout Office to any account, or get it included free in Agency Max.</h2>
               </div>
               <div className={styles.intervalSwitch} role="group" aria-label="Billing period">
                 <button
@@ -387,11 +580,11 @@ export default function StakeoutOfficePage() {
                   Add to Scout, Agency, Scale, or legacy seat accounts — or run standalone on connected GBP, Search Console, and GA4 properties.
                 </p>
                 <ul className={styles.checkList}>
-                  <li><Check size={16} /> All 7 specialist desks live immediately</li>
+                  <li><Check size={16} /> All 7 specialist intelligence desks live immediately</li>
+                  <li><Check size={16} /> ColBERT-style MaxSim + Reranker pre-deploy scoring &amp; safety gates</li>
+                  <li><Check size={16} /> Contextual Dual-UCB bandit + 14-day DiD slow-loop learning</li>
                   <li><Check size={16} /> 0 extra phone sessions and 0 token charges on verified briefs</li>
                   <li><Check size={16} /> Approval-gated GBP review replies, descriptions &amp; posts</li>
-                  <li><Check size={16} /> Automatic future scan reviews (up to 20 briefs / day)</li>
-                  <li><Check size={16} /> Optional BYOK or managed AI interpretation on Visibility briefs</li>
                   <li><Check size={16} /> Cancel anytime — saved briefs and receipts stay accessible</li>
                 </ul>
                 <a href={HREF.officeBuy} className={styles.btnPrimary} style={{ width: '100%', marginTop: 'auto' }}>
