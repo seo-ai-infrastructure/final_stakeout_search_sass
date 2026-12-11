@@ -86,9 +86,15 @@ def select_arm(
     t: int,
     feature_vector: Optional[FeatureVector] = None,
     vetoed_arms: Optional[Set[str]] = None,
+    max_breach_rate: float = 0.15,
+    min_breach_obs: int = 3,
 ) -> Tuple[Optional[str], Optional[float]]:
     """
-    Pick the arm with the highest Dual-UCB score among non-vetoed arms.
+    Pick the arm with the highest Dual-UCB score among safe, non-vetoed arms.
+    Enforces a hard safety-prior constraint: any arm whose historical
+    organic/EEAT breach rate exceeds `max_breach_rate` (after at least
+    `min_breach_obs` observations) is hard-blocked so an exploratory UCB bonus
+    can never push a risky rewrite onto a money page.
     Returns (None, None) if no eligible arm remains.
     """
     vetoed_arms = vetoed_arms or set()
@@ -97,6 +103,11 @@ def select_arm(
 
     for arm_key, state in states.items():
         if arm_key in vetoed_arms:
+            continue
+        if (
+            state.observation_count >= min_breach_obs
+            and state.safety_breach_rate > max_breach_rate
+        ):
             continue
         score = dual_ucb_score(state, t, feature_vector)
         if best_score is None or score > best_score:

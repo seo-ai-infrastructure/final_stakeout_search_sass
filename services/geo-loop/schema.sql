@@ -9,7 +9,9 @@ CREATE TABLE IF NOT EXISTS geo_strategy_arms (
     description         TEXT,
     target_surface      TEXT,
     is_active           BOOLEAN DEFAULT true,
-    safety_veto_risk    TEXT DEFAULT 'low'
+    safety_veto_risk    TEXT DEFAULT 'low',
+    is_bundle           BOOLEAN NOT NULL DEFAULT FALSE,
+    component_arms      TEXT[]
 );
 
 INSERT INTO geo_strategy_arms (arm_key, level, name, description, target_surface, safety_veto_risk) VALUES
@@ -64,6 +66,11 @@ CREATE TABLE IF NOT EXISTS geo_intervention_contexts (
     local_schema_score  NUMERIC(4,3),
 
     feature_vector      DOUBLE PRECISION[],
+    window_days         INTEGER NOT NULL DEFAULT 14,
+    pre_window_start    TIMESTAMPTZ,
+    pre_window_end      TIMESTAMPTZ,
+    pre_scan_ids        TEXT[],
+    raw_pre_telemetry_json JSONB,
 
     status              TEXT DEFAULT 'open',  -- open | locked | completed
     locked_until        TIMESTAMPTZ
@@ -97,6 +104,8 @@ CREATE TABLE IF NOT EXISTS geo_fast_loop_evals (
     safety_veto             BOOLEAN NOT NULL DEFAULT FALSE,
     veto_reason             TEXT,
 
+    gate_phase              TEXT NOT NULL DEFAULT 'phase1_kill_gate', -- phase1_kill_gate | phase2_calibrated
+    calibrator_id           UUID,
     calibrated_lift_pred    NUMERIC(6,4),
     passed_gate             BOOLEAN NOT NULL DEFAULT FALSE,
     evaluated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -110,6 +119,9 @@ CREATE TABLE IF NOT EXISTS geo_slow_loop_rewards (
     arm_key                 TEXT NOT NULL REFERENCES geo_strategy_arms(arm_key),
     deployed_at             TIMESTAMPTZ,
     window_days             INTEGER NOT NULL DEFAULT 14,
+    post_window_start       TIMESTAMPTZ,
+    post_window_end         TIMESTAMPTZ,
+    post_scan_ids           TEXT[],
 
     post_aio_cite_rate      NUMERIC(5,4),
     post_aio_prominence     NUMERIC(5,4),
@@ -119,13 +131,18 @@ CREATE TABLE IF NOT EXISTS geo_slow_loop_rewards (
 
     comp_page_change_flag   BOOLEAN DEFAULT FALSE,
     comp_aio_cite_delta     NUMERIC(6,4),
+    comp_review_vel_delta   NUMERIC(6,2),
     client_review_vel_delta NUMERIC(6,2),
     seasonality_index       NUMERIC(5,3) DEFAULT 1.000,
 
     did_aio_cite_lift       NUMERIC(6,4),
     did_prominence_lift     NUMERIC(6,4),
+    did_map_solv_lift       NUMERIC(6,4),
+    did_turn2_lift          NUMERIC(6,4),
     organic_guardrail_breach BOOLEAN DEFAULT FALSE,
     composite_reward        NUMERIC(6,4),
+    raw_post_telemetry_json JSONB,
+    competitor_controls_json JSONB,
 
     finalized_at            TIMESTAMPTZ DEFAULT now()
 );
@@ -196,3 +213,78 @@ CREATE TABLE IF NOT EXISTS geo_strategy_memory (
 
 CREATE INDEX IF NOT EXISTS idx_strategy_memory_lookup
     ON geo_strategy_memory(vertical_slug, intent_class, avg_composite_reward DESC);
+
+-- Phase 2 Calibrated Fast-Loop Head (fitted on paired simulator_features -> slow_loop_citation_delta once n >= 30)
+CREATE TABLE IF NOT EXISTS geo_fast_loop_calibrators (
+    calibrator_id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    vertical_slug           TEXT NOT NULL,
+    intent_class            TEXT NOT NULL,
+    model_type              TEXT NOT NULL DEFAULT 'ridge', -- ridge | logistic | isotonic
+    feature_names           TEXT[] NOT NULL,
+    weights_json            JSONB NOT NULL,
+    intercept               NUMERIC(8,5) NOT NULL DEFAULT 0.00000,
+    n_paired_samples        INTEGER NOT NULL DEFAULT 0,
+    validation_metric       NUMERIC(6,4),                  -- R^2 or Brier score on held-out pairs
+    is_active               BOOLEAN NOT NULL DEFAULT FALSE,
+    fitted_at               TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_calibrators_active
+    ON geo_fast_loop_calibrators(vertical_slug, intent_class, is_active);
+
+-- Analytical DiD Panel View (Postgres & DuckDB-ready without re-scraping history)
+CREATE OR REPLACE VIEW geo_did_panel_v AS
+SELECT
+    c.context_id,
+    c.org_id,
+    c.gbp_place_id,
+    c.target_url,
+    c.target_query,
+    c.vertical_slug,
+    c.intent_class,
+    c.market_tier,
+    c.window_days,
+    c.pre_window_start,
+    c.pre_window_end,
+    c.feature_vector,
+    a.level AS arm_level,
+    r.arm_key,
+    a.is_bundle,
+    e.eval_id,
+    e.gate_phase,
+    (e.bge_m3_maxsim_post - e.bge_m3_maxsim_pre) AS maxsim_delta,
+    (e.bge_reranker_post - e.bge_reranker_pre) AS reranker_delta,
+    e.eeatr_delta,
+    e.fidelity_post,
+    e.attribution_delta,
+    e.calibrated_lift_pred,
+    c.base_aio_cite_rate,
+    r.post_aio_cite_rate,
+    c.base_aio_prominence,
+    r.post_aio_prominence,
+    c.base_map_solv,
+    r.post_map_solv,
+    c.base_turn2_retain,
+    r.post_turn2_retain,
+    c.base_organic_pos,
+    r.post_organic_pos,
+    r.comp_page_change_flag,
+    r.comp_aio_cite_delta,
+    r.comp_review_vel_delta,
+    r.client_review_vel_delta,
+    r.seasonality_index,
+    r.did_aio_cite_lift,
+    r.did_prominence_lift,
+    r.did_map_solv_lift,
+    r.did_turn2_lift,
+    r.organic_guardrail_breach,
+    r.composite_reward,
+    c.raw_pre_telemetry_json,
+    r.raw_post_telemetry_json,
+    r.competitor_controls_json,
+    r.deployed_at,
+    r.finalized_at
+FROM geo_slow_loop_rewards r
+JOIN geo_intervention_contexts c ON c.context_id = r.context_id
+JOIN geo_strategy_arms a ON a.arm_key = r.arm_key
+LEFT JOIN geo_fast_loop_evals e ON e.eval_id = r.eval_id;
