@@ -42,7 +42,12 @@ test('a prior worker with a matching RPA version cannot accidentally enable a ne
     conversation: { ready: true, version: CONVERSATION_VERSION } };
   assert.deepEqual(conversationPilotReadiness(health, now).supportedPointCounts, [1]);
   const modern = {...health, conversation: {ready:true, version:FINAL_XML_VERSION, supportedPointCounts:[1,9,16]}};
-  assert.deepEqual(conversationPilotReadiness(modern, now), {ready:true, reason:null, version:FINAL_XML_VERSION, supportedPointCounts:[1,9,16]});
+  assert.deepEqual(conversationPilotReadiness(modern, now), {ready:true, reason:null, version:FINAL_XML_VERSION, supportedPointCounts:[1,9,16], labMemberScans:false});
+  const lab = {...modern, conversation:{...modern.conversation, labMemberScans:true}};
+  assert.equal(conversationPilotReadiness(lab, now).labMemberScans,true);
+  assert.equal(conversationPilotReadiness({...lab, at:new Date(now-120_000).toISOString()}, now).labMemberScans,false);
+  assert.equal(conversationPilotReadiness({...lab, conversation:{...lab.conversation,version:CONVERSATION_VERSION}}, now).labMemberScans,false);
+  assert.equal(conversationPilotReadiness({...lab, mobileLanes:false}, now).labMemberScans,false);
   assert.deepEqual(conversationPilotReadiness({ ...health, conversation: { ...health.conversation, supportedPointCounts: [1, 9, 16, 48] } }, now).supportedPointCounts, [1, 9, 16]);
   assert.deepEqual(conversationPilotReadiness({ ...health, conversation: { ...health.conversation, supportedPointCounts: [1, 9] } }, now).supportedPointCounts, [1, 9]);
   for (const stale of [now - 120_000, now + 30_001]) {

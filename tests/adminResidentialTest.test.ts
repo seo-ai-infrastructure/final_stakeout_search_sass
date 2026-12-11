@@ -123,7 +123,7 @@ function workerHarness(options: { role?: string; comparison?: boolean; started?:
   const context = {
     module, console: { log() {}, warn() {} }, setTimeout, clearTimeout, Date, Promise, Error,
     db, Prisma, CONVERSATION_SURFACE, CONVERSATION_RERUN_PENDING, conversationJobMatches, conversationRetryKey,
-    mayRunConversationPin, conversationRetryPaid:async()=>false, isAdminResidentialTest, residentialComparisonReceipt, residentialReservationKey, readResidentialReservation,
+    mayRunConversationPin, conversationRetryPaid:async()=>false, labConversationScanPaid:async()=>false, isAdminResidentialTest, residentialComparisonReceipt, residentialReservationKey, readResidentialReservation,
     redis: () => ({ get: async (key: string) => JSON.stringify(key === 'stakeout:health' ? h : receipt), set: noop }),
     listsEnabled: () => true, pinOutageKey: (p: any) => { routed.push(p.scan.network); if (options.comparison === false) throw new Error('TEST_ROUTE_ONLY'); return null; },
     listsForPin: async () => [], proxyPlace: () => ({ city: 'Huntington', stateCode: 'NY' }),

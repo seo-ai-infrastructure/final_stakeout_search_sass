@@ -25,10 +25,10 @@ import { adminTestAttempts, isAdminResidentialTest, readResidentialReservation, 
 import { nextWebhookDue, sendDueWebhooks } from '@stakeout/core/webhooks';
 import { describeRpaTemplates, rpaTemplate, clearTemplateCache } from './rpa';
 import { getSettings } from '@stakeout/core/settings';
-import { CONVERSATION_SURFACE, conversationRetryKey, supportedConversationVersion } from '@stakeout/core/conversationCapture';
+import { CONVERSATION_SURFACE, conversationRetryKey, FINAL_XML_VERSION, supportedConversationVersion } from '@stakeout/core/conversationCapture';
 import { CONVERSATION_RERUN_MARKER, CONVERSATION_RERUN_PENDING } from '@stakeout/core/rerun';
 import { conversationJobMatches, conversationMeasureJob, mayRunConversationPin, queueUnclaimedConversationRetry } from './conversationRetryJob';
-import { conversationRetryPaid } from '@stakeout/core/conversationRerunBilling';
+import { conversationRetryPaid, labConversationScanPaid } from '@stakeout/core/conversationRerunBilling';
 import { CONVERSATION_PILOT_COUNTS } from '@stakeout/core/conversationPilot';
 import { acquireDeviceLease, phoneFree, autoResumePhones, autoResumeSettings, recordDeviceOutcome, syncDuoPlusDevicePool, phonePowerStatus, ensureAdbWhitelist, readyPhoneCount, nightlyRestartTick, reopenAdb, restartStuckAtStart, restartStuckPhone, type LeasedDevice } from './duoplus';
 import { targetConcurrency } from '@stakeout/core/concurrency';
@@ -119,7 +119,7 @@ async function execute(job: Job, token?: string) {
   try {
     if (fence) {
       const owner = await db.user.findUnique({ where: { id: pin.scan.userId }, select: { role: true } });
-      if (!(await mayRunConversationPin(pin,owner?.role,fence.conversationRetryKey,conversationRetryPaid))) throw new Error('CONVERSATION_CANARY_ONLY');
+      if (!(await mayRunConversationPin(pin,owner?.role,fence.conversationRetryKey,conversationRetryPaid,labConversationScanPaid))) throw new Error('CONVERSATION_CANARY_ONLY');
     }
     if (pin.scan.targetType === 'desktop_aimode') {
       await settlePin(pin.id, { data: await measureDesktop(pin) });
@@ -920,7 +920,7 @@ async function reportHealth() {
     // Under MOBILE_TRAFFIC_WARN_GB (2 GB unless set), or less than a day at today's pace.
     mobileTrafficLow: mobileLow,
     templates: { chrome: await template('chrome'), maps: await template('maps'), google: await template('google'), apple: appleTemplate },
-    conversation: { ready: conversationReady, rerunPins: true, version: conversationTemplate?.version ?? null, scope: 'admin-bounded-grid', supportedPointCounts: CONVERSATION_PILOT_COUNTS },
+    conversation: { ready: conversationReady, rerunPins: true, labMemberScans: conversationReady && conversationTemplate?.version === FINAL_XML_VERSION, version: conversationTemplate?.version ?? null, scope: 'bounded-grid', supportedPointCounts: CONVERSATION_PILOT_COUNTS },
     appleMaps: {
       ...appleMaps,
       captureMode: appleMode ?? 'unsupported',

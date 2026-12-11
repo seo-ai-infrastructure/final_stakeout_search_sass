@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FINAL_XML_VERSION } from '../packages/core/conversationCapture';
 import { conversationRerunQuote } from '../packages/core/conversationRerun';
-import { conversationHold, conversationRetryAmount, conversationRetryRefundReason } from '../packages/core/conversationRerunBilling';
+import { labConversationScanHold, labConversationScanPaid, conversationHold, conversationRetryAmount, conversationRetryRefundReason } from '../packages/core/conversationRerunBilling';
 
 function scan() {
   const keyword='Who repairs a boiler?',targetBusiness='Fern Heating';
@@ -64,4 +64,27 @@ test('a selected completed or failed point gets its own one-point quote on a ter
     pins:row.pins.map(p=>({...p,status:'COMPLETED'}))};
   assert.deepEqual(conversationRerunQuote(allCompleted,3).pinIds,[]);
   assert.deepEqual(conversationRerunQuote(allCompleted,3,'p5').pinIds,['p5']);
+});
+
+
+test('only a scan-level member-launch debit for the full booked amount authorizes its initial pins', async()=>{
+  const stored = {...labConversationScanHold('scan','owner',32), pinId:null};
+  let row: Record<string, unknown> | null = stored;
+  let lookedUp = 0;
+  const client = {creditLedger:{findUnique:async(query: {where:{externalEventId:string}})=>{
+    lookedUp++;
+    assert.equal(query.where.externalEventId, 'lab-conversation-launch:scan');
+    return row;
+  }}} as unknown as NonNullable<Parameters<typeof labConversationScanPaid>[3]>;
+  const verify = (credits=32) => labConversationScanPaid('scan','owner',credits,client);
+  assert.equal(await verify(),true);
+  for (const mismatch of [{scanId:'other'},{userId:'other'},{reason:'SCAN_HOLD'},{amount:-16},{pinId:'point'}]) {
+    row={...stored,...mismatch};
+    assert.equal(await verify(),false);
+  }
+  row=null;
+  assert.equal(await verify(),false);
+  const total=lookedUp;
+  for(const invalid of [0,-1,NaN,1.5]) assert.equal(await verify(invalid),false);
+  assert.equal(lookedUp,total);
 });

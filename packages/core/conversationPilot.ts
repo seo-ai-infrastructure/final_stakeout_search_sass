@@ -1,4 +1,4 @@
-import { supportedConversationVersion } from './conversationCapture';
+import { FINAL_XML_VERSION, supportedConversationVersion } from './conversationCapture';
 import { conversationDemoPoints, CONVERSATION_SHAPES, type ConversationShape } from './conversationPlacement';
 import { adminTestPins } from './adminTest';
 import { buildGrid, InputError, market, type ScanSpec } from './grid';
@@ -38,7 +38,7 @@ type ConversationHealth = {
   at?: string;
   mobileLanes?: unknown;
   meteredForAll?: unknown;
-  conversation?: { ready?: boolean; version?: string | null; supportedPointCounts?: unknown };
+  conversation?: { ready?: boolean; labMemberScans?: boolean; version?: string | null; supportedPointCounts?: unknown };
 };
 
 /** A matching template alone cannot advertise a count an older worker would reject. */
@@ -53,5 +53,7 @@ export function conversationPilotReadiness(health: ConversationHealth | null, no
   // The previous single-point worker can still serve one point during a rolling deploy.
   const supportedPointCounts = ready ? CONVERSATION_PILOT_COUNTS.filter(count =>
     Array.isArray(advertised) ? advertised.includes(count) : count === 1) : [];
-  return { ready, reason, version: health?.conversation?.version ?? null, supportedPointCounts };
+  const version = health?.conversation?.version ?? null;
+  const labMemberScans = ready && version === FINAL_XML_VERSION && health?.conversation?.labMemberScans === true;
+  return { ready, reason, version, supportedPointCounts, labMemberScans };
 }
