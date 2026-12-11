@@ -2,7 +2,13 @@
 
 ## Launch
 
-Administrators launch from `/demo/ai-conversation` or the setup panel in
+Active Intelligence Lab members launch from `/intelligence-lab/ai-conversations`.
+Members choose 1, 9, or 16 points and enter four prompts. Each point costs the
+workspace's standard mobile rate. The launcher displays the total before
+submission and admits one active Conversation Loop scan per workspace. Members
+track progress and open their private report from the same page.
+
+Administrators launch free pilots from `/demo/ai-conversation` or the setup panel in
 `/admin/ai-conversations`. Supported execution sizes are 1, 9, and 16 locations;
 24, 36, and 48 remain planning previews.
 
@@ -16,10 +22,9 @@ candidates.
 
 The worker must advertise the requested count in a fresh readiness heartbeat.
 This keeps the sixteen-point control disabled during a rolling deployment until
-the compatible worker is ready. Existing administrator-only access, one active
-conversation scan per administrator, the receipt-backed single-point prerequisite,
-and free pilot accounting remain in effect. The prerequisite proves a captured
-first turn; it does not certify a complete four-turn run.
+the compatible worker is ready. The admin pilot requires a receipt-backed single-point run before a multi-point
+pilot. Member scans use the worker’s paid-launch capability and the debit
+recorded for their workspace.
 
 Before a manual phone repair, disable the affected phone in `/admin/devices` so
 new jobs cannot lease it. Disabling does not interrupt an existing lease. Enable

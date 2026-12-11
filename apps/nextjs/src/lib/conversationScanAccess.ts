@@ -18,9 +18,14 @@ export type InvestigatorScan = Omit<ConversationReport,'pins'> & {
 export async function loadOwnedConversationScan(scanId: string, options: {reviewAsIndividual?:boolean} = {}): Promise<InvestigatorScan & {userId:string}> {
   const user = options.reviewAsIndividual ? await getSignedInUser() : await getAuthenticatedUser();
   if (user.role !== 'ADMIN') throw new InputError('Admins only.', 403);
+  return loadWorkspaceConversationScan(scanId, user.id);
+}
+
+/** Caller supplies the workspace resolved from the authorized session. Never use a requested user ID here. */
+export async function loadWorkspaceConversationScan(scanId: string, workspaceId: string): Promise<InvestigatorScan & {userId:string}> {
   if (!SAFE_ID.test(scanId)) throw new InputError('Conversation unavailable.', 404);
   const scan = await db.gridScan.findFirst({
-    where: { id: scanId, userId: user.id, targetType: CONVERSATION_SURFACE },
+    where: { id: scanId, userId: workspaceId, targetType: CONVERSATION_SURFACE },
     select: {
       id: true, userId: true, keyword: true, targetBusiness: true, status: true, createdAt: true, totalPins: true, centerLat: true, centerLng: true,
       pins: { orderBy: [{ rowIdx: 'asc' }, { colIdx: 'asc' }], select: {

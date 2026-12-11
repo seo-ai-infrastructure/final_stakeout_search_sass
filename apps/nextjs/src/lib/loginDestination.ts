@@ -12,6 +12,7 @@ const ALLOWED_PATHS = [
   '/services',
   '/learn',
   '/intelligence',
+  '/intelligence-lab/ai-conversations',
 ];
 
 /**

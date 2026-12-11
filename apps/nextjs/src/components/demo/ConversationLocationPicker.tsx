@@ -5,7 +5,7 @@ import { Building2, ChevronRight, Link2, Loader2, MapPin, Search, X } from 'luci
 import { parseConversationGoogleLink, validConversationCenter, type ConversationBusiness, type ConversationCenter, type ConversationLocationSelection } from '@/lib/conversationLocations';
 import styles from './ConversationLocationPicker.module.css';
 
-type Props = { center: ConversationCenter; label: string; onSelect: (selection: ConversationLocationSelection) => void };
+type Props = { signInHref?: string; center: ConversationCenter; label: string; onSelect: (selection: ConversationLocationSelection) => void };
 type Place = { key: string; name: string; address: string; center: ConversationCenter };
 type SavedBusiness = { id: string; name: string; centerLabel?: string; centerLat: number; centerLng: number; kgmid?: string | null };
 type GoogleLocation = { id: string; profileId: string; profileName?: string; name: string; address?: string; placeId?: string | null; mapsUrl?: string | null };
@@ -23,7 +23,7 @@ function savedSelection(item: SavedBusiness): ConversationBusiness {
 }
 
 /** Location planning only: searches and account-scoped reads never create scans or save businesses. */
-export default function ConversationLocationPicker({ center, label, onSelect }: Props) {
+export default function ConversationLocationPicker({ center, label, onSelect, signInHref = SIGN_IN }: Props) {
   const inputId = useId();
   const listId = `${inputId}-suggestions`;
   const [query, setQuery] = useState(label);
@@ -219,7 +219,7 @@ export default function ConversationLocationPicker({ center, label, onSelect }: 
     </div>
     {places.length > 0 && <ul id={listId} role="listbox" aria-label="Matching locations" className={styles.suggestions}>{places.map((place, index) => <li key={place.key} id={`${listId}-${index}`} role="option" aria-selected={index === activeIndex} onMouseDown={event => event.preventDefault()} onMouseEnter={() => setActiveIndex(index)} onClick={() => choosePlace(place)}><MapPin size={15} aria-hidden="true" /><span><strong>{place.name}</strong>{place.address && <small>{place.address}</small>}</span><ChevronRight size={14} aria-hidden="true" /></li>)}</ul>}
     {busy && <p className={styles.note} role="status">{link ? 'Finding the Google listing…' : 'Finding matching locations…'}</p>}
-    {note && <p className={styles.note} role="status">{note}{signIn && <> <a href={SIGN_IN}>Sign in</a></>}</p>}
+    {note && <p className={styles.note} role="status">{note}{signIn && <> <a href={signInHref}>Sign in</a></>}</p>}
     {!note && !busy && !places.length && <p className={styles.hint}>{link && editing ? 'Press Enter to use this Google Maps link.' : 'Search a place or paste a Google Maps link.'}</p>}
     <div className={styles.shortcuts}>
       <button type="button" aria-expanded={panel === 'saved'} onClick={() => void openPanel('saved')}><Building2 size={13} aria-hidden="true" />Saved business</button>
@@ -229,7 +229,7 @@ export default function ConversationLocationPicker({ center, label, onSelect }: 
       <div className={styles.panelHeader}><strong>{panel === 'saved' ? 'Saved businesses' : 'Connected Google profiles'}</strong><button type="button" aria-label="Close business picker" onClick={closePanel}><X size={15} /></button></div>
       {panelBusy ? <p className={styles.panelStatus} role="status"><Loader2 size={14} className={styles.spin} />Loading your locations…</p> : <>
         {((panel === 'saved' && (saved?.length ?? 0) > 4) || (panel === 'gbp' && (profiles?.length ?? 0) > 4)) && <input className={styles.filter} type="search" aria-label="Filter business locations" placeholder="Find a business or address" value={filter} onChange={event => setFilter(event.target.value)} />}
-        {panelNote && <p className={styles.panelStatus} role="status">{panelNote}{panelSignIn && <> <a href={SIGN_IN}>Sign in</a></>}</p>}
+        {panelNote && <p className={styles.panelStatus} role="status">{panelNote}{panelSignIn && <> <a href={signInHref}>Sign in</a></>}</p>}
         <div className={styles.options}>
           {panel === 'saved' && savedOptions.map(item => <button type="button" key={item.id} onClick={() => chooseBusiness(savedSelection(item))}><span><strong>{item.name}</strong><small>{item.centerLabel || 'Saved scan area'}</small><em>Use saved center</em></span><ChevronRight size={14} /></button>)}
           {panel === 'gbp' && googleOptions.map(item => <button type="button" key={`${item.profileId}:${item.id}`} disabled={Boolean(selecting)} onClick={() => void chooseGoogleLocation(item)}><span><strong>{item.name}</strong><small>{item.address || item.profileName || `Google location · ${item.id.slice(-6)}`}</small></span>{selecting === `${item.profileId}:${item.id}` ? <Loader2 size={14} className={styles.spin} /> : <ChevronRight size={14} />}</button>)}

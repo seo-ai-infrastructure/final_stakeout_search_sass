@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { CONVERSATION_SURFACE, conversationRetryKey } from './conversationCapture';
-import { conversationRetryAmount, conversationRetryRefundReason } from './conversationRerunBilling';
+import { conversationRetryAmount, conversationRetryRefundReason, labConversationScanHold } from './conversationRerunBilling';
+import { conversationPilotCount } from './conversationPilot';
 import { noLocalResults } from './localRank';
 import { db, Prisma } from '@stakeout/db';
 import {
@@ -24,6 +25,15 @@ import { speedFactor, type Speed } from './speed';
 import { recordOfficeScanFinalized } from './officeScanEvents';
 import { enqueueScanForecast } from './forecastQueue';
 
+/** A member launch key is bound to its confirmed settings and price. Replaying cannot create another charge. */
+export async function findLabConversationReplay(client: Pick<Prisma.TransactionClient,'gridScan'>, userId: string, prefix: string, key: string) {
+  const prior = await client.gridScan.findFirst({
+    where: {userId, targetType: CONVERSATION_SURFACE, requestKey: {startsWith: prefix}},
+  });
+  if (prior && prior.requestKey !== key) throw new InputError('This launch key was already used for different scan settings.', 409);
+  return prior;
+}
+
 export async function createScan(
   userId: string,
   s: ScanSpec,
@@ -32,6 +42,8 @@ export async function createScan(
   templatePins?: ReturnType<typeof buildGrid>,
   opts?: {
     free?: boolean;
+    /** Only the member Conversation Loop launcher may issue this paid, capped dispatch. */
+    labConversation?: {credits: number; requestPrefix: string};
     /** A repeating scan's own schedule (see fixedCron and schedulePlan), in place of the usual hour. */
     cron?: string;
     /** Scan Now (first in line) or scheduled (behind Scan Now), one phone session a grid point either way. Scan Now when not given. */
@@ -61,12 +73,29 @@ export async function createScan(
   // One phone session per grid point, Scan Now or scheduled; a mobile-data point costs the admin
   // setting's price (1 by default). AI Overview tracking is part of every Chrome scan, not an add-on.
   const speed: Speed = opts?.speed === 'scheduled' ? 'scheduled' : 'now';
-  const base = s.network === 'residential' ? pins.length : scanCost(s.network, pins, creditsPerPoint('mobile', await getSettings()));
+  const lab = opts?.labConversation;
+  if (lab) {
+    if (s.targetType !== CONVERSATION_SURFACE || s.network !== 'mobile' || s.scheduleType !== 'once' || !templatePins || opts?.free || lead)
+      throw new InputError('Invalid Lab conversation scan.');
+    conversationPilotCount(pins.length);
+  }
+  const base = s.network === 'residential' ? pins.length : scanCost(s.network, pins, creditsPerPoint('mobile', await getSettings(Boolean(lab))));
   const cost = lead || opts?.free ? 0 : base * speedFactor(speed);
+  if (lab && (cost <= 0 || cost !== lab.credits))
+    throw new InputError('The scan price changed. Refresh the credit total before starting.', 409);
   const waits = Boolean(opts?.runAt && opts.runAt.getTime() > Date.now() + 60000);
   try {
     return await db.$transaction(
       async (tx) => {
+        if (s.targetType === CONVERSATION_SURFACE) {
+          // Serialize admission with reruns even if proxy preparation outlives the Redis lease.
+          await tx.$queryRaw`SELECT id FROM "User" WHERE id=${userId} FOR UPDATE`;
+          const accepted = lab ? await findLabConversationReplay(tx, userId, lab.requestPrefix, key)
+            : await tx.gridScan.findUnique({where: {requestKey: key}});
+          if (accepted) return accepted;
+          const active = await tx.gridScan.count({where: {userId, targetType: CONVERSATION_SURFACE, status: {in: ['QUEUED','SCHEDULED','RUNNING']}}});
+          if (active) throw new InputError('A conversation scan is already running.', 409);
+        }
         const scan = await tx.gridScan.create({
           data: {
             ...s,
@@ -104,7 +133,7 @@ export async function createScan(
           if (debit.count !== 1)
             throw new InputError('Not enough phone sessions for this scan.', 402);
           await tx.creditLedger.create({
-            data: {
+            data: lab ? labConversationScanHold(scan.id, userId, cost) : {
               userId,
               amount: -cost,
               reason: key.startsWith('cron:') ? 'RECURRING_HOLD' : 'SCAN_HOLD',
