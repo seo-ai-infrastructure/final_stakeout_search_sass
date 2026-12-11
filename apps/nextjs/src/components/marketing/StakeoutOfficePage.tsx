@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   ArrowRight,
   BarChart3,
@@ -118,6 +118,99 @@ const ARM_LAYERS: { level: string; title: string; arms: string[]; note: string }
     title: 'Off-Page Corroboration',
     arms: ['Directory service/NAP alignment', 'Local service + city review topic prompts'],
     note: 'Reinforces consistent entity signals across third-party sources cited by AI Overviews.',
+  },
+];
+
+type FaqGroup = {
+  code: string;
+  heading: string;
+  items: { q: string; a: ReactNode }[];
+};
+
+const FAQ_GROUPS: FaqGroup[] = [
+  {
+    code: '01',
+    heading: 'BYOK Keys vs. 0-Token Deterministic Runs',
+    items: [
+      {
+        q: 'What runs for 0 extra phone sessions and 0 metered platform tokens?',
+        a: (
+          <>
+            Deterministic briefs (up to <strong>20 briefs/day</strong>), GBP audits, and client reports charge{' '}
+            <strong>0 extra phone sessions and 0 metered platform tokens</strong>. The system evaluates structured state,
+            rules, and pre-captured telemetry without burning extra phone sessions or metered token credits.
+          </>
+        ),
+      },
+      {
+        q: 'When do BYOK keys or plan allowances apply?',
+        a: (
+          <>
+            Whenever a step calls an LLM for generative drafting—such as AI-written copy variations or review reply drafts
+            routed into the &ldquo;Needs You&rdquo; approval queue—it uses your configured BYOK model key or plan allowance.
+            Deterministic scoring and kill-gates (<code>BGE-M3</code> late-interaction MaxSim and BGE reranking) handle
+            pre-deploy checks without turning every candidate edit into an unvetted LLM rewrite.
+          </>
+        ),
+      },
+    ],
+  },
+  {
+    code: '02',
+    heading: '14-Day DiD Isolation & Safety',
+    items: [
+      {
+        q: 'Why lock a URL or listing to one isolated arm for 14 days?',
+        a: (
+          <>
+            Changing five levers at once makes it impossible to tell what lifted rankings or what broke them. Locking a target
+            URL or listing to <strong>one isolated arm for 14 days</strong> measures causal{' '}
+            <strong>Difference-in-Differences (DiD)</strong> performance on real 5G Android devices against neighborhood rivals,
+            filtering out broad SERP shifts and algorithm noise.
+          </>
+        ),
+      },
+      {
+        q: 'How does the system protect live rankings during a test?',
+        a: (
+          <>
+            Every edit first clears the Fast Loop hard vetoes—blocking any candidate with a reranker drop greater than{' '}
+            <code>0.04</code>, EEAT-R regression greater than <code>0.08</code>, fidelity below <code>0.85</code>, or altered
+            NAP/structured schema. During the 14-day window, an organic ranking drop greater than 2 spots triggers a hard
+            penalty (<code>λ</code>) and veto so risky changes do not silently cost calls.
+          </>
+        ),
+      },
+      {
+        q: 'Does pooling by vertical × search intent leak client data?',
+        a: (
+          <>
+            No. Contextual <strong>Dual-UCB / LinUCB</strong> pools anonymized outcome priors by{' '}
+            <strong>vertical × search intent</strong> so new clients benefit from stronger starting priors, while keeping
+            private client data isolated.
+          </>
+        ),
+      },
+    ],
+  },
+  {
+    code: '03',
+    heading: '$97/mo Stakeout Office vs. Agency Max ($497/mo)',
+    items: [
+      {
+        q: 'Should I start with the $97/mo Stakeout Office plan or Agency Max ($497/mo)?',
+        a: (
+          <>
+            Choose <strong>Stakeout Office ($97/mo standalone or add-on, or $970/yr)</strong> if you want all seven specialist
+            desks live immediately, approval-gated GBP assets, and up to 20 deterministic briefs/day without committing to
+            high-volume phone session quotas. Choose <strong>Agency Max ($497/mo)</strong> if you manage multi-client
+            portfolios at scale and want Stakeout Office included free alongside unlimited clients and seats,{' '}
+            <strong>6,500 real-phone sessions/month</strong> (with 2-month rollover), <strong>40 Revenue Reports/month</strong>,
+            white-label custom domains, priority 5G queue access, live embeds, and webhooks.
+          </>
+        ),
+      },
+    ],
   },
 ];
 
@@ -678,6 +771,40 @@ export default function StakeoutOfficePage() {
                   Start Agency Max ({usd(ACCOUNT_PLANS.P_MAX.tiers[0].cents)}/mo) <ArrowRight size={16} />
                 </a>
               </div>
+            </div>
+          </div>
+        </section>
+
+        {/* FAQ Section */}
+        <section className={styles.section} id="faq">
+          <div className={styles.container}>
+            <div className={styles.sectionHeader}>
+              <div>
+                <p className={styles.eyebrow}>FAQ // STAKEOUT OFFICE</p>
+                <h2>Metering, 14-day isolation, and choosing the right tier.</h2>
+              </div>
+              <p>
+                Direct answers on deterministic 0-token runs, BYOK drafting, DiD safety guardrails, and Agency Max bundling.
+              </p>
+            </div>
+
+            <div className={styles.faqGroups}>
+              {FAQ_GROUPS.map((group) => (
+                <div key={group.code} className={styles.faqGroup}>
+                  <div className={styles.faqGroupHead}>
+                    <span className={styles.stackNum}>{group.code}</span>
+                    <h3>{group.heading}</h3>
+                  </div>
+                  <div className={styles.faqList}>
+                    {group.items.map((item) => (
+                      <details key={item.q} className={styles.faqItem} open>
+                        <summary>{item.q}</summary>
+                        <p>{item.a}</p>
+                      </details>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </section>
