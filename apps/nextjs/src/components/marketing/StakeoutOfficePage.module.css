@@ -606,6 +606,35 @@
   color: var(--paper);
 }
 
+.plainEnglish {
+  padding: 14px 16px;
+  border-left: 2px solid var(--sage);
+  border-radius: 0 10px 10px 0;
+  background: var(--ink);
+}
+
+.plainEnglish span {
+  display: block;
+  font-family: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--sage);
+  margin-bottom: 6px;
+}
+
+.plainEnglish p {
+  margin: 0 !important;
+  max-width: none !important;
+  font-size: 14px !important;
+  line-height: 1.6 !important;
+  color: var(--paper) !important;
+}
+
+.plainEnglish strong {
+  color: var(--accent-soft);
+}
+
 .gateList {
   border: 1px solid var(--rule);
   border-radius: 10px;

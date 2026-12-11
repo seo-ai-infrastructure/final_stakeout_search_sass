@@ -411,8 +411,14 @@ export default function StakeoutOfficePage() {
                 </div>
                 <h3>ColBERT MaxSim + Reranker Scoring Before Anything Ships</h3>
                 <p className={styles.loopLead}>
-                  Before an edit ever touches a client’s landing page or Google Business Profile, our Fast Loop scores every candidate rewrite against the target local query using <strong>ColBERT-style late-interaction MaxSim (BGE-M3)</strong> and a <strong>cross-encoder BGE Reranker</strong>, paired with deterministic fidelity and schema checks.
+                  Most SEO tools either don’t score edits or rely on single-vector cosine similarity — compressing an entire 1,500-word service page into one blurry average that misses specific local proof. Our Fast Loop runs <strong>ColBERT-style late-interaction MaxSim (BGE-M3)</strong> — scoring token-level alignment between the exact local query and every phrase in your candidate rewrite — followed by a <strong>cross-encoder BGE Reranker</strong> that reads query and page jointly, plus deterministic fidelity and schema checks.
                 </p>
+                <div className={styles.plainEnglish}>
+                  <span>IN PLAIN ENGLISH // WHY THIS MATTERS</span>
+                  <p>
+                    Think of it as a <strong>flight simulator before takeoff</strong>. Instead of letting AI overwrite a client’s money page and praying Google doesn’t drop it from #2 to #9, we stress-test every edit in seconds before it goes live. If a draft weakens relevance, hallucinates a stat, or alters NAP/schema, it gets killed automatically — before your client ever loses a phone call.
+                  </p>
+                </div>
                 <div className={styles.gateList}>
                   <div className={styles.gateRow}>
                     <span className={styles.gateRule}>Reranker drop &gt; 0.04</span>
@@ -444,8 +450,14 @@ export default function StakeoutOfficePage() {
                 </div>
                 <h3>14-Day Isolated Window + Real-Phone Difference-in-Differences</h3>
                 <p className={styles.loopLead}>
-                  Search engines don’t re-index and settle in five minutes. Stakeout locks the target URL or listing to <strong>one single intervention arm for 14 days</strong> — no overlapping edits — then pulls real Android 5G geo-grid captures to measure true causal lift against matched local competitors.
+                  Single-loop AI tools grade their own homework with an LLM simulator — measuring only what ChatGPT <em>thinks</em> Google wants. We separate <strong>speed</strong> from <strong>ground truth</strong>: Stakeout locks the target URL or listing to <strong>one isolated arm for 14 days</strong>, then pulls live 5G Android geo-grid captures to measure causal <strong>Difference-in-Differences (DiD)</strong> lift against matched local competitors.
                 </p>
+                <div className={styles.plainEnglish}>
+                  <span>IN PLAIN ENGLISH // WHY THIS MATTERS</span>
+                  <p>
+                    If you change five things on a site in one week and rankings move, nobody knows what actually worked — or what broke it. Locking one clean move for 14 days and comparing your client against rivals in the exact same neighborhood on real phones proves <strong>true cause and effect</strong>, even when Google rolls out an algorithm update mid-month.
+                  </p>
+                </div>
                 <div className={styles.formulaBox}>
                   <span className={styles.formulaLabel}>COMPOSITE SLOW-LOOP REWARD (DiD)</span>
                   <code>
@@ -466,8 +478,14 @@ export default function StakeoutOfficePage() {
                 <p className={styles.eyebrow}><Cpu size={13} /> OUR OWN MULTI-ARMED BANDIT // DUAL-UCB + LINUCB</p>
                 <h3>Every client makes the next client smarter — without leaking client data.</h3>
                 <p>
-                  Instead of running the same static checklist on every account, our <strong>Contextual Dual-UCB / LinUCB bandit</strong> pools anonymized outcome priors by <strong>vertical × search intent</strong> (for example, <code>plumbing × emergency_service</code> or <code>personal_injury × city_hub</code>). It balances exploring untested high-upside arms with exploiting proven winners, while hierarchical strategy memory remembers which exact structural edits actually moved Google AI Overviews on real phones.
+                  Instead of running the same static checklist on every account, our <strong>Contextual Dual-UCB / LinUCB bandit</strong> models both expected real-phone lift and uncertainty for every intervention arm, pooling anonymized priors by <strong>vertical × search intent</strong> (for example, <code>plumbing × emergency_service</code> or <code>personal_injury × city_hub</code>). It balances safe exploration of untested plays with exploiting proven winners, while hierarchical strategy memory promotes only verified 14-day winning edit patterns.
                 </p>
+                <div className={styles.plainEnglish}>
+                  <span>IN PLAIN ENGLISH // WHY A MULTI-ARMED BANDIT MATTERS</span>
+                  <p>
+                    Imagine 10 different SEO levers — GBP Q&amp;As, local proof-of-presence blocks, pricing tables, schema, review prompts — and the payoff of each lever shifts whenever Google changes AI Overviews. A static tool pulls the exact same lever forever. A <strong>multi-armed bandit</strong> watches which levers are actually paying out <em>right now</em> for plumbers vs. law firms, tests promising new moves without risking your winners, and lets every new client start with what already works — without ever sharing private client data.
+                  </p>
+                </div>
               </div>
 
               <div className={styles.armGrid}>
