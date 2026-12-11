@@ -11,6 +11,7 @@ export type NewScan2DPoint = {
 };
 type Props = {
   centerLat: number; centerLng: number; gridSize: number; spacingKm: number; shape: GridShape;
+  fixedLayout?: boolean;
   points: NewScan2DPoint[];
   onCenterChange: (lat: number, lng: number) => void;
   onTogglePoint: (key: string) => void;
@@ -19,9 +20,9 @@ type Props = {
 type Coordinate = [number, number];
 
 /** The existing preview is authoritative: exclusions stay visible, outside-shape points do not. */
-export function newScan2DFrame(points: NewScan2DPoint[], centerLat: number, centerLng: number, spacingKm: number, shape: GridShape) {
+export function newScan2DFrame(points: NewScan2DPoint[], centerLat: number, centerLng: number, spacingKm: number, shape: GridShape, fixedLayout = false) {
   const visible = points.filter((point) => !point.out);
-  if (!visible.length) return { points: visible, outline: [] as Coordinate[], lines: [] as Coordinate[][] };
+  if (fixedLayout || !visible.length) return { points: visible, outline: [] as Coordinate[], lines: [] as Coordinate[][] };
   const lats = visible.map((point) => point.lat), lngs = visible.map((point) => point.lng);
   const north = Math.max(...lats), south = Math.min(...lats), west = Math.min(...lngs), east = Math.max(...lngs);
   const stepLat = (spacingKm / 6371) * (180 / Math.PI), stepLng = stepLat / Math.cos(centerLat * Math.PI / 180);
@@ -58,7 +59,7 @@ export function NewScan2DMap(props: Props) {
   const latest = useRef(props); latest.current = props;
   const fitted = useRef('');
   const [generation, setGeneration] = useState(0);
-  const coordinateKey = JSON.stringify([props.shape, props.spacingKm, props.points.filter((point) => !point.out).map((point) => [point.key, point.lat, point.lng])]);
+  const coordinateKey = JSON.stringify([props.fixedLayout, props.shape, props.spacingKm, props.points.filter((point) => !point.out).map((point) => [point.key, point.lat, point.lng])]);
   const markerKey = JSON.stringify(props.points);
 
   useEffect(() => {
@@ -138,7 +139,7 @@ export function NewScan2DMap(props: Props) {
     const instance = map.current, L = library.current, layer = overlays.current;
     if (!instance || !L || !layer) return;
     const current = latest.current;
-    const frame = newScan2DFrame(current.points, current.centerLat, current.centerLng, current.spacingKm, current.shape);
+    const frame = newScan2DFrame(current.points, current.centerLat, current.centerLng, current.spacingKm, current.shape, current.fixedLayout);
     layer.clearLayers();
     if (frame.outline.length) L.polygon(frame.outline, { color: '#007aff', weight: 1.3, opacity: .7, fillOpacity: .035, interactive: false }).addTo(layer);
     frame.lines.forEach((line) => L.polyline(line, { color: '#007aff', weight: 1, opacity: .3, dashArray: '2 4', interactive: false }).addTo(layer));
@@ -156,19 +157,30 @@ export function NewScan2DMap(props: Props) {
         });
         continue;
       }
-      const button = document.createElement('button');
-      button.type = 'button'; button.className = styles.rasterPinButton;
-      button.setAttribute('aria-pressed', String(!point.skipped));
-      button.setAttribute('aria-label', `Point ${point.n}: ${point.skipped ? 'excluded, click to include' : 'active, click to exclude'}`);
-      button.title = point.skipped ? 'Skipped (not charged). Click to include.' : 'Click to skip this point';
       const dot = document.createElement('span');
       dot.className = styles.gridPin + (point.skipped ? ' ' + styles.skippedPin : '');
       dot.style.width = dot.style.height = (current.gridSize <= 5 ? 18 : current.gridSize <= 7 ? 15 : 12) + 'px';
-      dot.setAttribute('aria-hidden', 'true'); dot.textContent = point.skipped ? '−' : '';
-      button.append(dot);
-      button.addEventListener('click', () => latest.current.onTogglePoint(point.key));
-      L.DomEvent.disableClickPropagation(button);
-      const icon = L.divIcon({ className: styles.rasterMarker, html: button, iconSize: [44, 44], iconAnchor: [22, 22] });
+      dot.textContent = point.skipped ? '−' : '';
+      let element: HTMLElement = dot;
+      if (current.fixedLayout) {
+        dot.setAttribute('role', 'img');
+        dot.setAttribute('aria-label', `Scan point ${point.n}`);
+        dot.title = `Scan point ${point.n}`;
+        dot.style.cursor = 'default';
+        dot.style.pointerEvents = 'auto';
+      } else {
+        const button = document.createElement('button');
+        button.type = 'button'; button.className = styles.rasterPinButton;
+        button.setAttribute('aria-pressed', String(!point.skipped));
+        button.setAttribute('aria-label', `Point ${point.n}: ${point.skipped ? 'excluded, click to include' : 'active, click to exclude'}`);
+        button.title = point.skipped ? 'Skipped (not charged). Click to include.' : 'Click to skip this point';
+        dot.setAttribute('aria-hidden', 'true');
+        button.append(dot);
+        button.addEventListener('click', () => latest.current.onTogglePoint(point.key));
+        element = button;
+      }
+      L.DomEvent.disableClickPropagation(element);
+      const icon = L.divIcon({ className: styles.rasterMarker, html: element, iconSize: [44, 44], iconAnchor: [22, 22] });
       L.marker([point.lat, point.lng], { icon, keyboard: false, interactive: false }).addTo(layer);
     }
     // Excluding a point changes its appearance/cost, never the chosen map view.

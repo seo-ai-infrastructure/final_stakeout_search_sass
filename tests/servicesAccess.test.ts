@@ -7,6 +7,7 @@ import ts from 'typescript';
 import { InputError } from '../packages/core/grid';
 import * as catalog from '../apps/nextjs/src/lib/serviceCatalog';
 import * as serviceDetails from '../apps/nextjs/src/lib/serviceDetails';
+import * as conversationScanPath from '../apps/nextjs/src/lib/conversationScanPath';
 import * as brandHost from '../packages/core/brandHost';
 
 // Run the production code with all database, account and payment IO replaced.
@@ -275,6 +276,7 @@ test('services middleware: anonymous page and private preview requests go to log
   const middleware = moduleWith('apps/nextjs/src/middleware.ts', {
     'next/server': { NextResponse: Object.assign(class extends Response {}, { next: () => next, redirect: (url: URL) => ({ kind: 'redirect', url: url.toString() }) }) },
     '@stakeout/core/brandHost': brandHost,
+    './lib/conversationScanPath': conversationScanPath,
   });
   const req = (path: string, cookie?: string) => ({ url: origin + path, nextUrl: new URL(origin + path), headers: new Headers({ host: 'www.stakeoutsearch.com' }), cookies: { get: () => cookie ? { value: cookie } : undefined } });
   for (const path of ['/services', '/services?preview=true', '/services?next=https://other.example', '/services/google-ads-ctr?preview=true', ...hiddenDetailSlugs.map((slug) => '/services/' + slug)]) {

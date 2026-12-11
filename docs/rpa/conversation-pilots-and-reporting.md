@@ -2,7 +2,8 @@
 
 ## Launch
 
-Active Intelligence Lab members launch from `/intelligence-lab/ai-conversations`.
+Active Intelligence Lab members choose **AI Conversation Loop** in **New map scan**
+or open the same map from the Lab at `/new-scan?surface=mobile_conversation`.
 Members choose 1, 9, or 16 points and enter four prompts. Each point costs the
 workspace's standard mobile rate. The launcher displays the total before
 submission and admits one active Conversation Loop scan per workspace. Members

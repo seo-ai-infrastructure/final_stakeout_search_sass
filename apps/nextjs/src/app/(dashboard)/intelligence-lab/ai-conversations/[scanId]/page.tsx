@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { CONVERSATION_SCAN_PATH } from '@/lib/conversationScanPath';
 import { notFound, redirect } from 'next/navigation';
 import { InputError } from '@stakeout/core/grid';
 import { labConversationReport } from '@/lib/labConversationReport';
@@ -30,7 +31,7 @@ export default async function Page({ params, searchParams }: {
   });
   return <>
     <nav aria-label="Scan navigation" className="px-5 py-3 text-sm print:hidden">
-      <Link className="text-slate-300 hover:text-white hover:underline" href="/intelligence-lab/ai-conversations">← My Conversation Loop scans</Link>
+      <Link className="text-slate-300 hover:text-white hover:underline" href={CONVERSATION_SCAN_PATH + '#lab-conversation-history'}>← My Conversation Loop scans</Link>
     </nav>
     {view.snapshot && view.snapshot.points.length ? <>
       {!!view.readFailures && <p role="status" className="px-5 py-2 text-sm text-amber-200">Some turn results could not be loaded. Reload this report to retry.</p>}
