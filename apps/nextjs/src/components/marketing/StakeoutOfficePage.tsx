@@ -40,7 +40,39 @@ type DeskSpec = {
   icon: typeof Search;
 };
 
+const STACK_LAYERS: { num: string; layer: string; title: string; copy: string }[] = [
+  {
+    num: '01',
+    layer: 'PHYSICAL CAPTURE',
+    title: 'Real 5G Android Fleet',
+    copy: 'Zero rented scrapers. Real hardware on live carrier networks capturing AI Overviews, Map Packs, OneBoxes, and video proof at every grid pin.',
+  },
+  {
+    num: '02',
+    layer: 'PRE-DEPLOY SCORING',
+    title: 'ColBERT MaxSim + Reranker',
+    copy: 'Every candidate edit is scored in seconds with late-interaction MaxSim (BGE-M3), cross-encoder reranking, and hard Fidelity/NAP/Schema vetoes.',
+  },
+  {
+    num: '03',
+    layer: 'DECISION ENGINE',
+    title: 'In-House Multi-Armed Bandit',
+    copy: 'Our own Contextual Dual-UCB / LinUCB bandit selects the highest-upside isolated arm pooled by vertical × search intent.',
+  },
+  {
+    num: '04',
+    layer: 'COMPOUNDING MEMORY',
+    title: '14-Day DiD Strategy Memory',
+    copy: 'Real 14-day competitor-controlled 5G lift promotes only verified winning edit patterns so every cycle makes the whole system smarter.',
+  },
+];
+
 const COMPARE_ROWS: [string, string, string][] = [
+  [
+    'Underlying infrastructure',
+    'Rented LLM prompt wrapper bolted onto third-party SERP scrapers',
+    'Owned end-to-end: physical 5G Android fleet + ColBERT scoring + Dual-UCB bandit + strategy memory',
+  ],
   [
     'Pre-deploy scoring',
     'Ships unverified AI prose and hopes Google likes it',
@@ -242,22 +274,22 @@ export default function StakeoutOfficePage() {
         {/* Editorial Masthead */}
         <section className={styles.mastheadSection}>
           <div className={styles.container}>
-            <p className={styles.eyebrow}>STAKEOUT OFFICE // CLOSED-LOOP GEO ENGINE</p>
+            <p className={styles.eyebrow}>STAKEOUT OFFICE // PROPRIETARY AI SEARCH INFRASTRUCTURE</p>
             <div className={styles.mastheadGrid}>
               <div>
                 <h1 className={styles.headline}>
-                  You don’t need another AI rewriter.
-                  <em>You need a team that adapts to live SERPs and gets smarter over time.</em>
+                  We built our own AI infrastructure.
+                  <em>Nothing on the market comes close.</em>
                 </h1>
                 <p className={styles.standfirst}>
-                  A prompt doesn’t know what Google’s AI Overview cited in your client’s zip code five minutes ago — and it never learns if an edit helped or hurt. Stakeout Office pairs seven specialist desks with a <strong>ColBERT-style pre-deploy scoring model</strong>, our own <strong>contextual multi-armed bandit</strong>, and <strong>two feedback loops (Fast + 14-Day Slow)</strong> grounded in real 5G phone captures.
+                  Everyone else sells a content rewriter or an AI prompt bolted onto rented scrapers. You don’t need another prompt — you need a team running on owned infrastructure that adapts to live search results in real time and gets smarter every cycle: <strong>real 5G Android phones</strong>, a <strong>ColBERT-style pre-deploy scoring model</strong>, our own <strong>contextual multi-armed bandit</strong>, and <strong>two feedback loops (Fast + 14-Day Slow)</strong>.
                 </p>
                 <div className={styles.heroActions}>
                   <a href={HREF.officeBuy} className={styles.btnPrimary}>
                     Unlock Stakeout Office · {usd(monthly)}/mo <ArrowRight size={16} />
                   </a>
                   <a href="#two-loops" className={styles.btnQuiet}>
-                    See how the two-speed loop works
+                    Inspect the infrastructure
                   </a>
                 </div>
               </div>
@@ -310,23 +342,36 @@ export default function StakeoutOfficePage() {
           <div className={styles.container}>
             <div className={styles.sectionHeader}>
               <div>
-                <p className={styles.eyebrow}>WHY PROMPTS HIT A CEILING</p>
-                <h2>Static prompts guess once. A closed-loop team measures, vetoes, and compounds.</h2>
+                <p className={styles.eyebrow}>OWNED STACK VS. RENTED WRAPPERS</p>
+                <h2>Other tools wrap ChatGPT around a scraper. We built the whole machine.</h2>
               </div>
               <p>
-                Every generic GEO tool stops at text generation. Stakeout Office treats local AI visibility as a controlled experiment with hard safety rails.
+                You can’t buy real-time adaptation from a prompt library. Owning capture, scoring, selection, and attribution in one closed loop is why nothing on the market comes close.
               </p>
             </div>
 
-            <div className={styles.figure}>
-              <div className={styles.figureBar}>TABLE 1 // AI CONTENT REWRITERS VS. STAKEOUT OFFICE CONTROL LOOP</div>
+            <div className={styles.stackGrid}>
+              {STACK_LAYERS.map((s) => (
+                <div key={s.num} className={styles.stackCard}>
+                  <div className={styles.stackTop}>
+                    <span className={styles.stackNum}>{s.num}</span>
+                    <span className={styles.eyebrow}>{s.layer}</span>
+                  </div>
+                  <h3>{s.title}</h3>
+                  <p>{s.copy}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className={styles.figure} style={{ marginTop: 28 }}>
+              <div className={styles.figureBar}>TABLE 1 // RENTED-API WRAPPERS VS. STAKEOUT PROPRIETARY AI INFRASTRUCTURE</div>
               <div className={styles.tableWrap}>
                 <table>
                   <thead>
                     <tr>
-                      <th scope="col" style={{ width: '22%' }}>Capability</th>
-                      <th scope="col" style={{ width: '36%' }}>Typical AI rewriter / prompt</th>
-                      <th scope="col" style={{ width: '42%' }}>Stakeout Office</th>
+                      <th scope="col" style={{ width: '22%' }}>Layer</th>
+                      <th scope="col" style={{ width: '36%' }}>Typical AI rewriter / prompt wrapper</th>
+                      <th scope="col" style={{ width: '42%' }}>Stakeout Office Infrastructure</th>
                     </tr>
                   </thead>
                   <tbody>
