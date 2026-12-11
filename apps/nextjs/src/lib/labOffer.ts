@@ -11,9 +11,9 @@ export const LAB = {
   /** Cohort 01's founding seats, and how many were spoken for before the page opened. */
   foundingSeats: 12,
   foundingTaken: 8,
-  /** Final enrollment day, including the Office beta bonus: December 7, 2026, Eastern. */
-  closes: '2026-12-07T23:45:00-05:00',
-  closesLabel: 'Monday, December 7 at 11:45 PM Eastern',
+  /** New checkouts close at the start of Saturday in New York. */
+  closes: '2026-12-12T00:00:00-05:00',
+  closesLabel: 'Saturday, December 12 at 12:00 a.m. EST (Friday night)',
 } as const;
 
 export const LAB_OFFICE_BETA = {

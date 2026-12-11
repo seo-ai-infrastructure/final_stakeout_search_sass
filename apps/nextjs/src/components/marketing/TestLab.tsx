@@ -124,7 +124,7 @@ export default function TestLab({ state, receipt, problem }: { state: LabState; 
 
         <section className="tl-shell tl-hero" aria-labelledby="lab-hero-title">
           <div className="tl-hero-copy">
-            <p className="tl-eyebrow"><span className="tl-eyebrow-mark" aria-hidden="true" />Stakeout Test Lab<span className="tl-eyebrow-divider" aria-hidden="true">/</span>{open ? 'Final-day prepay offer' : 'Enrollment closed'}</p>
+            <p className="tl-eyebrow"><span className="tl-eyebrow-mark" aria-hidden="true" />Stakeout Test Lab<span className="tl-eyebrow-divider" aria-hidden="true">/</span>{open ? 'Enrollment reopened' : 'Enrollment closed'}</p>
             <h1 id="lab-hero-title">Three months of your plan.<br /><span>Office beta + the Lab, free.</span></h1>
             <p className="tl-hero-lead">Prepay three months of Stakeout Search at the standard monthly rate. Get <strong>Stakeout Office beta access with seven specialist workflows</strong>, plus the three-month mastermind and full Test Lab package <strong>free.</strong></p>
             <div className="tl-funding-note"><Network size={20} aria-hidden="true" /><div><p className="tl-funding-label">The reason for the offer</p><h2>Fund the mobile network infrastructure.</h2><p>Your upfront payment helps fund the build. <strong>That’s why this offer has a short deadline.</strong></p></div></div>
