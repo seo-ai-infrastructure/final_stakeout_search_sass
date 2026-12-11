@@ -288,3 +288,7 @@
   .dockBody, .dockFooter { padding-left: 14px; padding-right: 14px; }.estimateHeading { gap: 7px; }.estimateHeading > .mono { font-size: 10px; }.estimateHeading > strong { font-size: 18px; }
 }
 @media (prefers-reduced-motion: reduce) { .workspace *, .workspace *::before, .workspace *::after { transition: none !important; scroll-behavior: auto !important; } }
+
+.loopPrompts { display: grid; gap: 10px; }
+.loopPrompts label > span { display: block; margin-bottom: 4px; color: #425266; font-size: 12px; font-weight: 600; }
+.launchHint a, .launchHint button { color: #005bbf; text-decoration: underline; }

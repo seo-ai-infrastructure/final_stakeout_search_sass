@@ -5,6 +5,10 @@ import { createHmac } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import ts from 'typescript';
+import { NextRequest, NextResponse } from 'next/server';
+import { renderToStaticMarkup } from 'react-dom/server';
+import * as brandHost from '../packages/core/brandHost';
+import * as loopPath from '../apps/nextjs/src/lib/conversationScanPath';
 import { InputError } from '../packages/core/grid';
 import { loginDestination } from '../apps/nextjs/src/lib/loginDestination';
 
@@ -95,4 +99,67 @@ test('closed accounts keep the guest form while infrastructure failures remain e
   const dbError = new Error('Database temporarily unavailable');
   const unavailable = loginHarness(cookie, { dbError });
   await assert.rejects(unavailable.page({ searchParams: Promise.resolve({}) }), (error: unknown) => error === dbError);
+});
+
+const loopLink = loopPath.CONVERSATION_SCAN_PATH;
+const redirect = (destination: string) => { throw new LoginRedirect(destination); };
+
+test('New map scan exposes the loop to members and preselects it only on a loop link', async () => {
+  let membership: boolean | Error = true;
+  const NewScanWizard = () => null;
+  const page = moduleWith('apps/nextjs/src/app/(dashboard)/new-scan/page.tsx', {
+    'next/link': 'a', 'next/navigation': { redirect }, '@stakeout/core/grid': { InputError },
+    '@/components/NewScanWizard': { NewScanWizard }, '@/lib/conversationScanPath': loopPath,
+    '@/lib/intelligenceLab': { async intelligenceLabAccess() {
+      if (membership instanceof Error) throw membership;
+      return { member: membership };
+    } },
+  }).default;
+  const render = (surface?: string) => page({ searchParams: Promise.resolve({ surface }) });
+  for (const member of [true, false]) {
+    membership = member;
+    const normal = await render();
+    assert.equal(normal.type, NewScanWizard);
+    assert.deepEqual(normal.props, { loopAvailable: member, initialLoop: false });
+  }
+  membership = true;
+  assert.deepEqual((await render('mobile_conversation')).props, { loopAvailable: true, initialLoop: true });
+  membership = false;
+  assert.match(renderToStaticMarkup(await render('mobile_conversation')), /active Intelligence Lab membership/);
+  membership = new Error('Temporary database outage');
+  assert.equal((await render()).type, NewScanWizard);
+  assert.match(renderToStaticMarkup(await render('mobile_conversation')), /Try again/);
+  membership = new Error('UNAUTHORIZED');
+  await assert.rejects(render('mobile_conversation'), (error: unknown) =>
+    error instanceof LoginRedirect && loginDestination(new URL(error.destination, 'https://example.test').searchParams.get('next')) === loopLink);
+});
+
+test('the old Lab launcher and signed-out map links keep the member in the same scan flow', async () => {
+  const legacy = moduleWith('apps/nextjs/src/app/(dashboard)/intelligence-lab/ai-conversations/page.tsx', {
+    'next/navigation': { redirect }, '@/lib/conversationScanPath': loopPath,
+  }).default;
+  assert.throws(legacy, (error: unknown) => error instanceof LoginRedirect && error.destination === loopLink);
+
+  const { middleware } = moduleWith('apps/nextjs/src/middleware.ts', {
+    'next/server': { NextResponse }, '@stakeout/core/brandHost': brandHost, './lib/conversationScanPath': loopPath,
+  });
+  const request = (path: string, headers?: Record<string, string>) => new NextRequest('https://www.stakeoutsearch.com' + path, { headers });
+  for (const path of [loopLink, '/intelligence-lab/ai-conversations', loopLink + '&next=https://other.example']) {
+    const response = middleware(request(path));
+    const destination = new URL(response.headers.get('location'));
+    assert.equal(destination.pathname, '/login');
+    assert.equal(destination.searchParams.get('next'), loopLink);
+  }
+
+  const stale = middleware(request(loopLink, { cookie: 'stakeout_uid=stale.session' }));
+  const marker = stale.headers.get('x-middleware-request-' + loopPath.CONVERSATION_SCAN_REQUEST_HEADER);
+  assert.equal(marker, '1');
+  const layout = moduleWith('apps/nextjs/src/app/(dashboard)/layout.tsx', {
+    'next/headers': { headers: async () => new Headers({ [loopPath.CONVERSATION_SCAN_REQUEST_HEADER]: marker }) },
+    'next/navigation': { redirect }, '@/lib/conversationScanPath': loopPath, '@/lib/navigationServer': {},
+    '@/components/WorkspaceNavigation': {}, '@/components/VerifyEmailBanner': {},
+    '@/lib/auth': { getAuthenticatedUser: async () => { throw new Error('UNAUTHORIZED'); } },
+  }).default;
+  await assert.rejects(layout({ children: null }), (error: unknown) =>
+    error instanceof LoginRedirect && error.destination === '/login?next=' + encodeURIComponent(loopLink));
 });

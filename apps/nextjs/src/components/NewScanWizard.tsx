@@ -1,6 +1,10 @@
 // apps/nextjs/src/components/NewScanWizard.tsx
 'use client';
 import { OFFERED_GRID_SIZES, shapeSkips, type GridShape } from '@stakeout/core/gridSizes';
+import type { ConversationShape } from '@stakeout/core/conversationPlacement';
+import { CONVERSATION_SURFACE } from '@stakeout/core/conversationCapture';
+import LabConversationHistory from './LabConversationHistory';
+import { labConversationReportHref, useLabConversationLaunch } from './useLabConversationLaunch';
 import { gaScanRun } from '@/lib/ga';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -28,6 +32,7 @@ import { GOOGLE_ID_HELP, googleIdOf, googleShortLink } from '@stakeout/core/busi
 import { siteDomain } from '@stakeout/core/businessSite';
 import { scanKeywords } from '@/lib/scanKeywords';
 import { NewScan2DMap } from './NewScan2DMap';
+import { CONVERSATION_SHAPES, conversationDemoPoints, conversationPilotPoints } from '@stakeout/core/conversationPlacement';
 import styles from './NewScanWizard.module.css';
 import { Crosshair, Layers, RotateCcw, Save, Clock3, Info, ChevronDown, Check, Minus, Plus, SlidersHorizontal } from 'lucide-react';
 type TargetType =
@@ -41,7 +46,16 @@ const SPACING_OPTIONS = [
   { label: '3.0 Miles', short: '3 mi', km: 4.82802 },
   { label: '5.0 Miles', short: '5 mi', km: 8.04672 },
 ];
-export function NewScanWizard() {
+const loopPromptExamples = ['Emergency plumber near me', 'Which handle water heater leaks?', 'Who offers same-day service?', 'Who should I call?'];
+
+export function NewScanWizard({ loopAvailable = false, initialLoop = false }: { loopAvailable?: boolean; initialLoop?: boolean } = {}) {
+  const [isLoop, setIsLoop] = useState(loopAvailable && initialLoop);
+  const loopPointSelector = useRef<HTMLSelectElement>(null);
+  const [loopCount, setLoopCount] = useState<1 | 9 | 16>(1);
+  const [loopShape, setLoopShape] = useState<ConversationShape>('balance');
+  const [loopRadius, setLoopRadius] = useState(5);
+  const [loopPrompts, setLoopPrompts] = useState(['', '', '', '']);
+  const loop = useLabConversationLaunch(isLoop && loopAvailable, loopCount);
   const router = useRouter();
   // All 8 User Inputs
   const [targetType, setTargetType] = useState<TargetType>('mobile_chrome');
@@ -406,6 +420,18 @@ export function NewScanWizard() {
   }, [centerLat, centerLng]);
   // 3. Preview Coordinate Matrix
   const previewPoints = useMemo(() => {
+    if (isLoop) {
+      const center = { lat: centerLat, lng: centerLng };
+      if (!Number.isFinite(centerLat) || !Number.isFinite(centerLng) || Math.abs(centerLat) >= 85 || Math.abs(centerLng) > 180) return [];
+      const locations = loopCount === 16
+        ? conversationDemoPoints(loopShape, loopCount, center, loopRadius)
+        : conversationPilotPoints(center).filter((point) => loopCount === 9 || point.role === 'reference');
+      if (locations.some((point) => Math.abs(point.lat) >= 85 || Math.abs(point.lng) > 180)) return [];
+      return locations.map((point, index) => ({
+        lat: point.lat, lng: point.lng, isCenter: point.role === 'reference',
+        key: point.id, skipped: false, out: false, n: index + 1,
+      }));
+    }
     const half = Math.floor(gridSize / 2);
     const latDelta = (spacingKm / 6371.0) * (180.0 / Math.PI);
     const lngDelta = latDelta / Math.cos((centerLat * Math.PI) / 180.0);
@@ -429,9 +455,10 @@ export function NewScanWizard() {
       }
     }
     return pts;
-  }, [centerLat, centerLng, gridSize, spacingKm, skipped, outOfShape, shape, areas]);
+  }, [isLoop, loopCount, loopShape, loopRadius, centerLat, centerLng, gridSize, spacingKm, skipped, outOfShape, shape, areas]);
   // 4. Point cost: one point per grid point (before the Scan Now ×2). AI Overview tracking is included.
   const creditSummary = useMemo(() => {
+    if (isLoop) return { totalPins: loopCount, totalCost: loop.total ?? 0 };
     const totalPins = shape === 'wealth' ? previewPoints.filter((p) => !p.skipped).length : gridSize * gridSize - allSkipped.length;
     const isDesktop = targetType.startsWith('desktop_');
     const mobilePrice = mobileData?.creditsPerPoint ?? 1;
@@ -453,7 +480,7 @@ export function NewScanWizard() {
       spanMiles,
       hasEnoughCredits: creditBalance >= totalCost,
     };
-  }, [gridSize, spacingKm, targetType, creditBalance, allSkipped, shape, previewPoints, network, mobileData]);
+  }, [isLoop, loopCount, loop.total, gridSize, spacingKm, targetType, creditBalance, allSkipped, shape, previewPoints, network, mobileData]);
   // 5. MapLibre Initialization
   useEffect(() => {
     if (use2DMap || !mapContainerRef.current || mapRef.current) return;
@@ -549,7 +576,7 @@ export function NewScanWizard() {
     previewMarkersRef.current.forEach((m) => m.remove());
     previewMarkersRef.current = [];
     const bounds = new maplibregl.LngLatBounds();
-    const dot = gridSize <= 5 ? 18 : gridSize <= 7 ? 15 : 12;
+    const dot = isLoop || gridSize <= 5 ? 18 : gridSize <= 7 ? 15 : 12;
     const add = (el: HTMLElement, lng: number, lat: number, draggable = false, offset: [number, number] = [0, 0]) => {
       const marker = new maplibregl.Marker({ element: el, draggable, anchor: 'center', offset }).setLngLat([lng, lat]).addTo(map);
       previewMarkersRef.current.push(marker);
@@ -571,6 +598,18 @@ export function NewScanWizard() {
           setCenterLat(Number(lngLat.lat.toFixed(6)));
           setCenterLng(Number(lngLat.lng.toFixed(6)));
         });
+        return;
+      }
+      if (isLoop) {
+        const el = document.createElement('span');
+        el.className = styles.gridPin;
+        el.style.width = el.style.height = dot + 'px';
+        el.style.cursor = 'default';
+        el.title = `Search point ${pt.n}`;
+        el.setAttribute('role', 'img');
+        el.setAttribute('aria-label', el.title);
+        el.addEventListener('click', (event) => event.stopPropagation());
+        add(el, pt.lng, pt.lat);
         return;
       }
       const el = document.createElement('button');
@@ -599,7 +638,9 @@ export function NewScanWizard() {
     const halfN = Math.floor(gridSize / 2) + 0.5;
     const dLat = (spacingKm / 6371.0) * (180.0 / Math.PI), dLng = dLat / Math.cos((centerLat * Math.PI) / 180.0);
     const box = { N: centerLat + halfN * dLat, S: centerLat - halfN * dLat, W: centerLng - halfN * dLng, E: centerLng + halfN * dLng };
-    if (shape === 'wealth') {
+    if (isLoop) {
+      (map.getSource('grid-frame') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [] });
+    } else if (shape === 'wealth') {
       bounds.extend([box.W, box.S]);
       bounds.extend([box.E, box.N]);
       (map.getSource('grid-frame') as maplibregl.GeoJSONSource | undefined)?.setData({
@@ -633,20 +674,22 @@ export function NewScanWizard() {
     }
     }
     // Refit only when the grid itself moved or changed size, not when a point is skipped.
-    const fitKey = [centerLat, centerLng, gridSize, spacingKm, shape, rows, cols].join('|');
-    if ((inShape.length > 1 || shape === 'wealth') && fitKey !== lastFit.current) {
+    const fitKey = (isLoop
+      ? ['loop', centerLat, centerLng, loopCount, loopShape, loopRadius]
+      : [centerLat, centerLng, gridSize, spacingKm, shape, rows, cols]).join('|');
+    if (!bounds.isEmpty() && (isLoop || inShape.length > 1 || shape === 'wealth') && fitKey !== lastFit.current) {
       lastFit.current = fitKey;
       const mapWidth = map.getContainer().clientWidth;
       const narrow = mapWidth < 760;
       const compact = mapWidth <= 1120;
-      map.fitBounds(bounds, { padding: { top: narrow ? (shape === 'custom' ? 320 : 265) : compact ? 250 : 205, bottom: 145, left: narrow ? 44 : compact ? 390 : 440, right: narrow ? 44 : 105 }, maxZoom: 14, duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 400 });
+      map.fitBounds(bounds, { padding: { top: narrow ? (!isLoop && shape === 'custom' ? 320 : 265) : compact ? 250 : 205, bottom: 145, left: narrow ? 44 : compact ? 390 : 440, right: narrow ? 44 : 105 }, maxZoom: 14, duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 400 });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewPoints, mapState, pointInfo, showWealth]);
   // Top income: read every census area the map has drawn inside the search box and keep the 24 richest.
   useEffect(() => {
     const map = mapRef.current;
-    if (shape !== 'wealth' || !map || mapState !== 'ready') {
+    if (isLoop || shape !== 'wealth' || !map || mapState !== 'ready') {
       setAreas((prev) => (prev.length ? [] : prev));
       return;
     }
@@ -685,11 +728,11 @@ export function NewScanWizard() {
     return () => {
       map.off('idle', read);
     };
-  }, [shape, mapState, centerLat, centerLng, gridSize, spacingKm]);
+  }, [isLoop, shape, mapState, centerLat, centerLng, gridSize, spacingKm]);
   // Once the map has drawn, read each point's surroundings off it: income of its area, and water.
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || mapState !== 'ready') return;
+    if (isLoop || !map || mapState !== 'ready') return;
     const read = () => {
       const next: Record<string, { inc: number | null; water: boolean }> = {};
       for (const pt of previewPoints) {
@@ -713,12 +756,12 @@ export function NewScanWizard() {
     return () => {
       map.off('idle', read);
     };
-  }, [previewPoints, mapState]);
+  }, [isLoop, previewPoints, mapState]);
   // Income shading on or off.
   useEffect(() => {
     const map = mapRef.current;
-    if (map && mapState === 'ready' && map.getLayer('setup-income')) map.setPaintProperty('setup-income', 'fill-opacity', showWealth ? 0.38 : 0.01);
-  }, [showWealth, mapState]);
+    if (map && mapState === 'ready' && map.getLayer('setup-income')) map.setPaintProperty('setup-income', 'fill-opacity', !isLoop && showWealth ? 0.38 : 0.01);
+  }, [isLoop, showWealth, mapState]);
   async function findPlaces(q: string): Promise<Place[]> {
     const needle = q.toLowerCase();
     const mine: Place[] = saved
@@ -802,6 +845,12 @@ export function NewScanWizard() {
   async function handleLaunchScan(e: React.FormEvent) {
     e.preventDefault();
     setErrorMsg(null);
+    if (isLoop) {
+      if (loopAvailable && !loopProblem && loop.available) {
+        await loop.launch({ targetBusiness, prompts: loopPrompts, centerLat, centerLng, shape: loopShape, radiusMiles: loopRadius });
+      }
+      return;
+    }
     if (!runKeywords.length || !targetBusiness.trim()) {
       setErrorMsg('Enter the business name and at least one keyword.');
       return;
@@ -939,20 +988,45 @@ export function NewScanWizard() {
   const surfaces = [
     { id: 'mobile_maps', title: 'Maps app', sub: 'Local pack & Ask Maps', note: 'The Maps app list, as a customer sees it.', Icon: MapPin },
     { id: 'mobile_chrome', title: 'Chrome', sub: 'Web + AI Overviews', note: 'The local pack on a Google search, plus the AI Overview and the sites it cites.', Icon: Globe },
+    ...(loopAvailable ? [{ id: CONVERSATION_SURFACE, title: 'AI Conversation Loop', sub: '4 turns · 16 points max', Icon: Globe }] : []),
     { id: 'mobile_google', title: 'Google app', sub: 'Search in the app', note: 'The Google app search.', Icon: Smartphone },
     ...(process.env.NEXT_PUBLIC_DESKTOP_ENABLED === 'true' ? [{ id: 'desktop_aimode', title: 'Desktop AI', sub: 'AI Mode', note: 'Desktop search in AI Mode.', Icon: Monitor }] : []),
-  ].map((x) => ({ ...x, live: enabledSurfaces.includes(x.id) || x.id === 'desktop_aimode' })).sort((a, b) => Number(b.live) - Number(a.live));
+  ].map((x) => ({ ...x, live: enabledSurfaces.includes(x.id) || x.id === 'desktop_aimode' || x.id === CONVERSATION_SURFACE })).sort((a, b) => Number(b.live) - Number(a.live));
   // The map opens on a default spot. Until the pin has been moved off it (a search result picked,
   // the map clicked, the pin dragged, a saved business or a past scan loaded), no scan can start:
   // a scan around the wrong town is worthless and still costs points.
   const placed = centerLat !== 28.039465 || centerLng !== -81.949804;
+  const loopProblem = !targetBusiness.trim() ? 'Add the business name.'
+    : !placed ? 'Choose a location to place your grid.'
+    : previewPoints.length !== loopCount ? 'Move the grid so all points fit within the supported map bounds.'
+    : loopPrompts.some(prompt => !prompt.trim()) ? 'Enter a search and three follow-up prompts.'
+    : '';
+  const currentSurface = isLoop ? CONVERSATION_SURFACE : targetType;
+  function chooseSurface(id: string) {
+    if (isSubmitting || loop.launching) return;
+    const selectLoop = id === CONVERSATION_SURFACE;
+    if (selectLoop && !loopAvailable) return;
+    if (selectLoop && !isLoop && runKeywords.length === 1 && !loopPrompts[0]) {
+      setLoopPrompts(prompts => [runKeywords[0], ...prompts.slice(1)]);
+    }
+    setIsLoop(selectLoop);
+    if (!selectLoop) setTargetType(id as TargetType);
+    setErrorMsg(null);
+    const url = new URL(window.location.href);
+    if (selectLoop) url.searchParams.set('surface', CONVERSATION_SURFACE);
+    else if (url.searchParams.get('surface') === CONVERSATION_SURFACE) {
+      url.searchParams.delete('surface');
+      if (url.hash === '#lab-conversation-history') url.hash = '';
+    }
+    if (url.href !== window.location.href) window.history.replaceState(null, '', url.href);
+  }
   const blockedWhy = !targetBusiness.trim() ? 'Step 1: add the business name' : !placed ? 'Step 2: put the pin on the business' : !runKeywords.length ? 'Step 3: add a keyword' : '';
   return (
     <div className={styles.workspace}>
       <section className={styles.mapPane} aria-label="Scan territory map">
         <div className={styles.mapFill}>{use2DMap ? <NewScan2DMap
-          centerLat={centerLat} centerLng={centerLng} gridSize={gridSize} spacingKm={spacingKm}
-          shape={shape === 'wealth' ? 'square' : shape} points={previewPoints}
+          centerLat={centerLat} centerLng={centerLng} gridSize={isLoop ? Math.ceil(Math.sqrt(loopCount)) : gridSize} spacingKm={spacingKm}
+          fixedLayout={isLoop} shape={isLoop || shape === 'wealth' ? 'square' : shape} points={previewPoints}
           onCenterChange={(lat, lng) => { setCenterLat(lat); setCenterLng(lng); }}
           onTogglePoint={(key) => setSkipped((list) => list.includes(key) ? list.filter((item) => item !== key) : [...list, key])}
           onStatus={setMapState}
@@ -960,15 +1034,38 @@ export function NewScanWizard() {
         <div className={styles.mapHeading}>
           <span>Search area</span>
           <h2>{detectedCity || 'Your territory'}{detectedState && <small>, {detectedState}</small>}</h2>
-          <p>Drag the center to move. Click a point to exclude it.</p>
+          <p>{isLoop ? 'Drag the center to move all search points.' : 'Drag the center to move. Click a point to exclude it.'}</p>
         </div>
         {mapState !== 'ready' && (
           <div className={styles.mapLoading} role="status">
-            {mapState === 'error' ? 'Map unavailable. Search a place or enter center coordinates in More options.' : 'Loading map…'}
+            {mapState === 'error' ? isLoop ? 'Map unavailable. Search an address or choose a saved location.' : 'Map unavailable. Search a place or enter center coordinates in More options.' : 'Loading map…'}
           </div>
         )}
 
         <div className={styles.mapControls}>
+        {isLoop ? (
+          <div className={styles.mapToolbar} aria-label="Conversation Loop grid controls">
+            <label className={styles.compactField}><span>Points (max 16)</span>
+              <select ref={loopPointSelector} aria-label="Search points (16 maximum)" value={loopCount} onChange={(e) => setLoopCount(Number(e.target.value) as typeof loopCount)}>
+                {([1, 9, 16] as const).map((count) => <option key={count} value={count}>{count}</option>)}
+              </select>
+            </label>
+            {loopCount === 16 && <>
+              <span className={styles.toolDivider} />
+              <label className={styles.compactField}><span>Layout</span>
+                <select aria-label="Conversation layout" value={loopShape} onChange={(e) => setLoopShape(e.target.value as typeof loopShape)}>
+                  {CONVERSATION_SHAPES.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+                </select>
+              </label>
+              <span className={styles.toolDivider} />
+              <label className={styles.compactField}><span>Radius</span>
+                <select aria-label="Search radius" value={loopRadius} onChange={(e) => setLoopRadius(Number(e.target.value))}>
+                  {Array.from({ length: 40 }, (_, i) => (i + 1) / 2).map((mi) => <option key={mi} value={mi}>{mi} mi</option>)}
+                </select>
+              </label>
+            </>}
+          </div>
+        ) : <>
         <div className={styles.mapToolbar} aria-label="Grid controls">
           <div className={styles.shapeGroup} role="radiogroup" aria-label="Grid shape">
             {([['square', 'Square'], ['round', 'Circle'], ['custom', 'Rectangle']] as const).map(([id, text]) => (
@@ -1002,9 +1099,10 @@ export function NewScanWizard() {
             ))}
           </div>
         )}
+        </>}
         </div>
 
-        <details className={styles.layers}>
+        {!isLoop && <details className={styles.layers}>
           <summary><Layers size={16} />Layers<ChevronDown size={13} /></summary>
           <div className={styles.layersBody}>
             {CENSUS_VINTAGE ? <>
@@ -1013,19 +1111,21 @@ export function NewScanWizard() {
               <button type="button" disabled={use2DMap} onClick={() => { setShape(shape === 'wealth' ? 'square' : 'wealth'); setShowWealth(true); }} aria-pressed={shape === 'wealth'}>{shape === 'wealth' ? 'Use a standard grid' : 'Place pins in top income areas'}</button>
             </> : <p>Demographic layers are not available in this market.</p>}
           </div>
-        </details>
+        </details>}
 
         <div className={styles.mapNotes}>
-          {use2DMap && <p className={styles.mapModeNote} role="status">2D map · Select points manually. Water and income tools are unavailable.</p>}
-          {!use2DMap && showWealth && CENSUS_VINTAGE && <div className={styles.incomeLegend}>
+          {use2DMap && !isLoop && <p className={styles.mapModeNote} role="status">2D map · Select points manually. Water and income tools are unavailable.</p>}
+          {!isLoop && !use2DMap && showWealth && CENSUS_VINTAGE && <div className={styles.incomeLegend}>
             <span>Median household income</span>
             <div>{legend('income', null, SETUP_INCOME_PALETTE).map((band) => <span key={band.label}><i style={{ backgroundColor: band.color }} />{band.label}</span>)}</div>
             {richStat && <small>{richStat.rich} of {richStat.known} known points in $100k+ areas</small>}
           </div>}
           <div className={styles.telemetry} aria-live="polite">
-            <span className={styles.tinyDot} /><strong>{points}</strong> active
-            {skipped.length > 0 && <><span className={styles.telemetryDivider} /><span>{skipped.filter((key) => !outOfShape.includes(key)).length} excluded</span></>}
-            <span className={styles.telemetryDivider} /><span>{spanW} × {spanH} mi</span>
+            <span className={styles.tinyDot} /><strong>{isLoop ? previewPoints.length : points}</strong> active
+            {!isLoop && skipped.length > 0 && <><span className={styles.telemetryDivider} /><span>{skipped.filter((key) => !outOfShape.includes(key)).length} excluded</span></>}
+            <span className={styles.telemetryDivider} /><span>{isLoop
+              ? (loopCount === 16 ? `${loopRadius} mi radius` : loopCount === 9 ? '3 × 3 · 1 mi spacing' : 'Business location')
+              : `${spanW} × ${spanH} mi`}</span>
           </div>
         </div>
       </section>
@@ -1041,13 +1141,13 @@ export function NewScanWizard() {
         </header>
 
         <div className={styles.dockBody}>
-          <a className={styles.conversationPreview} href="/demo/ai-conversation"><span>AI Conversation Scan</span><small>Preview →</small></a>
+          {!loopAvailable && <a className={styles.conversationPreview} href="/demo/ai-conversation"><span>AI Conversation Scan</span><small>Preview →</small></a>}
           {errorMsg && <div role="alert" className={styles.error}><AlertCircle size={16} /><span>{errorMsg}</span></div>}
 
           <section className={styles.section}>
             {businessEditing || !targetBusiness.trim() ? <>
             <label htmlFor="ns-name" className={styles.sectionLabel}><span className={styles.stepNumber}>1</span>Business</label>
-            <input id="ns-name" className={styles.field} type="text" placeholder="Business name as it appears on Google" value={targetBusiness} onChange={(e) => { setProfilePlaceId(''); setTargetBusiness(e.target.value); }} onBlur={rememberIdentity} autoComplete="organization" />
+            <input id="ns-name" maxLength={isLoop ? 200 : undefined} className={styles.field} type="text" placeholder="Business name as it appears on Google" value={targetBusiness} onChange={(e) => { setProfilePlaceId(''); setTargetBusiness(e.target.value); }} onBlur={rememberIdentity} autoComplete="organization" />
             <div className={styles.placeSearch}>
               <MapPin size={15} />
               <input type="text" role="combobox" aria-expanded={places.length > 0} aria-controls="place-suggestions" aria-label="Search business, address, city or ZIP" placeholder="Search an address, city or ZIP" value={addressQuery} onChange={(e) => { typedRef.current = true; setAddressQuery(e.target.value); }}
@@ -1059,14 +1159,14 @@ export function NewScanWizard() {
             </ul>}
             {searchNote && !places.length && <p role="status" className={styles.hint}>{searchNote}</p>}
             {!placed && <p className={styles.hint}>Choose a location to place your grid.</p>}
-            <details className={styles.identity} open={identityOpen} onToggle={(e) => setIdentityOpen(e.currentTarget.open)}>
+            {!isLoop && <details className={styles.identity} open={identityOpen} onToggle={(e) => setIdentityOpen(e.currentTarget.open)}>
               <summary>Website &amp; Google listing <span>Optional</span><ChevronDown size={13} /></summary>
               <div>
                 <label htmlFor="ns-website">Website</label><input id="ns-website" type="text" inputMode="url" autoCapitalize="none" className={styles.field} placeholder="example.com" value={website} onChange={(e) => { setWebsite(e.target.value); setIdentityNote(''); }} />
                 <label htmlFor="ns-google-id">Google business ID or Share link</label><input id="ns-google-id" type="text" autoCapitalize="none" spellCheck={false} className={styles.field} placeholder="Google Maps Share link or /g/…" value={googleId} aria-invalid={googleIdNote?.ok === false} onChange={(e) => { setGoogleId(e.target.value); setGoogleIdNote(null); setIdentityNote(''); }} onBlur={checkGoogleId} />
                 <p className={googleIdNote?.ok === false ? styles.errorText : styles.hint}>{googleIdBusy ? 'Looking up the link…' : googleIdNote?.text || identityNote || 'Links AI business citations to the correct listing and website.'}</p>
               </div>
-            </details>
+            </details>}
             {targetBusiness.trim() && placed && <button type="button" className={styles.finishBusiness} onClick={() => setBusinessEditing(false)}>Done editing</button>}
             </> : <button type="button" className={styles.businessCard} onClick={() => setBusinessEditing(true)} aria-label={`Change business: ${targetBusiness}`}>
               <span className={styles.tinyDot} /><span><strong>{targetBusiness}</strong><small>{addressQuery || [detectedCity, detectedState].filter(Boolean).join(', ')}</small></span><span>Change</span>
@@ -1074,24 +1174,32 @@ export function NewScanWizard() {
           </section>
 
           <section className={styles.section}>
-            <div className={styles.sectionHeading}><label htmlFor="ns-keywords" className={styles.sectionLabel}><span className={styles.stepNumber}>2</span>Keywords</label><span className={styles.countBadge}>{runKeywords.length}</span></div>
+            <span className={styles.sectionLabel}><span className={styles.stepNumber}>2</span>Capture surface</span>
+            <div className={styles.surfaces} role="radiogroup" aria-label="Capture surface">{surfaces.map(({ id, title, sub, live }) => <button key={id} type="button" role="radio" aria-checked={currentSurface === id} disabled={!live || isSubmitting || loop.launching} onClick={() => chooseSurface(id)}>
+              <span className={styles.radioIndicator}>{currentSurface === id && <span />}</span><span className={styles.surfaceText}><strong>{id === 'mobile_chrome' ? 'Mobile Search' : title}</strong><small>{id === 'mobile_chrome' ? 'Local Pack + AI Overviews' : sub}</small></span>{!live && <span className={styles.surfaceBadge}>Soon</span>}
+            </button>)}</div>
+            <p className={styles.captureNote}><Smartphone size={13} />{!isLoop && targetType.startsWith('desktop_') ? 'Desktop' : 'Real Android'}<span>·</span>{detectedCity || 'Grid'} GPS{!isLoop && <Info size={12}><title>AI Overviews and phone videos are included in supported mobile captures.</title></Info>}</p>
+          </section>
+
+          {isLoop ? <section className={styles.section} aria-labelledby="ns-loop-prompts">
+            <h2 id="ns-loop-prompts" className={styles.sectionLabel}><span className={styles.stepNumber}>3</span>Conversation prompts</h2>
+            <div className={styles.loopPrompts}>{loopPrompts.map((prompt, i) => (
+              <label key={i}><span>Turn {i + 1} · {i === 0 ? 'Initial search' : 'Follow-up'}</span>
+                <input className={styles.field} aria-label={`Turn ${i + 1} ${i === 0 ? 'initial search' : 'follow-up'}`} required maxLength={200}
+                  value={prompt} placeholder={loopPromptExamples[i]} onChange={e => setLoopPrompts(values => values.map((value, index) => index === i ? e.target.value : value))} />
+              </label>
+            ))}</div>
+          </section> : <section className={styles.section}>
+            <div className={styles.sectionHeading}><label htmlFor="ns-keywords" className={styles.sectionLabel}><span className={styles.stepNumber}>3</span>Keywords</label><span className={styles.countBadge}>{runKeywords.length}</span></div>
             <div className={styles.keywordBox}>
               {shownKeywords.length > 0 && <div className={styles.keywordChips}>{shownKeywords.map((word) => <button key={word} type="button" aria-pressed={picked.includes(word)} title={`${picked.includes(word) ? 'Exclude' : 'Include'} this keyword`} onClick={() => togglePick(word)}>{word}{picked.includes(word) && <Check size={12} />}</button>)}</div>}
               <textarea id="ns-keywords" placeholder="Paste keywords, one per line…" rows={1} value={keyword} onChange={(e) => setKeyword(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); addKeyword(); } }} />
             </div>
             <div className={styles.keywordHelper}><span title="Commas, semicolons and new lines split keywords. Duplicate entries count once.">Comma or new line · duplicates removed</span><button type="button" onClick={addKeyword} disabled={!keyword.trim()} title="Add the pasted keywords to the list (Ctrl+Enter)">Apply</button></div>
             {runKeywords.length > 10 && <p className={styles.hint}>Large batch: {runKeywords.length} scans · {totalCost.toLocaleString()} phone sessions.</p>}
-          </section>
+          </section>}
 
-          <section className={styles.section}>
-            <span className={styles.sectionLabel}><span className={styles.stepNumber}>3</span>Capture surface</span>
-            <div className={styles.surfaces} role="radiogroup" aria-label="Capture surface">{surfaces.map(({ id, title, sub, live }) => <button key={id} type="button" role="radio" aria-checked={targetType === id} disabled={!live} onClick={() => live && setTargetType(id as TargetType)}>
-              <span className={styles.radioIndicator}>{targetType === id && <span />}</span><span className={styles.surfaceText}><strong>{id === 'mobile_chrome' ? 'Mobile Search' : title}</strong><small>{id === 'mobile_chrome' ? 'Local Pack + AI Overviews' : sub}</small></span>{!live && <span className={styles.surfaceBadge}>Soon</span>}
-            </button>)}</div>
-            <p className={styles.captureNote}><Smartphone size={13} />{targetType.startsWith('desktop_') ? 'Desktop' : 'Real Android'}<span>·</span>{detectedCity || 'Grid'} GPS<Info size={12}><title>AI Overviews and phone videos are included in supported mobile captures.</title></Info></p>
-          </section>
-
-          <section className={styles.moreOptions}>
+          {!isLoop && <section className={styles.moreOptions}>
             <button type="button" aria-expanded={moreOptions} aria-controls="ns-more-options" onClick={() => setMoreOptions((value) => !value)} className={styles.moreToggle}><span><SlidersHorizontal size={14} />More options</span><span>{speed === 'now' ? 'Priority' : when === 'asap' ? 'Standard' : repeat === 'once' ? 'Scheduled' : repeat === 'weekly' ? 'Weekly' : 'Biweekly'}<ChevronDown size={14} /></span></button>
             {moreOptions && <div id="ns-more-options" className={styles.moreBody}>
               <fieldset><legend>Schedule</legend>
@@ -1109,16 +1217,37 @@ export function NewScanWizard() {
               <fieldset><legend>Grid center</legend><div className={styles.dateFields}><label>Latitude<input aria-label="Center latitude" type="number" step="any" min="-85" max="85" value={centerLat} onChange={(e) => setCenterLat(Number(e.target.value))} /></label><label>Longitude<input aria-label="Center longitude" type="number" step="any" min="-180" max="180" value={centerLng} onChange={(e) => setCenterLng(Number(e.target.value))} /></label></div><p className={styles.hint}>You can also drag the blue center marker on the map.</p></fieldset>
               {businessId && <button type="button" className={styles.deleteBusiness} onClick={deleteBusiness}>Delete saved setup</button>}
             </div>}
-          </section>
-          <p className={styles.tagline}>Every data point comes with a receipt.</p>
+          </section>}
+          {isLoop ? <LabConversationHistory scans={loop.scans} listError={loop.listError} />
+            : <p className={styles.tagline}>Every data point comes with a receipt.</p>}
         </div>
 
         <footer className={styles.dockFooter}>
+          {isLoop ? <>
+            <div className={styles.estimateHeading}><span className={styles.mono}>{loopCount} {loopCount === 1 ? 'point' : 'points'} × 4 turns</span>
+              <strong>{loop.total === null ? 'Checking price…' : <>{loop.total.toLocaleString()} <span>{loop.total === 1 ? 'credit' : 'credits'}</span></>}</strong>
+            </div>
+            <div className={styles.estimateMeta}>
+              <button type="button" onClick={() => loopPointSelector.current?.focus()}>Edit points on map</button>
+              {loop.rate !== null && <span>{loop.rate} {loop.rate === 1 ? 'credit' : 'credits'} per point</span>}
+              {loop.balance !== null && <span>Balance · {loop.balance.toLocaleString()} credits</span>}
+            </div>
+            {loop.listError ? <p role="alert" className={styles.launchHint}>{loop.listError} <button type="button" onClick={loop.refresh}>Retry</button></p>
+              : loop.activeScan ? <p role="status" className={styles.launchHint}>A Loop scan is running. <a href={labConversationReportHref(loop.activeScan.id)}>View active scan</a></p>
+              : !loop.loading && !loop.ready ? <p role="status" className={styles.launchHint}>Scanning is temporarily unavailable for this point count.</p>
+              : loop.shortfall > 0 ? <p role="status" className={styles.launchHint}>{loop.shortfall.toLocaleString()} credits short. <button type="button" onClick={() => setIsTopUpOpen(true)}>Top up</button></p>
+              : loopProblem && <p role="status" className={styles.launchHint}>{loopProblem}</p>}
+            {loop.launchError && <p role="alert" className={styles.errorText}>{loop.launchError}</p>}
+            <div className={styles.launchActions}><button type="submit" className={styles.launchButton} disabled={!loop.available || Boolean(loopProblem)}>
+              {loop.launching ? 'Starting scan…' : 'Launch Conversation Loop'}
+            </button></div>
+          </> : <>
           <div className={styles.estimateHeading}><span className={styles.mono}>{points} pins × {runKeywords.length} {runKeywords.length === 1 ? 'keyword' : 'keywords'}</span><strong title={`One phone session a pin: ${creditSummary.totalCost.toLocaleString()} per keyword. AI Overview tracking is included.`}>{(runKeywords.length ? totalCost : 0).toLocaleString()} <span>phone sessions</span></strong></div>
           <div className={styles.estimateMeta}><button type="button" className={styles.priorityLink} onClick={() => setMoreOptions(true)} title="Change timing and priority in More options">{speed === 'now' ? 'Scan Now' : 'Scheduled'}</button>{creditsLeft >= 0 ? <span title="Balance after this scan">{(runKeywords.length ? creditsLeft : creditBalance).toLocaleString()} left</span> : <button type="button" onClick={() => setIsTopUpOpen(true)}>{(-creditsLeft).toLocaleString()} short · Top up</button>}{eta && runKeywords.length > 0 && <span title="Estimate based on available phone models; queue time varies."><Clock3 size={12} />{eta}</span>}</div>
           {blockedWhy && <p className={styles.launchHint} role="status">{blockedWhy.replace(/^Step \d: /, '')}</p>}
           <div className={styles.launchActions}><button type="button" className={styles.saveButton} onClick={saveBusiness} disabled={!targetBusiness.trim()} title={businessId ? 'Update this saved business setup' : 'Save this business and its scan settings'}><Save size={15} />Save</button><button type="submit" className={styles.launchButton} disabled={isSubmitting || Boolean(blockedWhy) || Boolean(scheduleProblem)}>{isSubmitting ? <><Loader2 size={15} className="animate-spin" />Starting…</> : creditsLeft < 0 ? 'Get points to run' : speed === 'scheduled' && when === 'pick' ? 'Schedule scan' : 'Launch scan'}</button></div>
           {saveMsg && <p role="status" className={styles.hint}>{saveMsg}</p>}
+          </>}
         </footer>
       </form>
       {launched && (
@@ -1163,8 +1292,8 @@ export function NewScanWizard() {
         isOpen={isTopUpOpen}
         onClose={() => setIsTopUpOpen(false)}
         userId={userId}
-        currentBalance={creditBalance}
-        onBalanceUpdated={(newBal) => setCreditBalance(newBal)}
+        currentBalance={isLoop ? loop.balance ?? creditBalance : creditBalance}
+        onBalanceUpdated={(newBal) => { setCreditBalance(newBal); if (isLoop) loop.refresh(); }}
       />
     </div>
   );
