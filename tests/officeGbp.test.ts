@@ -187,6 +187,32 @@ test('source inventory is scoped to owned profiles and the exact paid profile-lo
   assert.ok(!called.some(path => path.includes('foreign-profile')));
 });
 
+test('Postproxy connected/ACTIVE profile statuses remain eligible while disconnected/expired stay blocked', async () => {
+  const load = await collectorBundle;
+  const api = load({
+    '@stakeout/db': { db: {} },
+    '@/lib/gbpAccess': { gbpOpen: () => true, paidLocations: async () => new Map() },
+    '@/lib/gbpAdmin': {}, '@/lib/gbpExtras': {},
+    '@/lib/postproxy': {
+      postproxyConfigured: () => true,
+      postproxy: async (path: string) =>
+        path === '/api/profiles'
+          ? {
+              data: [
+                { id: 'prof-connected', platform: 'google_business', status: 'connected' },
+                { id: 'prof-upper', platform: 'google_business', status: 'ACTIVE' },
+                { id: 'prof-expired', platform: 'google_business', status: 'expired' },
+              ],
+            }
+          : { data: [{ id: locationId, name: 'Example Plumbing' }] },
+    },
+  });
+  const result = await api.listOfficeGbpSources({ id: 'admin-1', role: 'ADMIN' });
+  assert.equal(result.listings.find((item: any) => item.profileId === 'prof-connected')?.eligible, true);
+  assert.equal(result.listings.find((item: any) => item.profileId === 'prof-upper')?.eligible, true);
+  assert.equal(result.listings.find((item: any) => item.profileId === 'prof-expired')?.eligible, false);
+});
+
 test('admin source lookup still requires a currently connected GBP profile and exact returned location', async () => {
   let liveReads = 0;
   const load = await collectorBundle;
