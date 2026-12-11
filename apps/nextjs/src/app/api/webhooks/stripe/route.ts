@@ -9,6 +9,7 @@ import { fulfilStripe as fulfilLab } from '@/lib/lab';
 import { activate, grantPoints, subscriptionEvent } from '@/lib/gbpBilling';
 import { settle } from '@/lib/creditSub';
 import { confirmService, serviceSubEvent, serviceCheckoutExpired } from '@/lib/services';
+import { confirmOfficeCheckout, officeSubscriptionEvent } from '@/lib/officeBilling';
 import { stripeSignatureValid } from '@/lib/stripe';
 import { adClickToStripe } from '@/lib/adClick';
 
@@ -77,8 +78,14 @@ export async function POST(req: Request) {
         await fulfilLab(id).catch((err) => {
           if (!(err instanceof InputError && (err.status === 409 || err.status === 404))) throw err;
         });
+      // A Stakeout Office subscription checkout: unlock Office access immediately.
+      const office = e.data?.object?.mode === 'subscription' && e.data?.object?.metadata?.kind === 'office';
+      if (typeof id === 'string' && office)
+        await confirmOfficeCheckout(id).catch((err) => {
+          if (!(err instanceof InputError && (err.status === 409 || err.status === 404))) throw err;
+        });
       // A session still waiting on a slow payment method is reported again when it is paid.
-      if (typeof id === 'string' && !pocket && !replay && !course && !lab && (await db.paymentOrder.findUnique({ where: { id } })))
+      if (typeof id === 'string' && !pocket && !replay && !course && !lab && !office && (await db.paymentOrder.findUnique({ where: { id } })))
         await fulfill(id).catch((err) => {
           if (!(err instanceof InputError && err.status === 409)) throw err;
         });
@@ -89,9 +96,15 @@ export async function POST(req: Request) {
     // A monthly service's card failed, it was cancelled, or it resumed.
     if (['customer.subscription.updated', 'customer.subscription.deleted', 'customer.subscription.paused', 'customer.subscription.resumed'].includes(e.type ?? '') && e.data?.object?.metadata?.kind === 'service' && typeof e.data.object.id === 'string')
       await serviceSubEvent(e.data.object.id);
+    // A Stakeout Office subscription update, renewal failure, pause, or cancellation.
+    if (['customer.subscription.updated', 'customer.subscription.deleted', 'customer.subscription.paused', 'customer.subscription.resumed'].includes(e.type ?? '') && e.data?.object?.metadata?.kind === 'office' && typeof e.data.object.id === 'string')
+      await officeSubscriptionEvent(e.data.object.id);
     if (['invoice.paid', 'invoice.payment_succeeded', 'invoice.payment_failed', 'invoice.payment_action_required'].includes(e.type ?? '')) {
       const subscription = o?.subscription ?? o?.parent?.subscription_details?.subscription;
-      if (typeof subscription === 'string') await serviceSubEvent(subscription);
+      if (typeof subscription === 'string') {
+        await serviceSubEvent(subscription);
+        await officeSubscriptionEvent(subscription).catch(() => null);
+      }
     }
     if (e.type === 'checkout.session.expired' && o?.metadata?.kind === 'service' && typeof o.id === 'string') await serviceCheckoutExpired(o.id);
     return Response.json({ ok: true });

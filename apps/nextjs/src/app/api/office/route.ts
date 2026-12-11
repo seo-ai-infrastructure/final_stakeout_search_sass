@@ -2,6 +2,7 @@ import { db } from '@stakeout/db';
 import { getAuthenticatedUser, getSignedInUser } from '@/lib/auth';
 import { errorResponse } from '@/lib/api';
 import { officeAccess, officeRequest, officeResponse } from '@/lib/officeAccess';
+import { getOfficeBillingStatus } from '@/lib/officeBilling';
 import { clientMerges } from '@stakeout/core/clients';
 import { clientName } from '@stakeout/core/clientNames';
 import { bindPlatformScan, platformScanBindings } from '@stakeout/core/platformClients';
@@ -16,7 +17,7 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   try {
     const user = await getAuthenticatedUser();
-    const [scans, orders, worker, access, merges] = await Promise.all([
+    const [scans, orders, worker, access, merges, billing] = await Promise.all([
       db.gridScan.findMany({ where: { userId: user.id, status: { in: ['COMPLETED', 'PARTIAL'] }, completedPins: { gt: 0 } },
         orderBy: { createdAt: 'desc' }, take: 200,
         select: { id: true, campaignId: true, targetBusiness: true, keyword: true, status: true, targetType: true,
@@ -24,12 +25,12 @@ export async function GET() {
           network: true, targetPlaceId: true, targetKgmid: true, targetDomain: true, centerLat: true, centerLng: true,
           gridSize: true, spacingKm: true, phoneModel: true, ispMode: true, isps: true, trackAiOverviews: true,
           _count: { select: { pins: { where: { status: 'COMPLETED', OR: [{ hasAiOverview: true }, { insights: { path: ['ai', 'presence', 'status'], equals: 'parsed' } }] } } } } } }),
-      listOfficeWorkOrders(user.id, { limit: 50 }), getOfficeWorkerHealth(), officeAccess(user), clientMerges(user.id),
+      listOfficeWorkOrders(user.id, { limit: 50 }), getOfficeWorkerHealth(), officeAccess(user), clientMerges(user.id), getOfficeBillingStatus(user.id),
     ]);
     const bindings = await platformScanBindings(user.id, scans.map((scan) => scan.id));
     return officeResponse({
       scans: scans.map(({ _count, ...scan }) => ({ ...scan, hasSavedAiEvidence: (_count?.pins ?? 0) > 0, client: clientName(scan.targetBusiness, merges), ...bindings[scan.id] })),
-      orders, worker, capabilities: { ...access, analysisMode: 'verified-evidence', phoneSessionsPerReview: 0, supportsOptionalModelInterpretation: true },
+      orders, worker, billing, capabilities: { ...access, analysisMode: 'verified-evidence', phoneSessionsPerReview: 0, supportsOptionalModelInterpretation: true },
     });
   } catch (error) { return errorResponse(error); }
 }

@@ -5,10 +5,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowRight, ArrowUpRight, Building2, Check, CheckCheck, ChevronRight, CircleHelp,
-  Clock3, ExternalLink, FileCheck2, FileText, Fingerprint, FolderOpen,
-  Loader2, LockKeyhole, MapPin, Monitor, Pause, Play, RefreshCw, Search, Settings2, ShieldCheck,
+  Clock3, CreditCard, ExternalLink, FileCheck2, FileText, Fingerprint, FolderOpen,
+  Loader2, LockKeyhole, MapPin, Monitor, Pause, RefreshCw, Search, Settings2, ShieldCheck,
   Sparkles, TriangleAlert, X,
 } from 'lucide-react';
+import type { OfficeBillingInterval } from '@stakeout/core/officePlan';
 import { clientKey } from '@stakeout/core/clientNames';
 import type { OfficeWorkOrder, OfficeWorkOrderDetail, OfficeWorkerHealth } from '@stakeout/core/officeTypes';
 import type { OfficeAnalysisReport, OfficeEvidence } from '@stakeout/core/officeAnalysis';
@@ -17,7 +18,7 @@ import { OFFICE_MODEL_VALIDATION_LABELS, sanitizeOfficeModelValidation, type Off
 import OfficeModelSettings, { officeModelMoney, type OfficeModelSettingsValue } from './OfficeModelSettings';
 import OfficeAutomationPanel from './OfficeAutomationPanel';
 import OfficeSpecialistWorkspace, { OfficeSpecialistReportView, type OfficeSpecialistRequest, type OfficeSpecialistSources, type OfficeSpecialistScanChoice } from './OfficeSpecialistWorkspace';
-import OfficeExperience from './office3d/OfficeExperience';
+import OfficeExperience, { type OfficeExperienceBilling } from './office3d/OfficeExperience';
 import { OFFICE_DESK_IDS, OFFICE_ROSTER } from './office3d/officeRoster';
 import { deriveOfficePresentation, officeListingInClient, officeListingKey, officeOrderInClient, officeOrderNeedsAttention, officeOrderRole, officeScanInClient, officeSourceClientKey } from './office3d/officePresentation';
 import type { OfficeDeskId } from './office3d/types';
@@ -33,7 +34,8 @@ type OfficeInventory = {
   scans: ScanOption[];
   orders: OfficeWorkOrder[];
   worker: OfficeWorkerHealth;
-  capabilities: { canAnalyze: boolean; note?: string };
+  billing?: OfficeExperienceBilling | null;
+  capabilities: { canAnalyze: boolean; note?: string; source?: string };
 };
 type EvidenceResponse = { evidence: OfficeEvidence; recordingUrl?: string | null; recordingNote?: string };
 
@@ -96,6 +98,10 @@ export default function StakeoutOffice() {
   const [specialistSources, setSpecialistSources] = useState<OfficeSpecialistSources | null>(null);
   const [sourcesLoading, setSourcesLoading] = useState(false);
   const [sourcesError, setSourcesError] = useState('');
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const [checkoutError, setCheckoutError] = useState('');
+  const [billingNotice, setBillingNotice] = useState('');
+  const paidHandled = useRef('');
   const specialistRequest = useRef<AbortController | null>(null);
   const inventoryRequest = useRef<AbortController | null>(null);
   const pendingCreatedOrders = useRef(new Map<string, OfficeWorkOrder>());
@@ -186,6 +192,43 @@ export default function StakeoutOffice() {
     document.addEventListener('visibilitychange', refresh);
     return () => { mounted.current = false; clearInterval(timer); document.removeEventListener('visibilitychange', refresh); inventoryRequest.current?.abort(); inventoryRequest.current = null; };
   }, [loadInventory]);
+
+  const officePaidParam = searchParams.get('office_paid') || '';
+  useEffect(() => {
+    if (!officePaidParam || paidHandled.current === officePaidParam) return;
+    paidHandled.current = officePaidParam;
+    const clearParam = () => {
+      const next = new URLSearchParams(searchParams.toString());
+      next.delete('office_paid');
+      router.replace('/office' + (next.toString() ? '?' + next.toString() : ''), { scroll: false });
+    };
+    if (officePaidParam === 'cancelled') {
+      setBillingNotice('Checkout was cancelled. Your saved clients and scans remain ready whenever you want to unlock Office.');
+      clearParam();
+      return;
+    }
+    setCheckoutBusy(true);
+    setCheckoutError('');
+    void fetch('/api/billing/office/confirm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: officePaidParam }),
+    })
+      .then(readJson<{ ok: boolean }>)
+      .then(() => {
+        if (!mounted.current) return;
+        setBillingNotice('Stakeout Office is now active on your account. All seven specialist desks are unlocked.');
+        clearParam();
+        void loadInventory(true);
+      })
+      .catch((err) => {
+        if (!mounted.current) return;
+        setCheckoutError(err instanceof Error ? err.message : 'We could not confirm checkout yet. Refresh in a moment.');
+      })
+      .finally(() => {
+        if (mounted.current) setCheckoutBusy(false);
+      });
+  }, [officePaidParam, searchParams, router, loadInventory]);
 
   useEffect(() => {
     if (!activeId) { setDetail(null); return; }
@@ -401,6 +444,50 @@ export default function StakeoutOffice() {
     needsYouRef.current?.focus({ preventScroll: true });
   }
 
+  async function startOfficeCheckout(interval: OfficeBillingInterval) {
+    if (checkoutBusy) return;
+    setCheckoutBusy(true);
+    setCheckoutError('');
+    try {
+      const data = await readJson<{ url: string }>(
+        await fetch('/api/billing/office', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ interval, returnTo: '/office' }),
+        }),
+      );
+      if (!data.url) throw new Error('Stripe Checkout did not return a link.');
+      window.location.assign(data.url);
+    } catch (err) {
+      if (mounted.current) {
+        setCheckoutError(err instanceof Error ? err.message : 'Could not start Stakeout Office checkout.');
+        setCheckoutBusy(false);
+      }
+    }
+  }
+
+  async function openOfficeBillingPortal() {
+    if (checkoutBusy) return;
+    setCheckoutBusy(true);
+    setCheckoutError('');
+    try {
+      const data = await readJson<{ url: string }>(
+        await fetch('/api/billing/office', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ portal: true, returnTo: '/office' }),
+        }),
+      );
+      if (!data.url) throw new Error('Billing portal did not return a link.');
+      window.location.assign(data.url);
+    } catch (err) {
+      if (mounted.current) {
+        setCheckoutError(err instanceof Error ? err.message : 'Could not open billing settings.');
+        setCheckoutBusy(false);
+      }
+    }
+  }
+
   const assignmentPanel = (
     <section ref={formRef} className={`${styles.panel} ${styles.assignmentPanel}`} aria-labelledby="office-assign-title">
       <div className={styles.panelHeader}><div><span className={styles.assignmentStep}>STEP 02 · {officeSpecialistLabel(assignmentRole)}</span><h2 id="office-assign-title" className={styles.panelTitle}>Give an assignment</h2></div><span className={styles.liveBadge}>LIVE</span></div>
@@ -420,7 +507,7 @@ export default function StakeoutOffice() {
         </div>
         <p className={styles.cost}><ShieldCheck size={15} /><span>Reads saved evidence. <strong>0 phone sessions.</strong> {addAi ? 'Model usage is tracked and funded separately.' : '0 model tokens with AI interpretation off.'}</span></p>
         {actionError && <div className={`${styles.notice} ${styles.error}`} role="alert" style={{ margin: 0 }}><TriangleAlert size={14} /><span>{actionError}</span></div>}
-        <button type="submit" className={`${styles.button} ${styles.primary}`} disabled={!canAnalyze || !actualScanId || submitting || (addAi && !canUseAi)}>{submitting ? <Loader2 size={14} className={styles.spin} /> : !canAnalyze ? <LockKeyhole size={13} /> : <ArrowRight size={14} />}{submitting ? 'Saving assignment…' : !canAnalyze ? 'Beta access required' : addAi ? 'Assign with AI interpretation' : 'Assign to Visibility Analyst'}</button>
+        <button type="submit" className={`${styles.button} ${styles.primary}`} disabled={!canAnalyze || !actualScanId || submitting || (addAi && !canUseAi)}>{submitting ? <Loader2 size={14} className={styles.spin} /> : !canAnalyze ? <LockKeyhole size={13} /> : <ArrowRight size={14} />}{submitting ? 'Saving assignment…' : !canAnalyze ? 'Unlock Office to assign' : addAi ? 'Assign with AI interpretation' : 'Assign to Visibility Analyst'}</button>
         <p className={styles.assignmentOutcome}>Your brief and pin receipts appear in saved work below.</p>
       </form> : <>
         <OfficeSpecialistWorkspace key={`${assignmentRole}:${selectedClient}`} specialist={assignmentRole} scans={scans} listings={listings} sources={specialistSources} loading={sourcesLoading} error={sourcesError} actionError={actionError} canAnalyze={canAnalyze} workerReady={!['offline', 'loading', 'locked'].includes(deskPresentations[assignmentRole].analystState)} submitting={submitting} onRefresh={() => void loadSpecialistSources(true)} onAssign={assignSpecialist} />
@@ -432,19 +519,23 @@ export default function StakeoutOffice() {
     <div className={styles.office}>
       <div className={styles.container}>
         <header className={styles.header}>
-          <div className={styles.eyebrow}><Building2 size={13} /> Stakeout Search <ChevronRight size={10} /> Office <span className={styles.beta}>Beta</span></div>
+          <div className={styles.eyebrow}><Building2 size={14} /> Stakeout Search <ChevronRight size={12} /> Office {inventory?.billing?.includedByPlan && <span className={styles.beta}>Agency Max</span>}</div>
           <div className={styles.headerActions}>
-            <button type="button" className={styles.button} onClick={() => { setModelSettingsOpen(true); void loadModelSettings(); }}><Settings2 size={12} /> Model settings</button>
-            <Link href="/office-demo" className={styles.button}><Play size={12} /> Watch the guided demo <ArrowUpRight size={12} /></Link>
-            <button type="button" onClick={() => { void loadInventory(); setDetailRevision((value) => value + 1); }} className={styles.iconButton} aria-label="Refresh Office" disabled={refreshing}><RefreshCw size={14} className={refreshing ? styles.spin : undefined} /></button>
+            <button type="button" className={styles.button} onClick={() => { setModelSettingsOpen(true); void loadModelSettings(); }}><Settings2 size={14} /> Model settings</button>
+            {inventory?.billing?.hasSubscription ? (
+              <button type="button" className={styles.button} disabled={checkoutBusy} onClick={() => void openOfficeBillingPortal()}><CreditCard size={14} /> Manage billing</button>
+            ) : (
+              <Link href="/stakeout-office" className={styles.button}>Office overview <ArrowUpRight size={14} /></Link>
+            )}
+            <button type="button" onClick={() => { void loadInventory(); setDetailRevision((value) => value + 1); }} className={styles.iconButton} aria-label="Refresh Office" disabled={refreshing}><RefreshCw size={15} className={refreshing ? styles.spin : undefined} /></button>
           </div>
         </header>
 
+        {billingNotice && <div className={`${styles.notice} ${styles.successNotice}`} role="status"><ShieldCheck size={16} /><span>{billingNotice}</span><button type="button" onClick={() => setBillingNotice('')}>Dismiss</button></div>}
         {loadError && <div className={`${styles.notice} ${styles.error}`} role="alert"><TriangleAlert size={15} /><span>{loadError}{inventory ? ' Showing the last loaded workspace.' : ''}</span><button type="button" onClick={() => void loadInventory()}>Try again</button></div>}
-        {inventory && !canAnalyze && <div className={styles.notice}><LockKeyhole size={15} /><span>{inventory.capabilities.note || 'Stakeout Office beta access is not enabled for this account yet. Your existing clients and scan reports are still available.'}</span></div>}
         {inventory && !workerOnline && canAnalyze && <div className={styles.notice}><Clock3 size={15} /><span>The team is waiting for its background connection. Assignments stay saved in the queue.{inventory.worker.heartbeatAt ? ` Last connected ${when(inventory.worker.heartbeatAt)}.` : ' No worker heartbeat has been received yet.'}</span></div>}
 
-        <OfficeExperience presentation={presentation} deskPresentations={deskPresentations} clients={clients} selectedClient={selectedClient} canAssign={canAnalyze} onClientChange={changeClient} onAssign={openAssignmentForm} onOpenWork={openSavedWork} onOpenNeedsYou={openNeedsYou} onRoleOpen={changeRole} assignmentRole={assignmentRole} assignmentPanel={assignmentPanel} />
+        <OfficeExperience presentation={presentation} deskPresentations={deskPresentations} clients={clients} selectedClient={selectedClient} canAssign={canAnalyze} onClientChange={changeClient} onAssign={openAssignmentForm} onOpenWork={openSavedWork} onOpenNeedsYou={openNeedsYou} onRoleOpen={changeRole} assignmentRole={assignmentRole} assignmentPanel={assignmentPanel} billing={inventory?.billing} checkoutBusy={checkoutBusy} checkoutError={checkoutError} onCheckout={(interval) => void startOfficeCheckout(interval)} onManageBilling={() => void openOfficeBillingPortal()} />
 
         <div className={styles.workspace}>
           <div className={styles.main}>
