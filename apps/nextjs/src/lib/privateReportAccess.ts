@@ -54,6 +54,8 @@ function privateHeaders(nonce?: string) {
 export type PrivateReportDependencies = {
   config: PrivateReportConfig | null;
   scanId: string;
+  /** A closed set, never a caller-supplied redirect URL. */
+  view?: 'dashboard' | 'executive';
   agent: boolean;
   getViewer: () => Promise<PrivateReportViewer>;
   ownsScan: (scope: PrivateReportConfig) => Promise<boolean>;
@@ -72,7 +74,8 @@ export async function privateReportResponse(deps: PrivateReportDependencies): Pr
   } catch (error) {
     if (error instanceof Error && error.message === 'UNAUTHORIZED') {
       const headers = privateHeaders();
-      headers.set('Location', '/login?next=' + encodeURIComponent(`/scans/${scanId}/report-v2`));
+      const suffix = deps.view === 'executive' ? '/executive' : '';
+      headers.set('Location', '/login?next=' + encodeURIComponent(`/scans/${scanId}/report-v2${suffix}`));
       return new Response(null, { status: 307, headers });
     }
     return new Response('Report temporarily unavailable', { status: 503, headers: privateHeaders() });

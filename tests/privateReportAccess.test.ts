@@ -110,3 +110,81 @@ test('the discoverable link follows the same identity rule, never an admin role 
   assert.equal(isPrivateReportViewer(config, config.scanId, { id: 'admin', role: 'ADMIN' }, false), false);
   assert.equal(isPrivateReportViewer(config, config.scanId, { id: config.ownerId }, true), false);
 });
+
+test('an expired executive-report session returns to the executive view without loading data', async () => {
+  const { deps, calls } = setup({
+    view: 'executive',
+    getViewer: async () => { throw new Error('UNAUTHORIZED'); },
+  });
+  const response = await privateReportResponse(deps);
+  assert.equal(response.status, 307);
+  assert.equal(response.headers.get('location'), '/login?next=%2Fscans%2Ftest-scan%2Freport-v2%2Fexecutive');
+  assert.equal(await response.text(), '');
+  assert.deepEqual(calls, []);
+  assertPrivate(response);
+});
+
+test('the executive renderer runs only after exact identity and current ownership are verified', async () => {
+  const events: string[] = [];
+  const { deps } = setup({
+    view: 'executive',
+    getViewer: async () => { events.push('identity'); return { id: config.ownerId, role: 'USER' }; },
+    ownsScan: async scope => { assert.deepEqual(scope, config); events.push('ownership'); return true; },
+    render: async (scope, nonce) => {
+      assert.deepEqual(scope, config);
+      assert.match(nonce, /^[A-Za-z0-9+/=]+$/);
+      events.push('executive-render');
+      return '<html><body>Authorized executive report</body></html>';
+    },
+  });
+  const response = await privateReportResponse(deps);
+  assert.equal(response.status, 200);
+  assert.deepEqual(events, ['identity', 'ownership', 'executive-render']);
+  assert.equal(response.headers.get('content-type'), 'text/html; charset=utf-8');
+  assertPrivate(response);
+});
+
+test('executive mode grants no exception to other users, admins, team members or agents', async () => {
+  const scenarios: Partial<PrivateReportDependencies>[] = [
+    { getViewer: async () => ({ id: 'other-user', role: 'USER' }) },
+    { getViewer: async () => ({ id: 'other-admin', role: 'ADMIN' }) },
+    { getViewer: async () => ({ id: 'team-member', role: 'USER', teamOf: config.ownerId }) },
+    { getViewer: async () => ({ id: config.ownerId, role: 'BLOCKED' }) },
+    { agent: true, getViewer: async () => { throw new Error('Agent identity must not be read'); } },
+  ];
+  for (const scenario of scenarios) {
+    const { deps, calls } = setup({ view: 'executive', ...scenario });
+    const response = await privateReportResponse(deps);
+    assert.equal(response.status, 404);
+    assert.equal(await response.text(), 'Not found');
+    assert.deepEqual(calls, []);
+    assertPrivate(response);
+  }
+});
+
+test('an executive report for a deleted or transferred scan cannot invoke its data renderer', async () => {
+  const events: string[] = [];
+  const { deps } = setup({
+    view: 'executive',
+    ownsScan: async () => { events.push('ownership'); return false; },
+    render: async () => { events.push('private-data'); return 'Must not be loaded'; },
+  });
+  const response = await privateReportResponse(deps);
+  assert.equal(response.status, 404);
+  assert.deepEqual(events, ['ownership']);
+  assertPrivate(response);
+});
+
+test('view selection is a closed suffix and cannot supply a redirect URL or query', async () => {
+  for (const unsafe of ['https://external.invalid', '//external.invalid', '/executive', 'executive?next=https://external.invalid', '../executive']) {
+    const { deps, calls } = setup({
+      view: unsafe as PrivateReportDependencies['view'],
+      getViewer: async () => { throw new Error('UNAUTHORIZED'); },
+    });
+    const response = await privateReportResponse(deps);
+    assert.equal(response.status, 307);
+    assert.equal(response.headers.get('location'), '/login?next=%2Fscans%2Ftest-scan%2Freport-v2');
+    assert.deepEqual(calls, []);
+    assertPrivate(response);
+  }
+});

@@ -34,6 +34,7 @@ export interface ChromeReportInput {
   targetBusiness: string;
   targetDomain?: string | null;
   targetType: string;
+  network?: string | null;
   city: string;
   stateCode: string;
   status: string;
@@ -172,6 +173,12 @@ export function mapPrivateChromeReport(report: ChromeReportInput, rawDetails: Ch
     const rawInsights = obj(detail.insights);
     const presence = obj(obj(rawInsights.ai).presence);
     const websiteCited = presence.websiteCited === 'verified' || presence.websiteCited === true;
+    const featured = obj(presence.featured);
+    const position = finite(featured.card_position), cardCount = finite(featured.card_count);
+    const businessCard = presence.status === 'parsed' && featured.kind === 'card'
+      && position !== null && cardCount !== null && Number.isInteger(position) && Number.isInteger(cardCount)
+      && position >= 1 && position <= cardCount && cardCount <= 100
+      ? { position, total: cardCount } : null;
     return {
       id: pins[index].id,
       aiOverviewText: typeof p.aiOverviewText === 'string' ? p.aiOverviewText : null,
@@ -182,6 +189,7 @@ export function mapPrivateChromeReport(report: ChromeReportInput, rawDetails: Ch
       authenticatedVideoUrl: p.videoUrl ? (options.videoUrl?.(p.id) ?? `/api/proof/${encodeURIComponent(p.id)}?kind=video`) : null,
       captureStartedAt: iso(detail.startedAt ?? p.startedAt),
       parsedAi: { presence: { websiteCited } },
+      businessCard,
     };
   });
   const byEvidence = new Map(evidencePins.map(p => [p.id, p]));
@@ -251,7 +259,7 @@ export function mapPrivateChromeReport(report: ChromeReportInput, rawDetails: Ch
       scan: {
         business: report.targetBusiness, query: report.keyword, city: report.city, state: report.stateCode,
         market: [report.city, report.stateCode].filter(Boolean).join(', '), website: report.targetDomain ?? null,
-        surface: 'Google search in Chrome', status: report.status, createdAt, dateLabel,
+        surface: 'Google search in Chrome', captureNetwork: report.network ?? null, status: report.status, createdAt, dateLabel,
         createdAtLabel: `${dateLabel} · ${timeLabel}`, timestampMeaning: 'Scan creation time. Individual capture start times are provided with evidence where recorded.', sourceUrl,
         gridSize: report.gridSize, spacingKm: report.spacingKm, spacingMiles, spacingLabel: `${spacingDisplay} mi between adjacent locations`,
         center: { lat: report.centerLat, lng: report.centerLng }, totalPins: report.totalPins, completedPins: n, failedPins: report.failedPins,
