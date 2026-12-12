@@ -3,6 +3,8 @@
  * No saved scan data, IDs, credentials, filesystem access, or network calls live here.
  * Keep this module out of client imports; inject its return value only after owner authorization.
  */
+import { reportAiStyle, reportPackStyle } from '../reportMapStyle';
+import { rankTextColor } from '../gridColumns';
 
 export type LocalState = 'ranked' | 'outside' | 'own_onebox' | 'other_onebox' | 'none' | 'unknown';
 type JsonObject = Record<string, unknown>;
@@ -53,9 +55,20 @@ export interface ChromeReportInput {
 export interface ChromePinDetail {
   id: string;
   insights?: unknown;
+  videoUrl?: string | null;
+  metaJsonUrl?: string | null;
+  dumpsTarUrl?: string | null;
+  proxyMeta?: unknown;
   startedAt?: Date | string | null;
   updatedAt?: Date | string | null;
 }
+
+export type ReceiptState = {
+  state: 'available' | 'missing' | 'unknown' | 'not_applicable';
+  label: string;
+  source: string;
+  href?: string;
+};
 
 export interface MapProjection {
   zoom: number;
@@ -111,6 +124,39 @@ function sanitizedLocalResults(value: unknown) {
   });
 }
 
+const cleanEvidenceText = (value: unknown): string | null => {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  // A truncated CSS/script fragment cannot be faithfully repaired into Google's prose.
+  if (/(?:\btry\s*\{|\bdocument\.|\bwindow\.|google\.ml\(|var\(--|font-weight\s*:|text-decoration|<\/?(?:script|style)\b)/i.test(value)) return null;
+  const text = value.replace(/\[Highlight (?:start|end)\]/gi, '')
+    .split(/\r?\n/).filter(line => !/^(?:share|related results|call|directions|website|copy text|good response|bad response|try without personalization)$/i.test(line.trim()))
+    .join(' ').replace(/\s+/g, ' ').replace(/\s+([,.;:])/g, '$1').trim();
+  return text || null;
+};
+const safeHttpUrl = (value: unknown): string | null => {
+  if (typeof value !== 'string') return null;
+  try {
+    const parsed = new URL(value);
+    return ['http:', 'https:'].includes(parsed.protocol) && !parsed.username && !parsed.password ? parsed.href : null;
+  } catch { return null; }
+};
+const targetInText = (text: string, target: string) => {
+  const haystack = ` ${norm(text)} `, needle = norm(target);
+  return Boolean(needle) && haystack.includes(` ${needle} `);
+};
+function shortEvidenceText(text: string, limit = 280): string {
+  if (text.length <= limit) return text;
+  // A decimal rating is not a sentence boundary. Keep complete source wording where possible.
+  const sentence = text.match(/^.*?[.!?](?=\s+(?:[A-Z·]|$)|$)/)?.[0];
+  if (sentence && sentence.length <= limit) return sentence;
+  return text.slice(0, limit).replace(/\s+\S*$/, '').replace(/[ ,;:—–-]+$/, '') + '…';
+}
+function referenceState(value: unknown, known: boolean, label: string, source: string, href?: string): ReceiptState {
+  return typeof value === 'string' && Boolean(value.trim())
+    ? { state: 'available', label, source, ...(href ? { href } : {}) }
+    : { state: known ? 'missing' : 'unknown', label: known ? `${label} not saved` : `${label} not checked`, source };
+}
+
 function stateFor(pin: ChromePinInput): LocalState {
   if (pin.status !== 'COMPLETED') return 'unknown';
   if (pin.packRank) return pin.packRank.kind;
@@ -155,11 +201,15 @@ export function mapPrivateChromeReport(report: ChromeReportInput, rawDetails: Ch
     const aiState = !p.hasAiOverview ? 'no_aio' : citedInAi ? 'cited' : 'aio_uncited';
     const location = mercator(p.lat, p.lng, projection.zoom);
     const rankBand = state === 'other_onebox' ? 'other_onebox' : state === 'none' ? 'not_applicable' : state === 'unknown' ? 'unknown' : rank === null ? 'not_found' : rank <= 3 ? 'top3' : rank <= 5 ? 'ranks4to5' : rank <= 9 ? 'ranks6to9' : 'ranks10to20';
+    const localStyle = reportPackStyle(p.status, state === 'ranked' && rank !== null ? { kind: 'ranked', rank } : { kind: state === 'ranked' ? 'unknown' : state });
+    const aiStyle = reportAiStyle({ hasAiOverview: p.hasAiOverview, targetCitedInAi: p.targetCitedInAi, insights: detail.insights });
     return {
       id: `R${p.rowIdx + 1}C${p.colIdx + 1}`, index, row: p.rowIdx, col: p.colIdx,
       rowDisplay: p.rowIdx + 1, colDisplay: p.colIdx + 1, lat: p.lat, lng: p.lng,
       city: p.city, status: p.status, rank, localState: state, localMeasured,
       aiAnswer: p.hasAiOverview, citedInAi, top3, rankBand,
+      localStyle: { ...localStyle, textColor: rankTextColor(localStyle.fill) },
+      aiStyle: { ...aiStyle, textColor: rankTextColor(aiStyle.fill) },
       overlap: top3 ? (citedInAi ? 'both' : 'local_only') : citedInAi ? 'ai_only' : 'neither',
       aiState, xNormalized: (location.x - projection.worldPixelOrigin.x) / projection.pixelWidth,
       yNormalized: (location.y - projection.worldPixelOrigin.y) / projection.pixelHeight,
@@ -171,7 +221,8 @@ export function mapPrivateChromeReport(report: ChromeReportInput, rawDetails: Ch
   const evidencePins = ordered.map((p, index) => {
     const detail = details.get(p.id)!;
     const rawInsights = obj(detail.insights);
-    const presence = obj(obj(rawInsights.ai).presence);
+    const ai = obj(rawInsights.ai);
+    const presence = obj(ai.presence);
     const websiteCited = presence.websiteCited === 'verified' || presence.websiteCited === true;
     const featured = obj(presence.featured);
     const position = finite(featured.card_position), cardCount = finite(featured.card_count);
@@ -179,14 +230,62 @@ export function mapPrivateChromeReport(report: ChromeReportInput, rawDetails: Ch
       && position !== null && cardCount !== null && Number.isInteger(position) && Number.isInteger(cardCount)
       && position >= 1 && position <= cardCount && cardCount <= 100
       ? { position, total: cardCount } : null;
+    const targetAiCard = p.hasAiOverview && businessCard ? { ...businessCard, afterExpansion: typeof featured.after_expansion === 'boolean' ? featured.after_expansion : null } : null;
+    const localResults = sanitizedLocalResults(rawInsights.finder);
+    const organic = localResults.filter(row => !row.ad && row.pos !== null && Number.isInteger(row.pos) && row.pos >= 1)
+      .map(row => ({ ...row, isTarget: norm(row.name) === norm(report.targetBusiness) && row.pos === pins[index].rank, source: 'saved_local_list' as const }))
+      .sort((a, b) => a.pos! - b.pos!);
+    const localTop3 = organic.filter(row => row.pos! <= 3);
+    const targetLocal = organic.find(row => row.isTarget) ?? null;
+    const aiBusinesses = p.hasAiOverview ? strings(ai.named).map((name, nameIndex) => ({
+      name, isTarget: norm(name) === norm(report.targetBusiness), observedOrder: nameIndex + 1,
+      source: 'saved_ai_name_list' as const,
+      sourceLabel: 'Saved AI business names; list order is not a ranking',
+    })).filter((row, i, list) => list.findIndex(other => norm(other.name) === norm(row.name)) === i) : [];
+    const aiEvidence = p.hasAiOverview && presence.status === 'parsed' && Array.isArray(presence.evidence) ? presence.evidence.flatMap(value => {
+      const entry = obj(value), text = cleanEvidenceText(entry.text);
+      if (!['featured', 'named', 'listing', 'listing_source', 'website', 'website_possible', 'ad'].includes(String(entry.flag))) return [];
+      const url = safeHttpUrl(entry.url);
+      if (!text && !url) return [];
+      const card = finite(entry.card), sentence = finite(entry.sentence);
+      return [{ role: String(entry.flag), text, url, cardPosition: card !== null && Number.isInteger(card) && card > 0 ? card : null,
+        sentenceIndex: sentence !== null && Number.isInteger(sentence) && sentence >= 0 ? sentence : null, source: 'saved_target_presence' as const }];
+    }) : [];
+    const explicitQuote = aiEvidence.find(entry => entry.text && ['named', 'featured'].includes(entry.role)
+      && targetInText(entry.text, report.targetBusiness) && norm(entry.text).length > norm(report.targetBusiness).length + 8);
+    const cleanOverview = cleanEvidenceText(p.aiOverviewText);
+    const overviewAt = cleanOverview?.toLocaleLowerCase('en-US').indexOf(report.targetBusiness.toLocaleLowerCase('en-US')) ?? -1;
+    const overviewQuote = cleanOverview && overviewAt >= 0 && pins[index].citedInAi
+      ? shortEvidenceText(overviewAt < 85 ? cleanOverview : cleanOverview.slice(overviewAt)) : null;
+    const targetQuote = explicitQuote?.text ? { text: shortEvidenceText(explicitQuote.text), source: 'saved_target_presence' as const,
+      cardPosition: explicitQuote.cardPosition, sentenceIndex: explicitQuote.sentenceIndex }
+      : overviewQuote ? { text: overviewQuote, source: 'captured_ai_overview' as const, cardPosition: targetAiCard?.position ?? null, sentenceIndex: null } : null;
+    const originalEvidenceUrl = sourceEvidenceUrl(p.id);
+    const videoReference = 'videoUrl' in detail ? detail.videoUrl : p.videoUrl;
+    const authenticatedVideoUrl = videoReference ? (options.videoUrl?.(p.id) ?? `/api/proof/${encodeURIComponent(p.id)}?kind=video`) : null;
+    const proxyMeta = obj('proxyMeta' in detail ? detail.proxyMeta : p.proxyMeta), aioSources = obj(proxyMeta.aioSources);
+    const panelNames = strings(p.topCompetitors);
+    const singleBusinessPanel = ['own_onebox', 'other_onebox'].includes(pins[index].localState)
+      && proxyMeta.rankFrom === 'single_business' && proxyMeta.finderShown === false && panelNames.length === 1
+      ? { name: panelNames[0], isTarget: pins[index].localState === 'own_onebox', source: 'saved_onebox' as const } : null;
+    const receiptStates: Record<'video' | 'snapshot' | 'quote' | 'metadata' | 'html' | 'archive' | 'aiRead', ReceiptState> = {
+      video: referenceState(videoReference, 'videoUrl' in detail || 'videoUrl' in p, 'Recording', 'saved_video_reference', authenticatedVideoUrl ?? undefined),
+      // Only the server receipt loader can promote a snapshot after validating its scan, pin and video binding.
+      snapshot: { state: 'unknown', label: 'No reviewed image attached', source: 'validated_image_receipt' },
+      quote: targetQuote ? { state: 'available', label: 'Target excerpt', source: targetQuote.source, href: originalEvidenceUrl }
+        : { state: p.hasAiOverview ? 'missing' : 'not_applicable', label: p.hasAiOverview ? 'No clean target excerpt saved' : 'No AI Overview observed', source: 'captured_ai_overview' },
+      metadata: referenceState(detail.metaJsonUrl, 'metaJsonUrl' in detail, 'Capture metadata', 'saved_metadata_reference', `/api/proof/${encodeURIComponent(p.id)}?kind=meta&format=receipt`),
+      html: { state: 'unknown', label: 'HTML receipt not verified', source: 'not_independently_verified' },
+      archive: referenceState(detail.dumpsTarUrl, 'dumpsTarUrl' in detail, 'Capture archive', 'saved_archive_reference'),
+      aiRead: referenceState(aioSources.key, 'proxyMeta' in detail || 'proxyMeta' in p, 'AI page read', 'saved_ai_read_reference'),
+    };
     return {
       id: pins[index].id,
       aiOverviewText: typeof p.aiOverviewText === 'string' ? p.aiOverviewText : null,
       aiCitations: [...new Set(strings(p.aiCitations))],
-      localResults: sanitizedLocalResults(rawInsights.finder),
-      recordingAvailable: Boolean(p.videoUrl),
-      originalEvidenceUrl: sourceEvidenceUrl(p.id),
-      authenticatedVideoUrl: p.videoUrl ? (options.videoUrl?.(p.id) ?? `/api/proof/${encodeURIComponent(p.id)}?kind=video`) : null,
+      localResults, localTop3, targetLocal, singleBusinessPanel, aiBusinesses, targetAiCard, aiEvidence, targetQuote, receiptStates,
+      recordingAvailable: Boolean(videoReference),
+      originalEvidenceUrl, authenticatedVideoUrl,
       captureStartedAt: iso(detail.startedAt ?? p.startedAt),
       parsedAi: { presence: { websiteCited } },
       businessCard,
@@ -226,9 +325,10 @@ export function mapPrivateChromeReport(report: ChromeReportInput, rawDetails: Ch
   ];
 
   const competitorMap = new Map<string, { name: string; pinIds: Set<string> }>();
-  ordered.forEach((p, index) => {
+  evidencePins.forEach((e, index) => {
     if (!pins[index].localMeasured) return;
-    for (const name of strings(p.topCompetitors).slice(0, 3)) {
+    // A saved OneBox winner or AI-name list is not a local top-three observation.
+    for (const { name } of e.localTop3) {
       const key = norm(name);
       if (!key || key === norm(report.targetBusiness)) continue;
       const record = competitorMap.get(key) ?? { name, pinIds: new Set<string>() };
@@ -251,7 +351,17 @@ export function mapPrivateChromeReport(report: ChromeReportInput, rawDetails: Ch
     .sort((a, b) => b.answerCount - a.answerCount || a.domain.localeCompare(b.domain)).slice(0, 10);
   const spacingMiles = report.spacingKm / 1.609344;
   const spacingDisplay = Number(spacingMiles.toFixed(2)).toString();
-  const evidenceAvailability = { aiTextLocations: evidencePins.filter(p => Boolean(p.aiOverviewText)).length, parsedLocalLocations: evidencePins.filter(p => p.localResults.length > 0).length, originalRecordingReferences: evidencePins.filter(p => p.recordingAvailable).length, recordingsEmbedded: false, recordingsReplayed: false };
+  const evidenceAvailability = {
+    aiTextLocations: evidencePins.filter(p => Boolean(p.aiOverviewText)).length,
+    parsedLocalLocations: evidencePins.filter(p => p.localResults.length > 0).length,
+    targetLocalDetailLocations: evidencePins.filter(p => p.targetLocal !== null).length,
+    aiBusinessNameLocations: evidencePins.filter(p => p.aiBusinesses.length > 0).length,
+    cleanTargetQuoteLocations: evidencePins.filter(p => p.targetQuote !== null).length,
+    originalRecordingReferences: evidencePins.filter(p => p.recordingAvailable).length,
+    metadataReferences: evidencePins.some(p => p.receiptStates.metadata.state !== 'unknown')
+      ? evidencePins.filter(p => p.receiptStates.metadata.state === 'available').length : null,
+    recordingsEmbedded: false, recordingsReplayed: false,
+  };
 
   return {
     data: {

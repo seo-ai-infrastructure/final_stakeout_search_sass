@@ -16,7 +16,7 @@ export async function loadPrivateChromeReport(scope: PrivateReportConfig) {
     scanPageReport({ id: scope.scanId, userId: scope.ownerId }, { admin: true, hydrateCensus: false }),
     db.gridPin.findMany({
       where: { scanId: scope.scanId, scan: { userId: scope.ownerId } },
-      select: { id: true, rowIdx: true, colIdx: true, videoUrl: true, insights: true, startedAt: true, updatedAt: true },
+      select: { id: true, rowIdx: true, colIdx: true, videoUrl: true, metaJsonUrl: true, dumpsTarUrl: true, proxyMeta: true, insights: true, startedAt: true, updatedAt: true },
     }),
   ]);
   if (report.targetType !== 'mobile_chrome') throw new Error('Private report requires a Chrome scan');

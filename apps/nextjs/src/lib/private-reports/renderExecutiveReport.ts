@@ -49,7 +49,7 @@ export async function buildExecutiveReportParts(scope: PrivateReportConfig, load
     captureBadge: executiveCaptureBadge(report.data.scan.captureNetwork),
     dashboardUrl: report.data.scan.sourceUrl + '/report-v2',
   });
-  return { markup, styles: assets.styles, business: report.data.scan.business };
+  return { markup, styles: assets.styles, business: report.data.scan.business, spotlights };
 }
 
 /** This renderer is called lazily by the shared owner gate. */
