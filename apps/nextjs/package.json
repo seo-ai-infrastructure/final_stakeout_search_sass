@@ -4,9 +4,9 @@
   "private": true,
   "scripts": {
     "map-worker": "node scripts/copy-map-worker.mjs",
-    "predev": "npm run map-worker",
+    "predev": "npm run map-worker && npm -w @stakeout/report-renderer run build",
     "dev": "next dev",
-    "prebuild": "npm run map-worker",
+    "prebuild": "npm run map-worker && npm -w @stakeout/report-renderer run build",
     "build": "next build",
     "start": "next start"
   },
@@ -19,6 +19,7 @@
     "@fontsource/jetbrains-mono": "5.2.8",
     "@stakeout/core": "*",
     "@stakeout/db": "*",
+    "@stakeout/report-renderer": "*",
     "fast-xml-parser": "5.12.0",
     "leaflet": "1.9.4",
     "lucide-react": "0.454.0",

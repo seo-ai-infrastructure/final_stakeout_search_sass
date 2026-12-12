@@ -1,13 +1,12 @@
-import React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server.node';
-import { ExecutiveReport, type ExecutiveReportProps } from './ExecutiveReport';
+import { renderExecutiveMarkup } from '@stakeout/report-renderer';
+import type { ExecutiveReportProps } from './ExecutiveReport';
 
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[char]!);
 
 export function executiveMarkup(props: ExecutiveReportProps): string {
-  return renderToStaticMarkup(React.createElement(ExecutiveReport, props));
+  return renderExecutiveMarkup(props);
 }
 
 export function executiveDocument(markup: string, styles: string, business: string, nonce: string): string {

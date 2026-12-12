@@ -19,6 +19,7 @@
     "dev:worker": "npm -w @stakeout/telemetry-engine start",
     "start:worker": "npm -w @stakeout/telemetry-engine start",
     "check:worker": "tsc -p apps/worker/tsconfig.json",
+    "pretest": "npm -w @stakeout/report-renderer run build",
     "test": "node --import tsx --test tests/*.test.ts"
   },
   "devDependencies": {

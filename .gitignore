@@ -18,3 +18,6 @@ census-build/
 # The map worker script, copied from node_modules at build time
 apps/nextjs/public/maplibre-gl-worker.mjs
 apps/nextjs/public/vendor/
+
+# Standalone executive HTML renderer, generated before Next dev/build and tests.
+packages/report-renderer/dist/
