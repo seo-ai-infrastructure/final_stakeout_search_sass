@@ -1,5 +1,5 @@
 import { ACCOUNT_PLANS, ACCOUNT_PLAN_ORDER, LINES } from '@stakeout/core/gbpPlans';
-import { Check, ChevronDown, CirclePlay, MapPin, PhoneMissed, RadioTower, ShieldCheck, Signal, Smartphone, Video } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, ChevronDown, CirclePlay, Mail, MapPin, PhoneCall, PhoneMissed, RadioTower, ShieldCheck, Signal, Smartphone, Video } from 'lucide-react';
 import { DEMO, TRACKER_GRID, scanStats, pct } from '@/lib/demo-real-scans';
 import { CLOSER, POCKET, usd } from '@/lib/pricing';
 import { SessionAwareHeader } from '../SessionAwareHeader';
@@ -21,6 +21,7 @@ const withAds = first.filter(p => p.adsAbove != null && p.adsAbove > 0);
 const top = DEMO.scans.top25;
 const stats = scanStats(top);
 const combined = top.pins.filter(p => p.rank != null || p.aiCited).length;
+const monthlyListing = usd(LINES.LISTING.tiers[0].cents);
 const price = usd(POCKET.cents);
 const pack = usd(CLOSER.cents);
 const logo = <img className="sh-logo" src="/brand/stakeout-header-3d.svg" alt="Stakeout Search" width={170} height={46} />;
@@ -38,40 +39,50 @@ function Start({ pocket, place }: { pocket: boolean; place: string }) {
   </span>;
 }
 
+function GuaranteeBanner() {
+  return <div className="sh-guarantee">
+    <a href="#call-guarantee" className="sh-wrap">
+      <ShieldCheck className="sh-guarantee-mark" size={30} aria-hidden="true" />
+      <strong>30-Day 3-Pack &amp; Call Guarantee</strong>
+      <span className="sh-guarantee-cost">Requires the {monthlyListing}/month GBP add-on for two full months</span>
+      <span className="sh-guarantee-promise">
+        Every pin in the 3-pack for 30 days and no increase in calls? <b>We’ll refund both months.</b>
+      </span>
+      <span className="sh-guarantee-toggle"><span>View terms</span><ArrowDown size={16} aria-hidden="true" /></span>
+    </a>
+  </div>;
+}
+
 function CallGuarantee() {
-  const monthly = usd(LINES.LISTING.tiers[0].cents);
   const subject = encodeURIComponent('Refund request for the 30-Day 3-Pack & Call Guarantee');
-  return (
-    <details id="call-guarantee" className="sh-guarantee">
-      <summary className="sh-wrap">
-        <ShieldCheck className="sh-guarantee-mark" size={30} aria-hidden="true" />
-        <strong>30-Day 3-Pack &amp; Call Guarantee</strong>
-        <span className="sh-guarantee-cost">Requires the {monthly}/month GBP add-on for two full months</span>
-        <span className="sh-guarantee-promise">
-          Every pin in the 3-pack for 30 days and no increase in calls? <b>We’ll refund both months.</b>
-        </span>
-        <span className="sh-guarantee-toggle">
-          <span className="sh-view">View terms</span><span className="sh-hide">Hide terms</span>
-          <ChevronDown size={16} aria-hidden="true" />
-        </span>
-      </summary>
-      <div className="sh-wrap sh-guarantee-terms">
-        <div>
-          <h3>Month 1 · Set your baseline</h3>
-          <p>Choose a high-intent commercial keyword and a grid of any shape or size. Connect your Google Business Profile (GBP) to Stakeout via API with the {monthly}/month listing add-on. We record your starting rankings and your full month’s call total.</p>
-        </div>
-        <div>
-          <h3>Month 2 · Hold the 3-pack</h3>
-          <p>For the same keyword, your business must move into Google’s local 3-pack at every pin on that grid and stay there for <strong>30 consecutive days</strong>. Keep your profile connected so we can compare those 30 days of calls with month one.</p>
-        </div>
-        <div>
-          <h3>Flat or fewer calls? Get a full refund.</h3>
-          <p>If your Google Business Profile calls stay the same or drop, email <a href={HREF.support + '?subject=' + subject}>support@stakeoutsearch.com</a> to request a <strong>full refund of both months’ subscription fees.</strong></p>
-        </div>
-        <p className="sh-guarantee-metric">We use Google’s Calls metric, which counts taps on the Call button across your entire Business Profile.</p>
+  return <section id="call-guarantee" className="sh-policy sh-section" aria-labelledby="sh-policy-title">
+    <div className="sh-wrap sh-policy-layout">
+      <div className="sh-policy-intro">
+        <div className="sh-kicker"><ShieldCheck size={21} aria-hidden="true" />Monthly tracking plans</div>
+        <h2 id="sh-policy-title">The 30-Day 3-Pack &amp; Call Guarantee</h2>
+        <p>Hold a spot in Google’s 3-pack at every pin for 30 days and still see no increase in calls? <strong>We’ll refund both months’ subscription fees in full.</strong></p>
+        <a className="sh-button sh-secondary" href="#monthly-plans">Compare monthly plans <ArrowUp size={18} aria-hidden="true" /></a>
       </div>
-    </details>
-  );
+      <div className="sh-policy-steps">
+        <div>
+          <span aria-hidden="true"><PhoneCall size={20}/></span>
+          <h3>Month 1 · Establish your baseline</h3>
+          <p>Choose a high-intent commercial keyword and a grid of any shape or size. Connect your Google Business Profile via API with the <strong>{monthlyListing}/month listing add-on</strong> for both full months. We record your starting rankings and first month’s call total.</p>
+        </div>
+        <div>
+          <span aria-hidden="true"><MapPin size={20}/></span>
+          <h3>Month 2 · Hold the 3-pack for 30 days</h3>
+          <p>For that same keyword, your business must move into the local 3-pack at <strong>every pin on the same grid</strong> and stay there for <strong>30 consecutive days</strong>. We compare calls during those 30 days with your first month.</p>
+        </div>
+        <div>
+          <span aria-hidden="true"><Mail size={20}/></span>
+          <h3>Calls flat or down? Request your refund.</h3>
+          <p>If your Google Business Profile call total stays the same or drops, email <a href={HREF.support + '?subject=' + subject}>support@stakeoutsearch.com</a> to request your full refund for both months.</p>
+        </div>
+        <p className="sh-policy-note">Google’s Calls metric counts taps on the Call button across your Business Profile. Your call logs show how many you answered.</p>
+      </div>
+    </div>
+  </section>;
 }
 
 function Hero({ pocket }: { pocket: boolean }) {
@@ -141,7 +152,7 @@ function Pricing({ pocket, live }: { pocket: boolean; live: boolean }) {
         <figure><blockquote>“Honestly impressed! Just took your $1 bet, and it matched exactly as my phone. ads, maps, organics, all of it. I’m a little bit in shock”</blockquote><figcaption>Sara M. <span>Verified Pocket Test buyer</span></figcaption></figure>
         <figure><blockquote>“Ran the bet and it was very close. It showed LSA, sponsored ads, AI overview, map pack. Great job.”</blockquote><figcaption>Stephanie R. <span>Verified Pocket Test buyer</span></figcaption></figure>
       </div>}
-      <div className="sh-plan-bar"><h3>Monthly tracking plans</h3><a className="sh-inline" href={HREF.pricing}>Compare all features and annual pricing</a></div>
+      <div className="sh-plan-bar" id="monthly-plans"><h3>Monthly tracking plans</h3><a className="sh-inline" href={HREF.pricing}>Compare all features and annual pricing</a></div>
       <div className="sh-plans">
         {ACCOUNT_PLAN_ORDER.filter(k => ACCOUNT_PLANS[k].available).map(k => {
           const plan = ACCOUNT_PLANS[k];
@@ -186,7 +197,7 @@ function Footer() {
     <div className="sh-wrap">
       <div className="sh-foot-top">
         <a href="#top">{logo}</a>
-        <nav aria-label="Stakeout links">{GLOBAL_HEADER_LINKS.map(l => <a key={l.key} href={l.href}>{l.key === 'webinar' ? 'Webinars' : l.label}</a>)}<a href={HREF.mcp}>Claude &amp; ChatGPT</a><a href={REPORT_URL}>5G sample report</a></nav>
+        <nav aria-label="Stakeout links">{GLOBAL_HEADER_LINKS.map(l => <a key={l.key} href={l.href}>{l.key === 'webinar' ? 'Webinars' : l.label}</a>)}<a href={HREF.mcp}>Claude &amp; ChatGPT</a><a href={REPORT_URL}>5G sample report</a><a href="#call-guarantee">30-day guarantee</a></nav>
       </div>
       <div className="sh-legal"><span>© {new Date().getFullYear()} Marketing Divine LLC</span><a href={HREF.privacy}>Privacy</a><a href={HREF.terms}>Terms</a><a href={HREF.support}>Support</a></div>
     </div>
@@ -198,7 +209,7 @@ export default function HomePage({ live, pocket }: { live: boolean; pocket: bool
     <a href="#sh-content" className="sh-skip">Skip to content</a>
     <SessionAwareHeader><HomeNav logo={logo} action={<Start pocket={pocket} place="header" />} /></SessionAwareHeader>
     <main id="sh-content" className="sh-content">
-      <CallGuarantee />
+      <GuaranteeBanner />
       <Hero pocket={pocket} />
       <Integrations />
       <section className="sh-wrap sh-section" id="head-to-head">
@@ -240,6 +251,7 @@ export default function HomePage({ live, pocket }: { live: boolean; pocket: bool
       </section>
       <Founder />
       <Pricing pocket={pocket} live={live} />
+      <CallGuarantee />
       <Questions pocket={pocket} />
       <div className="sh-end"><div className="sh-wrap"><h2>What shows up before your listing?</h2><Start pocket={pocket} place="bottom" /></div></div>
     </main>

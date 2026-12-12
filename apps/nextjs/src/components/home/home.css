@@ -49,44 +49,30 @@
 
 /* The subscription guarantee is separate from the one-time Pocket Test. */
 .sh-guarantee{background:#0b1916;border-bottom:1px solid #203831;color:#f1faf7}
-.sh-guarantee summary{list-style:none;display:grid;align-items:center;grid-template-columns:auto auto 1fr auto;grid-template-areas:"mark title promise toggle" "mark cost promise toggle";gap:.15rem 1rem;padding-block:1rem;line-height:1.4}
-.sh-guarantee summary::-webkit-details-marker{display:none}
+.sh-guarantee>a{list-style:none;display:grid;align-items:center;grid-template-columns:auto auto 1fr auto;grid-template-areas:"mark title promise toggle" "mark cost promise toggle";gap:.15rem 1rem;padding-block:1rem;line-height:1.4}
 .sh-guarantee-mark{grid-area:mark;color:#55e798}
-.sh-guarantee summary>strong{grid-area:title;font-size:1.02rem;letter-spacing:-.025em;line-height:1.35}
+.sh-guarantee>a>strong{grid-area:title;font-size:1.02rem;letter-spacing:-.025em;line-height:1.35}
 .sh-guarantee-cost{grid-area:cost;font-size:.8rem;color:#b1c8be}
 .sh-guarantee-promise{grid-area:promise;font-size:.96rem;line-height:1.53;color:#deebe5;padding-inline:clamp(1rem,2.3vw,2.25rem) .5rem;border-left:1px solid #345046;margin-left:1rem;letter-spacing:-.01em;text-wrap:pretty}
 .sh-guarantee-promise b{display:inline-block;color:#75ecac;font-weight:650}
 .sh-guarantee-toggle{grid-area:toggle;display:inline-flex;align-items:center;justify-self:end;gap:.4rem;font-size:.875rem;font-weight:550;white-space:nowrap}
 .sh-guarantee-toggle span{text-decoration:underline;text-underline-offset:.23rem;text-decoration-color:#829e91}
-.sh-guarantee summary:hover .sh-guarantee-toggle{color:#75ecac}
-.sh-guarantee summary:focus-visible{outline-offset:-2px}
-.sh-guarantee .sh-hide,.sh-guarantee[open] .sh-view{display:none}
-.sh-guarantee[open] .sh-hide{display:inline}
-.sh-guarantee[open] .sh-guarantee-toggle svg{transform:rotate(180deg)}
-.sh-guarantee-terms{display:grid;grid-template-columns:repeat(3,1fr);gap:1.45rem clamp(1.75rem,3vw,3.5rem);border-top:1px solid #2a4138;padding-block:1.6rem 1.2rem}
-.sh-guarantee-terms h3{font-size:1.05rem;line-height:1.4;letter-spacing:-.018em;margin-bottom:.55rem;font-weight:650}
-.sh-guarantee-terms p{font-size:1rem;line-height:1.58;color:#bfd0c8;letter-spacing:-.01em}
-.sh-guarantee-terms strong{font-weight:600;color:#f4faf7}
-.sh-guarantee-terms a{color:#75ecac;text-decoration:underline;text-underline-offset:.2em;overflow-wrap:anywhere}
-.sh-guarantee-terms a:hover{color:white}
-.sh-guarantee-terms .sh-guarantee-metric{grid-column:1/-1;border-top:1px solid #294038;padding-top:.95rem;font-size:.875rem}
+.sh-guarantee>a:hover .sh-guarantee-toggle{color:#75ecac}
+.sh-guarantee>a:focus-visible{outline-offset:-2px}
 @media(max-width:70rem){
-  .sh-guarantee summary{column-gap:.72rem}
+  .sh-guarantee>a{column-gap:.72rem}
   .sh-guarantee-promise{margin-left:.5rem;padding-left:1rem;font-size:.91rem}
   .sh-guarantee-cost{max-width:29ch}
-  .sh-guarantee-terms{column-gap:1.4rem}
 }
 @media(max-width:58rem){
-  .sh-guarantee summary{grid-template-columns:auto 1fr auto;grid-template-areas:"mark title toggle" "mark promise toggle" "mark cost toggle";gap:.25rem .85rem}
+  .sh-guarantee>a{grid-template-columns:auto 1fr auto;grid-template-areas:"mark title toggle" "mark promise toggle" "mark cost toggle";gap:.25rem .85rem}
   .sh-guarantee-cost{max-width:none}
   .sh-guarantee-promise{margin:0;border:none;padding:0}
-  .sh-guarantee-terms{grid-template-columns:1fr;gap:1.2rem}
-  .sh-guarantee-terms h3{margin-bottom:.25rem}
 }
 @media(max-width:36rem){
-  .sh-guarantee summary{grid-template-columns:auto 1fr auto;grid-template-areas:"mark title title" "promise promise promise" "cost cost toggle";gap:.52rem .55rem;padding-block:.95rem}
+  .sh-guarantee>a{grid-template-columns:auto 1fr auto;grid-template-areas:"mark title title" "promise promise promise" "cost cost toggle";gap:.52rem .55rem;padding-block:.95rem}
   .sh-guarantee-mark{width:1.35rem;height:1.35rem}
-  .sh-guarantee summary>strong{font-size:.97rem}
+  .sh-guarantee>a>strong{font-size:.97rem}
   .sh-guarantee-promise{font-size:.9rem;line-height:1.44}
   .sh-guarantee-cost{font-size:.79rem;max-width:29ch}
   .sh-guarantee-toggle{font-size:.8rem;gap:.23rem}
@@ -249,6 +235,38 @@ html:has(.sh-modal[open]){overflow:hidden}
 .sh-plans .sh-button{font-size:.92rem;padding:.7rem;min-height:2.9rem}
 .sh .sh-pack{font-size:.93rem;text-align:center;color:#abb1b8;margin-top:1.5rem}
 .sh-pack a,.sh-faq a{display:inline;overflow-wrap:anywhere;font-size:inherit}
+/* Keep the qualification window, cost and refund path visible alongside monthly plans. */
+.sh-policy{background:radial-gradient(ellipse at 12% 12%,#11493340,transparent 62%),#0b1614;border-block:1px solid #203c33}
+.sh-policy-layout{display:grid;grid-template-columns:1fr 1.16fr;gap:clamp(2.75rem,7vw,7.5rem);align-items:center}
+.sh-policy-intro .sh-kicker{color:#75ecac}
+.sh-policy-intro h2{max-width:18ch}
+.sh-policy-intro p{max-width:28rem;color:#c3d4cd;line-height:1.55;font-size:clamp(1.1rem,1.65vw,1.35rem);letter-spacing:-.022em;margin:1.5rem 0 1.85rem;text-wrap:pretty}
+.sh-policy-intro strong{color:#75ecac;font-weight:600}
+.sh-policy-intro .sh-secondary{background:#172b25;border-color:#3b5b50}
+.sh-policy-intro .sh-secondary:hover{background:#1d3b31;border-color:#77b69e}
+.sh-policy-steps{--marker:2.65rem;--offset:calc(var(--marker) + 1.15rem)}
+.sh-policy-steps>div{position:relative;padding: .28rem 0 2rem var(--offset)}
+.sh-policy-steps>div:last-of-type{padding-bottom:1.35rem}
+.sh-policy-steps>div:not(:last-of-type)::before{position:absolute;content:"";top:var(--marker);bottom:0;left:calc(var(--marker)/2);width:1px;background:#305649}
+.sh-policy-steps span{position:absolute;inset:0 auto auto 0;border:1px solid #35614f;border-radius:50%;width:var(--marker);height:var(--marker);display:grid;place-items:center;color:#7ef5b4;background:#112f25}
+.sh-policy-steps h3{font-weight:600;letter-spacing:-.028em;line-height:1.35;font-size:clamp(1.1rem,1.55vw,1.29rem);margin-bottom:.5rem;text-wrap:pretty}
+.sh-policy-steps p{line-height:1.62;color:#bfd0c8;letter-spacing:-.01em;text-wrap:pretty}
+.sh-policy-steps strong{font-weight:600;color:#f5faf8}
+.sh-policy-steps a{color:#75ecac;text-decoration:underline;text-underline-offset:.21em;overflow-wrap:anywhere}
+.sh-policy-steps a:hover{color:white}
+.sh-policy-steps .sh-policy-note{color:#a7bfb5;border-top:1px solid #294038;padding-top:1.05rem;margin-left:var(--offset);font-size:.875rem}
+@media(max-width:56rem){
+  .sh-policy-layout{grid-template-columns:1fr;gap:2.3rem;max-width:40rem}
+  .sh-policy-intro h2,.sh-policy-intro p{max-width:none}
+  .sh-policy-intro p{margin-block:1.1rem 1.5rem}
+}
+@media(max-width:36rem){
+  .sh-policy-steps{--marker:2.1rem;--offset:calc(var(--marker) + .75rem)}
+  .sh-policy-steps svg{width:1rem}
+  .sh-policy-steps>div{padding-bottom:1.55rem}
+  .sh-policy-steps .sh-policy-note{margin-left:0}
+  .sh-policy-steps p{font-size:.965rem}
+}
 .sh-faq{grid-template-columns:1fr 1.65fr;align-items:start;border-top:1px solid var(--line)}
 .sh-faq summary{list-style:none;font-size:1.13rem}
 .sh-faq summary::-webkit-details-marker{display:none}

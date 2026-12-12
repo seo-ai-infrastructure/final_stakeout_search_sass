@@ -64,6 +64,7 @@ export function HomeNav({ logo, action }: { logo: ReactNode; action: ReactNode }
             <a href={HREF.office}>Stakeout Office</a>
             <a href={HREF.mcp}>Claude &amp; ChatGPT</a>
             {resources.map(r => <a key={r.key} href={r.href}>{r.key === 'webinar' ? 'Webinars' : r.label}</a>)}
+            <a href="#call-guarantee">30-day guarantee</a>
             <a href="#faq">Common questions</a>
           </div>}
         </div>
