@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
 import { mapPrivateChromeReport, type ChromePinInput, type ChromeReportInput } from '../apps/nextjs/src/lib/private-reports/mapChromeReport';
 import { cleanExecutiveExcerpt, executiveCaptureBadge, executiveSpotlightCandidates } from '../apps/nextjs/src/lib/private-reports/executiveReportModel';
 
@@ -67,4 +68,29 @@ test('capture badges never infer carrier 5G from a Chrome surface', () => {
   assert.equal(executiveCaptureBadge('residential'), 'Chrome Search · residential network');
   assert.equal(executiveCaptureBadge('mobile'), 'Chrome Search · mobile network');
   assert.doesNotMatch(executiveCaptureBadge('mobile'), /5G/);
+});
+
+test('standalone report renderer remains compatible under React server conditions', () => {
+  const f = fixture(), report = mapPrivateChromeReport(f.report, f.details);
+  const props = {
+    ...report,
+    logoDataUrl: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E',
+    mapDataUrl: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E',
+    spotlights: executiveSpotlightCandidates(report),
+    dashboardUrl: 'https://www.stakeoutsearch.com/scans/example-scan/report-v2',
+  };
+  // Production route handlers use React server resolution. The isolated renderer
+  // must carry its own matching JSX/React/ReactDOM runtime rather than inherit it.
+  const result = spawnSync(process.execPath, ['--conditions=react-server', '-e', `
+    const { renderExecutiveMarkup } = require('@stakeout/report-renderer');
+    const props = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+    const html = renderExecutiveMarkup(props);
+    process.stdout.write(JSON.stringify({
+      pages: (html.match(/class="executive-page executive-page-/g) || []).length,
+      businessRendered: html.includes('Example Business'),
+      proofRendered: html.includes('AI card 1 of 6'),
+    }));
+  `], { input: JSON.stringify(props), encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { pages: 2, businessRendered: true, proofRendered: true });
 });

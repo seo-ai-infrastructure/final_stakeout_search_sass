@@ -1,0 +1,17 @@
+{
+  "name": "@stakeout/report-renderer",
+  "version": "1.0.0",
+  "private": true,
+  "main": "dist/index.cjs",
+  "types": "index.d.ts",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.1"
+  }
+}

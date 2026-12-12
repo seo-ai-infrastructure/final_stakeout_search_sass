@@ -7,7 +7,7 @@ export default {
   },
   transpilePackages: ['@stakeout/db', '@stakeout/core'],
   experimental: { cpus: 2, authInterrupts: true },
-  serverExternalPackages: ['@prisma/client', 'bullmq', 'ioredis', 'zipcodes'],
+  serverExternalPackages: ['@prisma/client', '@stakeout/report-renderer', 'bullmq', 'ioredis', 'zipcodes'],
   // The makeup course moved onto its webinar's own page.
   async redirects() {
     return [
