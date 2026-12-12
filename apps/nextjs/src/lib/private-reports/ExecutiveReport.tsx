@@ -32,10 +32,6 @@ const COLORS = {
   top3: '#118466', ranks4to5: '#2c72aa', ranks6to9: '#ad6d14', ranks10to20: '#ad5b28',
   not_found: '#5c6879', other_onebox: '#9b7315', ai: '#7651ba',
 };
-const FILL = {
-  top3: '#d6f3e8', ranks4to5: '#e2effb', ranks6to9: '#fff0d8', ranks10to20: '#ffe6d9',
-  not_found: '#edf0f4', other_onebox: '#fff3c7',
-};
 type Pin = ExecutiveReportData['pins'][number];
 const pinLabel = (id: string) => id.replace(/^R(\d+)C(\d+)$/, 'R$1 · C$2');
 const displayRank = (pin: Pin): string => pin.localState === 'other_onebox' ? 'Other Box'
@@ -91,6 +87,13 @@ function Metrics({ data }: { data: ExecutiveReportData }) {
 function GeographicMatrix({ data, evidence, mapDataUrl }: Pick<ExecutiveReportProps, 'data' | 'evidence' | 'mapDataUrl'>) {
   const urls = new Map(evidence.pins.map(p => [p.id, p.originalEvidenceUrl]));
   const points = data.pins;
+  const localLegend = [
+    { label: '#1', detail: 'Rank', pin: points.find(p => p.localState === 'ranked' && p.rank === 1) },
+    { label: '#2–3', detail: 'Rank', pin: points.find(p => p.localState === 'ranked' && p.rank !== null && p.rank >= 2 && p.rank <= 3) },
+    { label: '#4–10', detail: 'Rank', pin: points.find(p => p.localState === 'ranked' && p.rank !== null && p.rank >= 4 && p.rank <= 10) },
+    { label: 'None', detail: 'Absent from captured local list', pin: points.find(p => p.localState === 'outside') },
+    { label: 'Other Box', detail: 'Another business’s OneBox', pin: points.find(p => p.localState === 'other_onebox') },
+  ].flatMap(({ pin, ...entry }) => pin ? [{ ...entry, style: pin.localStyle }] : []);
   const byRow = new Map<number, Pin[]>(), byColumn = new Map<number, Pin[]>();
   points.forEach(p => { byRow.set(p.row, [...(byRow.get(p.row) ?? []), p]); byColumn.set(p.col, [...(byColumn.get(p.col) ?? []), p]); });
   return <section className="executive-geography" aria-labelledby="executive-geography-title">
@@ -106,14 +109,14 @@ function GeographicMatrix({ data, evidence, mapDataUrl }: Pick<ExecutiveReportPr
         {[...byColumn].map(([column, group]) => <g key={`column-${column}`} transform={`translate(${group[0].xNormalized*1440},35)`} className="executive-map-index"><rect x="-33" y="-19" width="66" height="38" rx="8" fill="#fffffff2" stroke="#d7e0e8" strokeWidth="2"/><text x="0" y="10" textAnchor="middle">C{column+1}</text></g>)}
         {[...byRow].map(([row, group]) => <g key={`row-${row}`} transform={`translate(${Math.min(...points.map(p=>p.xNormalized))*1440-116},${group[0].yNormalized*1000})`} className="executive-map-index"><rect x="-33" y="-19" width="66" height="38" rx="8" fill="#fffffff2" stroke="#d7e0e8" strokeWidth="2"/><text x="0" y="10" textAnchor="middle">R{row+1}</text></g>)}
         {points.map(p => {
-          const x=p.xNormalized*1440, y=p.yNormalized*1000, band=p.rankBand as keyof typeof COLORS;
+          const x=p.xNormalized*1440, y=p.yNormalized*1000;
           const other = p.localState === 'other_onebox', word=p.rank===null;
           return <a key={p.id} href={safeLink(urls.get(p.id) ?? data.scan.sourceUrl)} target="_blank" rel="noopener noreferrer" aria-label={`${pinLabel(p.id)}: local ${displayRank(p)}; ${p.citedInAi ? 'business cited in AI' : p.aiAnswer ? 'AI appeared without the business' : 'no AI Overview'}`}>
             <g transform={`translate(${x},${y})`}>
               <ellipse cx="0" cy="4" rx={other?65:45} ry="43" fill="#152336" opacity=".12" />
               {p.aiAnswer && <rect x={other?-68:-48} y="-48" width={other?136:96} height="96" rx={other?24:48} fill="white" stroke={COLORS.ai} strokeWidth="6" />}
-              <rect x={other?-61:-41} y="-41" width={other?122:82} height="82" rx={other?19:41} fill={FILL[band as keyof typeof FILL] ?? '#edf0f4'} stroke="white" strokeWidth="4" />
-              {other ? <text textAnchor="middle" fill={COLORS[band] ?? '#243348'} className="executive-map-word"><tspan x="0" y="-4">Other</tspan><tspan x="0" y="24">Box</tspan></text> : <text textAnchor="middle" x="0" y={word?10:14} fill={COLORS[band] ?? '#243348'} className={word?'executive-map-word':'executive-map-number'}>{displayRank(p)}</text>}
+              <rect x={other?-61:-41} y="-41" width={other?122:82} height="82" rx={other?19:41} fill={p.localStyle.fill} stroke={p.localStyle.border} strokeWidth="4" />
+              {other ? <text textAnchor="middle" fill={p.localStyle.textColor} className="executive-map-word"><tspan x="0" y="-4">Other</tspan><tspan x="0" y="24">Box</tspan></text> : <text textAnchor="middle" x="0" y={word?10:14} fill={p.localStyle.textColor} className={word?'executive-map-word':'executive-map-number'}>{displayRank(p)}</text>}
               {p.citedInAi && <g transform={`translate(${other?56:35},-35)`}><circle r="17" fill={COLORS.ai} stroke="white" strokeWidth="4" /><path d="m-7 0 5 5 9-10" stroke="white" strokeWidth="4" fill="none" strokeLinecap="round" strokeLinejoin="round" /></g>}
             </g>
           </a>;
@@ -123,7 +126,7 @@ function GeographicMatrix({ data, evidence, mapDataUrl }: Pick<ExecutiveReportPr
       <div className="executive-map-caption"><strong>{data.scan.market}</strong><span>© OpenStreetMap contributors</span></div>
     </div>
     <div className="executive-map-legend" aria-label="Map legend">
-      <div className="executive-local-key"><span><b className="legend-rank top3">1–3</b>Top three</span><span><b className="legend-rank middle">4–5</b>Rank</span><span><b className="legend-rank lower">6–9</b>Rank</span><span><b className="legend-rank outside">None</b>Absent from captured local list</span><span><b className="legend-rank other">Other Box</b>Another business’s OneBox</span></div>
+      <div className="executive-local-key">{localLegend.map(entry => <span key={entry.label}><b className="legend-rank" style={{ background: entry.style.fill, color: entry.style.textColor, borderColor: entry.style.border }}>{entry.label}</b>{entry.detail}</span>)}</div>
       <div className="executive-ai-key"><span><i className="legend-aio-ring" />AI Overview appeared</span><span><i className="legend-aio-check">✓</i>Business cited in AI</span><strong>Numbers show local rank. AI markers show a separate search surface.</strong></div>
     </div>
   </section>;
