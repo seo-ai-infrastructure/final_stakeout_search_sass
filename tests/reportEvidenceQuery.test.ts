@@ -32,6 +32,9 @@ test('both page entry points retain their route identifier and pass the same val
       'react/jsx-runtime': { jsx: (type: unknown, props: unknown) => ({ type, props }) },
       '@/components/GeoGridDashboard': { GeoGridDashboard: () => null },
       '@/lib/reportEvidenceQuery': { reportEvidenceQuery },
+      '@/lib/auth': { getSignedInUser: async () => { throw new Error('Private preview is not configured in this route-options test'); } },
+      '@/lib/acting': { isAgent: () => false },
+      '@/lib/privateReportAccess': { privateReportConfiguration: () => null },
       'next/headers': {}, '@stakeout/core/brandHost': {}, '@/lib/brandShare': {}, '@stakeout/db': {}, '@/lib/sharePreview': {},
     };
     new Function('require', 'module', 'exports', output)((id: string) => {
