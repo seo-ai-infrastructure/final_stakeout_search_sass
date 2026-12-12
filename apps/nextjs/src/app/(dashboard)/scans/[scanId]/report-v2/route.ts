@@ -2,6 +2,7 @@ import { db } from '@stakeout/db';
 import { getSignedInUser } from '@/lib/auth';
 import { isAgent } from '@/lib/acting';
 import { privateReportConfiguration, privateReportResponse } from '@/lib/privateReportAccess';
+import { privateChromePreviewAvailable, privateChromeSummarySelect, renderPrivateChromePending, type PrivateChromeScanRow } from '@/lib/private-reports/privateChromeIndex';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -11,16 +12,21 @@ export const maxDuration = 30;
 /** A separate, account-specific report. Existing admin, team and share permissions do not grant access. */
 export async function GET(_request: Request, context: { params: Promise<{ scanId: string }> }) {
   const { scanId } = await context.params;
+  let summary: PrivateChromeScanRow | null = null;
   return privateReportResponse({
     config: privateReportConfiguration(),
     scanId,
     agent: isAgent(),
     getViewer: getSignedInUser,
-    ownsScan: async ({ ownerId, scanId: id }) => !!(await db.gridScan.findFirst({
-      where: { id, userId: ownerId },
-      select: { id: true },
-    })),
+    ownsScan: async ({ ownerId, scanId: id }) => {
+      summary = await db.gridScan.findFirst({
+        where: { id, userId: ownerId, targetType: 'mobile_chrome' },
+        select: privateChromeSummarySelect,
+      });
+      return !!summary;
+    },
     render: async (scope, nonce) => {
+      if (summary && !privateChromePreviewAvailable(summary)) return renderPrivateChromePending(summary);
       const { renderPrivateChromeReport } = await import('@/lib/private-reports/renderChromeReport');
       return renderPrivateChromeReport(scope, nonce);
     },

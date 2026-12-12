@@ -1,26 +1,31 @@
 import { randomBytes } from 'node:crypto';
 
+/** Account eligibility is separate from the requested scan's authorization scope. */
+export type PrivateReportOwnerConfig = { ownerId: string; scanId?: string };
 export type PrivateReportConfig = { ownerId: string; scanId: string };
 export type PrivateReportViewer = { id: string; role?: string };
+const validIdentifier = (value: string) => /^[a-zA-Z0-9_-]{1,128}$/.test(value);
 
 /** No account or scan identifiers belong in this public repository. Missing configuration closes access. */
 export function privateReportConfiguration(
   env: Record<string, string | undefined> = process.env,
-): PrivateReportConfig | null {
+): PrivateReportOwnerConfig | null {
   const ownerId = env.PRIVATE_REPORT_OWNER_ID?.trim();
   const scanId = env.PRIVATE_REPORT_SCAN_ID?.trim();
-  if (!ownerId || !scanId || !/^[a-zA-Z0-9_-]+$/.test(ownerId) || !/^[a-zA-Z0-9_-]+$/.test(scanId)) return null;
-  return { ownerId, scanId };
+  if (!ownerId || !validIdentifier(ownerId)) return null;
+  // The optional legacy seed keeps the existing private shortcut unchanged. It never grants
+  // access to a scan and no longer restricts this owner's separate preview workspace.
+  return { ownerId, ...(scanId && validIdentifier(scanId) ? { scanId } : {}) };
 }
 
 export function isPrivateReportViewer(
-  config: PrivateReportConfig | null,
+  config: PrivateReportOwnerConfig | null,
   scanId: string,
   viewer: PrivateReportViewer,
   agent: boolean,
 ): boolean {
   return !!config && !agent && viewer.role !== 'BLOCKED'
-    && config.scanId === scanId && config.ownerId === viewer.id;
+    && validIdentifier(scanId) && config.ownerId === viewer.id;
 }
 
 function privateHeaders(nonce?: string) {
@@ -52,7 +57,7 @@ function privateHeaders(nonce?: string) {
 }
 
 export type PrivateReportDependencies = {
-  config: PrivateReportConfig | null;
+  config: PrivateReportOwnerConfig | null;
   scanId: string;
   /** A closed set, never a caller-supplied redirect URL. */
   view?: 'dashboard' | 'executive';
@@ -66,7 +71,7 @@ export type PrivateReportDependencies = {
 export async function privateReportResponse(deps: PrivateReportDependencies): Promise<Response> {
   const deny = () => new Response('Not found', { status: 404, headers: privateHeaders() });
   const { config, scanId } = deps;
-  if (!config || config.scanId !== scanId || deps.agent) return deny();
+  if (!config || !validIdentifier(scanId) || deps.agent) return deny();
 
   let viewer: PrivateReportViewer;
   try {
@@ -83,14 +88,50 @@ export async function privateReportResponse(deps: PrivateReportDependencies): Pr
 
   if (!isPrivateReportViewer(config, scanId, viewer, deps.agent)) return deny();
   try {
-    if (!(await deps.ownsScan(config))) return deny();
+    const scope = { ownerId: config.ownerId, scanId };
+    if (!(await deps.ownsScan(scope))) return deny();
     const nonce = randomBytes(24).toString('base64');
-    const html = await deps.render(config, nonce);
+    const html = await deps.render(scope, nonce);
     const headers = privateHeaders(nonce);
     headers.set('Content-Type', 'text/html; charset=utf-8');
     return new Response(html, { status: 200, headers });
   } catch {
     // Never expose provider errors, database details or a partially rendered report.
     return new Response('Report temporarily unavailable', { status: 503, headers: privateHeaders() });
+  }
+}
+
+export type PrivateReportIndexDependencies = {
+  config: PrivateReportOwnerConfig | null;
+  agent: boolean;
+  getViewer: () => Promise<PrivateReportViewer>;
+  render: (scope: { ownerId: string }, nonce: string) => Promise<string>;
+};
+
+/** The private index cannot read a scan list until the individual account is authorized. */
+export async function privateReportIndexResponse(deps: PrivateReportIndexDependencies): Promise<Response> {
+  const deny = () => new Response('Not found', { status: 404, headers: privateHeaders() });
+  if (!deps.config || deps.agent) return deny();
+  let viewer: PrivateReportViewer;
+  try {
+    viewer = await deps.getViewer();
+  } catch (error) {
+    if (error instanceof Error && error.message === 'UNAUTHORIZED') {
+      const headers = privateHeaders();
+      headers.set('Location', '/login?next=' + encodeURIComponent('/private/chrome-reports'));
+      return new Response(null, { status: 307, headers });
+    }
+    return new Response('Report workspace temporarily unavailable', { status: 503, headers: privateHeaders() });
+  }
+  if (viewer.role === 'BLOCKED' || viewer.id !== deps.config.ownerId) return deny();
+  try {
+    const nonce = randomBytes(24).toString('base64');
+    const html = await deps.render({ ownerId: deps.config.ownerId }, nonce);
+    const headers = privateHeaders(nonce);
+    headers.set('Content-Type', 'text/html; charset=utf-8');
+    headers.set('Content-Security-Policy', headers.get('Content-Security-Policy')!.replace("form-action 'none'", "form-action 'self'"));
+    return new Response(html, { status: 200, headers });
+  } catch {
+    return new Response('Report workspace temporarily unavailable', { status: 503, headers: privateHeaders() });
   }
 }

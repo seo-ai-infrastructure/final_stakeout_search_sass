@@ -19,7 +19,7 @@ const report = (pins: ChromePinInput[]): ChromeReportInput => ({
 const details = (pins: ChromePinInput[]) => pins.map(p => ({
   id: p.id,
   insights: {
-    ai: { presence: { websiteCited: 'verified' } },
+    ai: { presence: { status: 'parsed', websiteCited: 'verified' } },
     finder: [{ name: 'Example Business', pos: 1, ad: false, rawPrivateField: 'DO_NOT_EXPORT' }],
     secret: 'DO_NOT_EXPORT',
   },
@@ -67,9 +67,42 @@ test('the payload whitelists evidence and constructs authenticated recording rou
 
 test('partial or unknown observations are never silently reported as zero', () => {
   const pins = [pin(0, 1, { kind: 'ranked', rank: 1 })];
-  assert.throws(() => mapPrivateChromeReport({ ...report(pins), status: 'RUNNING' }, details(pins)), /COMPLETED_SCAN/);
-  assert.throws(() => mapPrivateChromeReport(report(pins), []), /MISSING_LOCATION_DETAILS/);
-  assert.throws(() => mapPrivateChromeReport(report(pins), [{ id: pins[0].id, insights: { ai: { presence: { status: 'unparsed' } } } }]), /UNPARSED_AI_OUTCOME/);
+  assert.throws(() => mapPrivateChromeReport({ ...report(pins), status: 'RUNNING' }, details(pins)), /FINISHED_SCAN/);
+  const missing = mapPrivateChromeReport(report(pins), []).data;
+  assert.equal(missing.metrics.localTop3.count, 1);
+  assert.equal(missing.metrics.aiOverviewPresence.percent, null);
+  assert.equal(missing.metrics.unavailable.count, 1);
+  assert.equal(missing.pins[0].overlap, 'unknown');
+  const unparsed = mapPrivateChromeReport(report(pins), [{ id: pins[0].id, insights: { ai: { presence: { status: 'unparsed' } } } }]).data;
+  assert.equal(unparsed.metrics.aiOverviewPresence.count, 1);
+  assert.equal(unparsed.metrics.aiOverviewPresence.percent, 100);
+  assert.equal(unparsed.metrics.businessAiCoverage.percent, null);
+  assert.equal(unparsed.metrics.comparison.coverageDifferencePp, null);
+  assert.equal(unparsed.pins[0].aiState, 'unparsed');
+  assert.equal(unparsed.pins[0].overlap, 'unknown');
+});
+
+test('legacy inclusion preserves both outcomes and disabled tracking remains unavailable', () => {
+  const pins = [pin(0, 1, { kind: 'ranked', rank: 1 }), { ...pin(1, 4, { kind: 'ranked', rank: 4 }), targetCitedInAi: false }];
+  const raw = pins.map(p => ({ id: p.id, insights: { ai: {} } }));
+  const legacy = mapPrivateChromeReport(report(pins), raw).data;
+  assert.deepEqual([legacy.metrics.businessAiCoverage.count, legacy.metrics.businessAiCoverage.denominator, legacy.metrics.businessAiCoverage.percent], [1, 2, 50]);
+  assert.ok(legacy.pins.every(p => p.aiCitationSource === 'legacy_reading'));
+  const disabled = mapPrivateChromeReport({ ...report(pins), trackAiOverviews: false }, raw).data;
+  assert.equal(disabled.scan.aiTrackingEnabled, false);
+  assert.equal(disabled.metrics.localTop3.denominator, 2);
+  assert.equal(disabled.metrics.aiOverviewPresence.percent, null);
+  assert.equal(disabled.metrics.businessAiCoverage.percent, null);
+  assert.equal(disabled.metrics.noAio.count, 0);
+  assert.equal(disabled.metrics.eitherSurface.denominator, 0);
+  assert.ok(disabled.pins.every(p => p.overlap === 'unknown'));
+});
+
+test('invalid geographic coordinates are rejected before they can become plausible map positions', () => {
+  for (const coordinate of [{ lat: 91, lng: 0 }, { lat: -91, lng: 0 }, { lat: 40, lng: 181 }, { lat: 40, lng: -181 }]) {
+    const pins = [{ ...pin(0, 1, { kind: 'ranked', rank: 1 }), ...coordinate }];
+    assert.throws(() => mapPrivateChromeReport(report(pins), details(pins)), /INVALID_COORDINATES/);
+  }
 });
 
 test('captured markup cannot escape the JSON scripts or acquire a script nonce', () => {

@@ -13,9 +13,9 @@ export async function chromeReportAsset(name: 'report.html' | 'report.css' | 're
 export const assetDataUrl = (data: Buffer, mime: string) => `data:${mime};base64,${data.toString('base64')}`;
 
 async function readDesign() {
-  const [html, css, js, logo, map, regular, bold] = await Promise.all([
+  const [html, css, js, logo, regular, bold] = await Promise.all([
     chromeReportAsset('report.html'), chromeReportAsset('report.css'), chromeReportAsset('report.js'),
-    chromeReportAsset('brand.svg'), chromeReportAsset('basemap.webp'), chromeReportAsset('regular.woff'), chromeReportAsset('bold.woff'),
+    chromeReportAsset('brand.svg'), chromeReportAsset('regular.woff'), chromeReportAsset('bold.woff'),
   ]);
   const styles = css.toString('utf8')
     .replace('__FONT_REGULAR__', () => assetDataUrl(regular, 'font/woff'))
@@ -23,8 +23,7 @@ async function readDesign() {
   return html.toString('utf8')
     .replace('__CSS__', () => styles)
     .replace('__JS__', () => js.toString('utf8'))
-    .replace('__LOGO__', () => assetDataUrl(logo, 'image/svg+xml'))
-    .replace('__MAP__', () => assetDataUrl(map, 'image/webp'));
+    .replace('__LOGO__', () => assetDataUrl(logo, 'image/svg+xml'));
 }
 
 // Generic presentation only. No rendered report or scan data is cached.

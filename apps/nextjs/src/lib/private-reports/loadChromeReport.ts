@@ -2,13 +2,10 @@ import 'server-only';
 import { db } from '@stakeout/db';
 import { scanPageReport } from '@/lib/reports';
 import type { PrivateReportConfig } from '@/lib/privateReportAccess';
-import { mapPrivateChromeReport, type ChromeReportInput, type MapProjection } from './mapChromeReport';
-
-// Extent of the unannotated geographic asset. No saved scan coordinates are stored in source.
-export const BASEMAP_PROJECTION: MapProjection = {
-  zoom: 13, pixelWidth: 1440, pixelHeight: 1000,
-  worldPixelOrigin: { x: 570480, y: 877797 },
-};
+import { mapPrivateChromeReport, type ChromeReportInput } from './mapChromeReport';
+import { buildChromeBasemap } from './chromeBasemap';
+import { fitsSavedChromeBasemap, SAVED_CHROME_MAP_PROJECTION } from './mapProjection';
+import { assetDataUrl, chromeReportAsset } from './chromeReportAssets';
 
 /** Use only after privateReportResponse authorizes the individual account. */
 export async function loadPrivateChromeReport(scope: PrivateReportConfig) {
@@ -21,13 +18,22 @@ export async function loadPrivateChromeReport(scope: PrivateReportConfig) {
   ]);
   if (report.targetType !== 'mobile_chrome') throw new Error('Private report requires a Chrome scan');
   const sourceUrl = `https://www.stakeoutsearch.com/scans/${encodeURIComponent(scope.scanId)}`;
+  let basemap = await buildChromeBasemap(report.pins, {
+    center: { lat: report.centerLat, lng: report.centerLng },
+    allowExternalRequests: process.env.PRIVATE_CHROME_EXTERNAL_BASEMAPS === 'true',
+  });
+  if (basemap.status === 'unavailable' && fitsSavedChromeBasemap(report.pins)) {
+    basemap = {
+      dataUrl: assetDataUrl(await chromeReportAsset('basemap.webp'), 'image/webp'), projection: SAVED_CHROME_MAP_PROJECTION,
+      status: 'available', message: 'Saved basemap for this area.',
+      attribution: '© OpenStreetMap contributors', attributionUrl: 'https://www.openstreetmap.org/copyright',
+    };
+  }
   const result = mapPrivateChromeReport(report as ChromeReportInput, detailRows, {
-    projection: BASEMAP_PROJECTION, sourceUrl,
+    projection: basemap.projection, sourceUrl,
     evidenceUrl: pinId => `${sourceUrl}?tab=evidence&pin=${encodeURIComponent(pinId)}`,
     timeZone: 'America/New_York',
   });
-  if (result.data.pins.some(pin => pin.xNormalized < 0 || pin.xNormalized > 1 || pin.yNormalized < 0 || pin.yNormalized > 1)) {
-    throw new Error('Scan lies outside this report basemap');
-  }
-  return { ...result, detailRows };
+  const metadata = { status: basemap.status, message: basemap.message, attribution: basemap.attribution, attributionUrl: basemap.attributionUrl };
+  return { ...result, data: { ...result.data, basemap: metadata }, detailRows, basemap, projection: basemap.projection };
 }

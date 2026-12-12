@@ -26,6 +26,6 @@ export async function renderPrivateChromeReport(scope: PrivateReportConfig, nonc
       } : pin;
     }),
   };
-  const dashboard = assembleChromeHtml(template, { ...report.data, spotlights }, evidence, nonce);
+  const dashboard = assembleChromeHtml(template.replace('__MAP__', () => report.basemap.dataUrl), { ...report.data, spotlights }, evidence, nonce);
   return appendExecutivePrintLayout(dashboard, executive.markup, executive.styles);
 }

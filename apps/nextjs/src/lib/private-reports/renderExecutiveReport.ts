@@ -8,8 +8,8 @@ import { executiveDocument, executiveMarkup } from './executiveHtml';
 import { loadExecutiveReceipt } from './loadExecutiveReceipt';
 
 async function readExecutiveDesign() {
-  const [css, logo, map, regular, bold] = await Promise.all([
-    chromeReportAsset('executive-report.css'), chromeReportAsset('brand.svg'), chromeReportAsset('basemap.webp'),
+  const [css, logo, regular, bold] = await Promise.all([
+    chromeReportAsset('executive-report.css'), chromeReportAsset('brand.svg'),
     chromeReportAsset('regular.woff'), chromeReportAsset('bold.woff'),
   ]);
   return {
@@ -17,11 +17,10 @@ async function readExecutiveDesign() {
       .replace('__FONT_REGULAR__', () => assetDataUrl(regular, 'font/woff'))
       .replace('__FONT_BOLD__', () => assetDataUrl(bold, 'font/woff')),
     logoDataUrl: assetDataUrl(Buffer.from(logo.toString('utf8').replaceAll('#F4F2ED', '#172638')), 'image/svg+xml'),
-    mapDataUrl: assetDataUrl(map, 'image/webp'),
   };
 }
 
-// Generic branding and basemap only: private data and device captures are never cached.
+// Generic branding only: scan maps, private data and device captures are never cached here.
 let design: Promise<Awaited<ReturnType<typeof readExecutiveDesign>>> | undefined;
 function executiveDesign() { return design ??= readExecutiveDesign().catch(error => { design = undefined; throw error; }); }
 
@@ -38,7 +37,7 @@ export async function buildExecutiveReportParts(scope: PrivateReportConfig, load
       return {
         ...candidate,
         imageDataUrl: receipt?.imageDataUrl,
-        captureLabel: receipt?.captureLabel ?? 'Original recording available through the capture link',
+        captureLabel: receipt?.captureLabel ?? candidate.captureLabel,
         imageAlt: `Original mobile search receipt at ${candidate.locationId}; ${candidate.localLabel}; ${candidate.aiLabel}`,
         qrDataUrl: assetDataUrl(Buffer.from(qr), 'image/svg+xml'),
       };
@@ -46,6 +45,9 @@ export async function buildExecutiveReportParts(scope: PrivateReportConfig, load
   ]);
   const markup = executiveMarkup({
     data: report.data, evidence: report.evidence, ...assets, spotlights,
+    mapDataUrl: report.basemap.dataUrl,
+    basemapStatus: report.basemap.status,
+    basemapMessage: report.basemap.message,
     captureBadge: executiveCaptureBadge(report.data.scan.captureNetwork),
     dashboardUrl: report.data.scan.sourceUrl + '/report-v2',
   });
