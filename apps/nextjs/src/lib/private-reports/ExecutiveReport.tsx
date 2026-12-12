@@ -65,8 +65,8 @@ function Header({ logo, page }: { logo: string; page: number }) {
   </header>;
 }
 
-function Footer({ data, page }: { data: ExecutiveReportData; page: number }) {
-  return <footer className="executive-footer"><span>STAKEOUT SEARCH <i /> {data.scan.dateLabel}</span><span>Private executive report <strong>{String(page).padStart(2, '0')} / 02</strong></span></footer>;
+function Footer({ page }: { page: number }) {
+  return <footer className="executive-footer"><span>Private executive brief</span><span className="executive-page-number">{String(page).padStart(2, '0')} / 02</span></footer>;
 }
 
 function Ring({ count, total, color }: { count: number; total: number; color: string }) {
@@ -173,7 +173,7 @@ export function ExecutiveReport({ data, evidence, logoDataUrl, mapDataUrl, spotl
         <section className="executive-banner" aria-label="Executive finding"><div className="executive-banner-number"><strong>{m.aiOutsideTop3.count}</strong><span>LOCATIONS</span></div><div><span className="executive-kicker">THE AI VISIBILITY ADVANTAGE</span><h2>AI sees you beyond the top three.</h2><p>Your business was cited in AI at <strong>{m.aiOutsideTop3.count} locations outside the local top three</strong> — extending observed visibility to <strong>{m.eitherSurface.count} of {data.pins.length} locations</strong> across the two surfaces.</p></div></section>
         <Metrics data={data}/>
         <GeographicMatrix data={data} evidence={evidence} mapDataUrl={mapDataUrl}/>
-        <Footer data={data} page={1}/>
+        <Footer page={1}/>
       </article>
       <article className="executive-page executive-page-two">
         <Header logo={logoDataUrl} page={2}/>
@@ -181,8 +181,8 @@ export function ExecutiveReport({ data, evidence, logoDataUrl, mapDataUrl, spotl
         <RankDistribution data={data}/>
         <section className="executive-proof" aria-labelledby="executive-proof-title"><div className="executive-section-head"><div><span className="executive-kicker">MOBILE RECEIPT PROOF</span><h2 id="executive-proof-title">The result behind the numbers.</h2></div><span className="executive-proof-source">Captured search evidence</span></div><div className="executive-proof-grid">{spotlights.slice(0,2).map(item=><Spotlight key={item.locationId} item={item}/>)}</div><p className="executive-proof-note">AI card order describes the business cards in the captured answer. It is separate from local rank.</p></section>
         <GrowthPlan data={data}/>
-        <section className="executive-method"><strong>Scope & method</strong><p>One completed {data.scan.gridSize} × {data.scan.gridSize} scan; {data.pins.length} observed locations. Average rank is {m.averageObservedRank.rankSum} ÷ {m.averageObservedRank.denominator} ranked locations ({m.averageObservedRank.display} displayed); {m.averageObservedRank.unranked} unranked locations are excluded. Counts describe this scan, not trends, conversions or a customer journey.</p></section>
-        <Footer data={data} page={2}/>
+        <section className="executive-method"><strong>Measurement note</strong><p>Based on {data.pins.length} observed locations. Average rank {m.averageObservedRank.display} uses {m.averageObservedRank.denominator} ranked locations and excludes {m.averageObservedRank.unranked} unranked locations. This scan records search visibility; calls and bookings are not measured.</p></section>
+        <Footer page={2}/>
       </article>
     </div>
   </main>;
