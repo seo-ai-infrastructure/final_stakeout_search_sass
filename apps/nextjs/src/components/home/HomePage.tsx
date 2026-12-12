@@ -1,6 +1,6 @@
 import { ACCOUNT_PLANS, ACCOUNT_PLAN_ORDER, LINES } from '@stakeout/core/gbpPlans';
-import { ArrowDown, ArrowUp, Check, ChevronDown, CirclePlay, Mail, MapPin, PhoneCall, PhoneMissed, RadioTower, ShieldCheck, Signal, Smartphone, Video } from 'lucide-react';
-import { DEMO, TRACKER_GRID, scanStats, pct } from '@/lib/demo-real-scans';
+import { ArrowDown, ArrowUp, Check, ChevronDown, CirclePlay, FileText, Mail, MapPin, PhoneCall, PhoneMissed, RadioTower, ShieldCheck, Signal, Smartphone, Video } from 'lucide-react';
+import { DEMO, TRACKER_GRID } from '@/lib/demo-real-scans';
 import { CLOSER, POCKET, usd } from '@/lib/pricing';
 import { SessionAwareHeader } from '../SessionAwareHeader';
 import { OfferBanner } from '../marketing/SiteKit';
@@ -9,8 +9,7 @@ import { GLOBAL_HEADER_LINKS } from '../marketing/globalHeaderCss';
 import '../marketing/site.css';
 import PocketBanner from '../pocket/PocketBanner';
 import { Bet } from './Bet';
-import { REPORT_URL } from './data';
-import { HomeNav, LakelandReport, SearchReplay, Walkthrough } from './HomeDemo';
+import { ExecutivePreview, HomeNav, LakelandReport, SearchReplay, Walkthrough } from './HomeDemo';
 import { Integrations } from './Integrations';
 import './home.css';
 
@@ -18,10 +17,8 @@ const grid = DEMO.scans.grid;
 const featured = grid.pins.find(pin => pin.id === 'R3C7')!;
 const first = grid.pins.filter(p => p.pack && p.rank === 1);
 const withAds = first.filter(p => p.adsAbove != null && p.adsAbove > 0);
-const top = DEMO.scans.top25;
-const stats = scanStats(top);
-const combined = top.pins.filter(p => p.rank != null || p.aiCited).length;
 const monthlyListing = usd(LINES.LISTING.tiers[0].cents);
+const executivePdf = '/home/lakeland-sample.pdf';
 const price = usd(POCKET.cents);
 const pack = usd(CLOSER.cents);
 const logo = <img className="sh-logo" src="/brand/stakeout-header-3d.svg" alt="Stakeout Search" width={170} height={46} />;
@@ -82,6 +79,27 @@ function CallGuarantee() {
         <p className="sh-policy-note">Google’s Calls metric counts taps on the Call button across your Business Profile. Your call logs show how many you answered.</p>
       </div>
     </div>
+  </section>;
+}
+
+// The Dec 9 mobile scan is distinct from the 7×7 comparison and the Census-based Top 25.
+function ExecutiveReport() {
+  return <section className="sh-wrap sh-section sh-sample" id="sample-report" aria-labelledby="sh-sample-title">
+    <Anchors ids={['report']} />
+    <div className="sh-sample-copy">
+      <div className="sh-kicker">Sample report · Lakeland, FL</div>
+      <h2 id="sh-sample-title">Ranked #8 locally.<br/><em>Listed first by AI.</em></h2>
+      <p>At R2 · C3, Stuart’s Plumbing ranked eighth for “emergency plumber near me.” Google’s AI Overview listed Stuart’s first among nine businesses on the same phone.</p>
+      <p>Across the full grid, Stuart’s made the local top three at <strong>9 locations</strong>. Google’s AI Overview named it at <strong>13 more</strong>.</p>
+      <dl className="sh-sample-stats">
+        <div><dt>Local top three</dt><dd>9<span>/25</span></dd></div>
+        <div><dt>Cited by AI</dt><dd>21<span>/25</span></dd></div>
+        <div><dt>Visible in either</dt><dd>22<span>/25</span></dd></div>
+      </dl>
+      <a className="sh-button sh-secondary" href={executivePdf} target="_blank" rel="noopener noreferrer"><FileText size={19} aria-hidden="true"/>Open sample PDF</a>
+      <small>Dec 9, 2026 · Mobile Chrome · 5 × 5 grid</small>
+    </div>
+    <ExecutivePreview pdf={executivePdf} />
   </section>;
 }
 
@@ -197,7 +215,7 @@ function Footer() {
     <div className="sh-wrap">
       <div className="sh-foot-top">
         <a href="#top">{logo}</a>
-        <nav aria-label="Stakeout links">{GLOBAL_HEADER_LINKS.map(l => <a key={l.key} href={l.href}>{l.key === 'webinar' ? 'Webinars' : l.label}</a>)}<a href={HREF.mcp}>Claude &amp; ChatGPT</a><a href={REPORT_URL}>5G sample report</a><a href="#call-guarantee">30-day guarantee</a></nav>
+        <nav aria-label="Stakeout links">{GLOBAL_HEADER_LINKS.map(l => <a key={l.key} href={l.href}>{l.key === 'webinar' ? 'Webinars' : l.label}</a>)}<a href={HREF.mcp}>Claude &amp; ChatGPT</a><a href="#sample-report">Sample report</a><a href="#call-guarantee">30-day guarantee</a></nav>
       </div>
       <div className="sh-legal"><span>© {new Date().getFullYear()} Marketing Divine LLC</span><a href={HREF.privacy}>Privacy</a><a href={HREF.terms}>Terms</a><a href={HREF.support}>Support</a></div>
     </div>
@@ -213,11 +231,11 @@ export default function HomePage({ live, pocket }: { live: boolean; pocket: bool
       <Hero pocket={pocket} />
       <Integrations />
       <section className="sh-wrap sh-section" id="head-to-head">
-        <Anchors ids={['real-vs-reported','report','hero-telemetry','why-trackers-lie']} />
+        <Anchors ids={['real-vs-reported','hero-telemetry','why-trackers-lie']} />
         <div className="sh-intro">
           <div className="sh-kicker">Stuart’s Plumbing · Lakeland, FL</div>
           <h2>Ranked #1. Four ads came first.</h2>
-          <p>For “{DEMO.keyword},” the rank tracker returned a position at all {grid.pins.length} locations. Google showed a local list on only {grid.pins.filter(p => p.pack).length} of those searches. Pick a pin to see what appeared.</p>
+          <p>For “{DEMO.keyword},” the tracker ranked Stuart’s at all {grid.pins.length} locations. Only {grid.pins.filter(p => p.pack).length} showed a local list on the phone. Switch to <strong>Phone results</strong> to see who got the only spot when Google showed a single business.</p>
         </div>
         <LakelandReport />
         <p className="sh-finding">Stuart’s led the local list in <strong>{first.length} searches</strong>. {withAds.length === first.length ? 'Ads appeared above it every time.' : <>Ads appeared above it in {withAds.length} of them.</>}</p>
@@ -227,7 +245,7 @@ export default function HomePage({ live, pocket }: { live: boolean; pocket: bool
         <div className="sh-wrap">
           <div className="sh-kicker">How it works</div>
           <h2>Show clients where calls can slip away.</h2>
-          <Walkthrough />
+          <Walkthrough pdf={executivePdf} />
           <div className="sh-hardware" id="real-hardware">
             <div><Smartphone/><b>Real Android phones</b><span>Chrome, Google app and Maps</span></div>
             <div><Signal/><b>U.S. carrier 5G</b><span>AT&amp;T, T-Mobile and Verizon</span></div>
@@ -236,19 +254,7 @@ export default function HomePage({ live, pocket }: { live: boolean; pocket: bool
           </div>
         </div>
       </section>
-      <section className="sh-wrap sh-section sh-top25">
-        <div>
-          <div className="sh-kicker">Top 25 map · {top.date}</div>
-          <h2>Who did Google recommend?</h2>
-          <p>We ran a separate scan in Lakeland’s {stats.n} highest-income neighborhoods. Stuart’s made the local top three in {stats.top3} searches and appeared in {stats.named} AI answers. Google showed just one business in place of the local pack at {stats.singleBusiness} locations.</p>
-          <a className="sh-inline" href="/demo/demographics">Explore the Top 25 report</a>
-        </div>
-        <div className="sh-bars">
-          {([['Local top three',stats.top3],['In the AI Overview',stats.named],['In local results or AI',combined]] as const).map(([label,n]) =>
-            <div key={label}><div><span>{label}</span><b>{n}/{stats.n} · {pct(n,stats.n)}%</b></div><div className="sh-segments" aria-hidden="true">{top.pins.map((p,i) => <i key={p.id} data-filled={i<n}/>)}</div></div>
-          )}
-        </div>
-      </section>
+      <ExecutiveReport />
       <Founder />
       <Pricing pocket={pocket} live={live} />
       <CallGuarantee />
