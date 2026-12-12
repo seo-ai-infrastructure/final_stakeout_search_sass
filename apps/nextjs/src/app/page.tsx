@@ -12,9 +12,9 @@ export const revalidate = 60;
 
 export async function generateMetadata(): Promise<Metadata> {
   const plans = (await getSettings().catch(() => null))?.newPlansLive;
-  const title = plans ? 'Stakeout Search | Live 5G Local Rank Tracking + MCP Agents for Claude & ChatGPT' : 'Local Rank Tracking on Real Android Phones | Stakeout Search';
+  const title = plans ? 'Stakeout Search | Local Rank Tracking on Real 5G Phones' : 'Local Rank Tracking on Real Android Phones | Stakeout Search';
   const description = plans
-    ? `Stop feeding fake Maps API scraper grids into your reports and AI agents. Track real 5G Android screens with MP4 proof, connect Search Console and Analytics, and make live Google Business Profile updates from inside Claude and ChatGPT. Plans from ${usd(ACCOUNT_PLANS.P_SCOUT.tiers[0].cents)}/month.`
+    ? `See what appears before your listing on Google. Replay real Android searches, compare local rankings with AI answers and check call trends. Plans from ${usd(ACCOUNT_PLANS.P_SCOUT.tiers[0].cents)}/month.`
     : `See the local pack, organic results and AI Overviews on real Android phones. Open a map pin to replay the search. Run your first audit for ${usd(WELCOME.cents)}.`;
   return {
     title,
