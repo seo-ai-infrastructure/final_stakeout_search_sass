@@ -1,5 +1,8 @@
 import { GeoGridDashboard } from '@/components/GeoGridDashboard';
 import { reportEvidenceQuery, type ReportEvidenceQuery } from '@/lib/reportEvidenceQuery';
+import { getSignedInUser } from '@/lib/auth';
+import { isAgent } from '@/lib/acting';
+import { isPrivateReportViewer, privateReportConfiguration } from '@/lib/privateReportAccess';
 export default async function Page({
   params,
   searchParams,
@@ -8,5 +11,23 @@ export default async function Page({
   searchParams: Promise<ReportEvidenceQuery>;
 }) {
   const [route, query] = await Promise.all([params, searchParams]);
-  return <GeoGridDashboard identifier={route.scanId} {...reportEvidenceQuery(query)} />;
+  const config = privateReportConfiguration();
+  let privatePreview = false;
+  if (config?.scanId === route.scanId && !isAgent()) {
+    try {
+      privatePreview = isPrivateReportViewer(config, route.scanId, await getSignedInUser(), false);
+    } catch {
+      // The dashboard's existing session gate handles signed-out visitors.
+    }
+  }
+  const dashboard = <GeoGridDashboard identifier={route.scanId} {...reportEvidenceQuery(query)} />;
+  if (!privatePreview) return dashboard;
+  return <>
+    <div className="mb-3 flex justify-end">
+      <a href={`/scans/${route.scanId}/report-v2`} className="rounded-lg border border-red-400/30 bg-red-500/10 px-4 py-2 text-sm font-medium text-red-200 hover:bg-red-500/20">
+        Private report v2 <span aria-hidden="true">↗</span>
+      </a>
+    </div>
+    {dashboard}
+  </>;
 }
