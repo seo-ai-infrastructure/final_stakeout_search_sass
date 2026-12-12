@@ -3,6 +3,7 @@ export default {
   outputFileTracingIncludes: {
     '/office-demo/**': ['./src/office-demo/assets/**/*'],
     '/scans/*/report-v2': ['./src/lib/private-reports/assets/**/*'],
+    '/scans/*/report-v2/**': ['./src/lib/private-reports/assets/**/*'],
   },
   transpilePackages: ['@stakeout/db', '@stakeout/core'],
   experimental: { cpus: 2, authInterrupts: true },
