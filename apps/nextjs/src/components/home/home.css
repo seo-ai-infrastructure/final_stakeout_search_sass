@@ -46,6 +46,52 @@
 .sh .sh-secondary:hover{background:#1b2026;border-color:#747b85}
 .sh .sh-button:active{transform:translateY(1px)}
 .sh-header .sh-button{min-height:2.65rem;line-height:1;padding:.7rem 1.3rem;font-size:.925rem;border-radius:.55rem}
+
+/* The subscription guarantee is separate from the one-time Pocket Test. */
+.sh-guarantee{background:#0b1916;border-bottom:1px solid #203831;color:#f1faf7}
+.sh-guarantee summary{list-style:none;display:grid;align-items:center;grid-template-columns:auto auto 1fr auto;grid-template-areas:"mark title promise toggle" "mark cost promise toggle";gap:.15rem 1rem;padding-block:1rem;line-height:1.4}
+.sh-guarantee summary::-webkit-details-marker{display:none}
+.sh-guarantee-mark{grid-area:mark;color:#55e798}
+.sh-guarantee summary>strong{grid-area:title;font-size:1.02rem;letter-spacing:-.025em;line-height:1.35}
+.sh-guarantee-cost{grid-area:cost;font-size:.8rem;color:#b1c8be}
+.sh-guarantee-promise{grid-area:promise;font-size:.96rem;line-height:1.53;color:#deebe5;padding-inline:clamp(1rem,2.3vw,2.25rem) .5rem;border-left:1px solid #345046;margin-left:1rem;letter-spacing:-.01em;text-wrap:pretty}
+.sh-guarantee-promise b{display:inline-block;color:#75ecac;font-weight:650}
+.sh-guarantee-toggle{grid-area:toggle;display:inline-flex;align-items:center;justify-self:end;gap:.4rem;font-size:.875rem;font-weight:550;white-space:nowrap}
+.sh-guarantee-toggle span{text-decoration:underline;text-underline-offset:.23rem;text-decoration-color:#829e91}
+.sh-guarantee summary:hover .sh-guarantee-toggle{color:#75ecac}
+.sh-guarantee summary:focus-visible{outline-offset:-2px}
+.sh-guarantee .sh-hide,.sh-guarantee[open] .sh-view{display:none}
+.sh-guarantee[open] .sh-hide{display:inline}
+.sh-guarantee[open] .sh-guarantee-toggle svg{transform:rotate(180deg)}
+.sh-guarantee-terms{display:grid;grid-template-columns:repeat(3,1fr);gap:1.45rem clamp(1.75rem,3vw,3.5rem);border-top:1px solid #2a4138;padding-block:1.6rem 1.2rem}
+.sh-guarantee-terms h3{font-size:1.05rem;line-height:1.4;letter-spacing:-.018em;margin-bottom:.55rem;font-weight:650}
+.sh-guarantee-terms p{font-size:1rem;line-height:1.58;color:#bfd0c8;letter-spacing:-.01em}
+.sh-guarantee-terms strong{font-weight:600;color:#f4faf7}
+.sh-guarantee-terms a{color:#75ecac;text-decoration:underline;text-underline-offset:.2em;overflow-wrap:anywhere}
+.sh-guarantee-terms a:hover{color:white}
+.sh-guarantee-terms .sh-guarantee-metric{grid-column:1/-1;border-top:1px solid #294038;padding-top:.95rem;font-size:.875rem}
+@media(max-width:70rem){
+  .sh-guarantee summary{column-gap:.72rem}
+  .sh-guarantee-promise{margin-left:.5rem;padding-left:1rem;font-size:.91rem}
+  .sh-guarantee-cost{max-width:29ch}
+  .sh-guarantee-terms{column-gap:1.4rem}
+}
+@media(max-width:58rem){
+  .sh-guarantee summary{grid-template-columns:auto 1fr auto;grid-template-areas:"mark title toggle" "mark promise toggle" "mark cost toggle";gap:.25rem .85rem}
+  .sh-guarantee-cost{max-width:none}
+  .sh-guarantee-promise{margin:0;border:none;padding:0}
+  .sh-guarantee-terms{grid-template-columns:1fr;gap:1.2rem}
+  .sh-guarantee-terms h3{margin-bottom:.25rem}
+}
+@media(max-width:36rem){
+  .sh-guarantee summary{grid-template-columns:auto 1fr auto;grid-template-areas:"mark title title" "promise promise promise" "cost cost toggle";gap:.52rem .55rem;padding-block:.95rem}
+  .sh-guarantee-mark{width:1.35rem;height:1.35rem}
+  .sh-guarantee summary>strong{font-size:.97rem}
+  .sh-guarantee-promise{font-size:.9rem;line-height:1.44}
+  .sh-guarantee-cost{font-size:.79rem;max-width:29ch}
+  .sh-guarantee-toggle{font-size:.8rem;gap:.23rem}
+}
+
 .sh-hero{position:relative;overflow:hidden;isolation:isolate}
 .sh-stage{position:relative;min-height:clamp(38rem,47vw,44rem);display:flex;align-items:center;padding-block:clamp(4.5rem,5.9vw,6rem)}
 .sh-copy{position:relative;z-index:2;pointer-events:none}

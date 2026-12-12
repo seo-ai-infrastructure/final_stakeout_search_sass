@@ -1,4 +1,4 @@
-import { ACCOUNT_PLANS, ACCOUNT_PLAN_ORDER } from '@stakeout/core/gbpPlans';
+import { ACCOUNT_PLANS, ACCOUNT_PLAN_ORDER, LINES } from '@stakeout/core/gbpPlans';
 import { Check, ChevronDown, CirclePlay, MapPin, PhoneMissed, RadioTower, ShieldCheck, Signal, Smartphone, Video } from 'lucide-react';
 import { DEMO, TRACKER_GRID, scanStats, pct } from '@/lib/demo-real-scans';
 import { CLOSER, POCKET, usd } from '@/lib/pricing';
@@ -36,6 +36,42 @@ function Start({ pocket, place }: { pocket: boolean; place: string }) {
       {place === 'header' ? <>Try it for {price}</> : <>Run the {price} Pocket Test</>}
     </Bet>
   </span>;
+}
+
+function CallGuarantee() {
+  const monthly = usd(LINES.LISTING.tiers[0].cents);
+  const subject = encodeURIComponent('Refund request for the 30-Day 3-Pack & Call Guarantee');
+  return (
+    <details id="call-guarantee" className="sh-guarantee">
+      <summary className="sh-wrap">
+        <ShieldCheck className="sh-guarantee-mark" size={30} aria-hidden="true" />
+        <strong>30-Day 3-Pack &amp; Call Guarantee</strong>
+        <span className="sh-guarantee-cost">Requires the {monthly}/month GBP add-on for two full months</span>
+        <span className="sh-guarantee-promise">
+          Every pin in the 3-pack for 30 days and no increase in calls? <b>We’ll refund both months.</b>
+        </span>
+        <span className="sh-guarantee-toggle">
+          <span className="sh-view">View terms</span><span className="sh-hide">Hide terms</span>
+          <ChevronDown size={16} aria-hidden="true" />
+        </span>
+      </summary>
+      <div className="sh-wrap sh-guarantee-terms">
+        <div>
+          <h3>Month 1 · Set your baseline</h3>
+          <p>Choose a high-intent commercial keyword and a grid of any shape or size. Connect your Google Business Profile (GBP) to Stakeout via API with the {monthly}/month listing add-on. We record your starting rankings and your full month’s call total.</p>
+        </div>
+        <div>
+          <h3>Month 2 · Hold the 3-pack</h3>
+          <p>For the same keyword, your business must move into Google’s local 3-pack at every pin on that grid and stay there for <strong>30 consecutive days</strong>. Keep your profile connected so we can compare those 30 days of calls with month one.</p>
+        </div>
+        <div>
+          <h3>Flat or fewer calls? Get a full refund.</h3>
+          <p>If your Google Business Profile calls stay the same or drop, email <a href={HREF.support + '?subject=' + subject}>support@stakeoutsearch.com</a> to request a <strong>full refund of both months’ subscription fees.</strong></p>
+        </div>
+        <p className="sh-guarantee-metric">We use Google’s Calls metric, which counts taps on the Call button across your entire Business Profile.</p>
+      </div>
+    </details>
+  );
 }
 
 function Hero({ pocket }: { pocket: boolean }) {
@@ -162,6 +198,7 @@ export default function HomePage({ live, pocket }: { live: boolean; pocket: bool
     <a href="#sh-content" className="sh-skip">Skip to content</a>
     <SessionAwareHeader><HomeNav logo={logo} action={<Start pocket={pocket} place="header" />} /></SessionAwareHeader>
     <main id="sh-content" className="sh-content">
+      <CallGuarantee />
       <Hero pocket={pocket} />
       <Integrations />
       <section className="sh-wrap sh-section" id="head-to-head">
