@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import ts from 'typescript';
 import {
   isPrivateReportViewer,
   privateReportConfiguration,
+  privateReportIndexResponse,
   privateReportResponse,
   type PrivateReportDependencies,
 } from '../apps/nextjs/src/lib/privateReportAccess';
+import * as index from '../apps/nextjs/src/lib/private-reports/privateChromeIndex';
 
 const config = { ownerId: 'test-owner', scanId: 'test-scan' };
 
@@ -28,10 +33,11 @@ function assertPrivate(response: Response) {
   assert.match(response.headers.get('content-security-policy') ?? '', /frame-ancestors 'none'/);
 }
 
-test('configuration fails closed unless both server-side identifiers are present', () => {
+test('configuration requires the individual owner; the optional legacy scan is only a shortcut', () => {
   assert.equal(privateReportConfiguration({}), null);
-  assert.equal(privateReportConfiguration({ PRIVATE_REPORT_OWNER_ID: 'owner' }), null);
-  assert.equal(privateReportConfiguration({ PRIVATE_REPORT_OWNER_ID: 'owner', PRIVATE_REPORT_SCAN_ID: '../scan' }), null);
+  assert.equal(privateReportConfiguration({ PRIVATE_REPORT_OWNER_ID: '../owner' }), null);
+  assert.deepEqual(privateReportConfiguration({ PRIVATE_REPORT_OWNER_ID: 'owner' }), { ownerId: 'owner' });
+  assert.deepEqual(privateReportConfiguration({ PRIVATE_REPORT_OWNER_ID: 'owner', PRIVATE_REPORT_SCAN_ID: '../scan' }), { ownerId: 'owner' });
   assert.deepEqual(privateReportConfiguration({ PRIVATE_REPORT_OWNER_ID: ' test-owner ', PRIVATE_REPORT_SCAN_ID: 'test-scan' }), config);
 });
 
@@ -62,12 +68,27 @@ test('other admins, team members, and blocked owners cannot trigger data loading
   }
 });
 
-test('agent context, different scans and disabled configuration fail before identity or data access', async () => {
-  for (const override of [{ agent: true }, { scanId: 'other-scan' }, { config: null }]) {
+test('agent context, invalid scan identifiers and disabled configuration fail before identity or data access', async () => {
+  for (const override of [{ agent: true }, { scanId: '../other-scan' }, { scanId: '' }, { scanId: 'x'.repeat(129) }, { config: null }]) {
     const { deps, calls } = setup({ ...override, getViewer: async () => { throw new Error('identity must not be loaded'); } });
     const response = await privateReportResponse(deps);
     assert.equal(response.status, 404);
     assert.deepEqual(calls, []);
+    assertPrivate(response);
+  }
+});
+
+test('multiple requested scans use current owner authorization rather than the legacy seed', async () => {
+  for (const scanId of ['test-scan', 'new-owned-scan', 'another-owned-scan']) {
+    const scopes: unknown[] = [];
+    const { deps } = setup({
+      scanId,
+      ownsScan: async scope => { scopes.push(scope); return true; },
+      render: async scope => { scopes.push(scope); return '<html>Allowed</html>'; },
+    });
+    const response = await privateReportResponse(deps);
+    assert.equal(response.status, 200);
+    assert.deepEqual(scopes, [{ ownerId: config.ownerId, scanId }, { ownerId: config.ownerId, scanId }]);
     assertPrivate(response);
   }
 });
@@ -186,5 +207,138 @@ test('view selection is a closed suffix and cannot supply a redirect URL or quer
     assert.equal(response.headers.get('location'), '/login?next=%2Fscans%2Ftest-scan%2Freport-v2');
     assert.deepEqual(calls, []);
     assertPrivate(response);
+  }
+});
+
+test('private workspace reads its scan list only for the exact individual owner', async () => {
+  for (const viewer of [{ id: 'other-admin', role: 'ADMIN' }, { id: 'team-member' }, { id: config.ownerId, role: 'BLOCKED' }]) {
+    let loaded = false;
+    const response = await privateReportIndexResponse({
+      config, agent: false, getViewer: async () => viewer,
+      render: async () => { loaded = true; return 'private'; },
+    });
+    assert.equal(response.status, 404);
+    assert.equal(loaded, false);
+    assertPrivate(response);
+  }
+  for (const disabled of [{ config: null, agent: false }, { config, agent: true }]) {
+    const response = await privateReportIndexResponse({
+      ...disabled, getViewer: async () => { throw new Error('Identity must not be read'); },
+      render: async () => { throw new Error('Data must not be read'); },
+    });
+    assert.equal(response.status, 404);
+    assertPrivate(response);
+  }
+  const scopes: unknown[] = [];
+  const allowed = await privateReportIndexResponse({
+    config, agent: false, getViewer: async () => ({ id: config.ownerId }),
+    render: async scope => { scopes.push(scope); return '<html>Private index</html>'; },
+  });
+  assert.equal(allowed.status, 200);
+  assert.deepEqual(scopes, [{ ownerId: config.ownerId }]);
+  assertPrivate(allowed);
+  assert.match(allowed.headers.get('content-security-policy') ?? '', /form-action 'self'/);
+});
+
+test('private workspace session and failure paths expose no scan details', async () => {
+  let loaded = false;
+  const signedOut = await privateReportIndexResponse({
+    config, agent: false, getViewer: async () => { throw new Error('UNAUTHORIZED'); },
+    render: async () => { loaded = true; return 'must not load'; },
+  });
+  assert.equal(signedOut.status, 307);
+  assert.equal(signedOut.headers.get('location'), '/login?next=%2Fprivate%2Fchrome-reports');
+  assert.equal(loaded, false);
+  assertPrivate(signedOut);
+  const unavailable = await privateReportIndexResponse({
+    config, agent: false, getViewer: async () => ({ id: config.ownerId }),
+    render: async () => { throw new Error('private database details'); },
+  });
+  assert.equal(unavailable.status, 503);
+  assert.equal(await unavailable.text(), 'Report workspace temporarily unavailable');
+  assertPrivate(unavailable);
+});
+
+const sampleScan: index.PrivateChromeScanRow = {
+  id: 'owned-scan', keyword: 'example service', targetBusiness: 'Example Business', city: 'Example City', stateCode: 'EX',
+  status: 'COMPLETED', totalPins: 9, completedPins: 9, failedPins: 0, gridSize: 3,
+  createdAt: '2020-01-02T18:00:00Z', _count: { pins: 9 },
+};
+
+test('workspace search and pagination keep the fixed account and Chrome surface constraints', () => {
+  for (const status of ['all', 'ready', 'active', 'attention', 'other']) {
+    const query = index.privateChromeIndexQuery(new URL('https://example.test/private/chrome-reports?q=Example&status=' + status + '&userId=other&targetType=mobile_maps&page=999999999'));
+    const where = index.privateChromeIndexWhere(config.ownerId, query);
+    assert.equal(where.userId, config.ownerId);
+    assert.equal(where.targetType, 'mobile_chrome');
+    assert.equal(query.page, 10000);
+    assert.ok(!index.privateChromeIndexUrl(query).includes('userId'));
+    assert.ok(!index.privateChromeIndexUrl(query).includes('targetType'));
+  }
+  for (const page of ['0', '-1', 'NaN', '2.5']) assert.equal(index.privateChromeIndexQuery(new URL('https://example.test/?page=' + page)).page, 1);
+  assert.equal(index.privateChromeIndexQuery(new URL('https://example.test/?q=' + 'x'.repeat(500))).query.length, 120);
+});
+
+test('terminal previews require saved locations; running and zero-pin scans get useful status pages', () => {
+  for (const status of ['COMPLETED', 'PARTIAL', 'FAILED', 'CANCELED', 'CANCELLED']) {
+    assert.equal(index.privateChromePreviewAvailable({ ...sampleScan, status }), true);
+    assert.equal(index.privateChromePreviewAvailable({ ...sampleScan, status, _count: { pins: 0 } }), false);
+  }
+  assert.equal(index.privateChromePreviewAvailable({ ...sampleScan, status: 'RUNNING' }), false);
+  const pending = index.renderPrivateChromePending({ ...sampleScan, status: 'RUNNING', completedPins: 2 }, 'executive');
+  assert.match(pending, /http-equiv="refresh" content="20"/);
+  assert.match(pending, /\/scans\/owned-scan\/report-v2\/executive/);
+  assert.match(pending, /Your capture is in progress/);
+  const empty = index.renderPrivateChromePending({ ...sampleScan, status: 'FAILED', _count: { pins: 0 }, completedPins: 0 });
+  assert.doesNotMatch(empty, /http-equiv="refresh"/);
+  assert.match(empty, /No saved locations to report/);
+});
+
+test('workspace names and search text cannot inject HTML or external actions', () => {
+  const attack = '\"><script src="https://evil.invalid/steal">alert(1)</script>';
+  const html = index.renderPrivateChromeIndex({
+    scans: [{ ...sampleScan, targetBusiness: attack, keyword: attack, city: attack }], total: 1,
+    query: { query: attack, filter: 'all', page: 1 }, logoDataUrl: 'https://evil.invalid/image',
+  });
+  assert.doesNotMatch(html, /<script|src="https:\/\/evil|action="https:/);
+  assert.match(html, /&lt;script/);
+  assert.match(html, /action="\/private\/chrome-reports"/);
+  assert.match(html, /href="\/scans\/owned-scan\/report-v2"/);
+  assert.match(html, /PRIVATE TO YOU/);
+  assert.match(html, /href="\/new-scan"/);
+});
+
+test('both private report routes enforce owner plus Chrome before rendering any scan data', async () => {
+  for (const executive of [false, true]) {
+    const file = join(__dirname, '../apps/nextjs/src/app/(dashboard)/scans/[scanId]/report-v2', executive ? 'executive/route.ts' : 'route.ts');
+    const output = ts.transpileModule(readFileSync(file, 'utf8'), {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }, fileName: file,
+    }).outputText;
+    for (const scenario of ['owned-chrome', 'foreign-owner', 'wrong-surface', 'running']) {
+      const queries: unknown[] = [];
+      let rendered = 0;
+      const module = { exports: {} as { GET: (request: Request, context: { params: Promise<{ scanId: string }> }) => Promise<Response> } };
+      const dependencies: Record<string, unknown> = {
+        '@stakeout/db': { db: { gridScan: { findFirst: async ({ where }: { where: unknown }) => {
+          queries.push(where);
+          return scenario === 'foreign-owner' || scenario === 'wrong-surface' ? null : { ...sampleScan, status: scenario === 'running' ? 'RUNNING' : 'COMPLETED' };
+        } } } },
+        '@/lib/auth': { getSignedInUser: async () => ({ id: config.ownerId }) },
+        '@/lib/acting': { isAgent: () => false },
+        '@/lib/privateReportAccess': { privateReportConfiguration: () => config, privateReportResponse },
+        '@/lib/private-reports/privateChromeIndex': index,
+        '@/lib/private-reports/renderChromeReport': { renderPrivateChromeReport: async () => { rendered++; return 'authorized private report'; } },
+        '@/lib/private-reports/renderExecutiveReport': { renderPrivateExecutiveReport: async () => { rendered++; return 'authorized executive report'; } },
+      };
+      new Function('require', 'module', 'exports', output)((id: string) => {
+        if (!Object.hasOwn(dependencies, id)) throw new Error('Unstubbed dependency: ' + id);
+        return dependencies[id];
+      }, module, module.exports);
+      const response = await module.exports.GET(new Request('https://example.test/scans/owned-scan/report-v2'), { params: Promise.resolve({ scanId: 'owned-scan' }) });
+      assert.deepEqual(queries, [{ id: 'owned-scan', userId: config.ownerId, targetType: 'mobile_chrome' }]);
+      assert.equal(response.status, scenario === 'foreign-owner' || scenario === 'wrong-surface' ? 404 : 200);
+      assert.equal(rendered, scenario === 'owned-chrome' ? 1 : 0);
+      assertPrivate(response);
+    }
   }
 });

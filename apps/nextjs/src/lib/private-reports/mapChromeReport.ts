@@ -5,6 +5,7 @@
  */
 import { reportAiStyle, reportPackStyle } from '../reportMapStyle';
 import { rankTextColor } from '../gridColumns';
+import { fitChromeMapProjection, projectChromeCoordinate, validChromeMapCoordinate } from './mapProjection';
 
 export type LocalState = 'ranked' | 'outside' | 'own_onebox' | 'other_onebox' | 'none' | 'unknown';
 type JsonObject = Record<string, unknown>;
@@ -36,6 +37,7 @@ export interface ChromeReportInput {
   targetBusiness: string;
   targetDomain?: string | null;
   targetType: string;
+  trackAiOverviews?: boolean;
   network?: string | null;
   city: string;
   stateCode: string;
@@ -75,6 +77,7 @@ export interface MapProjection {
   pixelWidth: number;
   pixelHeight: number;
   worldPixelOrigin: { x: number; y: number };
+  longitudeWrapCenter?: number;
 }
 
 export interface MapperOptions {
@@ -100,21 +103,6 @@ const domain = (value: string) => {
   const host = value.trim().toLowerCase().replace(/^[a-z]+:\/\//, '').split(/[/?#:]/)[0].replace(/^(www|m|mobile)\./, '');
   return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) ? host : null;
 };
-const mercator = (lat: number, lng: number, zoom: number) => {
-  const world = 256 * 2 ** zoom;
-  return { x: (lng + 180) / 360 * world, y: (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * world };
-};
-
-function fittedProjection(pins: ChromePinInput[]): MapProjection {
-  const zoom = 13;
-  const points = pins.map(p => mercator(p.lat, p.lng, zoom));
-  const minX = Math.min(...points.map(p => p.x)), maxX = Math.max(...points.map(p => p.x));
-  const minY = Math.min(...points.map(p => p.y)), maxY = Math.max(...points.map(p => p.y));
-  const pixelWidth = Math.max((maxX - minX) / 0.72, (maxY - minY) / 0.72 * 1.44, 1);
-  const pixelHeight = pixelWidth / 1.44;
-  return { zoom, pixelWidth, pixelHeight, worldPixelOrigin: { x: (minX + maxX - pixelWidth) / 2, y: (minY + maxY - pixelHeight) / 2 } };
-}
-
 function sanitizedLocalResults(value: unknown) {
   if (!Array.isArray(value)) return [];
   return value.flatMap(v => {
@@ -169,15 +157,14 @@ function stateFor(pin: ChromePinInput): LocalState {
 
 export function mapPrivateChromeReport(report: ChromeReportInput, rawDetails: ChromePinDetail[], options: MapperOptions = {}) {
   if (report.targetType !== 'mobile_chrome') throw new Error('PRIVATE_REPORT_REQUIRES_CHROME_SCAN');
-  if (report.status !== 'COMPLETED' || !report.pins.length || report.pins.some(p => p.status !== 'COMPLETED')) {
-    throw new Error('PRIVATE_REPORT_REQUIRES_COMPLETED_SCAN');
+  if (!['COMPLETED', 'PARTIAL', 'FAILED', 'CANCELED', 'CANCELLED'].includes(report.status) || !report.pins.length) {
+    throw new Error('PRIVATE_REPORT_REQUIRES_FINISHED_SCAN');
   }
-  if (report.pins.some(p => !Number.isFinite(p.lat) || !Number.isFinite(p.lng))) throw new Error('PRIVATE_REPORT_INVALID_COORDINATES');
+  if (report.pins.some(p => !validChromeMapCoordinate(p))) throw new Error('PRIVATE_REPORT_INVALID_COORDINATES');
   if (new Set(report.pins.map(p => p.id)).size !== report.pins.length) throw new Error('PRIVATE_REPORT_DUPLICATE_LOCATION');
   const details = new Map(rawDetails.map(p => [p.id, p]));
-  if (report.pins.some(p => !details.has(p.id))) throw new Error('PRIVATE_REPORT_MISSING_LOCATION_DETAILS');
   const ordered = [...report.pins].sort((a, b) => a.rowIdx - b.rowIdx || a.colIdx - b.colIdx);
-  const projection = options.projection ?? fittedProjection(ordered);
+  const projection = options.projection ?? fitChromeMapProjection(ordered, { lat: report.centerLat, lng: report.centerLng });
   const sourceUrl = options.sourceUrl ?? `/scans/${encodeURIComponent(report.id)}`;
   const sourceEvidenceUrl = options.evidenceUrl ?? ((id: string) => `${sourceUrl}?tab=evidence&pin=${encodeURIComponent(id)}`);
   const timeZone = options.timeZone ?? 'America/New_York';
@@ -188,61 +175,74 @@ export function mapPrivateChromeReport(report: ChromeReportInput, rawDetails: Ch
   const timeLabel = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(date);
 
   const pins = ordered.map((p, index) => {
-    const state = stateFor(p);
-    const localMeasured = ['ranked', 'outside', 'own_onebox', 'other_onebox'].includes(state);
-    const rank = state === 'own_onebox' ? 1 : state === 'ranked' ? (p.packRank?.rank ?? p.rankFound) : null;
+    const completed = p.status === 'COMPLETED';
+    let state = stateFor(p);
+    const candidateRank = state === 'own_onebox' ? 1 : state === 'ranked' ? (p.packRank?.rank ?? p.rankFound) : null;
+    if (candidateRank !== null && (!Number.isInteger(candidateRank) || candidateRank < 1 || candidateRank > 20)) state = 'unknown';
+    if (state === 'ranked' && candidateRank === null) state = 'unknown';
+    const localMeasured = completed && ['ranked', 'outside', 'own_onebox', 'other_onebox', 'none'].includes(state);
+    const rank = localMeasured && ['ranked', 'own_onebox'].includes(state) ? candidateRank : null;
     const top3 = typeof rank === 'number' && rank >= 1 && rank <= 3;
-    const detail = details.get(p.id)!;
+    const detailAvailable = details.has(p.id);
+    const detail = details.get(p.id) ?? { id: p.id };
     const parsed = obj(obj(detail.insights).ai);
     const presence = obj(parsed.presence);
-    // Unknown AI outcomes are never silently made into observed negatives.
-    if (p.hasAiOverview && presence.status === 'unparsed') throw new Error('PRIVATE_REPORT_UNPARSED_AI_OUTCOME');
-    const citedInAi = p.hasAiOverview && p.targetCitedInAi === true;
-    const aiState = !p.hasAiOverview ? 'no_aio' : citedInAi ? 'cited' : 'aio_uncited';
-    const location = mercator(p.lat, p.lng, projection.zoom);
+    // Appearance and business inclusion can have different observation coverage.
+    // A failed capture, absent detail row or unparsed business outcome is never a negative result.
+    const aiPresenceMeasured = report.trackAiOverviews !== false && completed && detailAvailable && typeof p.hasAiOverview === 'boolean';
+    const aiAnswer = aiPresenceMeasured && p.hasAiOverview === true;
+    // Preserve both positive and negative legacy readings symmetrically. A
+    // missing role-aware parser predates richer evidence; it is not a positive-only sample.
+    const legacyAiReading = aiAnswer && presence.status === undefined && typeof p.targetCitedInAi === 'boolean';
+    const aiCitationMeasured = aiPresenceMeasured && (!aiAnswer || presence.status === 'parsed' || legacyAiReading);
+    const aiCitationSource = !aiCitationMeasured ? 'unavailable' : !aiAnswer ? 'no_overview' : legacyAiReading ? 'legacy_reading' : 'parsed_presence';
+    const citedInAi = aiCitationMeasured && aiAnswer && p.targetCitedInAi === true;
+    const comparisonMeasured = localMeasured && aiCitationMeasured;
+    const aiState = !aiPresenceMeasured ? 'unknown' : !aiAnswer ? 'no_aio' : !aiCitationMeasured ? 'unparsed' : citedInAi ? 'cited' : 'aio_uncited';
+    const location = projectChromeCoordinate(p.lat, p.lng, projection);
     const rankBand = state === 'other_onebox' ? 'other_onebox' : state === 'none' ? 'not_applicable' : state === 'unknown' ? 'unknown' : rank === null ? 'not_found' : rank <= 3 ? 'top3' : rank <= 5 ? 'ranks4to5' : rank <= 9 ? 'ranks6to9' : 'ranks10to20';
     const localStyle = reportPackStyle(p.status, state === 'ranked' && rank !== null ? { kind: 'ranked', rank } : { kind: state === 'ranked' ? 'unknown' : state });
-    const aiStyle = reportAiStyle({ hasAiOverview: p.hasAiOverview, targetCitedInAi: p.targetCitedInAi, insights: detail.insights });
+    const aiStyle = aiPresenceMeasured && (!aiAnswer || aiCitationMeasured)
+      ? reportAiStyle({ hasAiOverview: aiAnswer, targetCitedInAi: citedInAi, insights: detail.insights })
+      : { fill: '#3c4853', border: '#7b8a9d', text: '—', detail: aiAnswer ? 'AI answer present; business inclusion unverified' : 'AI observation unavailable', triggered: aiAnswer, quiet: true, standout: false };
     return {
       id: `R${p.rowIdx + 1}C${p.colIdx + 1}`, index, row: p.rowIdx, col: p.colIdx,
       rowDisplay: p.rowIdx + 1, colDisplay: p.colIdx + 1, lat: p.lat, lng: p.lng,
-      city: p.city, status: p.status, rank, localState: state, localMeasured,
-      aiAnswer: p.hasAiOverview, citedInAi, top3, rankBand,
+      city: p.city, status: p.status, completed, detailAvailable, rank, localState: state, localMeasured,
+      aiPresenceMeasured, aiCitationMeasured, aiCitationSource, comparisonMeasured, aiAnswer, citedInAi, top3, rankBand,
       localStyle: { ...localStyle, textColor: rankTextColor(localStyle.fill) },
       aiStyle: { ...aiStyle, textColor: rankTextColor(aiStyle.fill) },
-      overlap: top3 ? (citedInAi ? 'both' : 'local_only') : citedInAi ? 'ai_only' : 'neither',
+      overlap: !comparisonMeasured ? 'unknown' : top3 ? (citedInAi ? 'both' : 'local_only') : citedInAi ? 'ai_only' : 'neither',
       aiState, xNormalized: (location.x - projection.worldPixelOrigin.x) / projection.pixelWidth,
       yNormalized: (location.y - projection.worldPixelOrigin.y) / projection.pixelHeight,
     };
   });
-  if (pins.some(p => !p.localMeasured)) throw new Error('PRIVATE_REPORT_UNMEASURED_LOCAL_OUTCOME');
-  if (pins.some(p => p.rank !== null && (!Number.isInteger(p.rank) || p.rank < 1 || p.rank > 20))) throw new Error('PRIVATE_REPORT_INVALID_LOCAL_RANK');
-
   const evidencePins = ordered.map((p, index) => {
-    const detail = details.get(p.id)!;
+    const detail = details.get(p.id) ?? { id: p.id };
+    const observed = pins[index];
     const rawInsights = obj(detail.insights);
     const ai = obj(rawInsights.ai);
     const presence = obj(ai.presence);
-    const websiteCited = presence.websiteCited === 'verified' || presence.websiteCited === true;
+    const websiteCited = observed.aiCitationMeasured && observed.aiAnswer && (presence.websiteCited === 'verified' || presence.websiteCited === true);
     const featured = obj(presence.featured);
     const position = finite(featured.card_position), cardCount = finite(featured.card_count);
-    const businessCard = presence.status === 'parsed' && featured.kind === 'card'
+    const businessCard = observed.citedInAi && presence.status === 'parsed' && featured.kind === 'card'
       && position !== null && cardCount !== null && Number.isInteger(position) && Number.isInteger(cardCount)
       && position >= 1 && position <= cardCount && cardCount <= 100
       ? { position, total: cardCount } : null;
-    const targetAiCard = p.hasAiOverview && businessCard ? { ...businessCard, afterExpansion: typeof featured.after_expansion === 'boolean' ? featured.after_expansion : null } : null;
-    const localResults = sanitizedLocalResults(rawInsights.finder);
+    const targetAiCard = businessCard ? { ...businessCard, afterExpansion: typeof featured.after_expansion === 'boolean' ? featured.after_expansion : null } : null;
+    const localResults = observed.completed ? sanitizedLocalResults(rawInsights.finder) : [];
     const organic = localResults.filter(row => !row.ad && row.pos !== null && Number.isInteger(row.pos) && row.pos >= 1)
       .map(row => ({ ...row, isTarget: norm(row.name) === norm(report.targetBusiness) && row.pos === pins[index].rank, source: 'saved_local_list' as const }))
       .sort((a, b) => a.pos! - b.pos!);
-    const localTop3 = organic.filter(row => row.pos! <= 3);
+    const localTop3 = observed.localMeasured && ['ranked', 'outside'].includes(observed.localState) ? organic.filter(row => row.pos! <= 3) : [];
     const targetLocal = organic.find(row => row.isTarget) ?? null;
-    const aiBusinesses = p.hasAiOverview ? strings(ai.named).map((name, nameIndex) => ({
+    const aiBusinesses = observed.aiAnswer ? strings(ai.named).map((name, nameIndex) => ({
       name, isTarget: norm(name) === norm(report.targetBusiness), observedOrder: nameIndex + 1,
       source: 'saved_ai_name_list' as const,
       sourceLabel: 'Saved AI business names; list order is not a ranking',
     })).filter((row, i, list) => list.findIndex(other => norm(other.name) === norm(row.name)) === i) : [];
-    const aiEvidence = p.hasAiOverview && presence.status === 'parsed' && Array.isArray(presence.evidence) ? presence.evidence.flatMap(value => {
+    const aiEvidence = observed.aiAnswer && observed.aiCitationMeasured && presence.status === 'parsed' && Array.isArray(presence.evidence) ? presence.evidence.flatMap(value => {
       const entry = obj(value), text = cleanEvidenceText(entry.text);
       if (!['featured', 'named', 'listing', 'listing_source', 'website', 'website_possible', 'ad'].includes(String(entry.flag))) return [];
       const url = safeHttpUrl(entry.url);
@@ -273,7 +273,7 @@ export function mapPrivateChromeReport(report: ChromeReportInput, rawDetails: Ch
       // Only the server receipt loader can promote a snapshot after validating its scan, pin and video binding.
       snapshot: { state: 'unknown', label: 'No reviewed image attached', source: 'validated_image_receipt' },
       quote: targetQuote ? { state: 'available', label: 'Target excerpt', source: targetQuote.source, href: originalEvidenceUrl }
-        : { state: p.hasAiOverview ? 'missing' : 'not_applicable', label: p.hasAiOverview ? 'No clean target excerpt saved' : 'No AI Overview observed', source: 'captured_ai_overview' },
+        : { state: !observed.aiCitationMeasured ? 'unknown' : observed.aiAnswer ? 'missing' : 'not_applicable', label: !observed.aiCitationMeasured ? 'AI inclusion not verified' : observed.aiAnswer ? 'No clean target excerpt saved' : 'No AI Overview observed', source: 'captured_ai_overview' },
       metadata: referenceState(detail.metaJsonUrl, 'metaJsonUrl' in detail, 'Capture metadata', 'saved_metadata_reference', `/api/proof/${encodeURIComponent(p.id)}?kind=meta&format=receipt`),
       html: { state: 'unknown', label: 'HTML receipt not verified', source: 'not_independently_verified' },
       archive: referenceState(detail.dumpsTarUrl, 'dumpsTarUrl' in detail, 'Capture archive', 'saved_archive_reference'),
@@ -281,8 +281,8 @@ export function mapPrivateChromeReport(report: ChromeReportInput, rawDetails: Ch
     };
     return {
       id: pins[index].id,
-      aiOverviewText: typeof p.aiOverviewText === 'string' ? p.aiOverviewText : null,
-      aiCitations: [...new Set(strings(p.aiCitations))],
+      aiOverviewText: observed.aiAnswer && typeof p.aiOverviewText === 'string' ? p.aiOverviewText : null,
+      aiCitations: observed.aiAnswer ? [...new Set(strings(p.aiCitations))] : [],
       localResults, localTop3, targetLocal, singleBusinessPanel, aiBusinesses, targetAiCard, aiEvidence, targetQuote, receiptStates,
       recordingAvailable: Boolean(videoReference),
       originalEvidenceUrl, authenticatedVideoUrl,
@@ -296,32 +296,41 @@ export function mapPrivateChromeReport(report: ChromeReportInput, rawDetails: Ch
   type Pin = typeof pins[number];
   const selected = (predicate: (p: Pin) => boolean) => pins.filter(predicate);
   const metric = (rows: Pin[], denominator = n) => ({ count: rows.length, denominator, percent: pct(rows.length, denominator), pinIds: rows.map(p => p.id) });
+  const completed = selected(p => p.completed), localKnown = selected(p => p.localMeasured);
+  const aiPresenceKnown = selected(p => p.aiPresenceMeasured), aiCitationKnown = selected(p => p.aiCitationMeasured);
+  const comparable = selected(p => p.comparisonMeasured), unavailable = selected(p => !p.comparisonMeasured);
   const local = selected(p => p.top3), aio = selected(p => p.aiAnswer), cited = selected(p => p.citedInAi);
-  const aiOnly = selected(p => p.citedInAi && !p.top3), unranked = selected(p => p.rank === null);
+  const aiOnly = selected(p => p.overlap === 'ai_only'), unranked = selected(p => p.localMeasured && p.rank === null);
   const notFound = selected(p => p.localState === 'outside'), otherOneBox = selected(p => p.localState === 'other_onebox');
-  const both = selected(p => p.top3 && p.citedInAi), localOnly = selected(p => p.top3 && !p.citedInAi), neither = selected(p => !p.top3 && !p.citedInAi);
-  const either = selected(p => p.top3 || p.citedInAi), website = selected(p => byEvidence.get(p.id)?.parsedAi.presence.websiteCited === true);
+  const both = selected(p => p.overlap === 'both'), localOnly = selected(p => p.overlap === 'local_only'), neither = selected(p => p.overlap === 'neither');
+  const either = comparable.filter(p => p.top3 || p.citedInAi), website = selected(p => byEvidence.get(p.id)?.parsedAi.presence.websiteCited === true);
+  const comparisonLocal = metric(comparable.filter(p => p.top3), comparable.length);
+  const comparisonAi = metric(comparable.filter(p => p.citedInAi), comparable.length);
   const ranked = pins.filter((p): p is Pin & { rank: number } => p.rank !== null);
   const rankSum = ranked.reduce((sum, p) => sum + p.rank, 0), average = ranked.length ? rankSum / ranked.length : null;
   const metrics = {
-    completed: n, total: report.totalPins, failed: report.failedPins,
-    localTop3: metric(local), aiOverviewPresence: metric(aio), businessAiCoverage: metric(cited),
-    businessCitationGivenAio: { ...metric(cited, aio.length), displayPercent: pct(cited.length, aio.length)?.toFixed(1) ?? '—' },
+    completed: completed.length, total: n, failed: pins.filter(p => p.status === 'FAILED').length,
+    localTop3: metric(local, localKnown.length), aiOverviewPresence: metric(aio, aiPresenceKnown.length), businessAiCoverage: metric(cited, aiCitationKnown.length),
+    businessCitationGivenAio: { ...metric(cited, aio.filter(p => p.aiCitationMeasured).length), displayPercent: pct(cited.length, aio.filter(p => p.aiCitationMeasured).length)?.toFixed(1) ?? '—' },
     averageObservedRank: { value: average, display: average === null ? '—' : (Math.round((average + Number.EPSILON) * 10) / 10).toFixed(1), rankSum, denominator: ranked.length, notFound: notFound.length, unranked: unranked.length, otherOneBox: otherOneBox.length, excludesNotFound: true },
-    aiOutsideTop3: { ...metric(aiOnly), denominatorOutsideTop3: n - local.length, percentAmongOutsideTop3: pct(aiOnly.length, n - local.length) },
-    eitherSurface: metric(either), ownWebsiteCited: { ...metric(website), granularity: 'location' },
-    localNotFound: metric(notFound), otherOneBox: metric(otherOneBox), localUnranked: metric(unranked),
-    localUnrankedCited: metric(selected(p => p.rank === null && p.citedInAi), unranked.length),
-    aioUncited: metric(selected(p => p.aiAnswer && !p.citedInAi)), noAio: metric(selected(p => !p.aiAnswer)),
-    noMapPackAt: selected(p => ['own_onebox', 'other_onebox', 'none'].includes(p.localState)).length,
+    aiOutsideTop3: { ...metric(aiOnly, comparable.length), denominatorOutsideTop3: comparable.length - comparisonLocal.count, percentAmongOutsideTop3: pct(aiOnly.length, comparable.length - comparisonLocal.count) },
+    eitherSurface: metric(either, comparable.length), ownWebsiteCited: { ...metric(website, aiCitationKnown.length), granularity: 'location' },
+    localNotFound: metric(notFound, localKnown.length), otherOneBox: metric(otherOneBox, localKnown.length), localUnranked: metric(unranked, localKnown.length),
+    localUnrankedCited: metric(selected(p => p.localMeasured && p.rank === null && p.citedInAi), unranked.filter(p => p.aiCitationMeasured).length),
+    aioUncited: metric(selected(p => p.aiCitationMeasured && p.aiAnswer && !p.citedInAi), aiCitationKnown.length), noAio: metric(selected(p => p.aiPresenceMeasured && !p.aiAnswer), aiPresenceKnown.length),
+    noMapPackAt: selected(p => p.localMeasured && ['own_onebox', 'other_onebox', 'none'].includes(p.localState)).length,
+    unavailable: metric(unavailable),
+    comparison: { denominator: comparable.length, localTop3: comparisonLocal, aiCitation: comparisonAi,
+      coverageDifferencePp: comparisonLocal.percent === null || comparisonAi.percent === null ? null : Number((comparisonAi.percent - comparisonLocal.percent).toFixed(2)) },
   };
-  const bandNames: Record<string, string> = { top3: 'Top 3', ranks4to5: 'Ranks 4–5', ranks6to9: 'Ranks 6–9', ranks10to20: 'Ranks 10–20', not_found: 'Outside captured list', other_onebox: 'Other OneBox' };
+  const bandNames: Record<string, string> = { top3: 'Top 3', ranks4to5: 'Ranks 4–5', ranks6to9: 'Ranks 6–9', ranks10to20: 'Ranks 10–20', not_found: '20+ · outside captured list', other_onebox: 'Single Business', not_applicable: 'No local result', unknown: 'Unavailable' };
   const rankBands = Object.entries(bandNames).map(([id, label]) => ({ id, label, ...metric(selected(p => p.rankBand === id)) })).filter(b => b.count > 0);
   const overlap = [
     { id: 'both', label: 'Both surfaces', ...metric(both) },
     { id: 'local_only', label: 'Local only', ...metric(localOnly) },
     { id: 'ai_only', label: 'AI beyond top 3', ...metric(aiOnly) },
     { id: 'neither', label: 'Neither surface', ...metric(neither) },
+    { id: 'unknown', label: 'Not fully measured', ...metric(unavailable) },
   ];
 
   const competitorMap = new Map<string, { name: string; pinIds: Set<string> }>();
@@ -335,7 +344,9 @@ export function mapPrivateChromeReport(report: ChromeReportInput, rawDetails: Ch
       record.pinIds.add(pins[index].id); competitorMap.set(key, record);
     }
   });
-  const rivals = [...competitorMap.values()].map(r => ({ name: r.name, localTop3Count: r.pinIds.size, localTop3Denominator: n, localTop3Percent: pct(r.pinIds.size, n), averageObservedRank: null, aiCitationCount: null, pinIds: [...r.pinIds] }))
+  const competitorDenominator = evidencePins.filter((e, index) => pins[index].localMeasured
+    && (e.localResults.length > 0 || ['own_onebox', 'other_onebox', 'none'].includes(pins[index].localState))).length;
+  const rivals = [...competitorMap.values()].map(r => ({ name: r.name, localTop3Count: r.pinIds.size, localTop3Denominator: competitorDenominator, localTop3Percent: pct(r.pinIds.size, competitorDenominator), averageObservedRank: null, aiCitationCount: null, pinIds: [...r.pinIds] }))
     .sort((a, b) => b.localTop3Count - a.localTop3Count || a.name.localeCompare(b.name)).slice(0, 8);
   const sites = new Map<string, Set<string>>();
   const ownSite = domain(report.targetDomain ?? '');
@@ -365,22 +376,22 @@ export function mapPrivateChromeReport(report: ChromeReportInput, rawDetails: Ch
 
   return {
     data: {
-      schemaVersion: '2.0',
+      schemaVersion: '2.1',
       scan: {
         business: report.targetBusiness, query: report.keyword, city: report.city, state: report.stateCode,
         market: [report.city, report.stateCode].filter(Boolean).join(', '), website: report.targetDomain ?? null,
-        surface: 'Google search in Chrome', captureNetwork: report.network ?? null, status: report.status, createdAt, dateLabel,
+        surface: 'Google search in Chrome', captureNetwork: report.network ?? null, aiTrackingEnabled: report.trackAiOverviews !== false, status: report.status, createdAt, dateLabel,
         createdAtLabel: `${dateLabel} · ${timeLabel}`, timestampMeaning: 'Scan creation time. Individual capture start times are provided with evidence where recorded.', sourceUrl,
         gridSize: report.gridSize, spacingKm: report.spacingKm, spacingMiles, spacingLabel: `${spacingDisplay} mi between adjacent locations`,
-        center: { lat: report.centerLat, lng: report.centerLng }, totalPins: report.totalPins, completedPins: n, failedPins: report.failedPins,
+        center: { lat: report.centerLat, lng: report.centerLng }, totalPins: n, plannedPins: report.totalPins, completedPins: completed.length, failedPins: metrics.failed,
       },
       metrics, pins, rankBands, overlap, rivals, citationSites, evidenceAvailability,
       findings: [
-        { id: 'ai-beyond-local', title: 'AI visibility beyond the local top three', text: `Cited at ${aiOnly.length} locations outside the local top three. Present on either surface at ${either.length} of ${n} locations.`, filterId: 'ai_only', count: aiOnly.length },
+        { id: 'ai-beyond-local', title: 'AI visibility beyond the local top three', text: `Cited at ${aiOnly.length} locations outside the local top three. Present on either surface at ${either.length} of ${comparable.length} locations with both outcomes measured.`, filterId: 'ai_only', count: aiOnly.length },
       ],
       provenance: {
         source: 'Authorized runtime scan records and saved extracted evidence',
-        methods: ['All counts are calculated from this response’s completed locations.', 'Other-business OneBoxes are distinguished from local-list misses.', 'The original report remains the source for capture playback.'],
+        methods: ['Each rate uses locations where that outcome was measured; incomplete and unknown observations are excluded from its denominator.', 'AI results are unavailable when tracking was disabled. Earlier captures retain both positive and negative saved inclusion readings without inventing card positions or richer evidence.', 'The four visibility categories and coverage comparison use locations with both local and AI inclusion measured.', 'Single-business panels are distinguished from local-list misses; 20+ is a display category, not an invented numeric rank.', 'The original report remains the source for capture playback.'],
         unavailableValuesRemainNull: true,
       },
     },
