@@ -55,3 +55,24 @@ test('only compare a prior scan with identical coordinates',()=>{
   old.pins[0].lat+=.001;
   assert.equal(matchedBaseline(m,old),null);
 });
+
+import {premiumModel,matchingGrid} from '../apps/nextjs/src/lib/private-reports/premiumModel';
+for (const [size,answers] of [[1,0],[3,1],[5,2],[7,49],[9,0]]) {
+  test('Premium Chrome report '+size+' square with '+answers+' AI results',()=>{
+    const {report,details}=fixture(size);
+    const rows=report.pins.map((p,i)=>{
+      p.hasAiOverview=p.targetCitedInAi=i<answers;
+      return {...p,...details[i],videoUrl:'private-storage-key'};
+    });
+    const {scan}=premiumModel(mapPrivateChromeReport(report,rows),rows,'external');
+    assert.equal(scan.pins.length,size*size);
+    assert.equal(scan.pins.filter(p=>p.shown).length,answers);
+    assert.ok(!JSON.stringify(scan).includes('private-storage-key'));
+    const previous={...scan,createdAt:'2020-01-01T00:00:00Z',pins:[...scan.pins].reverse()};
+    assert.ok(matchingGrid(scan,previous));
+    assert.ok(!matchingGrid(scan,{...previous,keyword:'other'}));
+    assert.ok(!matchingGrid(scan,{...previous,spacingKm:2}));
+    assert.ok(!matchingGrid(scan,{...previous,pins:previous.pins.map((p,i)=>i?p:{...p,lat:p.lat+.00001})}));
+    assert.ok(!matchingGrid(scan,scan));
+  });
+}

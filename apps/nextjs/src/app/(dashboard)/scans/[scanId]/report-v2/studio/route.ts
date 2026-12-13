@@ -28,8 +28,18 @@ export async function GET(_request: Request, context: { params: Promise<{ scanId
     render: async (scope, nonce) => {
       if (summary && !privateChromePreviewAvailable(summary)) return renderPrivateChromePending(summary);
       const { premiumBundle } = await import('@/lib/private-reports/premiumBundle');
-      const bundle = await premiumBundle(scope, _request, nonce);
-      if (bundle) return bundle;
+      const params = new URL(_request.url).searchParams;
+      if (params.has('asset')) {
+        const asset=await premiumBundle(scope,_request);
+        if (!asset) throw Error('Unavailable evidence');
+        return asset;
+      }
+      if (params.has('recording')) {
+        const {recordingLocation}=await import('@/lib/private-reports/renderAdaptiveStudio');
+        const redirect=await recordingLocation(scope,params.get('recording')!);
+        if (!redirect) throw Error('Recording unavailable');
+        return {body:'',type:'text/plain',redirect};
+      }
       const { renderAdaptiveStudio } = await import('@/lib/private-reports/renderAdaptiveStudio');
       return renderAdaptiveStudio(scope, nonce);
     },

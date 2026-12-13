@@ -1,47 +1,86 @@
 import 'server-only';
 import {db} from '@stakeout/db';
-import {scanPageReport} from '@/lib/reports';
+import {packRankReading} from '@stakeout/core/localRank';
 import type {PrivateReportConfig} from '../privateReportAccess';
 import {loadPrivateChromeReport} from './loadChromeReport';
-import {mapPrivateChromeReport, privateReportJson, type ChromeReportInput} from './mapChromeReport';
+import {mapPrivateChromeReport, privateReportJson} from './mapChromeReport';
 import {chromeReportAsset,assetDataUrl} from './chromeReportAssets';
-import {studioModel,matchedBaseline,type StudioModel} from './adaptiveStudio';
+import {premiumModel,matchingGrid,type PremiumScan} from './premiumModel';
+import {reviewedEvidence} from './premiumBundle';
 
-async function baseline(scope:PrivateReportConfig,model:StudioModel){
-  if(model.scan.status!=='COMPLETED'||!model.pins.length)return null;
-  const owner={userId:scope.ownerId,targetType:'mobile_chrome'};
-  const current=await db.gridScan.findFirst({where:{...owner,id:scope.scanId},select:{
+const owner=(scope:PrivateReportConfig)=>({id:scope.scanId,userId:scope.ownerId,targetType:'mobile_chrome'});
+const localVideo=()=>Boolean(process.env.R2_ACCESS_KEY_ID&&process.env.R2_SECRET_ACCESS_KEY);
+async function history(scope:PrivateReportConfig,current:PremiumScan){
+  if(current.status!=='COMPLETED'||current.pins.length!==current.totalPins)return [];
+  const identity=await db.gridScan.findFirst({where:owner(scope),select:{
     campaignId:true,targetBusiness:true,keyword:true,targetDomain:true,targetKgmid:true,targetPlaceId:true,
     gridSize:true,spacingKm:true,centerLat:true,centerLng:true,network:true,trackAiOverviews:true,
-    city:true,stateCode:true,totalPins:true,createdAt:true,
+    city:true,stateCode:true,totalPins:true,createdAt:true,userId:true,targetType:true,
   }});
-  if(!current)return null;
-  const {createdAt,...identity}=current;
-  const previous=await db.gridScan.findFirst({
-    where:{...owner,...identity,status:'COMPLETED',createdAt:{lt:createdAt}},
-    orderBy:{createdAt:'desc'},select:{id:true},
-  });
-  if(!previous)return null;
-  const old=await scanPageReport({...owner,...identity,id:previous.id},{admin:true,hydrateCensus:false});
-  const details=old.pins.map(p=>({id:p.id,rowIdx:p.rowIdx,colIdx:p.colIdx,insights:'insights' in p?p.insights:null}));
-  return matchedBaseline(model,studioModel(mapPrivateChromeReport(old as ChromeReportInput,details),details));
+  if(!identity)return [];
+  const {createdAt,...criteria}=identity;
+  // Keep each query small even for dense grids. No storage keys or raw readings go to the browser.
+  const results=[];
+  let cursor:string|undefined;
+  do {
+    const batch=await db.gridScan.findMany({
+      where:{...criteria,status:'COMPLETED',createdAt:{lt:createdAt}},orderBy:[{createdAt:'desc'},{id:'desc'}],
+      ...(cursor?{cursor:{id:cursor},skip:1}:{}),take:5,
+      select:{id:true,createdAt:true,pins:{select:{id:true,rowIdx:true,colIdx:true,lat:true,lng:true,city:true,status:true,
+        rankFound:true,proxyMeta:true,topCompetitors:true,hasAiOverview:true,targetCitedInAi:true,insights:true}}}
+    });
+    cursor=batch.length===5?batch[4].id:undefined;
+    for(const row of batch){
+      if(!row.pins.length||row.pins.length!==current.totalPins)continue;
+      const pins=row.pins.map(p=>({...p,packRank:packRankReading(p,criteria.targetBusiness)}));
+      const raw={...criteria,...row,pins,status:'COMPLETED',failedPins:0,completedPins:pins.length};
+      const old=premiumModel(mapPrivateChromeReport(raw,pins),pins,'external').scan;
+      if(!matchingGrid(current,old))continue;
+      results.push({...old,pins:old.pins.map(({key,row,col,lat,lng,status,kind,local,shown,ai,above,competitors})=>
+        ({key,row,col,lat,lng,status,kind,local,shown,ai,above,competitors}))});
+    }
+  } while(cursor);
+  return results.reverse();
 }
 
 export async function renderAdaptiveStudio(scope:PrivateReportConfig,nonce:string){
-  const [report,css,js,logo,regular,bold]=await Promise.all([
-    loadPrivateChromeReport(scope),chromeReportAsset('studio.css'),chromeReportAsset('studio.js'),
-    chromeReportAsset('brand.svg'),chromeReportAsset('regular.woff'),chromeReportAsset('bold.woff')
+  const [report,css,js,logo,regular,bold,shared,review]=await Promise.all([
+    loadPrivateChromeReport(scope),chromeReportAsset('premium.css'),chromeReportAsset('premium.js'),
+    chromeReportAsset('brand.svg'),chromeReportAsset('regular.woff'),chromeReportAsset('bold.woff'),
+    db.gridScan.findFirst({where:{...owner(scope),shareToken:{not:null}},select:{id:true}}),
+    reviewedEvidence(scope)
   ]);
-  const model=studioModel(report,report.detailRows);
-  const previous=await baseline(scope,model).catch(()=>null);
-  const {status,message,attribution,dataUrl}=report.basemap;
-  const payload={...model,previous,map:{status,message,attribution},image:status==='available'?dataUrl:null};
-  const styles=css.toString().replace('__REGULAR__',()=>assetDataUrl(regular,'font/woff')).replace('__BOLD__',()=>assetDataUrl(bold,'font/woff'));
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Reporting 2.0 · Stakeout Search</title><style>${styles}</style>
-  <body><header><a href="/private/chrome-reports"><img alt="Stakeout Search" src="${assetDataUrl(logo,'image/svg+xml')}"></a>
-  <a href="/private/chrome-reports">My Chrome scans</a><a href="${ '/scans/'+encodeURIComponent(scope.scanId)+'/report-v2' }">Classic private report</a>
-  <a class="cta" href="${ '/scans/'+encodeURIComponent(scope.scanId)+'/report-v2/executive' }">Client brief ↗</a></header>
-  <main></main><dialog id="player"></dialog><script type="application/json" id="payload">${privateReportJson(payload)}</script>
-  <script nonce="${nonce}">${js.toString()}</script></body></html>`;
+  const model=premiumModel(report,report.detailRows,localVideo()?'private':shared?'shared':'external');
+  const reviewed=review?.createdAt===model.scan.createdAt?review:null;
+  const historyRows=await history(scope,model.scan).catch((err:unknown)=>{
+    console.error('Private Chrome history failed',err instanceof Error?err.name:'unknown');return null;
+  });
+  const {status,attribution,dataUrl}=report.basemap;
+  const fonts=[assetDataUrl(regular,'font/woff'),assetDataUrl(bold,'font/woff')];
+  const payload={...model,history:historyRows,reviewed,logo:assetDataUrl(logo,'image/svg+xml'),fonts,
+    map:{...model.projection,credit:status==='available'?attribution:'Coordinates only · map imagery unavailable',
+      image:status==='available'?dataUrl:null}};
+  const style=css.toString().replaceAll('__REGULAR__',()=>fonts[0]).replaceAll('__BOLD__',()=>fonts[1]);
+  const html=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reporting 2.0 · Stakeout Search</title><style>${style}</style></head><body><div id="root"></div>
+  <script nonce="${nonce}" type="application/json" id="report-payload">${privateReportJson(payload)}</script>
+  <script nonce="${nonce}">${js.toString().replace(/<\/script/gi,'<\\/script')}</script></body></html>`;
+  return {body:html,type:'text/html; charset=utf-8'};
+}
+
+// The isolated preview has no production storage secrets. A shared recording may use
+// its existing access grant. Verify scan ownership and pin membership again on every request.
+export async function recordingLocation(scope:PrivateReportConfig,key:string){
+  const match=/^R([1-9]\d{0,3})C([1-9]\d{0,3})$/.exec(key);
+  if(!match||process.env.VERCEL_ENV!=='preview')return null;
+  const pin=await db.gridPin.findFirst({where:{scanId:scope.scanId,rowIdx:+match[1]-1,colIdx:+match[2]-1,
+    status:'COMPLETED',videoUrl:{not:null},scan:owner(scope)},select:{id:true,scan:{select:{shareToken:true}}}});
+  if(!pin?.scan.shareToken)return null;
+  const url=new URL('https://www.stakeoutsearch.com/api/proof/'+encodeURIComponent(pin.id));
+  url.searchParams.set('kind','video');url.searchParams.set('share',pin.scan.shareToken);
+  const result=await fetch(url,{redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(8000)});
+  const redirect=result.headers.get('location');
+  if(result.status!==307||!redirect)return null;
+  const dest=new URL(redirect);
+  return dest.protocol==='https:'&&dest.hostname.endsWith('.r2.cloudflarestorage.com')?dest.href:null;
 }

@@ -66,7 +66,7 @@ export type PrivateReportDependencies = {
   getViewer: () => Promise<PrivateReportViewer>;
   ownsScan: (scope: PrivateReportConfig) => Promise<boolean>;
   render: (scope: PrivateReportConfig, nonce: string) => Promise<string | {
-    body: string | Uint8Array<ArrayBuffer>; type: string; range?: string;
+    body: string | Uint8Array<ArrayBuffer>; type: string; range?: string; redirect?: string;
   }>;
 };
 
@@ -98,6 +98,10 @@ export async function privateReportResponse(deps: PrivateReportDependencies): Pr
     const headers = privateHeaders(nonce, deps.view === 'studio');
     if (typeof html !== 'string') {
       if (deps.view !== 'studio') return deny();
+      if(html.redirect){
+        headers.set('Location',html.redirect);
+        return new Response(null,{status:307,headers});
+      }
       headers.set('Content-Type',html.type);
       if(html.type.startsWith('text/html')) headers.set('Content-Security-Policy',[
         "default-src 'none'", "script-src 'nonce-"+nonce+"'", "style-src 'unsafe-inline'",
