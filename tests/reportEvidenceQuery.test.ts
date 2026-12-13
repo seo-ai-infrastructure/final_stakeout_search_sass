@@ -28,6 +28,7 @@ test('both page entry points retain their route identifier and pass the same val
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX }, fileName: filename,
     }).outputText;
     const loaded = { exports: {} as { default?: (input: unknown) => Promise<{ props: Record<string, unknown> }> } };
+    let optedIn = false;
     const dependencies: Record<string, unknown> = {
       'react/jsx-runtime': { jsx: (type: unknown, props: unknown) => ({ type, props }) },
       '@/components/GeoGridDashboard': { GeoGridDashboard: () => null },
@@ -35,7 +36,15 @@ test('both page entry points retain their route identifier and pass the same val
       '@/lib/auth': { getSignedInUser: async () => { throw new Error('Private preview is not configured in this route-options test'); } },
       '@/lib/acting': { isAgent: () => false },
       '@/lib/privateReportAccess': { privateReportConfiguration: () => null },
-      'next/headers': {}, '@stakeout/core/brandHost': {}, '@/lib/brandShare': {}, '@stakeout/db': {}, '@/lib/sharePreview': {},
+      'next/headers': { headers: async () => new Headers() },
+      'next/navigation': { redirect: (path: string) => { throw new Error(path); } },
+      '@stakeout/core/brandHost': { hostOf: () => 'example.org' }, '@/lib/brandShare': {}, '@/lib/sharePreview': {},
+      '@/lib/chromeShare': { chromeShare: async () => optedIn ? { scanId: 'current', ownerId: 'owner' } : null },
+      '@stakeout/db': { db: { gridPin: { findFirst: async ({ where }: any) => {
+        assert.equal(where.scanId, 'current');
+        assert.equal(where.status, 'COMPLETED');
+        return where.id === 'point-2' ? { rowIdx: 0, colIdx: 1 } : null;
+      } } } },
     };
     new Function('require', 'module', 'exports', output)((id: string) => {
       if (!Object.hasOwn(dependencies, id)) throw new Error('Unstubbed dependency: ' + id);
@@ -46,6 +55,16 @@ test('both page entry points retain their route identifier and pass the same val
     assert.equal(Boolean(view.props.shared), shared);
     assert.equal(view.props.initialPin, 'point-2');
     assert.equal(view.props.initialTab, 'evidence');
+    if (shared) {
+      optedIn = true;
+      const open = (query: Record<string, string>) => loaded.exports.default!({
+        params: Promise.resolve({ scanId: 'authorized-route' }), searchParams: Promise.resolve(query),
+      });
+      await assert.rejects(open({}), { message: '/share/authorized-route/report-v2' });
+      await assert.rejects(open({ pin: 'point-2' }), { message: '/share/authorized-route/report-v2#recording/R1C2' });
+      await assert.rejects(open({ pin: 'foreign', tab: 'evidence' }), { message: '/share/authorized-route/report-v2#evidence' });
+      assert.equal((await open({ classic: '1' })).props.identifier, 'authorized-route');
+    }
   }
 });
 
