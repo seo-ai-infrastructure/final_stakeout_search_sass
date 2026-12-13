@@ -204,6 +204,10 @@ function Report(){
  <Header tab={tab} go={go} client={client} switchMode={v=>{mode(v);go(0,false,v)}} show={show}/>
  <main className="container">
  {tab===0&&total>1&&<Band active={filter} power={power} setFilter={jump}/>}
+ {input.listingMatch&&<aside className="recording-state"><Info size={16}/><div>
+  <strong>Google listed this business as “{input.listingMatch.displayName}”</strong>
+  <small>Reporting 2.0 matched the same words in a different order. Distance, rating and review count agreed at {input.listingMatch.matched} locations on an earlier grid. Ranks come from {input.listingMatch.observed} saved local results. Classic uses the original name. First-screen listing checks are withheld.</small>
+ </div></aside>}
  {tab===0&&<Summary show={show} classic={input.classicId}/>}
  {([3,4].includes(tab)||(tab===0&&input.analysis?.pending>0))&&<RecordingStatus status={input.analysis}/>}
  <div className="rep-tools">

@@ -230,6 +230,7 @@ export default function History({open,jump}){
       <div><h2>Market Replay</h2><select style={{background:'#182333',color:'white',border:'1px solid #364357',borderRadius:7,padding:6,marginRight:10}} aria-label="History window" value={range} onChange={e=>{const d=Number(e.target.value);remember("range",d);setRange(d);seek(windowed(d).length-1)}}><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option><option value={0}>All history</option></select><small>{places(scans.length,'scan','scans')} · {den} of {size} comparable locations · {miles} mi spacing</small></div>
       <div className="hist-switch">{modes.filter(m=>!["ai","coverage"].includes(m.key)||scans.some(v=>v.pins.some(p=>p.shown))).map(m=><button key={m.key} aria-pressed={mode.key===m.key} onClick={()=>{setMode(m);pick(null)}}>{m.label}</button>)}</div>
     </div>
+    {historyScans.some(h=>h.listingMatch)&&<p className="muted">An earlier grid used a reordered listing name. We matched its rating, review count and distances against an earlier scan.</p>}
     {historyScans.some(h=>h.identityFallback)&&<p className="muted">A Google business ID was missing. We matched the business, website, campaign, keyword and exact grid across these scans.</p>}
     <div className="hist-grid">
       <div className="hist-left">

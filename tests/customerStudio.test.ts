@@ -106,3 +106,44 @@ test('A recording replacement or stale marker cannot fetch a frame from a previo
   assert.equal(await frame('chapters/R1C2-1.125.webp'),null);
   assert.equal(reads,1);
 });
+
+import {listingEvidence,rankedAnchor,reconcileListing} from '../apps/nextjs/src/lib/private-reports/listingContinuity';
+import type {PremiumScan} from '../apps/nextjs/src/lib/private-reports/premiumModel';
+
+test('Reordered words require unique unpaid listings and a consistent historical distance pattern',()=>{
+  const targetBusiness='Example Business North City', name='North City Example Business';
+  function fixture(previous:boolean){
+    const rows=Array.from({length:9},(_,i)=>({rowIdx:Math.floor(i/3),colIdx:i%3,insights:{finder:[
+      {ad:true,name:'Advertising business',pos:0,rating:4.7,reviews:60,miles:i},
+      {ad:false,name:previous?targetBusiness:name,pos:2,rating:4.6,reviews:45,miles:i*.5},
+    ]}}));
+    const scan={targetBusiness,status:'COMPLETED',totalPins:9,pins:rows.map(p=>({
+      key:'R'+(p.rowIdx+1)+'C'+(p.colIdx+1),local:previous?2:null,kind:previous?'ranked':'outside',
+      competitors:['Unrelated',previous?targetBusiness:name]}))} as PremiumScan;
+    return {rows,scan};
+  }
+  const prev=fixture(true);
+  const anchor=rankedAnchor(prev.scan,listingEvidence(targetBusiness,prev.rows));
+  const {rows,scan}=fixture(false);
+  const apply=()=>reconcileListing(scan,listingEvidence(targetBusiness,rows),anchor);
+  const result=apply();
+  assert.equal(result?.info.matched,9);
+  assert.equal(result?.pins[0].local,2);
+  assert.equal(result?.pins[0].above,1);
+  assert.equal(result?.pins[0].competitors[1],targetBusiness);
+  assert.equal(scan.pins[0].local,null);
+  assert.equal(reconcileListing(scan,listingEvidence(targetBusiness,rows),null),null);
+  assert.equal(rankedAnchor(scan,listingEvidence(targetBusiness,rows)),null);
+  const first=rows[0].insights.finder[1];
+  first.miles=7;
+  assert.equal(apply(),null);
+  first.miles=0;
+  first.reviews++;
+  assert.equal(apply(),null);
+  first.reviews--;
+  rows[0].insights.finder.push({...first,pos:3});
+  assert.equal(apply(),null);
+  rows[0].insights.finder.pop();
+  for(const r of rows)r.insights.finder[1].ad=true;
+  assert.equal(apply(),null);
+});
