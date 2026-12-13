@@ -23,11 +23,12 @@ export type ChromeBasemapMetadata = {
   attribution: string;
   attributionUrl: string | null;
 };
-export type ChromeBasemap = ChromeBasemapMetadata & { dataUrl: string; projection: MapProjection };
+export type ChromeBasemap = ChromeBasemapMetadata & { dataUrl: string; surround?: string; projection: MapProjection };
 type BasemapOptions = {
   center?: ChromeMapCoordinate;
   /** Explicit server-side approval; no request is made unless this is true. */
   allowExternalRequests?: boolean;
+  surround?: boolean;
   /** Test injection; production always uses the fixed, allowlisted provider. */
   fetcher?: typeof fetch;
   timeoutMs?: number;
@@ -94,7 +95,14 @@ export async function buildChromeBasemap(coordinates: readonly ChromeMapCoordina
   const projection = fitChromeMapProjection(valid, options.center);
   if (!valid.length) return unavailable(projection, 'Basemap unavailable. No valid location coordinates were saved.');
   if (options.allowExternalRequests !== true) return unavailable(projection, 'Street basemap is not enabled for this private preview. Recorded coordinates are still shown.');
-  const tiles = chromeMapViewportTiles(projection);
+  // Sample a wider viewport in the same bounded tile budget for rotating maps.
+  // Keep the original projection and center crop for exports and other views.
+  const wide = options.surround && projection.zoom > 0;
+  const {pixelWidth, pixelHeight, worldPixelOrigin: origin} = projection;
+  const tiles = chromeMapViewportTiles(wide ? {
+    ...projection, zoom: projection.zoom - 1,
+    worldPixelOrigin:{x:origin.x/2-pixelWidth/4, y:origin.y/2-pixelHeight/4}
+  } : projection);
   if (!tiles.length || tiles.length > MAX_TILES) return unavailable(projection);
   const fetcher = options.fetcher ?? fetch;
   // Injected fetchers are isolated from the process cache so tests cannot poison it.
@@ -118,8 +126,12 @@ export async function buildChromeBasemap(coordinates: readonly ChromeMapCoordina
       .webp({ quality: 84, effort: 3 }).toBuffer();
     if (rendered.byteLength > MAX_MAP_BYTES) rendered = await sharp(rendered).webp({ quality: 66, effort: 4 }).toBuffer();
     if (rendered.byteLength > MAX_MAP_BYTES) throw new Error('Map image exceeds response budget');
+    const center = wide ? await sharp(rendered).extract({
+      left:CHROME_MAP_WIDTH/4, top:CHROME_MAP_HEIGHT/4, width:CHROME_MAP_WIDTH/2, height:CHROME_MAP_HEIGHT/2,
+    }).webp({quality:90}).toBuffer() : rendered;
     return {
-      dataUrl: `data:image/webp;base64,${rendered.toString('base64')}`, projection, status: 'available', message: '',
+      ...(wide ? {surround:`data:image/webp;base64,${rendered.toString('base64')}`} : {}),
+      dataUrl: `data:image/webp;base64,${center.toString('base64')}`, projection, status: 'available', message: '',
       attribution: '© OpenStreetMap contributors', attributionUrl: 'https://www.openstreetmap.org/copyright',
     };
   } catch {

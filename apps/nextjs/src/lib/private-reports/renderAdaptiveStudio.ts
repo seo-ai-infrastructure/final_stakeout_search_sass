@@ -1,6 +1,8 @@
 import 'server-only';
 import {withoutFlags} from '@stakeout/core/aiFlags';
-import {approvedChange,historicalName} from './listingContinuity';
+import {nameChain,nameScope,historicalName} from './listingContinuity';
+import {winningRadius, type InsightPin} from '../marketInsights';
+import {CENSUS_VINTAGE} from '../censusLayer';
 import {recordingIndex} from './recordingIndex';
 import {db} from '@stakeout/db';
 import {packRankReading} from '@stakeout/core/localRank';
@@ -24,12 +26,10 @@ async function history(scope:PrivateReportConfig,model:ReturnType<typeof premium
   if(!identity)return {results:[],match:undefined};
   const {createdAt,targetKgmid,...criteria}=identity;
   const {campaignId,targetBusiness,...grid}=criteria;
-  const link=campaignId?await db.kept.findUnique({
-    where:{scope_key:{scope:'chrome-name-history:'+scope.ownerId,key:campaignId}},select:{value:true},
-  }):null;
-  const change=approvedChange(link?.value,targetBusiness,campaignId);
-  const campaigns=[{campaignId,targetBusiness}];
-  if(change)campaigns.push({campaignId:change.priorCampaign,targetBusiness:change.former});
+  const links=await nameChain({targetBusiness,campaignId},async key=>
+    (await db.kept.findUnique({where:{scope_key:{scope:nameScope(scope.ownerId),key}},select:{value:true}}))?.value);
+  const change=links[0];
+  const campaigns=[{campaignId,targetBusiness},...links.map(l=>({campaignId:l.priorCampaign,targetBusiness:l.former}))];
   const where={...grid,AND:[{OR:campaigns}],status:'COMPLETED',createdAt:{lt:createdAt}};
   const known=criteria.campaignId&&criteria.targetDomain ? await db.gridScan.findMany({
     where:{...where,targetKgmid:{not:null}},select:{targetKgmid:true},distinct:['targetKgmid'],take:2,
@@ -50,7 +50,8 @@ async function history(scope:PrivateReportConfig,model:ReturnType<typeof premium
       if(!row.pins.length||row.pins.length!==current.totalPins)continue;
       const pins=row.pins.map(p=>({...(flags?p:withoutFlags(p)),packRank:packRankReading(p,row.targetBusiness)}));
       const raw={...criteria,...row,pins,status:'COMPLETED',failedPins:0,completedPins:pins.length};
-      const old=historicalName(premiumModel(mapPrivateChromeReport(raw,pins),pins,'external').scan,row.campaignId,change);
+      const prior=links.find(l=>l.priorCampaign===row.campaignId);
+      const old=historicalName(premiumModel(mapPrivateChromeReport(raw,pins),pins,'external').scan,row.campaignId,prior?{...prior,name:targetBusiness}:null);
       if(!matchingGrid(current,old))continue;
       results.push({...old,identityFallback:row.targetKgmid!==targetKgmid,
         pins:old.pins.map(({key,row,col,lat,lng,status,kind,local,shown,ai,above,competitors})=>
@@ -84,9 +85,16 @@ export async function renderAdaptiveStudio(scope:PrivateReportConfig,nonce:strin
   }
   const {status,attribution,dataUrl}=report.basemap;
   const fonts=[assetDataUrl(regular,'font/woff'),assetDataUrl(bold,'font/woff')];
+  const details=new Map(report.detailRows.map(p=>['R'+(p.rowIdx+1)+'C'+(p.colIdx+1),p]));
+  const radius=winningRadius(model.scan.pins.map(p=>({
+    id:p.key,lat:p.lat,lng:p.lng,status:p.status,rankFound:p.kind==='own_onebox'?1:p.local,
+    insights:details.get(p.key)?.insights as InsightPin['insights']
+  })),{lat:model.scan.centerLat,lng:model.scan.centerLng})?.radius;
   const payload={...model,...indexed,classicId:scope.scanId,history:historyRows?.results??null,listingMatch:historyRows?.match,reviewed,logo:assetDataUrl(logo,'image/svg+xml'),fonts,
-    map:{...model.projection,credit:status==='available'?attribution:'Coordinates only · map imagery unavailable',
-      image:status==='available'?dataUrl:null}};
+    map:{...model.projection,viewport:report.projection,radius,
+      vintage:/^acs\d{4}$/.test(CENSUS_VINTAGE)?CENSUS_VINTAGE:null,
+      credit:status==='available'?attribution:'Coordinates only · map imagery unavailable',
+      surround:report.basemap.surround,image:status==='available'?dataUrl:null}};
   const style=css.toString().replaceAll('__REGULAR__',()=>fonts[0]).replaceAll('__BOLD__',()=>fonts[1]);
   const html=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Reporting 2.0 · Stakeout Search</title><style>${style}</style></head><body><div id="root"><div role="status" class="studio-loading"><b>Stakeout</b> Search<small>Loading your Chrome report…</small><i></i><i></i></div></div>

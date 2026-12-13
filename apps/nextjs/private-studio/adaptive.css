@@ -200,3 +200,84 @@
 .recording-state{display:flex;align-items:center;gap:12px;margin:10px 0 14px;padding:13px 16px;background:#141c27;border:1px solid #2b3a4a;border-radius:12px;font-size:13px;line-height:1.5;color:#c5d2e5}
 .recording-state>svg{color:#67e1ca;flex:none}.recording-state strong{color:#eff6ff}.recording-state small{display:block;font-size:12px;color:#afc0d8}.recording-state button{margin-left:auto;padding:8px 12px;background:#27354b;border-radius:8px;color:white;font-size:12px;font-weight:600}
 @media(max-width:600px){.recording-state{flex-wrap:wrap}.recording-state div{flex:1 1 75%}.recording-state button{margin-left:27px}}
+
+.name-link{margin:16px 0;color:#f6f8fb}
+.name-link summary{display:flex;align-items:center;gap:10px;padding:16px 19px;cursor:pointer;flex-wrap:wrap;font-weight:650}
+.name-link summary span{font-size:13px;color:#ffdb84;overflow-wrap:anywhere}
+.name-link summary:after{content:'+';margin-left:auto}
+.name-link[open] summary:after{content:'−'}
+.name-link>div{padding:0 20px 20px;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.name-link p{color:#c4cedb;margin:0 0 10px}
+.name-link label{display:flex;align-items:center;gap:10px;margin:15px 0;flex-wrap:wrap}
+.name-link label:has(input){flex-wrap:nowrap;cursor:pointer}
+.name-link input{width:18px;height:18px;flex-shrink:0;accent-color:#de2529}
+.name-link select{color:white;background:#141e2b;border:1px solid #516072;padding:10px;border-radius:8px;max-width:100%}
+.name-link button{display:inline-flex;align-items:center;gap:8px;background:#c32027;color:white;border-radius:7px;font-weight:650;padding:12px 16px}
+.name-link button:disabled{opacity:.48}
+.name-link [role=alert]{color:#ffb1af}
+@media print{.name-link{display:none}}
+
+/* Studio geography. The map and overlays share the saved viewport. */
+.mapcard .mapview{background:#0d1626}
+.geo-ground,.geo-radius,.world>.income-areas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.geo-ground{background-position:center;background-size:100% 100%}
+.osm-night{filter:grayscale(1) invert(1) sepia(.68) saturate(2.6) hue-rotate(176deg) contrast(.91) brightness(.85)}
+.geo-bar,.geo-controls,.income-key,.income-key>span,.geo-bar [role=status]{display:flex;align-items:center}
+.geo-bar{flex:none;justify-content:space-between;gap:7px 14px;padding:7px 15px;background:#101b2b;border-top:1px solid #293849;flex-wrap:wrap}
+.geo-controls{gap:2px}
+.geo-controls button{font-size:12px;font-weight:600;background:#1b2736;padding:6px 12px;min-height:30px;color:#bac7d6}
+.geo-controls button:first-child{border-radius:5px 0 0 5px}
+.geo-controls button:last-child,.geo-controls button:nth-child(2){border-radius:0 5px 5px 0}
+.geo-controls button[aria-pressed=true]{background:#ce2228;color:#fff}
+.geo-controls .income-toggle:last-child{border-radius:5px;margin-left:6px}
+.geo-controls .income-toggle[aria-pressed=true]{background:#43371b;color:#ffe194;box-shadow:inset 0 0 0 1px #917235}
+.income-key,.geo-bar [role=status]{font-size:11px;color:#d5dfea;gap:6px;line-height:16px;flex-wrap:wrap}
+.income-key b{font-size:10px;color:#e6cf8e}
+.income-key>span{overflow:hidden;border-radius:3px}
+.income-key i{width:12px;height:8px}
+.center-badge{position:absolute;z-index:4;transform:translate(45%,-145%);pointer-events:none;background:#de2529;
+ border:1px solid #fa8589;border-radius:50%;box-shadow:0 0 0 3px #de252940;display:grid;place-items:center;width:18px;height:18px;color:#fff}
+.mapcard .mapview .rank-disc{background:var(--mark);border:1.5px solid var(--edge,#cdd4df);border-radius:50%;
+ color:var(--ink,white);font-weight:700;line-height:1;letter-spacing:-.02em;text-shadow:0 1px 1px #1113;
+ box-shadow:0 0 0 clamp(2px,calc(var(--px)*.105),4px) var(--ring,transparent),0 2px 5px #0009}
+.mapcard .mapview .rank-disc .rep-num{font-size:calc(var(--px)*.38);text-shadow:inherit;color:inherit}
+.mapcard .mapview .rank-disc.sm .rep-num{font-size:calc(var(--px)*.316)}
+.mapcard .mapview .rank-disc.box .rep-num{font-size:calc(var(--px)*.268)}
+.mapcard .mapview .rank-disc:is([aria-pressed=true],:focus-visible,:hover),.geo-column:is([aria-pressed=true],:hover,:focus-visible) .rank-disc{
+ outline:2px solid #fff;outline-offset:5px}
+.mapcard .world .rank-disc[aria-pressed=true]:after{display:none}
+.mapcard .legend{gap:6px 14px;min-height:43px;padding:9px 12px}
+.mapcard .legend .rank-key{height:12px;width:12px;border-radius:50%}
+.mapcard .legend .radius-key{font-size:11px;color:#c4cfdd;display:inline-flex;gap:6px;align-items:center}
+.radius-key:before{content:'';width:20px;border-top:1.5px dashed #dde6f2}
+.rank-scene .rs-column.geo-column{border-radius:0;background:none;filter:none}
+.geo-column .rank-disc{position:absolute;display:grid;place-items:center;bottom:0;left:0;height:var(--px);width:var(--px);font-size:var(--rs-font);pointer-events:none}
+.mapcard .li-dial.li-3d{flex-wrap:wrap;gap:5px;padding:6px 10px}
+.mapcard .li-dial.li-3d button{font-size:11px;padding:5px 9px;min-height:28px}
+.mapcard:has(.geo-bar) .mapview{min-height:350px}
+.mapcard:has(.rank-scene) .mapview{min-height:420px}
+.workspace:not(.big):has(.geo-bar),.workspace:not(.big) .mapcard:has(.geo-bar){height:auto;min-height:565px}
+.workspace.big .mapcard .mapview{min-height:0}
+@media(max-width:680px){
+  .geo-bar{padding:6px 9px;gap:5px}
+  .geo-bar .income-key{font-size:10px;gap:4px}
+  .geo-bar .income-key i{width:9px}
+  .mapcard .legend{gap:5px 11px;padding:8px}
+  .mapcard .legend span{font-size:11px}
+  .center-badge{width:15px;height:15px}
+  .mapcard:has(.rank-scene) .mapview{min-height:365px}
+  .mapcard .li-dial.li-3d button{padding:4px 6px;font-size:10px}
+  .mapcard .li-dial.li-3d{padding:6px 5px}
+}
+.geo-ground.wide{inset:-50%;width:200%;height:200%}
+.hist-mapImage>.income-areas{position:absolute;inset:0}
+.hist-mapImage .hist-pin.rank-disc{border-radius:50%;background:var(--mark);border:1.5px solid var(--edge);color:var(--ink);box-shadow:0 0 0 3px var(--ring),0 2px 4px #0006}
+.hist-mapImage .hist-pin.rank-disc.square{font-size:calc(var(--point)*.26)}
+.geo-face{position:absolute;transform:translateX(-50%);pointer-events:none}
+.geo-face.rs-faint{opacity:.18}
+.geo-face .geo-prism{position:absolute;top:0;left:0;overflow:visible;filter:drop-shadow(3px 4px 4px #01091b55)}
+.mapcard .world>.income-areas,.hist-mapImage>.income-areas{overflow:visible}
+@media(min-width:900px){
+ .workspace:not(.big) .mapcard:has(.geo-bar) .mapview{min-height:clamp(415px,49vh,620px)}
+ .workspace:not(.big) .mapcard:has(.rank-scene) .mapview{min-height:clamp(485px,55vh,660px)}
+}
