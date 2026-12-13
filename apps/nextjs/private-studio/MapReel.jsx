@@ -136,7 +136,7 @@ export default function MapReel({brand,viewHistory}){
    <button className="rep-open" onClick={viewHistory}><History size={16}/>View history</button>
  </div>;
  const controls=save=><div className="win-details">
-   <div className="rep-kicker"><Clapperboard size={16}/>Ranking wins</div>
+   <div className="rep-kicker"><Clapperboard size={16}/>{current.headline&&current.stat?current.headline:"Ranking wins"}</div>
    <h2>{current.stat||<>{rankLabel(hero.was)} → <span>{rankLabel(hero.p)}</span> at {hero.p.key}</>}</h2>
    {choices.length>1?<label>Reel type<select aria-label="Reel type" value={current.mode} disabled={busy} onChange={e=>{changeMode(e.target.value);copy(false);display(false)}}>{choices.map(c=><option key={c.mode} value={c.mode}>{c.label}</option>)}</select></label>:<small>{current.label}</small>}
    <p className="win-query">“{s.keyword}”</p>

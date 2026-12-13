@@ -50,3 +50,9 @@ test('flagged, unmeasured and single-business results do not imply a numerical m
    assert.equal(signals(compare([old],[p])).moves.size,0);
  }
 });
+
+test('a flagged exit cannot create a takeover by changing the denominator',()=>{
+ const c=compare([old,pin('R1C2',1)],[now,pin('R1C2',null,{kind:'outside',review:{time:30}})]);
+ assert.equal(c.start,c.end);
+ assert.equal(reelChoices(c).some(x=>x.mode==='market'),false);
+});

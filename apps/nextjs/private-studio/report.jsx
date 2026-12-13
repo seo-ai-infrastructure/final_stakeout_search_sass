@@ -114,7 +114,7 @@ function Report(){
   modal('');if(['film','brand','present','ask','story'].includes(location.hash.split('/').pop().replace('#','')))history.replaceState(null,'','#'+(client?'client/':'')+routes[tab])
  }
  function focusMap(){requestAnimationFrame(()=>m.current?.scrollIntoView({block:'start',behavior:'instant'}))}
- function jump(f){if(tab!==0)go(0);dismiss();setFilter(f);focusMap()}
+ function jump(f){if(tab!==0)go(0);dismiss();if(f===filters[0])setLayer('local');else setFilter(f);focusMap()}
  function compare(name){go(0);paint('compare');oppose(name);focusMap()}
  function open(p,list,where='play',stageId=null){
    if(!p)return;run(false);narrow(list?.length?list:all);pick(p);duet(null);remember(stageId);inspect(where);

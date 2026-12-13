@@ -47,7 +47,7 @@ function useDeck(p, initial) {
   const [playing, play] = useState(false)
   const [failed, fail] = useState(false)
   const [loading, load] = useState(false)
-  const [duration, setDuration] = useState(p.media?.duration || 0)
+  const [duration, setDuration] = useState(p.media?.duration || input.videoDurations?.[p.key] || 0)
   const [speed, setSpeed] = useState(1)
   const video = useRef(null)
   const pending = useRef(null)
@@ -139,7 +139,7 @@ function useDeck(p, initial) {
     if (!v.requestVideoFrameCallback || v.paused) setFrame(sampleIndex(samples, v.currentTime))
   }
   const videoProps = {
-    ref: video, playsInline:true, muted:true, preload:p.media?'none':'metadata', src:p.video,
+    ref: video, playsInline:true, muted:true, preload:p.media||input.videoDurations?.[p.key]?'none':'metadata', src:p.video,
     onLoadedMetadata: e => {
       const v = e.currentTarget
       setDuration(v.duration)
@@ -204,12 +204,12 @@ function Theater({deck:d, annotate, paired=false, actions=d}) {
         <button className="playmain" disabled={!p.video} {...label(playing?'Pause':'Play')} onClick={actions.toggle}>{playing?<Pause size={16} fill="currentColor"/>:<Play size={15} fill="currentColor"/>}</button>
         {!!samples.length && <button disabled={!p.video||current>=samples.length-1} {...label('Next frame')} onClick={()=>step(1)}><StepForward size={15}/></button>}
         <button className="cue-key" disabled={!d.next} {...label('Next moment')} onClick={()=>actions.cue(d.next)}><SkipForward size={14}/></button>
-        <span title={precise(at)}>{stamp(at)} <small>/ {stamp(duration)}</small></span>
+        <span title={precise(at)}>{stamp(at)} <small>/ {duration?stamp(duration):'–:––'}</small></span>
         <select {...label('Playback speed')} value={speed} onChange={e=>actions.rate(+e.target.value)}>{[.25,.5,1,1.5,2].map(v=><option key={v} value={v}>{v}×</option>)}</select>
         {p.video && <a {...label('Open original recording')} href={p.video} target="_blank" rel="noreferrer"><ArrowUpRight size={17}/></a>}
       </div>
     </div>
-    {failed && !still && <div className="playFail">Video unavailable. Showing saved frame at {stamp(d.target?.time || 0)}.</div>}
+    {failed && !still && <div className="playFail">Video unavailable.{d.target && ' Showing saved frame at '+stamp(d.target.time)+'.'}</div>}
   </div>
 }
 
@@ -300,7 +300,7 @@ function Playback({p, initial, opponent, annotate, brand}) {
   function changeSection(id) {
     choose(id)
     const scene = id==='summary' ? marks.find(m=>m.type==='frame') :
-      id==='ads' ? marks.find(m=>m.type==='finder') || marks.find(m=>m.type==='ads') : marks.find(m=>m.type===id)
+      id==='ads' ? marks.find(m=>m.type==='ads') || marks.find(m=>m.type==='finder') : marks.find(m=>m.type===id)
     if (scene) d.cue(scene)
   }
   const choices = [['summary','Overview'],['local','Local'],['ai','AI'],['ads','Ads'],['organic','Organic'],['compare','Compare']]
@@ -325,7 +325,7 @@ function Playback({p, initial, opponent, annotate, brand}) {
 const pool = all.filter(p=>p.video || p.media)
 const lookup = key => pool.find(p=>p.key===key)
 const demoA = pool.find(p=>p.local===1&&p.above>0), demoB = pool.find(p=>p.local===1&&p.above===0)
-const matching = [['opening','Opening'],['ai','AI Overview'],['frame','Listing'],['local','Local pack'],['finder','Finder'],['organic','Organic']]
+const matching = [['opening','Opening'],['ai','AI Overview'],['frame','Listing'],['local','Local results'],['ads','Sponsored results'],['finder','Finder'],['organic','Organic']]
 const find = (marks,id)=>id==='opening' ? marks.find(m=>m.opening) :
   marks.find(m=>m.type===id && !m.opening) || marks.find(m=>m.type===id)
 
@@ -333,7 +333,7 @@ function Paired({pair, change, initial, annotate, brand}) {
   const a = useDeck(pair[0], initial)
   const b = useDeck(pair[1], initial)
   const decks = [a,b]
-  const [sync, setSync] = useState('markers')
+  const [sync, setSync] = useState(a.marks.length&&b.marks.length?'markers':'clock')
   const [anchor,setAnchor] = useState(b.at - a.at)
   const both = a.playing || b.playing || a.loading || b.loading
   const common = matching.map(([id,label])=>({id,label,first:find(a.marks,id),second:find(b.marks,id)}))

@@ -73,7 +73,7 @@ export function reelChoices(c){
   }
   const tracked=c.pairs.filter(({p,was})=>!p.review&&!was.review&&measured(p)&&measured(was));
   const start=tracked.filter(x=>inPack(x.was)).length,end=tracked.filter(x=>inPack(x.p)).length;
-  if(end>start&&entered.length)make('market','Market takeover',entered,'Local top 3 growth',start+' → '+end,
+  if(tracked.length===c.pairs.length&&end>start&&entered.length)make('market','Market takeover',entered,'Local top 3 growth',start+' → '+end,
     'Top 3 at '+end+' of '+places(tracked.length)+'.','Net gain of '+places(end-start)+' in the local top 3.',
     c.now.targetBusiness+' grew its top-three footprint from '+start+' to '+places(end)+'.',{pairs:tracked});
   for(const {name,wins} of rivals){
@@ -88,4 +88,3 @@ export function recommendation(scan){
  if(!pins.some(p=>ranked(p)||p.kind?.endsWith('onebox'))&&pins.some(aiRead))return 'ai';
  return pins.filter(aiRead).length>=Math.max(1,pins.length*.2)?'dual':'local';
 }
-

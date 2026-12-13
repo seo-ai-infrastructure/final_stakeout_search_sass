@@ -22,9 +22,9 @@ const q=n=>n===1?'location':'locations';
 export const summary=previous&&changes.up.length?
   'Local rankings rose at '+changes.up.length+' '+q(changes.up.length)+' since '+previous.from+' and top-three coverage '+(previous.start===previous.end?'held at '+previous.end:'moved from '+previous.start+' to '+previous.end)+' of '+previous.n+'.':
   !local.length?input.status:near.length?
-  'You reached the top 3 at '+topCount+' measured locations, with '+near.length+' more ranked #4–10.':
-  wins.length===local.length?'You reached the local top 3 at all '+local.length+' measured '+q(local.length)+'.':
-  'You reached the local top 3 at '+topCount+' measured locations.';
+  'You reached the top 3 at '+topCount+' measured '+q(local.length)+', with '+near.length+' more ranked #4–10.':
+  wins.length===local.length?local.length===1?'You reached the local top 3 at the measured location.':'You reached the local top 3 at all '+local.length+' measured locations.':
+  'You reached the local top 3 at '+topCount+' measured '+q(local.length)+'.';
 export const evidence=first.length?'The phone number appeared before scrolling at '+visible+' of '+first.length+' reviewed locations.':
   above.length?'Paid listings appeared above the business at '+above.length+' '+q(above.length)+'.':
   readable.length?'Google included the business in '+named.length+' of '+readable.length+' readable AI answers.':input.status;
@@ -34,7 +34,7 @@ const movement=changes.up.length?changes.up:changes.entered.length?changes.enter
 const proof=first[0]||above[0]||readable[0]||all.find(p=>p.video)||all[0];
 export const story=[
  ['Starting point',previous?previous.from:date(),previous?previous.start+' of '+previous.n+' in the top 3':topCount+' in the top 3',
- previous?'The same keyword was measured at the same locations in both scans.':'This is the first comparable scan for this keyword and grid. Use it as the baseline.',previous?locations(baseline.filter(x=>top(x.was))):locations(wins),null],
+ previous?'The same keyword was measured at the same locations in both scans.':input.history===null?'Comparison history is unavailable. This slide shows the current scan.':'Use this scan as the baseline. No earlier match for this keyword and grid is included.',previous?locations(baseline.filter(x=>top(x.was))):locations(wins),null],
  ['What changed',previous?previous.start+' → '+previous.end:date(),previous?'Local top 3 across '+previous.n+' locations':'What this scan shows',
  previous?changes.entered.length+' entered the top 3. '+changes.lost.length+' confirmed exits.'+(count(p=>p.review)?' Check flagged results before using the totals.':''):input.status,
  previous?locations(changes.entered):locations(readable.length?readable:wins),changes.entered[0]?.p],
