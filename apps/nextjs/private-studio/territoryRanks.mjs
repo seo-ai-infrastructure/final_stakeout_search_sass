@@ -9,7 +9,7 @@ export function localResult(pin, business) {
   if (pin.review || !pin.kind || pin.kind === 'unknown') return unknown;
   const left = rankMark(pin).label;
   if (pin.kind === 'own_onebox' || pin.kind === 'other_onebox') {
-    return {left, positions, panel:pin.kind === 'own_onebox' ? brand : normalize(pin.holder || pin.competitors?.[0])};
+    return {left:pin.kind==='own_onebox'?left:'—', positions, panel:pin.kind === 'own_onebox' ? brand : normalize(pin.holder || pin.competitors?.[0])};
   }
   if (pin.kind === 'none') return {left, positions};
   if (left === '—' || (pin.kind==='ranked' && (!Number.isInteger(pin.local) || pin.local<1))) return unknown;

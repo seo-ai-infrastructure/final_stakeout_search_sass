@@ -53,7 +53,7 @@ if(localFirst&&actions.length){
  if(!previous&&intel.screen.length)story[1]=['First screen',intel.visible.length+' of '+intel.screen.length,'Listings detected on first screen',intro,locations(intel.visible),intel.visible[0]];
  if(!previous&&intel.screen.length&&intel.ranked.length)story[4]=['Customer view',intel.paid.length+' of '+intel.ranked.length,'First-place results with ads above',intro,locations(intel.paid),intel.paid[0]];
 }
-export const suggested=recommendation(s);
+export const suggested=all.some(p=>p.kind?.endsWith('onebox'))||changes.moves.size?'local':recommendation(s);
 export function preference(k,fallback){
  try{return JSON.parse(localStorage.getItem('stakeout.report2.'+k))??fallback}catch{return fallback}
 }

@@ -1,3 +1,5 @@
+import {AiMark,Beacon} from './Overview'
+import {aiDescription,isPanel} from './overview.mjs'
 import {rankMark} from './mapLayers.mjs'
 import {center,Radius,CenterPin} from './MapReference'
 import {Neighborhoods,ground} from './Neighborhoods'
@@ -11,7 +13,7 @@ const initial = 18
 const clamp = (x,lo,hi) => Math.max(lo,Math.min(hi,x))
 const nice = x => Math.round(x*100)/100
 const names = {local:'Local rank',ai:'AI card position'}
-const stateNames = {'NF':'Another business held the panel','—':'No overview','×':'Absent','1-Box':'Single business panel','✓':'Included in AI without a card rank','Text':'Text only','20+':'20+'}
+const stateNames = {'—':'No overview','×':'Absent','1-Box':'Single business panel','✓':'Included in AI without a card rank','Text':'Text only','20+':'20+'}
 
 // Orthographic projection, in miles. Map plane and column feet share the
 // same transform. Height is proportional to the pin’s fixed tract-weighted share of the grid.
@@ -75,7 +77,7 @@ function Column({face,r,diameter,chosen,active,onSelect,level,layer,volume,neigh
   const mark=layer==='local'?rankMark(p):null
   const value=mark?.label??r.value
   const visible=volume==='all'||(measured(p)&&(volume==='won'?inPack(p):!inPack(p)))
-  const description=[p.key,stateNames[value]||names[layer]+' '+value,
+  const description=[p.key,layer==='ai'?aiDescription(p):isPanel(p)?(p.kind==='own_onebox'?'Your 1-Box':'Rival 1-Box'):stateNames[value]||names[layer]+' '+value,
     p.power==null?'Buying power unavailable':(100*p.power).toFixed(2)+'% of buying power',
     p.shown?'AI Overview triggered':''].filter(Boolean).join(' · ')
   const font=diameter*(value==='1-Box'?.26:String(value).length>2?.32:.39)
@@ -93,7 +95,7 @@ function Column({face,r,diameter,chosen,active,onSelect,level,layer,volume,neigh
     aria-label={description} title={description} aria-pressed={chosen} onClick={()=>onSelect(p)}
     style={{left,top:y-diameter/2,width:diameter,height:diameter,zIndex:level,
       '--px':diameter+'px','--rs-rise':rise+'px','--rs-font':font+'px','--mark':'var(--color)',...mark?.style}}>
-    <span className="rank-disc">{value}</span>
+    <span className="rank-disc">{layer==='ai'?<AiMark p={p}/>:isPanel(p)?<Beacon p={p}/>:value}</span>
   </button>
 }
 

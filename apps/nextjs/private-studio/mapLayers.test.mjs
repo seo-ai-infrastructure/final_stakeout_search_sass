@@ -7,7 +7,7 @@ test('Classic map uses the AI trigger even when the business is absent from the 
   assert.equal(rankMark(p).style['--ring'],'#e879f9');
   assert.equal(rankMark({...p,shown:false}).style['--ring'],'transparent');
   assert.deepEqual([1,2,3,4,10,11,20,21].map(local=>rankMark({...p,local}).band),['first','top3','top3','lower','lower','beyond','beyond','outside']);
-  assert.deepEqual(['own_onebox','other_onebox','outside','none','unknown'].map(kind=>rankMark({kind}).label),['1-Box','NF','20+','20+','—']);
+  assert.deepEqual(['own_onebox','other_onebox','outside','none','unknown'].map(kind=>rankMark({kind}).label),['1-Box','1-Box','20+','20+','—']);
 });
 test('Income shading skips missing values and dims unreliable estimates',()=>{
   assert.equal(incomeStyle({}),null);

@@ -31,7 +31,7 @@ test('Missing, partial and disputed lists can never promote a lower rival to #1'
 test('Single panels and out-of-range results keep their distinct markers',()=>{
   const own=pin(1,['Us'],{kind:'own_onebox'}), other=pin(null,['Rival'],{kind:'other_onebox'});
   assert.deepEqual(pair(own),{left:'1-Box',right:'—',winner:''});
-  assert.deepEqual(pair(other),{left:'NF',right:'1-Box',winner:''});
+  assert.deepEqual(pair(other),{left:'—',right:'1-Box',winner:''});
   assert.equal(standings([own,other],'Us').known,0);
   assert.deepEqual(pair(pin(null,['Rival','B','C'],{kind:'outside'})),{left:'20+',right:'1',winner:'theirs'});
   assert.equal(pair(pin(null,[],{kind:'none'})).left,'20+');
