@@ -34,9 +34,9 @@ function CompareList({
   <h3>Compare at {pinName(p)}</h3>
   <select aria-label="Compare with" value={rival} onChange={e => setRival(e.target.value)}>{people.map(x => <option key={x} value={x}>{x}</option>)}</select>
   <div className="duel"><div><small>Business</small><b>{business}</b><b>{rival}</b></div>
-    {['Local rank', 'AI answer', 'Single business', 'Paid placement'].map((t, i) => <div key={t}><small>{t}</small>{[business, rival].map(n => <span key={n}>{[theirLocal(p, n), theirAI(p, n), panel(p) && co(p, n) === 1 ? 'Yes' : '—', p.ads.some(a => a.name === n) ? 'Seen' : '—'][i]}</span>)}</div>)}
+    {['Local rank', 'AI answer', 'Single business', 'Paid placement'].map((t, i) => i===1&&!hasAI?null:<div key={t}><small>{t}</small>{[business, rival].map(n => <span key={n}>{[theirLocal(p, n), theirAI(p, n), panel(p) && co(p, n) === 1 ? 'Yes' : '—', p.ads.some(a => a.name === n) ? 'Seen' : '—'][i]}</span>)}</div>)}
   </div>
-  <p>Ranks come from the local list. A dash means there was no matching entry in the captured results. AI inclusion alone does not establish card order.</p>
+  <p>Ranks come from the local list. A dash means there was no matching entry in the captured results.{hasAI?' AI inclusion alone does not establish card order.':''}</p>
  </div>;
 }
 function useDeck(p, initial) {
@@ -307,7 +307,7 @@ function Playback({p, initial, opponent, annotate, brand}) {
   }
   const choices = [['summary','Overview'],['local','Local'],['ai','AI'],['ads','Ads'],['organic','Organic'],['compare','Compare']]
   return <div className="studio-body">
-    {p.video||p.media?<Theater deck={d} actions={{...d,cue}} annotate={annotate}/>:<div className="content panel"><h2>{pinName(p)}</h2><p>{p.receipt?'This recording requires the original signed-in account.':'No recording saved for this location.'}</p>{p.receipt&&<a className="scope-action" href={p.receipt} target="_blank" rel="noreferrer">Open original receipt ↗</a>}</div>}
+    {p.video||p.media?<Theater deck={d} actions={{...d,cue}} annotate={annotate}/>:<div className="content panel"><h2>{pinName(p)}</h2><p>{p.receipt?'This recording requires the original signed-in account.':'Recording unavailable in this report. Inspect the saved results for this location.'}</p>{p.receipt&&<a className="scope-action" href={p.receipt} target="_blank" rel="noreferrer">Open original receipt ↗</a>}</div>}
     <div className="studio-notes">
       {!marks.length&&p.video&&<TimePreviews deck={d}/>}
       {!!marks.length&&<div className="chapters">
@@ -315,9 +315,9 @@ function Playback({p, initial, opponent, annotate, brand}) {
         <div className="momentButtons">{marks.map(m=><button key={m.time} aria-pressed={mark===m} className={hue[m.type]} onClick={()=>cue(m)}><i/><span>{m.label}</span><time>{markTime(m.time)}</time></button>)}</div>
         {mark && <div className={'moment-note '+hue[mark.type]}><span><strong>{mark.opening?'Opening screen · ':''}{mark.label}</strong> at {markTime(mark.time)}</span><p>{observation(p,mark)}</p></div>}
       </div>}
-      {p.journey?.visible!=null&&<div className="j-trail"><button onClick={()=>cue(marks.find(m=>m.opening))}>First screen · {p.journey.visible?'Listing visible':'Listing absent'}</button>
-       {p.journey.at!=null&&<button onClick={()=>cue(marks.find(m=>m.business))}>{p.journey.depth? p.journey.depth+' scroll'+(p.journey.depth===1?'':'s'):'No scrolling'} · Listing</button>}
-       {p.journey.hours&&<button onClick={()=>cue(marks.find(m=>m.time===p.journey.listing))}>{p.journey.hours} · {p.journey.stars} ★</button>}</div>}
+      {p.journey?.visible!=null&&marks.some(m=>m.opening)&&<div className="j-trail"><button onClick={()=>cue(marks.find(m=>m.opening))}>First screen · {p.journey.visible?'Listing visible':'Listing absent'}</button>
+       {p.journey.at!=null&&marks.some(m=>m.business)&&<button onClick={()=>cue(marks.find(m=>m.business))}>{p.journey.depth? p.journey.depth+' scroll'+(p.journey.depth===1?'':'s'):'No scrolling'} · Listing</button>}
+       {p.journey.hours&&marks.some(m=>m.time===p.journey.listing)&&<button onClick={()=>cue(marks.find(m=>m.time===p.journey.listing))}>{p.journey.hours} · {p.journey.stars} ★</button>}</div>}
       <div className="subnav">{choices.filter(([id])=>(id!=='ai'||hasAI)&&(id!=='compare'||rival)).map(([id,n])=><button key={id} aria-pressed={section===id} onClick={()=>changeSection(id)}>{n}</button>)}</div>
       <div className="breakdown" ref={box}>
         {p.review && mark?.time!==p.review.time && <button className="review-link" onClick={()=>cue(marks.find(m=>m.time===p.review.time))}><AlertTriangle size={15}/>Check the 20+ result at {stamp(p.review.time)}<ArrowRight size={14}/></button>}

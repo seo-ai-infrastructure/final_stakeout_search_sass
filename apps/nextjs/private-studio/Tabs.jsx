@@ -86,13 +86,17 @@ function Evidence({
 }) {
   const [q, type] = state(''),
     [filter, set] = state(0);
-  const list = all.filter(p => (p.receipt||p.media) && filters[filter].fn(p) && (p.key + ' ' + p.zip).toLowerCase().includes(q.toLowerCase().replace(/[· ]/g, '')));
-  return <section className="panel content"><div className="sectionhead"><div><h2>Recording Studio <em>{list.length}</em></h2><p>{count(p=>p.video)?'Select a recording to inspect the results.':count(p=>p.receipt)?'Open the original receipt to play protected video.':'No video was saved for this scan.'}</p></div>
+  const media=all.some(p=>p.video||p.receipt||p.media);
+  const list = all.filter(p => (!media||p.video||p.receipt||p.media) && filters[filter].fn(p) && (p.key + ' ' + p.zip).toLowerCase().includes(q.toLowerCase().replace(/[· ]/g, '')));
+  return <section className="panel content"><div className="sectionhead"><div><h2>{media?'Recording Studio':'Location results'} <em>{list.length}</em></h2><p>{count(p=>p.video)?'Select a recording to inspect the results.':count(p=>p.receipt)?'Open the original receipt to play protected video.':'This report includes the search results only. Select a location to inspect its rankings.'}</p></div>
  <div className="searchbar"><label className="field"><Search /><input placeholder="Pin or ZIP code" aria-label="Find a location" value={q} onChange={e => type(e.target.value)} /></label>
- <select aria-label="Filter evidence" value={filter} onChange={e => set(+e.target.value)}>{filters.map(f => <option key={f.id} value={f.id}>{f.label}</option>)}</select></div></div>
- <div className="gallery">{list.map(p => <button key={p.key} onClick={() => p.video||p.media?open(p,list):window.open(p.receipt,"_blank","noopener,noreferrer")}><div className="poster">{thumbnail(p)&&<img loading="lazy" src={thumbnail(p)} alt=""/>}{!p.media&&!thumbnail(p)&&<div className="studio-cover empty">{p.video?"Play recording":"Open original receipt ↗"}</div>}{p.media && <img loading="lazy" src={'?asset=frames/' + p.key + '.webp'} alt="" />}<span className="playbar"><i><Play fill="currentColor" size={12} /></i><time>{p.media ? stamp(p.media.duration) : thumbnail(p)?input.videoChapters[p.key].length+" chapters":null}</time></span></div>
- <strong>{pinName(p)}<small>{p.zip}</small></strong><div><span className={localColor(p)}>Local {loc(p)}</span><span className={p.ai ? 'purple' : ''}>{p.shown ? 'AI ' + aival(p) : 'No AI'}</span></div></button>)}</div>
- {!list.length && <p>No recordings match this search. <button className="reset" onClick={() => {
+ <select aria-label="Filter evidence" value={filter} onChange={e => set(+e.target.value)}>{filters.filter(f=>(hasAI||!['ai','coverage'].includes(f.layer))&&all.some(f.fn)).map(f => <option key={f.id} value={f.id}>{f.label}</option>)}</select></div></div>
+ {!media?<div className="li-receipts">{list.map(p=><button key={p.key} onClick={()=>open(p,list,'summary')}>
+ <b>{pinName(p)}</b><span>{p.zip}</span><strong className={localColor(p)}>Local {loc(p)}</strong>
+ <span>{p.above!=null?p.above+' Finder ads above':'Ad position unmeasured'}</span>
+ {p.shown&&<span>AI · {aival(p)}</span>}<ChevronRight size={16}/></button>)}</div>:<div className="gallery">{list.map(p => <button key={p.key} onClick={() => p.video||p.media?open(p,list):window.open(p.receipt,"_blank","noopener,noreferrer")}><div className="poster">{thumbnail(p)&&<img loading="lazy" src={thumbnail(p)} alt=""/>}{!p.media&&!thumbnail(p)&&<div className="studio-cover empty">{p.video?"Play recording":"Open original receipt ↗"}</div>}{p.media && <img loading="lazy" src={'?asset=frames/' + p.key + '.webp'} alt="" />}<span className="playbar"><i><Play fill="currentColor" size={12} /></i><time>{p.media ? stamp(p.media.duration) : thumbnail(p)?input.videoChapters[p.key].length+" chapters":null}</time></span></div>
+ <strong>{pinName(p)}<small>{p.zip}</small></strong><div><span className={localColor(p)}>Local {loc(p)}</span><span className={p.ai ? 'purple' : ''}>{hasAI?p.shown ? 'AI ' + aival(p) : 'No AI':p.journey?.visible?'First screen':p.journey?.depth!=null?p.journey.depth+' scrolls':p.above!=null?p.above+' ads above':''}</span></div></button>)}</div>}
+ {!list.length && <p>No locations match this search. <button className="reset" onClick={() => {
         type('');
         set(0);
       }}>Clear filters</button></p>}</section>;

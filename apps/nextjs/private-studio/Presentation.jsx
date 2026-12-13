@@ -1,3 +1,6 @@
+import {localFirst,intel,actions} from './experience';
+import {thumbnail} from './StudioProof';
+import {fmtShare} from './local.mjs';
 import {story} from './insights';
 import {input, hasAI, completeAI, historyScans, reviewed} from './input';
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
@@ -5,7 +8,7 @@ import {createPortal} from 'react-dom';
 import {ArrowUpRight, ChevronLeft, ChevronRight, X, Download, Printer, Play, Check} from 'lucide-react';
 import {s, map, all, total, business, place, miles, date, pct, count, pinName, stamp, top, ai, both, either, gap, extra, blocked, filters, places} from './data';
 
-const standardTopics=['Executive summary','Market visibility','Local vs. AI','Conversion barriers','Competitors','Priorities','Recording evidence'];
+const standardTopics=localFirst?['Executive summary','Local visibility','Market coverage','Customer view','First-place territory','Priorities','Location evidence']:['Executive summary','Market visibility','Local vs. AI','Conversion barriers','Competitors','Priorities','Recording evidence'];
 const white='#f5f7ff', muted='#bbc7d8', dim='#96a8bf', violet='#b59aff', mint='#51dfad', sky='#68d7fa', amber='#ffcc70', pink='#ff7f87', line='#2b384c';
 const sections=[[6,'Both',mint],[7,'Local only',sky],[5,'AI only',violet],[4,'Neither',pink]];
 const localCount=count(top), aiCount=count(ai), reach=count(either), extraCount=count(extra);
@@ -135,6 +138,31 @@ function Board({compare}){
     <Para str="Single-business panels count separately from local top-three results." y={496} sz={20} lh={28}/>
   </g>;
 }
+function LocalContent({index,id,open}){
+ const {local,top:placed,first,weighted,share,screen,visible,ranked,paid,ads,finder,near,leader,duo,ai}=intel;
+ const score=(group,base)=>group.length+' of '+base.length;
+ const task=actions[0], example=duo?.a||screen[0]||near[0]||all[0];
+ const shot=thumbnail(example),adBase=ranked.length?ranked:finder, crowded=ranked.length?paid:ads;
+ const [head,sub,text,group,pin]=[
+   [business,place+' · '+date(),total+' completed searches on mobile Chrome.'+(ai.length?' AI Overviews appeared at '+ai.length+' locations.':''),all],
+   [score(placed,local),'Locations in the local top three',score(first,local)+' measured locations ranked first. '+near.length+' ranked fourth through tenth.',placed],
+   share!=null?[fmtShare(share),'Top-three buying power coverage','Estimated household buying power across '+weighted.length+' locations with data. This is a measure of local visibility. It does not predict sales.',weighted.filter(top)]:
+     [near.length+' locations','Ranked fourth through tenth','Compare the leading local listings and review how close the business is to the top three.',near],
+   screen.length?[score(visible,screen),'Listings visible before scrolling',adBase.length?score(crowded,adBase)+' measured '+(ranked.length?'first-place ':'')+'listings had ads above them in Local Finder. These are separate observations.':'The first screen is the initial stable result in each reviewed recording.',visible,example]:
+    [adBase.length?score(crowded,adBase):'Local results',adBase.length?'With ads above in Local Finder':'Search evidence',adBase.length?'Measured '+(ranked.length?'first-place ':'')+'listings only. Reviewing the first screen requires separate evidence.':'Ad positions were unavailable. Inspect the local results by location.',crowded],
+   leader?[leader.name,'First in '+leader.keys.length+' locations','Your business ranked first at '+first.length+' measured locations. Inspect the highlighted competitor territory.',leader.keys]:
+    [first.length+' locations','Your first-place results','No other first-place business was identified.',first],
+   task?[task.name,'Recommended next step',task.body,task.pins,task.pins[0]]:['Track visibility','Repeat the scan','Use the same keyword and locations to compare results.',all],
+   [pinName(example),example.video?'Recording evidence':'Location evidence',duo?'Both '+duo.a.key+' and '+duo.b.key+' ranked #'+duo.a.local+'. Local Finder showed '+duo.a.above+' ads above the first result and none above the second.':'Inspect the local results from this location. Repeat the scan at the same coordinates to track change.',[example],example]
+ ][index];
+ const scene=pin===example&&shot?'opening':'local';
+ return [<><Fit y={35} sz={26} fill={muted}>{'“'+s.keyword+'”'}</Fit>
+  <Headline y={122} lines={[head]} sz={58} tone={mint}/><Fit y={191} sz={31} weight={600}>{sub}</Fit>
+  <Keyline y={228}/><Para str={text} y={282} max={582} sz={24} lh={34}/>
+  {pin&&<LinkButton label={'Inspect '+pin.key} on={()=>open(pin,all,scene)}/>}</>,
+  index===6&&shot?<g transform="translate(165 0)"><Snapshot shot={{src:shot}} id={id}/></g>:
+  <GridMap id={id} open={open} highlight={new Set(group.map(p=>p.key))}/>];
+}
 function Content({index,id,open,jump,compare}){
   const focus=n=>count(filters[n].fn)?()=>jump(filters[n]):null;
   const shot=briefShots.find(v=>v.mode==='ads');
@@ -244,7 +272,7 @@ function Slide({brand,index,compact=false,paper=false,open,compare,jump,storyMod
   const W=compact?700:1440,H=compact?1360:810,left=compact?45:76,right=W-left;
   const name=brand.name?.trim()||'Stakeout Search',accent=brand.color||'#ec464f';
   const logo=brand.logo||(!brand.name||name==='Stakeout Search'?input.logo:null);
-  const [intro,graphic]=(storyMode?StorySlide:Content)({index,id,open,jump,compare});
+  const [intro,graphic]=(storyMode?StorySlide:localFirst?LocalContent:Content)({index,id,open,jump,compare});
   return <svg viewBox={'0 0 '+W+' '+H} width={W} height={H} className="deck-slide" fontFamily="Inter,Arial,sans-serif" role="group" aria-label={topics[index]} xmlns="http://www.w3.org/2000/svg">
     <title>{business+' — '+topics[index]}</title>
     <defs>

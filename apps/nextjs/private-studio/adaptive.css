@@ -189,3 +189,10 @@
 }
 
 .li-plan{scroll-margin-top:116px}
+
+.li-receipts{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(225px,100%),1fr));margin-top:18px}
+.li-receipts button{border-radius:12px;border:1px solid #293647;background:#111a26;display:grid;grid-template-columns:1fr auto;gap:8px;padding:14px;align-items:center;text-align:left}
+.li-receipts button:hover,.li-receipts button:focus-visible{background:#192838;border-color:#66cead}
+.li-receipts button strong{grid-column:1/-1;font-size:17px}
+.li-receipts button span{font-size:12px;color:#b7c9de}
+.li-receipts button svg{justify-self:end;grid-column:2}

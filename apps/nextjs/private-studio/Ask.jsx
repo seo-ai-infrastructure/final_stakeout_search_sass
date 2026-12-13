@@ -38,7 +38,7 @@ function pinAnswer(p,q,scope){
   if(/organic|website|domain/.test(q))notes.push(organic(p)?'Organic rank #'+organic(p)+'.':'The website was absent from the captured organic results.')
   if(/compet|ahead|beat|rival|who|outrank/.test(q)&&!panel(p))notes.unshift('Local leaders · '+(p.competitors.slice(0,3).join(', ')||'No list captured'))
   const where=p.review?'review':/opening|first screen/.test(q)?'opening':/paid|ads?|sponsor/.test(q)?'ads':/\bai\b/.test(q)?'ai':/local|pack/.test(q)?'local':'frame'
-  return {title:pinName(p)+' · '+relative(p)+(p.zip?' · '+p.zip:''),text:[local,aiFinding].join(' '),notes,pins:[p],scope,where,layer:'local',label:p.key}
+  return {title:pinName(p)+' · '+relative(p)+(p.zip?' · '+p.zip:''),text:hasAI?[local,aiFinding].join(' '):local,notes,pins:[p],scope,where,layer:'local',label:p.key}
 }
 function answer(raw,selected,previous){
   const q=norm(raw)
@@ -88,7 +88,7 @@ function answer(raw,selected,previous){
     const last=historyScans.at(-1);
     if(!last)return r('Market Replay',input.history===null?'History is unavailable.':'There is no earlier matching scan for this keyword and grid.',null,'local','','summary',{tab:5})
     const prior=new Map(last.pins.map(p=>[p.key,p]));
-    const fn=p=>p.localMeasured&&prior.has(p.key)&&prior.get(p.key).kind!=='unknown'&&top(p)!==top(prior.get(p.key));
+    const fn=p=>p.localMeasured&&!p.review&&!prior.get(p.key)?.review&&prior.has(p.key)&&prior.get(p.key).kind!=='unknown'&&top(p)!==top(prior.get(p.key));
     return r('Top-three changes',n(fn)+' locations moved into or out of the local top three since '+date(last.createdAt)+'.',fn,'local','Changed locations','summary',{tab:5})
   }
   const rankers=(list,metric)=>places.map(x=>({name:x.name,n:count(x.f[metric],list)})).filter(x=>x.n).sort((a,b)=>b.n-a.n||a.name.localeCompare(b.name))
@@ -104,7 +104,7 @@ function answer(raw,selected,previous){
       'Week 2 · Verify hours, phone and service details on the business profile and website.'+(scope.some(p=>p.journey?.phone!=null)?' The number appeared on '+n(p=>p.journey?.phone)+' reviewed opening screens.':''),
       'Weeks 3–4 · Repeat the same mobile search at the same pins and compare visibility with tracked calls by date and location.'
     ]
-    return r('A 30-day plan for '+s.city,adsOnFirst+' of '+firsts+' first-place results had ads above them in Local Finder. Start with the actual phone screens.',gaps.length?missing:firsts?numbered:()=>true,'coverage',gaps.length?'Coverage gaps':'Review locations','opening',{notes,tab:4})
+    return r('A 30-day plan for '+s.city,n(p=>numbered(p)&&p.above!=null)?adsOnFirst+' of '+n(p=>numbered(p)&&p.above!=null)+' measured first-place results had ads above them in Local Finder.':'Inspect the local results, then repeat the same search.',gaps.length?missing:firsts?numbered:()=>true,hasAI?'coverage':'local',gaps.length?'Coverage gaps':'Review locations','opening',{notes,tab:4})
   }
   if(has(/\b(change\w*|trend\w*|yesterday|yoy|last month|last week|previous scan|compared to last|histor\w*|forecast\w*|predict\w*|next week|volatil\w*|drop\w*|increas\w*|declin\w*|grew|grow\w*|stability|movement|7 day|breakout|over time|week over week)\b/)&&!wantsCalls)
     return r('Current local coverage is '+pct(n(top),N),date()+' recorded '+n(top)+' local top-three placements and '+n(ai)+' AI inclusions across '+N+' searches. Use History to check which comparisons and forecasts have enough matching history.',top,'local','Local top 3','local',{tab:5})
@@ -221,14 +221,15 @@ function answer(raw,selected,previous){
   return {title:'I can’t verify that from this report',text:'Try a question about local rank, paid results, AI answers, competitors, phone visibility or a specific pin such as '+selected.key+'. This assistant only reads the current Chrome report.',unknown:true}
 }
 
+const screened=all.some(p=>p.journey?.visible!=null)
 const suggestions=[
- [Phone,'Why might calls be quiet despite good rankings?'],
- [Sparkles,'Where did AI reach beyond the local top 3?'],
+ screened?[Phone,'Where was the listing visible before scrolling?']:all.some(p=>p.frame)?[Phone,'Why might calls be quiet despite good rankings?']:[MapPin,'Which #1 results had ads above?'],
+ hasAI?[Sparkles,'Where did AI reach beyond the local top 3?']:screened?[Search,'How many scrolls to the listing?']:[UsersRound,'Who leads locally?'],
  [UsersRound,'Who outranks us in the gaps?'],
  [ListChecks,'What should I prioritize over the next 30 days?']
 ]
 const tabNames={1:'AI visibility',2:'Competitors',3:'Evidence',4:'Conversion',5:'History'}
-const nextQuestions=['Where are the gaps?','Who leads locally?','What appeared first?','Which #1 results had ads above?','What changed?','Summarize for my client']
+const nextQuestions=['Where are the gaps?','Who leads locally?',screened?'What appeared first?':'Which #1 results had ads above?','What changed?','Summarize for my client']
 function Response({result,open,jump,compare,go,client}){
   const {title,text,context,notes,rows,pins=[],where,layer,label,rival,tab}=result
   const [more,expand]=useState(false)
@@ -241,8 +242,8 @@ function Response({result,open,jump,compare,go,client}){
     {notes?.length>0&&<ul>{notes.map((note,i)=><li key={i}>{note}</li>)}</ul>}
     {rows?.length>0&&<div className="ask-facts">{rows.map(({name,n})=><div key={name}><span>{name}</span><b>{n}</b></div>)}</div>}
     {pins.length>0&&<div className="ask-proof">
-      <div>Search recordings · {pins.length}</div>
-      <div>{(more?pins:pins.slice(0,5)).map(p=><button key={p.key} onClick={()=>open(p,pins,where)} aria-label={'Open '+p.key+' recording'}><Play size={10} fill="currentColor"/>{p.key}</button>)}
+      <div>{pins.every(p=>p.video)?'Search recordings':'Search locations'} · {pins.length}</div>
+      <div>{(more?pins:pins.slice(0,5)).map(p=><button key={p.key} onClick={()=>open(p,pins,where)} aria-label={'Open '+p.key+(p.video?' recording':' results')}>{p.video?<Play size={10} fill="currentColor"/>:<MapPin size={11}/>}{p.key}</button>)}
       {extras>0&&<button onClick={()=>expand(!more)} aria-expanded={more}>{more?'Less':'+'+extras}</button>}</div>
     </div>}
     <div className="ask-links">
@@ -289,11 +290,11 @@ export default function Ask({close,jump,open,compare,selected,client,go}){
         {!history.length?<div className="ask-intro">
           <div className="ask-overline"><MapPin size={14}/>{place} · Mobile Chrome</div>
           <h3>What did searchers see?</h3>
-          <p>Explore the results for <strong>{business}</strong> and open the recordings behind each answer.</p>
+          <p>Explore the results for <strong>{business}</strong> and inspect the locations behind each answer.</p>
           <div className="ask-query"><Search size={14}/>{s.keyword}</div>
           <button className="ask-spot" onClick={()=>ask('What happened at '+pin.key+'?')}>
             {pin.media&&<img src={'?asset=frames/'+pin.key+'.webp'} alt=""/>}
-            <span><small>Selected location</small><strong>Explain {pinName(pin)}</strong><span>{loc(pin)} local · {pin.shown?aival(pin)+' in AI':'No AI Overview'}</span></span>
+            <span><small>Selected location</small><strong>Explain {pinName(pin)}</strong><span>{loc(pin)} local{hasAI?' · '+(pin.shown?aival(pin)+' in AI':'No AI Overview'):pin.above!=null?' · '+pin.above+' ads above':''}</span></span>
             <ArrowUpRight size={17}/>
           </button>
           <div className="ask-prompts"><div>Explore this scan</div>{suggestions.map(([I,q])=><button key={q} onClick={()=>ask(q)}><I size={16}/><span>{q}</span><ChevronRight size={16}/></button>)}</div>
