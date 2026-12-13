@@ -7,7 +7,10 @@ import ws from 'ws';
 if (typeof WebSocket === 'undefined') {
   neonConfig.webSocketConstructor = ws;
 }
-const connectionString = process.env.DATABASE_URL!;
+// Use the isolated reporting snapshot only on the dedicated Vercel preview.
+const connectionString = process.env.VERCEL_ENV === "preview" && process.env.VERCEL_GIT_COMMIT_REF === "private/adaptive-chrome-studio"
+  ? process.env.STUDIO_PREVIEW_DATABASE_URL!
+  : process.env.DATABASE_URL!;
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 function createNeonPrismaClient() {
   if (process.env.DB_TRANSPORT === 'tcp') return new PrismaClient();
