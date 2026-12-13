@@ -28,7 +28,7 @@ export function isPrivateReportViewer(
     && validIdentifier(scanId) && config.ownerId === viewer.id;
 }
 
-function privateHeaders(nonce?: string) {
+function privateHeaders(nonce?: string, studio = false) {
   const headers = new Headers({
     'Content-Type': 'text/plain; charset=utf-8',
     'Cache-Control': 'private, no-store, max-age=0',
@@ -48,6 +48,7 @@ function privateHeaders(nonce?: string) {
     "style-src 'unsafe-inline'",
     "img-src data:",
     "font-src data:",
+    ...(studio ? ["media-src 'self' https://*.r2.cloudflarestorage.com"] : []),
     "connect-src 'none'",
     "frame-ancestors 'none'",
     "base-uri 'none'",
@@ -60,7 +61,7 @@ export type PrivateReportDependencies = {
   config: PrivateReportOwnerConfig | null;
   scanId: string;
   /** A closed set, never a caller-supplied redirect URL. */
-  view?: 'dashboard' | 'executive';
+  view?: 'dashboard' | 'executive' | 'studio';
   agent: boolean;
   getViewer: () => Promise<PrivateReportViewer>;
   ownsScan: (scope: PrivateReportConfig) => Promise<boolean>;
@@ -79,7 +80,7 @@ export async function privateReportResponse(deps: PrivateReportDependencies): Pr
   } catch (error) {
     if (error instanceof Error && error.message === 'UNAUTHORIZED') {
       const headers = privateHeaders();
-      const suffix = deps.view === 'executive' ? '/executive' : '';
+      const suffix = deps.view === 'executive' ? '/executive' : deps.view === 'studio' ? '/studio' : '';
       headers.set('Location', '/login?next=' + encodeURIComponent(`/scans/${scanId}/report-v2${suffix}`));
       return new Response(null, { status: 307, headers });
     }
@@ -92,7 +93,7 @@ export async function privateReportResponse(deps: PrivateReportDependencies): Pr
     if (!(await deps.ownsScan(scope))) return deny();
     const nonce = randomBytes(24).toString('base64');
     const html = await deps.render(scope, nonce);
-    const headers = privateHeaders(nonce);
+    const headers = privateHeaders(nonce, deps.view === 'studio');
     headers.set('Content-Type', 'text/html; charset=utf-8');
     return new Response(html, { status: 200, headers });
   } catch {
