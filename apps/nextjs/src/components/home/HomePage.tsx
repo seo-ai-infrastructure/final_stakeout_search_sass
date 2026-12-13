@@ -56,7 +56,7 @@ function CallGuarantee() {
     <div className="sh-wrap sh-policy-layout">
       <div className="sh-policy-intro">
         <div className="sh-kicker"><ShieldCheck size={21} aria-hidden="true" />Monthly tracking plans</div>
-        <h2 id="sh-policy-title">The 30-Day 3-Pack Guarantee</h2>
+        <h2 id="sh-policy-title">The 30-Day <span style={{ whiteSpace: 'nowrap' }}>3-Pack</span> Guarantee</h2>
         <p>Go from zero pins in Google’s 3-pack to every pin on your grid. Stay there for 30 consecutive days. If neither website clicks nor calls increase, <strong>we’ll refund both months’ subscription fees in full.</strong></p>
         <a className="sh-button sh-secondary" href="#monthly-plans">Compare monthly plans <ArrowUp size={18} aria-hidden="true" /></a>
       </div>
@@ -73,7 +73,7 @@ function CallGuarantee() {
         </div>
         <div>
           <span aria-hidden="true"><MapPin size={20}/></span>
-          <h3>Month 2 · Hold the top three for 30 days</h3>
+          <h3>Month 2 · Stay in the 3-pack for 30 days</h3>
           <p>For the same keyword on the same grid, your business must rank #1, #2 or #3 at <strong>every pin for 30 consecutive days</strong>. The clock starts when all pins are in the 3-pack.</p>
         </div>
         <div>
