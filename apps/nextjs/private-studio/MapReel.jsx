@@ -1,156 +1,188 @@
-import {reelChoices} from './signals.mjs';
-import React,{useRef,useState,useEffect,useMemo} from 'react';
-import {Check,Clapperboard,Copy,Download,History,Pause,Play,TrendingUp} from 'lucide-react';
+import React,{useEffect,useMemo,useRef,useState} from 'react';
+import {Check,Clapperboard,Copy,Download,History,Image as Picture,Pause,Play,ShieldCheck} from 'lucide-react';
 import {s,map,profile} from './data';
 import {input,historyScans} from './input';
 import {importedHistory} from './History';
-import {comparisons,preferred,rankLabel,places} from './rankingWins.mjs';
-import {duration,frame,layout} from './winFrames.mjs';
+import {planReels,project,footageFor,scenes,seconds} from './reelStory.mjs';
+import {compositor} from './reelCanvas.mjs';
+import {loadPair} from './reelMedia.mjs';
+import {renderVideo} from './reelExport.mjs';
 
-const name='Ranking-wins-'+s.createdAt.slice(0,10);
-function saveBlob(b,ext){
+const clock=t=>'0:'+String(Math.floor(t)).padStart(2,'0');
+const titles=['Opening','Earlier grid','Before','After','Movement','Results'];
+function save(blob,ext){
  const a=document.createElement('a');
- a.href=URL.createObjectURL(b);a.download=name+ext;a.click();
+ a.href=URL.createObjectURL(blob);
+ a.download='Search-highlights-'+s.createdAt.slice(0,10)+ext;
+ document.body.append(a);a.click();a.remove();
  setTimeout(()=>URL.revokeObjectURL(a.href),60000);
 }
-
-// Compositing a clean map and self-contained vector frames needs no upload or video service.
-function LiveReel({comparison,brand,busy,setBusy,controls}){
- const canvas=useRef(),recorder=useRef(),playback=useRef();
- const [paused,pause]=useState(()=>matchMedia('(prefers-reduced-motion: reduce)').matches);
- const [issue,error]=useState(''),[progress,update]=useState(0),[ready,setReady]=useState(false);
- const [file,setFile]=useState(null);
- const pos=useRef(0),run=useRef(!paused);
+function defaultPrivacy(){
+ try{const prefs=JSON.parse(sessionStorage.getItem('stakeout.reel.privacy.v1'));
+   return {hideName:!!prefs?.hideName,hideKeyword:!!prefs?.hideKeyword}
+ }catch{return {hideName:false,hideKeyword:false}}
+}
+function Preview({model,paths,controls,settings,lock}){
+ const canvas=useRef(null),pos=useRef(0);
+ const [play,playing]=useState(()=>!matchMedia('(prefers-reduced-motion: reduce)').matches);
+ const [time,seek]=useState(0),[art,ready]=useState(null),[problem,error]=useState('');
+ const [media,setMedia]=useState(null),[range,adjust]=useState([null,null]);
+ const [clipMode,useClips]=useState(true),[notice,info]=useState('');
+ const [progress,update]=useState(null),[cached,cache]=useState(null);
+ const [copied,copy]=useState(false),[manual,display]=useState(false);
+ const job=useRef(null),lifetime=useRef(null);
+ const busy=progress!==null;
  useEffect(()=>{
-   let active=true,request,prev=null;
-   const ctx=canvas.current.getContext('2d');
-   const base=document.createElement('canvas');
-   base.width=1080;base.height=1920;
-   const bg=base.getContext('2d');
-   bg.fillStyle='#090f1c';bg.fillRect(0,0,1080,1920);
-   const logo=brand.logo?new Image():null;
-   if(logo&&/^data:image\/(?:png|jpeg|webp);base64,/.test(brand.logo))logo.src=brand.logo;
-   const image=new Image();
-   const g=layout({...comparison,pairs:s.pins.map(p=>({p}))},map.widthMiles/map.heightMiles||1);
-   const paint=async time=>{
-     const data=frame(comparison,time,g,brand,map.credit);
-     const url=URL.createObjectURL(new Blob([data],{type:'image/svg+xml;charset=utf-8'}));
-     try{
-       const vector=new Image();vector.src=url;await vector.decode();
-       if(active){ctx.drawImage(base,0,0);ctx.drawImage(vector,0,0);
-         if(logo?.naturalWidth){
-           const ratio=Math.min(200/logo.naturalWidth,76/logo.naturalHeight);
-           ctx.drawImage(logo,90,9,logo.naturalWidth*ratio,logo.naturalHeight*ratio);
-         }}
-     }finally{URL.revokeObjectURL(url)}
-   };
-   async function loop(){
-     if(!active)return;
-     const now=performance.now();
-     const rec=recorder.current;
-     if(rec&&rec.state==='recording'){
-       const elapsed=(now-rec.started)/1000;
-       if(elapsed>=duration){rec.stop();run.current=false;pause(true);prev=null}
-       else pos.current=elapsed;
-     }else if(run.current&&prev!=null)pos.current=(pos.current+(now-prev)/1000)%duration;
-     prev=now;
-     if(playback.current!==pos.current){
-       playback.current=pos.current;
-       try{await paint(pos.current)}catch{if(active){error('The browser could not draw this reel.');rec?.cancel();}return}
-       if(active){update(Math.floor(pos.current));setReady(true)}
+   const controller=new AbortController();lifetime.current=controller;
+   return ()=>{controller.abort();job.current?.abort()}
+ },[]);
+ useEffect(()=>{
+   const controller=new AbortController();
+   const signal=controller.signal;
+   ready(null);cache(null);error('');info('');setMedia(null);
+   async function prepare(){
+     let frames=null;
+     if(paths&&clipMode){
+       try{frames=await loadPair(paths,model.mode,range,signal)}
+       catch{if(!signal.aborted)info('No usable pair of scenes. Showing rank cards instead.')}
      }
-     if(active)request=requestAnimationFrame(loop);
+     if(signal.aborted)return;
+     const art=await compositor(model,map,input.logo,frames);
+     if(signal.aborted)return;
+     setMedia(frames);ready(art);
    }
-   image.onload=()=>{if(active){bg.drawImage(image,g.x,g.y,g.width,g.height);loop()}};
-   image.onerror=()=>loop();
-   image.src=map.image;
-   return ()=>{active=false;cancelAnimationFrame(request);recorder.current?.cancel()};
- },[comparison,brand]);
- function record(){
-   error('');let stream;
-   try{
-     const type=['video/mp4;codecs=avc1.42E028','video/mp4','video/webm;codecs=vp9','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
-     if(!type)throw Error();
-     stream=canvas.current.captureStream(24);
-     const rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:6500000});
-     recorder.current=rec;
-     const chunks=[];
-     function release(){
-       document.removeEventListener('visibilitychange',visibility);
-       stream.getTracks().forEach(t=>t.stop());recorder.current=null;
-     }
-     function visibility(){
-       if(document.hidden){rec.cancel();setBusy(false);error('Keep this tab visible while exporting. Please try again.')}
-     }
-     rec.cancel=()=>{rec.onstop=null;rec.onerror=null;if(rec.state==='recording')rec.stop();release()};
-     rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
-     rec.onerror=()=>{rec.cancel();setBusy(false);error('Recording failed. Try another browser.')};
-     rec.onstop=()=>{
-       release();setBusy(false);
-       if(!chunks.length){error('No video was produced.');return}
-       const result=[new Blob(chunks,{type}),type.startsWith('video/mp4')?'.mp4':'.webm'];
-       setFile(result);saveBlob(...result);
-     };
-     pos.current=0;run.current=true;pause(false);
-     rec.started=performance.now();rec.start();document.addEventListener('visibilitychange',visibility);setBusy(true);
-   }catch{
-     stream?.getTracks().forEach(t=>t.stop());recorder.current=null;setBusy(false);
-     error('This browser cannot record video. Try desktop Chrome or Safari.');
+   prepare().catch(()=>{if(!signal.aborted)error('Unable to prepare the preview. Reopen the reel to retry.')});
+   return ()=>controller.abort();
+ },[model,paths,range,clipMode]);
+ useEffect(()=>{
+   if(!art)return;
+   let request,last;
+   function draw(now){
+     if(last!=null&&play)pos.current=(pos.current+(now-last)/1000)%seconds;
+     last=now;art.paint(canvas.current,pos.current);
+     seek(Math.floor(pos.current*10)/10);
+     if(play)request=requestAnimationFrame(draw);
    }
+   draw(performance.now());
+   return ()=>cancelAnimationFrame(request);
+ },[art,play]);
+ function jump(t){
+   pos.current=t;seek(t);playing(false);art?.paint(canvas.current,t);
  }
+ function reset(){
+   job.current?.abort();job.current=null;ready(null);cache(null);
+ }
+ async function download(){
+   if(busy||!art||job.current)return;
+   if(cached){save(cached,cached.type==='video/mp4'?'.mp4':'.webm');return}
+   const controller=new AbortController();job.current=controller;
+   lock(true);update(0);error('');playing(false);
+   try{
+     const blob=await renderVideo(art.paint,controller.signal,p=>{
+       if(!controller.signal.aborted){update(Math.round(p*100));jump(Math.min(p*seconds,17.95))}
+     });
+     if(controller.signal.aborted)return;
+     cache(blob);save(blob,blob.type==='video/mp4'?'.mp4':'.webm');
+   }catch(e){if(!controller.signal.aborted)error(e.message||'Video export failed. Try a different browser.')}
+   finally{if(!controller.signal.aborted){job.current=null;lock(false);update(null)}}
+ }
+ function cancel(){job.current?.abort();job.current=null;lock(false);update(null);jump(0)}
+ function cover(){
+   const signal=lifetime.current.signal;
+   art.cover().toBlob(blob=>{
+     if(signal.aborted)return;
+     if(blob)save(blob,'.jpg');else error('Could not create the cover.');
+   },'image/jpeg',.95);
+ }
+ async function caption(){
+   try{await navigator.clipboard.writeText(model.caption);copy(true)}catch{display(true)}
+ }
+ const stage=Math.max(0,scenes.findLastIndex(x=>time>=x));
+ const loading=!art&&!problem;
  return <>
-  <div className="win-screen">
-   <canvas ref={canvas} width="1080" height="1920" aria-label={comparison.caption}/>
-   <button disabled={busy} aria-label={paused?'Play reel':'Pause reel'} onClick={()=>{run.current=paused;pause(!paused)}}>{paused?<Play size={16}/>:<Pause size={16}/>}</button>
-  </div>
-  {controls(<>
-    <button className="rep-open" disabled={busy||!ready} onClick={()=>file?saveBlob(...file):record()}><Download size={16}/>{busy?'Exporting · '+(duration-progress)+'s':file?'Download '+file[1].slice(1).toUpperCase():'Save reel'}</button>
-    {busy&&<p>Keep this tab open and visible.</p>}{issue&&<p role="alert">{issue}</p>}
-  </>)}
+   <div className="rm-player">
+     <div className="win-screen">
+       <canvas ref={canvas} width="1080" height="1920" aria-label={model.caption} />
+       {!art&&<div role="status">{loading?(paths&&clipMode?'Finding both phone scenes…':'Drawing your map…'):'Preview unavailable'}</div>}
+     </div>
+     <div className="rm-transport">
+       <button type="button" disabled={!art||busy} aria-label={play?'Pause reel':'Play reel'} onClick={()=>playing(!play)}>{play?<Pause/>:<Play/>}</button>
+       <input aria-label="Reel position" disabled={!art||busy} type="range" min="0" max="17.99" step=".01" value={time} onChange={e=>jump(+e.target.value)}/>
+       <span>{clock(time)} / 0:18</span>
+     </div>
+   </div>
+   <div className="win-details">
+     <div className="rep-kicker"><Clapperboard size={16}/> Reel Maker</div>
+     <h2>{model.display.join(' → ')}</h2>
+     <div className="rm-sub">{model.intro} · {model.wins} {model.result}</div>
+     {controls}
+     {settings}
+     <div className="rm-scenes" aria-label="Jump to scene">
+       {titles.map((label,i)=><button type="button" aria-pressed={i===stage} disabled={busy||!art} key={label} onClick={()=>jump(scenes[i]+(i===2||i===3?1.9:.65))}><small>{clock(scenes[i])}</small>{label}</button>)}
+     </div>
+     {paths&&<label className="rm-check"><input type="checkbox" checked={clipMode} disabled={busy} onChange={e=>{reset();useClips(e.target.checked)}}/>Use phone clips</label>}
+     {media&&<details className="rm-adjust" onToggle={e=>{if(e.currentTarget.open)jump(6.9)}}>
+       <summary>Review or adjust phone clips</summary>
+       {media.map(({at,duration},i)=><label key={i}>{i?'After':'Before'}
+         <input type="range" step=".1" min="0" max={duration-.1} defaultValue={at} disabled={busy} aria-label={(i?'After':'Before')+' clip time'}
+           onChange={e=>{e.target.nextSibling.textContent=Number(e.target.value).toFixed(1)+'s'}}
+           onBlur={e=>{if(Math.abs(+e.target.value-at)>.06){const next=[...range];next[i]=+e.target.value;jump(i?9.9:6.9);reset();adjust(next)}}}
+           onPointerUp={e=>e.currentTarget.blur()} onKeyUp={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/>
+         <span>{at.toFixed(1)}s</span></label>)}
+     </details>}
+     <div className="rm-note" role="status">{model.masked?<><ShieldCheck size={15}/>Clean grid and rank cards hide labels and phone footage. The source report stays unchanged.</>:notice||(media?'Check the selected phone clips before sharing.':loading?'Preparing your reel…':'Animated grid with before and after results.')}</div>
+     <div className="rm-output">
+       <button className="rep-open" disabled={!art} onClick={busy?cancel:download}><Download size={16}/>{busy?'Cancel · '+progress+'%':cached?'Download '+(cached.type==='video/mp4'?'MP4':'WebM'):'Save reel'}</button>
+       <button className="rep-ghost" disabled={busy||!art} onClick={cover}><Picture size={16}/>Save cover</button>
+     </div>
+     <div className="rm-foot"><small>18s · 1080 × 1920 · Silent</small>
+       <button className="rm-copy" disabled={busy} onClick={caption}>{copied?<Check size={15}/>:<Copy size={15}/>}{copied?'Copied':'Copy caption'}</button>
+     </div>
+     {manual&&<textarea aria-label="Reel caption" value={model.caption} readOnly autoFocus onFocus={e=>e.target.select()}/>}
+     {problem&&<p role="alert">{problem}</p>}
+   </div>
  </>
 }
 
 export default function MapReel({brand,viewHistory}){
- const list=useMemo(()=>comparisons(s,[...historyScans,...importedHistory()],profile.zone),[]);
- const [baseline,select]=useState(()=>list.find(c=>c.recent&&reelChoices(c).length)||preferred(list));
- const [mode,changeMode]=useState('auto');
- const choices=useMemo(()=>reelChoices(baseline),[baseline]);
- const current=choices.find(c=>c.mode===mode)||choices.find(c=>c.mode==='market'&&c.full&&c.pairs.length>1)||choices[0]||baseline;
- const [busy,setBusy]=useState(false);
- const [copied,copy]=useState(false),[manual,display]=useState(false),[fallback,setFallback]=useState(false);
- const hero=current?.hero;
- const clip=input.winClip;
- const rendered=current?.mode==="rank"&&!brand.logo&&clip&&hero&&!fallback&&clip.before===current.old.createdAt&&clip.after===s.createdAt&&
-   brand.name==='Stakeout Search'&&brand.color==='#de2529';
- const choose=list.length>1?<label>Compare with<select disabled={busy} value={list.indexOf(baseline)} onChange={e=>{
-   select(list[Number(e.target.value)]);changeMode('auto');copy(false);display(false);
- }}>{list.map((c,i)=><option key={c.old.createdAt} value={i}>{c.from} · {reelChoices(c).length?'Wins':'No wins'}</option>)}</select></label>:null;
+ const {list,best}=useMemo(()=>planReels(s,[...historyScans,...importedHistory()],profile.zone),[]);
+ const [selected,select]=useState(best),[mode,change]=useState('auto'),[point,pick]=useState('');
+ const [privacy,set]=useState(defaultPrivacy),[busy,lock]=useState(false);
+ const options=selected?.choices||[],choice=options.find(x=>x.mode===mode)||options[0];
+ const hero=choice?.wins.find(x=>x.p.key===point)||choice?.wins[0];
+ const model=useMemo(()=>hero&&project(selected.c,choice,hero,privacy,brand),[selected,choice,hero,privacy,brand]);
+ const paths=useMemo(()=>hero&&footageFor(hero,input.shared,privacy),[hero,privacy]);
+ function toggle(field){
+   const next={...privacy,[field]:!privacy[field]};
+   set(next);try{sessionStorage.setItem('stakeout.reel.privacy.v1',JSON.stringify(next))}catch{}
+ }
+ const choose=list.length>1?<label>Compare with<select disabled={busy} value={list.indexOf(selected)} onChange={e=>{
+   select(list[Number(e.target.value)]);change('auto');pick('');
+ }}>{list.map(({c,choices},i)=><option key={i} value={i}>{c.from}{choices.length?'':' · No wins'}</option>)}</select></label>:null;
  if(!hero)return <div className="win-empty">
-   <div className="rep-kicker"><History size={16}/>Ranking wins</div>
-   <h2>{current?'No ranking gains for these dates':input.history===null?'History unavailable':'One more scan to compare'}</h2>
-   <p>“{s.keyword}” · {s.targetBusiness}</p>
+   <div className="rep-kicker"><History size={16}/> Reel Maker</div>
+   <h2>{selected?'No verified wins for these dates':input.history===null?'History unavailable':'One more scan to compare'}</h2>
    {choose}
-   <p>{current?current.from+' → '+current.to+'. No confirmed upward moves between these scans. Choose another comparison or check back after the next scan.':
+   <p>{selected?'Choose another comparison or check back after the next scan.':
     input.history===null?'Reload this report to try loading historical results again.':
-    'A wins reel needs two completed scans of the same keyword at the same locations. Repeat this grid or load a matching earlier scan in History.'}</p>
+    'A highlight reel needs two completed scans of the same keyword at the same locations. Repeat this grid or open History for comparisons.'}</p>
    <button className="rep-open" onClick={viewHistory}><History size={16}/>View history</button>
  </div>;
- const controls=save=><div className="win-details">
-   <div className="rep-kicker"><Clapperboard size={16}/>{current.headline&&current.stat?current.headline:"Ranking wins"}</div>
-   <h2>{current.stat||<>{rankLabel(hero.was)} → <span>{rankLabel(hero.p)}</span> at {hero.p.key}</>}</h2>
-   {choices.length>1?<label>Reel type<select aria-label="Reel type" value={current.mode} disabled={busy} onChange={e=>{changeMode(e.target.value);copy(false);display(false)}}>{choices.map(c=><option key={c.mode} value={c.mode}>{c.label}</option>)}</select></label>:<small>{current.label}</small>}
-   <p className="win-query">“{s.keyword}”</p>
-   <p>{current.from} → {current.to}</p>
-   {choose}
-   <strong><TrendingUp size={17}/>{current.summary||places(current.wins.length)+' moved up'}</strong>
-   <p>{current.detail||current.coverage}</p>
-   <small>{duration}s · 1080 × 1920 · {rendered?'MP4':'Vertical video'}</small>
-   {save}
-   <button className="rep-ghost" onClick={async()=>{try{await navigator.clipboard.writeText(current.caption);copy(true)}catch{display(true)}}}>{copied?<Check size={16}/>:<Copy size={16}/>}{copied?'Caption copied':'Copy caption'}</button>
-   {manual&&<textarea aria-label="Reel caption" value={current.caption} readOnly autoFocus onFocus={e=>e.target.select()}/>}
+ const describe=x=>x.opponent&&model.masked?'Competitor takeover':x.label;
+ const controls=<div className="rm-config">
+   <label>Story<select aria-label="Reel type" disabled={busy} value={mode==='auto'?'auto':String(options.indexOf(choice))} onChange={e=>{change(e.target.value==='auto'?'auto':options[+e.target.value].mode);pick('')}}>
+     <option value="auto">Auto · {describe(options[0])}</option>
+     {options.map((x,i)=><option key={i} value={i}>{describe(x)}{x.opponent&&model.masked?' '+(i+1):''}</option>)}
+   </select></label>
+   {choose||<div className="rm-dates">{selected.c.from} → {selected.c.to}</div>}
+   {choice.wins.length>1&&<label>Spotlight<select disabled={busy} value={hero.p.key} onChange={e=>pick(e.target.value)}>
+     {choice.wins.map(w=><option key={w.p.key} value={w.p.key}>{w.p.key}{!['box','ai'].includes(model.mode)?' · '+(w.was.local?'#'+w.was.local:'20+')+' → #'+w.p.local:''}</option>)}
+   </select></label>}
  </div>;
- return rendered?<>
-   <div className="win-screen"><video aria-label="Local ranking wins" poster={clip.poster} muted playsInline autoPlay={!matchMedia('(prefers-reduced-motion: reduce)').matches} loop controls src={clip.video} onError={()=>setFallback(true)}/></div>
-   {controls(<a href={clip.video} download={name+'.mp4'} className="rep-open"><Download size={16}/>Download MP4</a>)}
- </>:<LiveReel key={current.old.createdAt+current.mode} {...{comparison:current,brand,busy,setBusy,controls}}/>;
+ const settings=<div className="rm-toggles">{[['hideName','Hide business name'],['hideKeyword','Hide keyword']].map(([key,label])=>
+   <label className="rm-check" key={key}><input type="checkbox" checked={privacy[key]} disabled={busy} onChange={()=>toggle(key)}/>{label}</label>)}</div>;
+ // Remount on every output-affecting change. A cached video, stale canvas or
+ // in-flight download may never cross a privacy or comparison boundary.
+ return <Preview key={[list.indexOf(selected),options.indexOf(choice),hero.p.key,privacy.hideName,privacy.hideKeyword].join('/')}
+   {...{model,paths,controls,settings,lock}}/>;
 }

@@ -42,7 +42,7 @@ function Header({show,
     {input.classicId&&<a href={'/scans/'+input.classicId}><LayoutGrid size={16}/>Switch to Classic</a>}
    </Menu>}
    <Menu kind="export" label={<><Download size={15} />Export</>}>
-    {reelReady&&<button onClick={()=>show('film')}><Clapperboard size={16}/>Ranking wins reel</button>}
+    {reelReady&&<button onClick={()=>show('film')}><Clapperboard size={16}/>Generate highlight reel</button>}
     <button onClick={()=>show('present')}><DeckIcon size={16}/>Present &amp; export slides</button>
     {!input.shared&&<button onClick={()=>show('brand')}><Palette size={16}/>Agency branding</button>}
     {profile.pdf && <a href={profile.pdf} target="_blank" rel="noopener" download><FileText size={16} />Original client PDF</a>}
@@ -232,7 +232,7 @@ function Report(){
  {([3,4].includes(tab)||(tab===0&&input.analysis?.pending>0))&&<RecordingStatus status={input.analysis}/>}
  <div className="rep-tools">
  {tab===0&&localFirst&&intel.screen.length?<button className="rep-story" onClick={()=>go(4)}><ScanLine size={17}/><span><b>{intel.top.length} ranked top 3</b> · {intel.visible.length} detected on the first results screen</span><ArrowUpRight size={14}/></button>:tab===0&&count(filters[30].fn)?<button className="rep-story" onClick={()=>go(4)}><ScanLine size={17}/><span><b>{pct(count(filters[3].fn))}</b> combined reach <i/> <b>{pct(count(filters[31].fn))}</b> showed the phone number before scrolling</span><ArrowUpRight size={14}/></button>:<span className="rep-filler"/>}
- <div>{tab===0&&<button aria-pressed={layer==='opportunity'} onClick={opportunity}><Target size={16}/>Opportunity map</button>}<button className="tell" onClick={()=>show('story')}><StoryIcon size={16}/>Tell the story</button><button onClick={()=>show('ask')}><MessageCircleQuestion size={16}/>Ask Stakeout</button><button onClick={()=>show('present')}><DeckIcon size={16}/>Present</button>{reelReady&&<button onClick={()=>show('film')}><Clapperboard size={16}/>Wins reel</button>}</div>
+ <div>{tab===0&&<button aria-pressed={layer==='opportunity'} onClick={opportunity}><Target size={16}/>Opportunity map</button>}<button className="tell" onClick={()=>show('story')}><StoryIcon size={16}/>Tell the story</button><button onClick={()=>show('ask')}><MessageCircleQuestion size={16}/>Ask Stakeout</button><button onClick={()=>show('present')}><DeckIcon size={16}/>Present</button>{reelReady&&<button onClick={()=>show('film')}><Clapperboard size={16}/>Reel Maker</button>}</div>
  </div>
  {tab===0&&total>1&&<RealityBar {...{layer,go}} reality={()=>{setLayer(layer==='reality'?'local':'reality');focusMap()}} leaders={()=>{setLayer(layer==='territory'?'local':'territory');focusMap()}}/>}
  {tab===0?<><div className={'workspace '+(big?'big ':'')+(step>=0?'replaying':'')+(overviewMode?' ov-layout':'')} ref={m}>

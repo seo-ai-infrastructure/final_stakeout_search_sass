@@ -51,7 +51,7 @@ async function history(scope:PrivateReportConfig,model:ReturnType<typeof premium
       const pins=row.pins.map(p=>({...(flags?p:withoutFlags(p)),packRank:packRankReading(p,row.targetBusiness)}));
       const raw={...criteria,...row,pins,status:'COMPLETED',failedPins:0,completedPins:pins.length};
       const prior=links.find(l=>l.priorCampaign===row.campaignId);
-      const old=historicalName(premiumModel(mapPrivateChromeReport(raw,pins),pins,!client&&localVideo()&&!results.length?'private':'external').scan,row.campaignId,prior?{...prior,name:targetBusiness}:null);
+      const old=historicalName(premiumModel(mapPrivateChromeReport(raw,pins),pins,!client&&localVideo()?'private':'external').scan,row.campaignId,prior?{...prior,name:targetBusiness}:null);
       if(!matchingGrid(current,old))continue;
       results.push({...old,...(client?{share:''}:{}),identityFallback:row.targetKgmid!==targetKgmid,
         pins:old.pins.map(({key,row,col,lat,lng,status,kind,local,shown,ai,above,competitors,video})=>

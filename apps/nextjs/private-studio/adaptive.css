@@ -278,3 +278,57 @@
  .workspace:not(.big) .mapcard:has(.geo-bar) .mapview{min-height:clamp(415px,49vh,620px)}
  .workspace:not(.big) .mapcard:has(.rank-scene) .mapview{min-height:clamp(485px,55vh,660px)}
 }
+
+/* Reel Maker */
+.rep-share.film:has(.rm-player){width:min(944px,96vw);background:radial-gradient(ellipse at 14% 36%,#182738,#101722 54%,#0c111a)}
+.rep-share.film .rep-share-body:has(.rm-player){gap:clamp(18px,3.1vw,48px);padding:32px 40px}
+.rep-share.film .rm-player{width:min(42%,39dvh);flex:none;align-self:center}
+.rm-player .win-screen{aspect-ratio:9/16;overflow:hidden;position:relative;border-radius:16px;outline:1px solid #40516b;background:#080f1b;box-shadow:0 18px 40px #0003}
+.rm-player .win-screen>div{position:absolute;inset:0;display:grid;place-items:center;text-align:center;background:#0b1422;color:#bad3ef;font-size:13px}
+.rm-transport,.rm-foot,.rm-copy,.rm-toggles,.rm-output,.rm-note,.rm-check,.rm-config label,.rm-adjust label{display:flex;align-items:center;gap:8px}
+.rep-share .rm-transport{margin-top:14px;gap:10px;font-size:11px;white-space:nowrap;color:#c3d2e5;font-variant-numeric:tabular-nums}
+.rm-transport button{padding:4px;color:white;display:grid;place-items:center}
+.rm-transport svg{width:18px;height:18px}
+.rep-share.film input[type=range]{height:18px;cursor:pointer;accent-color:#f64750;flex:1;min-width:0;width:100%;padding:0;border:none}
+.rep-share.film .win-details{min-width:0;flex:1}
+.win-details .rep-kicker{display:flex;align-items:center;gap:8px;color:#ff999d}
+.rep-share.film .win-details h2{font-size:clamp(30px,3vw,43px);line-height:1.08;letter-spacing:-.055em;margin:9px 0 6px;overflow-wrap:anywhere}
+.rm-sub,.rm-dates,.rm-note,.rm-adjust,.rm-foot{color:#b4c4d6;font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+.rm-sub{font-size:14px}
+.rm-config{margin:14px 0;border-block:1px solid #28384b;padding:5px 0}
+.rep-share.film .rm-config label{margin:6px 0;font-size:13px}
+.rep-share.film .rm-config select{min-height:34px;font-size:12px;max-width:68%;padding:6px 9px;text-overflow:ellipsis}
+.rm-dates{margin:6px 0;text-align:right}
+.rm-toggles{gap:7px 16px;flex-wrap:wrap}
+.rep-share.film .rm-check{display:flex;justify-content:start;width:fit-content;cursor:pointer;font-size:13px;color:#e3ebf7;margin:3px 0;gap:7px}
+.rep-share.film .rm-check input{width:17px;height:17px;padding:0;margin:0;accent-color:#77e8bd;cursor:pointer}
+.rm-scenes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:13px 0}
+.rm-scenes button{color:#e0e6f2;font-size:12px;line-height:1.3;display:grid;text-align:left;gap:4px;background:#192330;border-radius:8px;border:1px solid #28384c;padding:9px 12px}
+.rm-scenes button[aria-pressed=true]{background:#1f3740;border-color:#4ea58e;color:#8bf3cd}
+.rep-share.film .rm-scenes small{font-size:10px;font-variant-numeric:tabular-nums}
+.rm-scenes button:hover,.rep-share.film .rm-output .rep-ghost:hover{background:#253446}
+.rm-adjust{margin:10px 0}
+.rm-adjust summary{cursor:pointer;color:#a8d3ff}
+.rm-adjust label span{min-width:48px;text-align:right}
+.rm-note{margin-block:9px;color:#a9bdcf}
+.rm-note svg{flex:none}
+.rm-output{display:grid;grid-template-columns:1.12fr 1fr;margin-top:13px}
+.rep-share.film .rm-output button{font-size:13px;margin:0;padding:12px 5px}
+.rm-foot{justify-content:space-between;flex-wrap:wrap;margin-top:10px}
+.rep-share.film .rm-foot small{font-size:11px}
+.rm-copy{padding:4px 0;font-size:12px;color:#dae7f6}
+.rep-share.film button:disabled{opacity:.56;cursor:default}
+.rep-share.film button:focus-visible,.rep-share.film input:focus-visible,.rep-share.film summary:focus-visible{outline:2px solid #85bdfa;outline-offset:2px}
+@media(max-width:800px){
+ .rep-share.film .rep-share-body:has(.rm-player){padding:27px 21px;gap:19px}
+ .rep-share.film .rm-player{width:min(40%,36dvh)}
+}
+@media(max-width:680px){
+ .rep-share.film .rep-share-body:has(.rm-player){padding:25px 17px;gap:15px;flex-direction:column}
+ .rep-share.film .rm-player{width:min(78%,28dvh,280px)}
+ .rep-share.film .win-details{width:100%}
+ .rm-scenes button{font-size:11px;padding:7px}
+ .rep-share.film .rm-check{font-size:12px}
+ .rm-toggles{gap:6px 12px}
+ .rep-share.film .rm-output button{font-size:12px}
+}
