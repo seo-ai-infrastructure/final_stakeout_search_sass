@@ -2,7 +2,6 @@ import { db } from '@stakeout/db';
 import { getAuthenticatedUser, getSignedInUser } from '@/lib/auth';
 import { isAgent } from '@/lib/acting';
 import { type PrivateReportOwnerConfig, customerStudioEnabled, privateReportConfiguration, privateReportResponse } from '@/lib/privateReportAccess';
-import { privateChromePreviewAvailable, privateChromeSummarySelect, renderPrivateChromePending, type PrivateChromeScanRow } from '@/lib/private-reports/privateChromeIndex';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -12,7 +11,6 @@ export const maxDuration = 30;
 /** Use the same active workspace as Classic. Always check scan ownership, including for admins. */
 export async function GET(_request: Request, context: { params: Promise<{ scanId: string }> }) {
   const { scanId } = await context.params;
-  let summary: PrivateChromeScanRow | null = null;
   const agent = isAgent();
   let config: PrivateReportOwnerConfig | null = null;
   let viewer: ReturnType<typeof getAuthenticatedUser> | undefined;
@@ -35,14 +33,14 @@ export async function GET(_request: Request, context: { params: Promise<{ scanId
     agent,
     getViewer,
     ownsScan: async ({ ownerId, scanId: id }) => {
-      summary = await db.gridScan.findFirst({
-        where: { id, userId: ownerId, targetType: 'mobile_chrome' },
-        select: privateChromeSummarySelect,
+      const summary = await db.gridScan.findFirst({
+        where: { id, userId: ownerId, targetType: 'mobile_chrome',
+          status: { in: ['COMPLETED','PARTIAL'] }, completedPins: { gt: 0 } },
+        select: { id:true },
       });
       return !!summary;
     },
     render: async (scope, nonce) => {
-      if (summary && !privateChromePreviewAvailable(summary)) return renderPrivateChromePending(summary);
       const { premiumBundle } = await import('@/lib/private-reports/premiumBundle');
       const params = new URL(_request.url).searchParams;
       if (params.has('asset')) {
