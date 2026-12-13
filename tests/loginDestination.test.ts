@@ -53,3 +53,13 @@ test('members return to their Conversation Loop launcher or private scan after l
     assert.equal(loginDestination(path), path);
   }
 });
+
+test('private Chrome sign-in returns to the index or the selected studio only', () => {
+  for (const path of ['/private/chrome-reports', '/scans/fixture/report-v2/studio']) {
+    assert.equal(loginDestination(path), path);
+    assert.equal(loginDestination(new URLSearchParams({next:path}).getAll('next')), path);
+  }
+  for (const path of ['/private', '/private/other', '/private/chrome-reports/other']) {
+    assert.equal(loginDestination(path), '/scans');
+  }
+});

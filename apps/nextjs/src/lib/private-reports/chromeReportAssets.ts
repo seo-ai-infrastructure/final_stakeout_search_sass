@@ -2,7 +2,7 @@ import 'server-only';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-export async function chromeReportAsset(name: 'report.html' | 'report.css' | 'report.js' | 'brand.svg' | 'basemap.webp' | 'regular.woff' | 'bold.woff' | 'executive-report.css') {
+export async function chromeReportAsset(name: 'premium.css' | 'premium.js' | 'studio.css' | 'studio.js' | 'report.html' | 'report.css' | 'report.js' | 'brand.svg' | 'basemap.webp' | 'regular.woff' | 'bold.woff' | 'executive-report.css') {
   for (const directory of ['src/lib/private-reports/assets', 'apps/nextjs/src/lib/private-reports/assets']) {
     try { return await readFile(path.join(process.cwd(), directory, name)); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }

@@ -42,6 +42,7 @@ export function loginDestination(requested: unknown): string {
     const destination = new URL(value, INTERNAL_ORIGIN);
     if (
       destination.origin !== INTERNAL_ORIGIN ||
+      destination.pathname !== '/private/chrome-reports' &&
       !ALLOWED_PATHS.some((path) => destination.pathname === path || destination.pathname.startsWith(path + '/'))
     ) return DEFAULT_DESTINATION;
 

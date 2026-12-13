@@ -1,0 +1,60 @@
+html.deck-showing,html.deck-showing body{overflow:hidden!important}
+.deck-root{position:fixed;inset:0;z-index:900;background:#070a10;color:#f7f9ff;font-family:Inter,Arial,sans-serif}
+.deck-screen{height:100dvh;display:grid;grid-template-rows:62px minmax(0,1fr) 68px}
+.deck-screen button{display:flex;align-items:center;justify-content:center;height:36px;padding:0 13px;gap:7px;font-size:13px;border-radius:8px;font-weight:500;color:#dfe8f6;background:#171f2b;border:1px solid #2f3a4c}
+.deck-screen button:hover:not(:disabled){background:#273246}
+.deck-screen button:disabled{opacity:.35}
+.deck-screen button:focus-visible,.deck-action:focus-visible{outline:2px solid #7ad6ff;outline-offset:3px}
+.deck-toolbar,.deck-nav{display:flex;align-items:center;width:min(96%,1680px);margin:auto;gap:10px;padding:0 8px}
+.deck-toolbar strong{margin-right:auto;color:#d6dfed;font-size:14px;letter-spacing:-.015em}
+.deck-toolbar button:last-child,.deck-screen .deck-chevron{width:38px;padding:0}
+.deck-stage{display:flex;overflow:auto;overscroll-behavior:contain;touch-action:pan-y pinch-zoom;scrollbar-width:thin}
+.deck-page{margin:auto;width:min(calc(100vw - 32px),calc((100dvh - 132px) * 16 / 9),1700px);box-shadow:0 0 0 1px #344056,0 10px 28px #01050c42;flex:none;animation:showDeck .21s ease-out}
+@keyframes showDeck{from{opacity:.55;transform:translateY(3px)}to{opacity:1;transform:none}}
+.deck-slide{width:100%;height:auto;display:block;overflow:hidden;-webkit-user-select:none;user-select:none}
+.deck-slide text{font-family:Inter,Arial,sans-serif}
+.deck-action{cursor:pointer}
+.deck-action:hover .deck-hit,.deck-action:focus-visible .deck-hit{stroke:white;stroke-width:2.5px}
+.deck-nav>span{font-size:13px;font-variant-numeric:tabular-nums;margin-right:auto;color:#e2eaf4}
+.deck-nav>span>span{color:#a8b4c6}
+.deck-pages{display:flex;margin-right:17px}
+.deck-screen .deck-pages button{width:39px;padding:0;border:none;background:none}
+.deck-screen .deck-pages button:after{content:'';background:#36465a;height:5px;width:87%;border-radius:7px}
+.deck-screen .deck-pages button[aria-current]:after{background:var(--deck-accent);box-shadow:0 0 0 1px #ffffff55}
+.deck-screen .deck-pages button:hover:after{background:#bdcede}
+.deck-screen .deck-pages button:hover:not(:disabled){background:none}
+.deck-error{position:absolute;left:50%;bottom:76px;transform:translateX(-50%);border-radius:8px;max-width:90vw;width:max-content;padding:10px 16px;font-size:13px;background:#492632;color:#fff}
+.deck-paper{display:none}
+@media screen and (max-width:900px){
+  .deck-nav>span>span{display:none}
+  .deck-screen{grid-template-rows:51px minmax(0,1fr) calc(54px + env(safe-area-inset-bottom))}
+  .deck-toolbar,.deck-nav{gap:7px;padding:0 3px}
+  .deck-nav{padding-bottom:env(safe-area-inset-bottom)}
+  .deck-pages{margin:0 auto}
+  .deck-nav>span{margin:0;font-size:12px}
+  .deck-screen .deck-pages button{width:clamp(20px,6.2vw,34px)}
+  .deck-toolbar strong{font-size:12px}
+  .deck-toolbar button{font-size:12px;padding:0 9px}
+  .deck-page{width:min(calc(100vw - 16px),calc((100dvh - 108px) * 16 / 9))}
+}
+@media screen and (max-width:719px) and (orientation:portrait){.deck-page{width:min(100%,590px);box-shadow:none}}
+@media screen and (max-width:425px){.deck-toolbar strong{max-width:97px}}
+@media screen and (max-width:345px){.deck-toolbar strong{display:none}.deck-toolbar button:last-child{margin-left:auto}}
+@media screen and (max-height:520px) and (orientation:landscape){
+  .deck-screen{grid-template-rows:39px minmax(0,1fr) 42px}
+  .deck-screen button{height:31px}
+  .deck-page{width:min(calc(100vw - 16px),calc((100dvh - 84px) * 16 / 9))}
+}
+@media(prefers-reduced-motion:reduce){.deck-page{animation:none}}
+@page clientdeck{size:12in 6.75in;margin:0}
+@media print{
+  html.deck-showing,html.deck-showing body{background:white!important;overflow:visible!important;height:auto!important;display:block!important;margin:0!important;padding:0!important}
+  html.deck-showing body>:not(.deck-root),.deck-screen{display:none!important}
+  .deck-root,.deck-paper{page:clientdeck;position:static;display:block;margin:0;padding:0;width:12in;height:auto;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .deck-paper .deck-slide{display:block;page:clientdeck;width:12in;height:6.75in;break-after:page;break-inside:avoid}
+  .deck-paper .deck-slide:last-child{break-after:auto}
+}
+.deck-paper .deck-cta{display:none}
+@media screen and (max-width:719px) and (orientation:portrait){
+ .deck-stage .deck-page{width:min(100%,590px,max(305px,calc((100dvh - 111px - env(safe-area-inset-bottom))*0.5147)))}
+}

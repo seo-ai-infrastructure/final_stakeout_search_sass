@@ -239,12 +239,14 @@ export type GridScanData = {
 };
 export function GeoGridDashboard({
   identifier,
+  studio = false,
   shared = false,
   initialMapMode = 'rank',
   initialTab = 'overview',
   initialPin = null,
 }: {
   identifier: string;
+  studio?: boolean;
   shared?: boolean;
   /** Which map view opens first; the demo page deep-links to one. */
   initialMapMode?: 'combined' | 'rank' | 'ai' | 'ads';
@@ -856,6 +858,8 @@ export function GeoGridDashboard({
         </div>
         <div className="report-actions">
           {shared && scan.brand?.logo && <img src={scan.brand.logo} alt={scan.brand.name} className="report-brand-logo" />}
+          {!shared && studio && scan.id === identifier && scan.targetType === 'mobile_chrome' && ['COMPLETED','PARTIAL'].includes(scan.status) && scan.completedPins > 0 &&
+            <a href={'/scans/' + encodeURIComponent(scan.id) + '/report-v2/studio'} className="report-button report-button-primary">Try Reporting 2.0 <span aria-hidden="true">↗</span></a>}
           <a href={reportHref} target="_blank" rel="noopener" className="report-button" title={shared ? 'Visibility across all shared keywords and scans for this business' : 'Visibility across all keywords and scan history for this business'}><FileText size={14} /> Client report</a>
           <a href={briefHref} target="_blank" rel="noopener" className="report-button" title="Revenue Brief: recorded activity, estimated opportunity, and next steps"><ArrowUpRight size={14} /> Revenue brief</a>
           {!shared && <button type="button" onClick={() => setEmbedOpen((v) => !v)} className="report-button"><Code2 size={14} /> Embed</button>}
