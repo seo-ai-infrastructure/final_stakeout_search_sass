@@ -42,7 +42,7 @@ import { readBundle, readBundleFile } from './bundle';
 import { recoverAppleFailureBundle } from './appleFailureBundle';
 import { stateTimezone } from '@stakeout/core/fleetHealth';
 import { HUNT_FOOTER, SKIP_FOOTER_HUNT, locationKey, locationPathOf, nextLocationRuns, skipFooterHunt, withEvidence, type Evidence, type LocationRun, type Marks } from '@stakeout/core/runLog';
-import { parsePinXmlBundle, parseWebResults, screenDigest, verifiedMapsSearch } from './xmlParser';
+import { parsePinXmlBundle, parseWebResults, screenDigest, verifiedMapsSearch, recoveryListCovered } from './xmlParser';
 import { shellQuote, RUN_PIN_SH_V2 } from '@stakeout/core/runner';
 import {
   cityMatches,
@@ -1282,8 +1282,8 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
   } else {
     if (recoverMaps) {
       args.push(shellQuote('verify-maps'));
-      ev.template = 'maps-verified-v1';
-      Object.assign(proof, { captureRunner: { kind: 'maps_native', version: '1' } });
+      ev.template = 'maps-verified-v2';
+      Object.assign(proof, { captureRunner: { kind: 'maps_native', version: '2' } });
       run.marks.started = Date.now();
       console.log('[maps] verified native retry', p.id);
     }
@@ -1643,6 +1643,9 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
         : runner.read
           ? { ...runner.read(b.final ? [...b.scroll, b.final] : b.scroll, scan, tag, { appleQuery: b.appleQuery, proof: prep.proof }), locationSource: null, locationFromIp: false }
           : { ...parsePinXmlBundle(b.final ? [...b.scroll, b.final] : b.scroll, aiDumps, scan.targetBusiness), locationSource: null, locationFromIp: false };
+    if (recoverMaps && !recoveryListCovered(b.scroll, result.orderedBusinesses)) {
+      throw new Error('MAPS_INCOMPLETE_LIST');
+    }
     if (appleRpa && appleHomepageSearch(prep.proof)) {
       Object.assign(proof, { appleSessionRank: result.targetRank, rankSource: 'apple_maps_session_list' });
       result.targetRank = null;

@@ -286,12 +286,15 @@ if [ "$APP" = chrome ] || [ "$APP" = google ]; then
 elif [ "$VERIFY_MAPS" = 1 ]; then
  # Keep overlapping snapshots. Never jump several screens between samples.
  r=1
- while [ $r -le 12 ]; do
+ # Each card is about half a screen high. Leave the header and part of
+ # the previous screen visible, and keep a snapshot after every move.
+ while [ $r -le 15 ]; do
    if [ $(( $(date +%s) - TR )) -gt 155 ]; then
      echo "UNRECOGNIZED_RESULT_LAYOUT: incomplete Maps recording"
      kill -INT $REC_PID 2>/dev/null; wait "$REC_PID" 2>/dev/null; exit 1
    fi
-   mswipe; sleep 1
+   input swipe "$X" "$((H*84/100))" "$X" "$((H*19/100))" 850
+   sleep 1
    if ! map_read "$D/dump_$r.xml"; then
      echo "UNRECOGNIZED_RESULT_LAYOUT: lost Maps results"
      kill -INT $REC_PID 2>/dev/null; wait "$REC_PID" 2>/dev/null; exit 1
@@ -299,8 +302,8 @@ elif [ "$VERIFY_MAPS" = 1 ]; then
    mark dump_$r
    r=$((r+1))
  done
- cp "$D/dump_12.xml" "$D/final.xml"
- echo "stops=13" >> "$D/meta.txt"
+ cp "$D/dump_15.xml" "$D/final.xml"
+ echo "stops=16" >> "$D/meta.txt"
 else
  # Template: scroll the results list 15-22 times. Done as three rounds of 5-7
  # swipes with a dump of the first screen and after each round: a native list
