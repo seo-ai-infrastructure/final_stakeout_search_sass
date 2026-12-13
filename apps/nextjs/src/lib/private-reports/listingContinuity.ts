@@ -20,3 +20,34 @@ export function historicalName(old:PremiumScan,oldCampaign:string|null,change:Ch
     ...pin,competitors:pin.competitors.map(n=>n===change.former?change.name:n),
   }))};
 }
+
+export const nameScope=(userId:string)=>'chrome-name-history:'+userId;
+export type Series={campaignId:string;targetBusiness:string};
+type Position={rowIdx:number;colIdx:number;lat:number;lng:number;status:string};
+export function samePositions(a:Position[],b:Position[],total:number){
+  if(!total||a.length!==total||b.length!==total)return false;
+  const keys=new Map(a.map(p=>[p.rowIdx+','+p.colIdx,p]));
+  if(keys.size!==total)return false;
+  for(const p of b){
+    const key=p.rowIdx+','+p.colIdx,q=keys.get(key);
+    if(!q||q.status!=='COMPLETED'||p.status!=='COMPLETED'||q.lat!==p.lat||q.lng!==p.lng)return false;
+    keys.delete(key);
+  }
+  return !keys.size;
+}
+
+// Follow only explicit links. Each step must identify its own successor by name.
+// The report still checks each historical grid against the current scan.
+export async function nameChain(start:Series,read:(id:string)=>Promise<string|undefined>){
+  const links:Change[]=[];
+  const seen=new Set([start.campaignId]);
+  let step=start;
+  while(links.length<20){
+    const link=approvedChange(await read(step.campaignId),step.targetBusiness,step.campaignId);
+    if(!link||seen.has(link.priorCampaign))break;
+    links.push(link);
+    seen.add(link.priorCampaign);
+    step={campaignId:link.priorCampaign,targetBusiness:link.former};
+  }
+  return links;
+}

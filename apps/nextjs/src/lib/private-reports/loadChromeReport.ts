@@ -27,6 +27,7 @@ export async function loadPrivateChromeReport(scope: PrivateReportConfig, custom
   const sourceUrl = `https://www.stakeoutsearch.com/scans/${encodeURIComponent(scope.scanId)}`;
   let basemap = await buildChromeBasemap(report.pins, {
     center: { lat: report.centerLat, lng: report.centerLng },
+    surround:customer,
     allowExternalRequests: process.env.PRIVATE_CHROME_EXTERNAL_BASEMAPS === 'true',
   });
   if (basemap.status === 'unavailable' && fitsSavedChromeBasemap(report.pins)) {

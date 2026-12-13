@@ -127,3 +127,61 @@ test('Name changes bind a single approved prior campaign and retain the original
   assert.deepEqual(result.pins[0],{local:3,competitors:[name,'Rival']});
   assert.equal(past.pins[0].competitors[0],former);
 });
+
+import * as continuity from '../apps/nextjs/src/lib/private-reports/listingContinuity';
+test('Business history links verified older grids only, and unlink leaves the scans alone',async()=>{
+  const target='a'.repeat(64),prior='b'.repeat(64);
+  const pins=[{rowIdx:0,colIdx:0,lat:27,lng:-82,status:'COMPLETED'}];
+  const current={id:'current',campaignId:target,targetBusiness:'New name',pins,totalPins:1,
+    targetKgmid:'one',targetPlaceId:'place',network:'mobile',keyword:'test',createdAt:new Date('2026-01-02')};
+  const old={...current,id:'previous',campaignId:prior,targetBusiness:'Old name',createdAt:new Date('2026-01-01')};
+  let record:any=null,agent=false,user:any={id:'account'};
+  const db={gridScan:{
+    findFirst:async({where}:any)=>where.userId==='account'&&where.id==='current'?current:null,
+    findMany:async({where}:any)=>{
+      assert.equal(where.userId,'account');assert.equal(where.targetPlaceId,'place');
+      assert.equal(where.keyword,'test');assert.equal(where.targetKgmid,'one');
+      assert.equal(where.network,'mobile');assert.equal(where.createdAt.lt,current.createdAt);
+      if(where.id==='moved')return [{...old,pins:[{...pins[0],lat:27.000001}]}];
+      return !where.id||where.id===old.id?[old]:[];
+    }
+  },kept:{
+    findUnique:async({where}:any)=>where.scope_key.key===record?.key?record:null,
+    createMany:async({data}:any)=>{assert.ok(!record);record=data[0];return {count:1}},
+    deleteMany:async({where}:any)=>{assert.deepEqual(where,record);record=null;return {count:1}}
+  }};
+  const route=load('app/api/scans/[scanId]/business-history/route.ts',{
+    '@stakeout/db':{db},'@/lib/auth':{getSignedInUser:async()=>user},'@/lib/acting':{isAgent:()=>agent},
+    '@/lib/privateReportAccess':{...access,customerStudioEnabled:()=>true},
+    '@/lib/private-reports/listingContinuity':continuity
+  });
+  const origin='https://fixture.test';
+  const invoke=(body?:object,from=origin)=>{
+    const method=body?'POST':'GET';
+    return route[method](new Request(origin+'/api/scans/current/business-history',{
+      method,headers:{'Content-Type':'application/json',Origin:from},body:JSON.stringify(body)
+    }),{params:Promise.resolve({scanId:'current'})});
+  };
+  const attach={previousId:'previous'};
+  for(user of [null,{id:'other'},{id:'account',teamOf:'parent'},{id:'account',role:'BLOCKED'}])
+    assert.equal((await invoke(attach)).status,404);
+  user=owner;agent=true;assert.equal((await invoke(attach)).status,404);agent=false;
+  assert.equal((await invoke(attach,'https://foreign.test')).status,404);
+  for(const previousId of ['moved','foreign','unknown'])assert.equal((await invoke({previousId})).status,404);
+  assert.equal(record,null);
+  const options=await (await invoke()).json();
+  assert.equal(options.options[0].name,'Old name');
+  assert.equal((await invoke(attach)).status,200);
+  assert.equal(record.scope,'chrome-name-history:account');assert.equal(record.key,target);
+  assert.deepEqual(JSON.parse(record.value),{name:'New name',former:'Old name',priorCampaign:prior});
+  assert.equal((await invoke(attach)).status,409);
+  assert.equal((await invoke({previousId:null,former:'wrong'})).status,409);
+  assert.equal((await invoke({previousId:null,former:'Old name'})).status,200);
+  assert.equal(record,null);assert.equal(old.targetBusiness,'Old name');
+});
+test('Successive approved renames keep historical labels and stop at a cycle',async()=>{
+  const a='a'.repeat(64),b='b'.repeat(64),c='c'.repeat(64);
+  const links:any={[a]:{name:'Now',former:'Middle',priorCampaign:b},[b]:{name:'Middle',former:'First',priorCampaign:c},[c]:{name:'First',former:'Now',priorCampaign:a}};
+  const chain=await continuity.nameChain({campaignId:a,targetBusiness:'Now'},async id=>JSON.stringify(links[id]));
+  assert.deepEqual(chain.map(v=>v.former),['Middle','First']);
+});

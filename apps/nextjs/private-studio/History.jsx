@@ -1,3 +1,5 @@
+import {rankMark} from './mapLayers.mjs';
+import {ground,Neighborhoods,useAreas} from './Neighborhoods';
 import {HistoryInsights} from './Local';
 import {preference,remember} from './insights';
 import {input, hasAI, completeAI, historyScans, reviewed} from './input';
@@ -130,6 +132,8 @@ function saveBaseline(current){
 const motion=mode=>mode.key==='ads'?['More','Fewer']:mode.key==='panels'?['New','Gone']:['Gained','Lost'];
 const direction=(mode,d)=>mode.key==='ads'||mode.key==='rival'||mode.key==='panels'?(d>0?'lost':'won'):(d>0?'won':'lost');
 function ReplayMap({rows,mode,focused,onPick}){
+  const areas=useAreas(!!map.vintage&&preference('income',true)!==false)
+  const base=ground('dark',map.image)
   const node=useRef(null),[size,resize]=useState([500,350]);
   useLayoutEffect(()=>{
     const observer=new ResizeObserver(([el])=>resize([el.contentRect.width,el.contentRect.height]));
@@ -141,14 +145,17 @@ function ReplayMap({rows,mode,focused,onPick}){
   const width=Math.max(1,Math.min(Math.max(w,aspect*h),Math.min(w-52,h-76)*map.widthMiles/span));
   const px=Math.max(18,Math.min(38,width*miles/map.widthMiles*.59));
   return <div ref={node} className="hist-map">
-    <div className="hist-mapImage" style={{width,height:width/aspect,backgroundImage:'url('+map.image+')','--point':px+'px'}}>
+    <div className="hist-mapImage" style={{width,height:width/aspect,'--point':px+'px'}}>
+      <div className={'geo-ground'+(base.night?' osm-night':'')+(base.wide?' wide':'')} style={{backgroundImage:'url('+base.image+')'}}/>
+      <Neighborhoods areas={areas} width="100%" height="100%"/>
       {rows.map(({p,delta,eligible})=>{
+        const mark=eligible&&mode.key==='local'?rankMark(p):null;
         const [label,color]=showPin(p,mode,eligible);
         const text = p.key+' · '+(eligible?note(p,mode):'Not matched')+(delta?' · '+motion(mode)[delta>0?0:1]:'');
-        return <button key={p.key} className={'hist-pin '+color+(isBox(p)&&['local','panels'].includes(mode.key)?' square':'')+(String(label).length>2?' compact':'')}
-          style={{left:(100*p.x)+'%',top:(100*p.y)+'%'}}
+        return <button key={p.key} className={'hist-pin '+color+(mark?' rank-disc':'')+(isBox(p)&&['local','panels'].includes(mode.key)?' square':'')+(String(label).length>2?' compact':'')}
+          style={{...mark?.style,left:(100*p.x)+'%',top:(100*p.y)+'%'}}
           onClick={()=>onPick(p.key)} aria-pressed={p.key===focused} title={text} aria-label={text}>
-          {label}{delta!==0&&<i className={direction(mode,delta)}>{delta>0?'+':'−'}</i>}
+          {mark?.label??label}{delta!==0&&<i className={direction(mode,delta)}>{delta>0?'+':'−'}</i>}
         </button>;
       })}
     </div>

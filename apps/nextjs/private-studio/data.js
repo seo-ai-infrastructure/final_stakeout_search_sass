@@ -53,7 +53,7 @@ const panel = p => p.kind === 'other_onebox',
   extra = p => p.localMeasured && !top(p) && ai(p),
   blocked = p => p.local === 1 && p.above > 0;
 const organic = p => s.targetDomain && p.organic.find(x => x.domain === s.targetDomain || x.domain?.endsWith('.' + s.targetDomain))?.rank;
-const loc = p => p.kind==='own_onebox'?'1-Box':p.local ? '#' + p.local : panel(p) ? '1-Box' : p.kind === 'outside' ? '20+' : '—';
+const loc = p => p.kind==='own_onebox'?'1-Box':panel(p)?'NF':p.kind==='outside'||p.kind==='none'?'20+':p.local?'#'+p.local:'—';
 const aival = p => p.shown==null?'Unmeasured':p.shown&&p.ai==null?'Unverified':!p.shown ? 'No overview' : p.featured ? '#' + p.featured : p.ai ? 'Included' : 'Absent';
 const localColor = p => panel(p) ? 'sky' : ['none','unknown'].includes(p.kind)?'grey': !p.local ? 'red' : top(p) ? 'green' : p.local <= 5 ? 'gold' : p.local <= 10 ? 'orange' : 'red';
 const co = (p, name) => p.competitors.indexOf(name) + 1;
