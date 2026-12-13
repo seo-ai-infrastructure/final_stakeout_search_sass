@@ -1,3 +1,4 @@
+import {HistoryInsights} from './Local';
 import {preference,remember} from './insights';
 import {input, hasAI, completeAI, historyScans, reviewed} from './input';
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
@@ -43,7 +44,7 @@ function snapshot(input) {
     const above=rank&&Number.isSafeInteger(adCount)&&adCount>=0 ? adCount : null;
     const single=p.holder??names?.[0];
     const holder=isBox({kind})&&typeof single==='string'&&single.length<260?single:null;
-    return {key,row,col,x:ref.x,y:ref.y,lat:p.lat,lng:p.lng,status:'COMPLETED',kind,local:rank,ai,shown,competitors,above,holder};
+    return {key,row,col,power:ref.power,review:!!p.review||(timestamp===Date.parse(s.createdAt)&&!!ref.review),x:ref.x,y:ref.y,lat:p.lat,lng:p.lng,status:'COMPLETED',kind,local:rank,ai,shown,competitors,above,holder};
   }).sort((a,b)=>a.row-b.row||a.col-b.col);
   return {...scope,status:'COMPLETED',completedPins:pins.length,failedPins:0,trackAiOverviews:s.trackAiOverviews,createdAt:new Date(timestamp).toISOString(),pins};
 }
@@ -77,7 +78,7 @@ const note = (p,mode)=>{
 };
 function playable(scans,mode){
   // Use the exact same point set throughout playback, including additional local imports.
-  const eligible=p=>mode.key==='ai'?p.ai!=null:mode.key==='coverage'?p.ai!=null&&p.kind!=='unknown':mode.key==='rival'?ranked(p).size===3:mode.key==='ads'?p.above!==null:p.kind!=='unknown';
+  const eligible=p=>mode.key==='ai'?p.ai!=null:mode.key==='ads'?p.above!==null:!p.review&&(mode.key==='coverage'?p.ai!=null&&p.kind!=='unknown':mode.key==='rival'?ranked(p).size===3:p.kind!=='unknown');
   return new Set(scans[0].pins.filter((_,i)=>scans.every(scan=>eligible(scan.pins[i]))).map(p=>p.key));
 }
 function rivalNames(scans,keys){
@@ -106,8 +107,8 @@ function movement(current, prior, mode, keys=playable([current,prior].filter(Boo
     const delta=eligible&&was?Number(present(p,mode))-Number(present(was,mode)):0;
     return {p,was,eligible,delta};
   });
-  const matches=pairs.filter(({p,was})=>p.local&&was?.local);
-  const lists=pairs.filter(({p,was})=>was&&ranked(p).size===3&&ranked(was).size===3);
+  const matches=pairs.filter(({p,was})=>!p.review&&!was?.review&&p.local&&was?.local);
+  const lists=pairs.filter(({p,was})=>was&&!p.review&&!was.review&&ranked(p).size===3&&ranked(was).size===3);
   return {
     pairs,
     gains:pairs.filter(r=>r.delta>0), losses:pairs.filter(r=>r.delta<0),
@@ -226,7 +227,7 @@ export default function History({open,jump}){
   }
   return <section className="hist panel" aria-label="Scan history">
     <div className="hist-head">
-      <div><h2>Market Replay</h2><select style={{background:'#182333',color:'white',border:'1px solid #364357',borderRadius:7,padding:6,marginRight:10}} aria-label="History window" value={range} onChange={e=>{const d=Number(e.target.value);remember("range",d);setRange(d);seek(windowed(d).length-1)}}><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option><option value={0}>All history</option></select><small>{places(scans.length,'scan','scans')} · {size} matching locations · {miles} mi spacing</small></div>
+      <div><h2>Market Replay</h2><select style={{background:'#182333',color:'white',border:'1px solid #364357',borderRadius:7,padding:6,marginRight:10}} aria-label="History window" value={range} onChange={e=>{const d=Number(e.target.value);remember("range",d);setRange(d);seek(windowed(d).length-1)}}><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option><option value={0}>All history</option></select><small>{places(scans.length,'scan','scans')} · {den} of {size} comparable locations · {miles} mi spacing</small></div>
       <div className="hist-switch">{modes.filter(m=>!["ai","coverage"].includes(m.key)||scans.some(v=>v.pins.some(p=>p.shown))).map(m=><button key={m.key} aria-pressed={mode.key===m.key} onClick={()=>{setMode(m);pick(null)}}>{m.label}</button>)}</div>
     </div>
     <div className="hist-grid">
@@ -251,7 +252,7 @@ export default function History({open,jump}){
         <div className="hist-value"><strong>{percent}</strong><span>{den?description:'No shared measurements'}</span>
           {!!den&&prior&&<b className={delta&&mode.key!=='panels'?direction(mode,delta):''}>{delta>0?'+':''}{delta}{ads?' ads':' pp'}</b>}
         </div>
-        {!den?<p>These files have no matching {ads?'ad counts above the business':'complete top-three lists'} across every date.</p>:prior?<div className={'hist-changes'+(mode.key==='panels'?' panels':'')}>
+        {!den?<p>These files have no matching {ads?'ad counts above the business':mode.key==='rival'?'complete top-three lists':'verified results'} across every date.</p>:prior?<div className={'hist-changes'+(mode.key==='panels'?' panels':'')}>
           <span>Since {day(prior.createdAt)}</span>
           {[[gains,gainLabel,direction(mode,1)],[losses,lossLabel,direction(mode,-1)]].map(([items,title,c])=><div key={title} className={c}>
             <strong>{title} {items.length}</strong>
@@ -265,10 +266,11 @@ export default function History({open,jump}){
         {mode.key==='ai'&&<small>AI means included. × means excluded. A dash means no AI Overview.</small>}
       </div>
     </div>
+    {prior&&<HistoryInsights scan={current} previous={scans.slice(0,index)} open={open}/>}
     {prior&&<div className="hist-moves">
       <div><strong>{matched?up+' improved · '+(matched-up-down)+' unchanged · '+down+' declined':'No matched ranks'}</strong><small>{matched} locations had numeric ranks in both scans.</small></div>
       <div><strong>{lists?changed+' of '+lists+' locations changed top-three businesses':'No complete top-three lists'}</strong><small>Counts a business entering or leaving the top three where both lists were complete.</small></div>
-      {pairs.every(r=>r.p.ai!=null&&r.was.ai!=null)&&<div><strong>{places(pairs.filter(r=>r.p.ai!==r.was.ai).length,'AI inclusion change','AI inclusion changes')}</strong><small>{pairs.filter(r=>!r.was.ai&&r.p.ai).length} gained · {pairs.filter(r=>r.was.ai&&!r.p.ai).length} lost across {size} locations.</small></div>}
+      {hasAI&&pairs.every(r=>r.p.ai!=null&&r.was.ai!=null)&&<div><strong>{places(pairs.filter(r=>r.p.ai!==r.was.ai).length,'AI inclusion change','AI inclusion changes')}</strong><small>{pairs.filter(r=>!r.was.ai&&r.p.ai).length} gained · {pairs.filter(r=>r.was.ai&&!r.p.ai).length} lost across {size} locations.</small></div>}
     </div>}
     <div className="hist-files">
       <input hidden ref={fileInput} type="file" accept=".json,application/json" multiple onChange={e=>{add([...e.currentTarget.files]);e.currentTarget.value=''}}/>

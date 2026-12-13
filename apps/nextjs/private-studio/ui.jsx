@@ -1,3 +1,4 @@
+import {PinPath} from './Local';
 import {thumbnail} from './StudioProof';
 import {input, hasAI, completeAI, historyScans, reviewed} from './input';
 import React, { useState as state, useRef as ref, useEffect as effect } from 'react';
@@ -55,9 +56,10 @@ function Facts({
   inspect
 }) {
   const rows = [['local', MapPin, 'Local rank', loc(p), localColor(p)], ['ai', Sparkles, 'AI Overview', p.ai==null?'Unverified':p.featured ? '#' + p.featured + ' of ' + p.cardCount : p.ai ? 'Included' : p.shown ? 'Not included' : 'Not shown', p.ai ? 'purple' : p.shown ? 'red' : 'grey'], ['ads', Megaphone, 'Finder ads above', p.above ?? 'Unmeasured', p.above ? 'gold' : ''], ['organic', Globe2, 'Organic rank', organic(p) ? '#' + organic(p) : 'Not captured', '']];
-  return <div className="facts">{rows.filter(([id])=>hasAI||id!=='ai').map(([id, Icon, t, result, color]) => <button key={id} onClick={() => inspect(id)}><Icon />{t}<strong className={color}>{result}</strong><ChevronRight size={14} /></button>)}</div>;
+  return <div className="facts">{rows.filter(([id])=>(hasAI||id!=='ai')&&(id!=='ads'||p.journey?.visible==null)&&(id!=='organic'||p.organicKnown)).map(([id, Icon, t, result, color]) => <button key={id} onClick={() => inspect(id)}><Icon />{t}<strong className={color}>{result}</strong><ChevronRight size={14} /></button>)}</div>;
 }
 function Inspector({
+  open,
   p,
   move,
   number,
@@ -73,6 +75,7 @@ function Inspector({
    {thumbnail(p)&&<img src={thumbnail(p)} alt="Recorded search result" />}{!p.media&&!thumbnail(p)&&(p.video?<video className="studio-cover" muted playsInline preload="metadata" src={p.video+"#t=0.15"}/>:<span className="studio-cover empty">{p.receipt?"Original recording ↗":"No recording saved"}</span>)}{p.media && <img src={opening && p.chapters[0] ? '?asset=chapters/' + p.key + '-' + p.chapters[0].time + '.webp' : '?asset=frames/' + p.key + '.webp'} style={opening?{objectPosition:'center '+(p.chapters[0]?.type==='ads'?'87%':'78%')}:undefined} alt="Search result from the phone recording"  />}
    <span className="playbar"><i><Play fill="currentColor" size={13} /></i>{p.video ? 'Play recording' : p.receipt?'Open receipt ↗':'Recording unavailable'}<time>{p.media ? stamp(p.media.duration) : thumbnail(p)?input.videoChapters[p.key].length+" chapters":null}</time></span>
   </button>
+  {p.journey?.visible!=null&&<PinPath p={p} open={open}/>}
   {opponent ? <div className="duelIns"><div><strong>At this pin</strong><small>Local</small><small>AI</small></div>{[business, opponent].map(n => <div key={n}><span>{n}</span><b>{theirLocal(p, n)}</b><b>{theirAI(p, n)}</b></div>)}</div> : <Facts p={p} inspect={inspect} />}
   {opening && p.chapters[0] ? <button className="auditBtn seen" onClick={() => inspect('opening')}><Eye size={14} />{p.chapters[0].label} at {stamp(p.chapters[0].time)}<ChevronRight size={15} /></button> : p.review ? <button className="auditBtn" onClick={() => inspect('review')}><Info size={15} />Check local rank at {stamp(p.review.time)}<ChevronRight size={15} /></button> : p.frame?.call && <button className="auditBtn seen" onClick={() => inspect('frame')}><Phone size={14} />Call button visible at {stamp(p.media.time)}<ChevronRight size={15} /></button>}
   <button className="primary" onClick={() => inspect(opponent ? 'compare' : opening ? 'opening' : 'summary')}>{opponent ? 'Compare results' : 'Inspect results'} <ArrowRight size={16} /></button>

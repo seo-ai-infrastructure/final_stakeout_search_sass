@@ -76,6 +76,19 @@ export function reelChoices(c){
   if(tracked.length===c.pairs.length&&end>start&&entered.length)make('market','Market takeover',entered,'Local top 3 growth',start+' → '+end,
     'Top 3 at '+end+' of '+places(tracked.length)+'.','Net gain of '+places(end-start)+' in the local top 3.',
     c.now.targetBusiness+' grew its top-three footprint from '+start+' to '+places(end)+'.',{pairs:tracked});
+  // Keep the latest household weights fixed across both dates. Name the
+  // matched subset, including when some pins were flagged for rank review.
+  const weighted=tracked.filter(x=>Number.isFinite(x.p.power)&&x.p.power>0);
+  const total=weighted.reduce((sum,x)=>sum+x.p.power,0);
+  const weight=key=>Math.round(1000*weighted.reduce((n,x)=>n+(inPack(x[key])?x.p.power:0),0)/total)/10;
+  const entries=entered.filter(x=>weighted.includes(x)).sort((a,b)=>b.p.power-a.p.power);
+  if(total>0&&entries.length&&weight('p')>weight('was')){
+   const value=weight('was')+'% → '+weight('p')+'%';
+   make('power','Top 3 buying power',entries,'Top 3 buying power',value,
+     'Estimated household buying power in the top 3.',
+     'Fixed household weights across '+places(weighted.length)+'.',
+     c.now.targetBusiness+' grew its share of estimated household buying power covered by top-three rankings from '+weight('was')+'% to '+weight('p')+'% across '+places(weighted.length)+' with comparable data.',{pairs:weighted});
+  }
   for(const {name,wins} of rivals){
     make('rival:'+normalize(name),'Competitor wins · '+name,wins,'Moved ahead',places(wins.length),
       'Overtook '+name+' at '+places(wins.length)+'.',rankLabel(wins[0].was)+' → '+rankLabel(wins[0].p)+' at '+wins[0].p.key,

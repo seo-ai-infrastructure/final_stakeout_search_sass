@@ -12,6 +12,9 @@ if(!map.image)map.image='data:image/svg+xml;base64,'+btoa('<svg xmlns="http://ww
 for(const p of s.pins){
  p.media=reviewed.media?.[p.key]??null;
  p.frame=reviewed.frames?.[p.key]??null;
+ // Only verified observations may populate customer-facing diagnostics.
+ const journey=input.journey?.[p.key]??(annotated?reviewed.journey?.[p.key]:null);
+ p.journey=p.video&&journey?journey:p.frame?{first:reviewed.chapters?.[p.key]?.[0]?.time,call:p.frame.openingCall,phone:p.frame.openingPhone,hours:p.frame.hours,listing:p.media?.time,listingCall:p.frame.call}:null;
  p.review=profile.review?.[p.key]??null;
  p.chapters=reviewed.chapters?.[p.key]??[];
  p.phone=profile.phone&&p.shown&&p.text?p.text.replace(/[^0-9]/g,'').includes(profile.phone):null;

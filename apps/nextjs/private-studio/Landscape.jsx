@@ -1,3 +1,6 @@
+import {byKey} from './insights'
+import {measured,knownAd} from './local.mjs'
+import {inPack} from './signals.mjs'
 import {input, hasAI, completeAI, historyScans, reviewed} from './input';
 import React, {useRef, useState, useLayoutEffect, useId} from 'react'
 import {Plus, Minus, RotateCcw, RotateCw, LocateFixed, ChartNoAxesColumnIncreasing, Sparkles} from 'lucide-react'
@@ -67,13 +70,16 @@ function project(points, map, width, height, angle, zoom, selected, layer, symbo
   return {rows,diameter,capH,tilt,matrix,cell}
 }
 
-function Column({r,diameter,capH,chosen,active,onSelect,level,layer}){
+function Column({r,diameter,capH,chosen,active,onSelect,level,layer,volume}){
   const {p,left,y,rise,value,color}=r
-  const description=p.key+' · '+(p.power==null?'Buying power unavailable':(100*p.power).toFixed(2)+'% of buying power')+' · '+(stateNames[value] || names[layer]+' '+value)+(layer==='local'&&p.ai?' · In AI answer':'')
+  const highlight=byKey.get(p.key)?.tier>=2
+  const cap=knownAd(p)&&p.above>0
+  const visible=volume==='all'||(measured(p)&&(volume==='won'?inPack(p):!inPack(p)))
+  const description=p.key+' · '+(p.power==null?'Buying power unavailable':(100*p.power).toFixed(2)+'% of buying power')+' · '+(stateNames[value] || names[layer]+' '+value)+(layer==='local'&&p.ai?' · In AI answer':'')+(cap?' · '+p.above+' ads above':'')+(highlight?' · Opportunity':'')
   const wide=value==='1-Box'
   const size=diameter*(wide?1.22:1)
   const font=Math.min(20,Math.max(wide?8:9,size*(wide?.296:String(value).length>2?.325:.44)))
-  return <button type="button" className={'rs-column '+color+(active?'':' rs-faint')+(rise?'':' rs-plate')}
+  return <button type="button" className={'rs-column '+color+(active&&visible?'':' rs-faint')+(highlight?' li-goldrim':'')+(cap?' li-cap':'')+(rise?'':' rs-plate')}
     aria-label={description} title={description} aria-pressed={chosen}
     onClick={()=>onSelect(p)}
     style={{left,top:y-rise-capH/2,width:size,height:rise+capH,zIndex:level,
@@ -84,7 +90,7 @@ function Column({r,diameter,capH,chosen,active,onSelect,level,layer}){
   </button>
 }
 
-export default function Landscape({points, selected, onSelect, image, background, layer, symbol, active, map}){
+export default function Landscape({volume='all',points, selected, onSelect, image, background, layer, symbol, active, map}){
   const holder=useRef(null), drag=useRef(null)
   const [size,setSize]=useState([760,500])
   const [zoom,setZoom]=useState(1)
@@ -141,7 +147,7 @@ export default function Landscape({points, selected, onSelect, image, background
         </g>)}
       </svg>
       <div className="rs-columns">
-        {rows.map(r=><Column key={r.p.key} r={r} layer={layer} diameter={diameter} capH={capH} chosen={selected?.key===r.p.key} active={active(r.p)} onSelect={onSelect} level={ranks[r.p.key]}/>)}
+        {rows.map(r=><Column volume={volume} key={r.p.key} r={r} layer={layer} diameter={diameter} capH={capH} chosen={selected?.key===r.p.key} active={active(r.p)} onSelect={onSelect} level={ranks[r.p.key]}/>)}
       </div>
     </div>
     <div className="rs-toolbar">

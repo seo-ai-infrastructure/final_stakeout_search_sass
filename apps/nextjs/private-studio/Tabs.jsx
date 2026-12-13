@@ -65,13 +65,13 @@ function Rivals({open,
     [sort, by] = state(0);
   const rows = rivals.filter(x => x.name.toLowerCase().includes(q.toLowerCase())).sort((a, b) => b.n[sort] - a.n[sort] || b.n[0] - a.n[0] || b.n[2] - a.n[2] || a.name.localeCompare(b.name));
   const cols = ['Top 3', '#1 local', 'In AI', '1-Box'];
-  return <><Territory compare={compare} jump={jump} open={open}/><section className="panel content competitors"><div className="sectionhead"><div><h2>Local and AI competitors</h2><p>Compare appearances across {total} locations. Select any count to show those pins.</p></div><label className="field"><Search /><input placeholder="Find a business" aria-label="Find a business" value={q} onChange={e => type(e.target.value)} /></label></div>
- <div className="rivals"><div className="rival tablehead"><span>Business</span>{cols.map((c, i) => <button onClick={() => by(i)} key={c} aria-pressed={i === sort}>{c}{i === sort && <ChevronDown size={14} />}</button>)}</div>
+  return <><Territory compare={compare} jump={jump} open={open}/><section className="panel content competitors"><div className="sectionhead"><div><h2>{hasAI?'Local and AI competitors':'Local competitors'}</h2><p>Compare appearances across {total} locations. Select any count to show those pins.</p></div><label className="field"><Search /><input placeholder="Find a business" aria-label="Find a business" value={q} onChange={e => type(e.target.value)} /></label></div>
+ <div className={hasAI?'rivals':'rivals li-local'}><div className="rival tablehead"><span>Business</span>{cols.map((c, i) => (hasAI||i!==2)&&<button onClick={() => by(i)} key={c} aria-pressed={i === sort}>{c}{i === sort && <ChevronDown size={14} />}</button>)}</div>
  {rows.map(({
           name,
           n,
           f
-        }) => <div key={name} className={'rival ' + (name === business ? 'mine' : '')}><span><i>{name.slice(0, 1)}</i>{name}{name === business && <em>You</em>}</span>{n.map((x, i) => <button key={i} title={name + ' · ' + cols[i]} disabled={!x} onClick={() => jump({
+        }) => <div key={name} className={'rival ' + (name === business ? 'mine' : '')}><span><i>{name.slice(0, 1)}</i>{name}{name === business && <em>You</em>}</span>{n.map((x, i) => (hasAI||i!==2)&&<button key={i} title={name + ' · ' + cols[i]} disabled={!x} onClick={() => jump({
             label: name + ' · ' + cols[i],
             fn: f[i],
             id: name + i,
@@ -79,7 +79,7 @@ function Rivals({open,
           })}>{x || '–'}</button>)}</div>)}
  {!rows.length && <p>No matching businesses.</p>}</div>
  <p>Single business panels count only in the 1-Box column. Names follow the captured listings. Pin values always show {business}.</p></section>
- <Domains list={sites} title="Organic websites" layer="organic" jump={jump} /></>;
+ {sites.length>0&&<Domains list={sites} title="Organic websites" layer="organic" jump={jump} />}</>;
 }
 function Evidence({
   open
@@ -122,10 +122,10 @@ function Conversion({pair,
   const press = all.filter(p => p.above !== null);
   const conditions = [[31, 'Number on first screen', opening.length], [21, 'First locally', total], [8, 'Local #1 with ads above', count(p => p.local === 1)], [16, 'Finder ads above', press.length], [10, 'Phone in AI text', total], [14, 'First AI card', total], [15, 'Website cited', total], [23, 'Call button in selected frame', total], [24, 'Open label in selected frame', total]];
   const leaders = sortByReach(opening.map(p => p.frame?.openingAd), (p, n) => p.frame?.openingAd === n);
-  if (!opening.length) return <><section className="content panel"><h2>Conversion intelligence</h2><p>Opening screens have not been reviewed for this scan. The captured results support these checks.</p>
+  if (!opening.length) return <>{!input.journey&&<section className="content panel"><h2>Conversion intelligence</h2><p>Opening screens have not been reviewed for this scan. The captured results support these checks.</p>
  <div className="bars">{conditions.filter(([id,,den]) => den>0&&![31,23,24,10].includes(id)&&(hasAI||![14,15].includes(id))).map(([id, label, den]) => <button disabled={!count(filters[id].fn)} key={id} onClick={() => jump(filters[id])}><span>{label}</span><i><i style={{
             width: pct(count(filters[id].fn), den)
-          }} /></i><strong>{count(filters[id].fn)} / {den}</strong><ChevronRight /></button>)}</div></section>
+          }} /></i><strong>{count(filters[id].fn)} / {den}</strong><ChevronRight /></button>)}</div></section>}
 <div className="twocol"><section className="panel content"><h2>Paid competition</h2><p>{press.length?count(p=>p.above>0)+' of '+press.length+' measured listings had ads above them.':'No ad position measurements are available.'}</p>
 <div className="bars">{sortByReach(all.flatMap(p=>p.ads.map(a=>a.name)),(p,name)=>p.ads.some(a=>a.name===name)).slice(0,8).map(x=><button key={x.name} onClick={()=>jump({...x,id:'ad-'+x.name,label:x.name,layer:'ads'})}><span>{x.name}</span><i><i style={{width:pct(x.seen)}}/></i><strong>{x.seen}</strong><ChevronRight/></button>)}</div></section>
 <section className="panel content"><h2>Where to look first</h2><p>Ranked by ads above the listing, then estimated buying power. Calls and taps are not measured.</p>
@@ -162,7 +162,7 @@ function Conversion({pair,
     </div>
   </div>
  </section>
- <FirstScreens jump={jump} open={open}/><Pair pair={pair}/>
+ <FirstScreens jump={jump} open={open}/>
  <div className="twocol"><section className="panel content"><h2>Placement and contact signals</h2><p>Choose a measure to isolate the locations on the map.</p>
  <div className="bars conversions">{conditions.map(([id, text, n]) => {
             const f = filters[id],

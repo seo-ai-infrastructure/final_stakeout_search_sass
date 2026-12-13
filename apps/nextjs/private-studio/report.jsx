@@ -1,3 +1,5 @@
+import {LocalBand,RealityBar,Priorities,Audit,PairProof,Battle} from './Local';
+import {intel,localFirst,lenses} from './experience';
 import {Summary,Highlights,MobileBar} from './Highlights';
 import {near,canUseLayer,suggested,preference,remember as savePreference,swipe} from './insights';
 import {BookOpen as StoryIcon,Target} from 'lucide-react';
@@ -49,10 +51,11 @@ function Header({show,
   <div><div className="title"><h1>{business}</h1><span className="status"><CheckCircle2 size={13} />{total === s.totalPins ? 'Complete' : 'Partial'}</span></div>
    <div className="query"><span><Search />{s.keyword}</span><b /><span><MapPin />{place}</span></div>
   </div>
-  <div className="metadata"><div><span><i className="chrome" />Mobile Chrome</span><b /><span><Grid3X3 />{s.totalPins===1?'Single location':s.totalPins!==s.gridSize*s.gridSize?s.totalPins+'-pin grid':s.gridSize+' × '+s.gridSize+' grid'}</span><b /><span>{miles} mi spacing</span></div><div><span><CalendarDays />{date()}</span><b />{time(s.createdAt)}</div></div>
+  <div className="metadata"><div className="li-scenario">{intel.scenario} intelligence{intel.pressure?' · High ad pressure':''}</div><div><span><i className="chrome" />Mobile Chrome</span><b /><span><Grid3X3 />{s.totalPins===1?'Single location':s.totalPins!==s.gridSize*s.gridSize?s.totalPins+'-pin grid':s.gridSize+' × '+s.gridSize+' grid'}</span><b /><span>{miles} mi spacing</span></div><div><span><CalendarDays />{date()}</span><b />{time(s.createdAt)}</div></div>
  </div></>;
 }
-function Band({active,setFilter}){
+function Band({active,setFilter,power}){
+ if(localFirst)return <LocalBand {...{active,setFilter,power}}/>;
  const spec={
   top:[1,MapPin,'green'],coverage:[2,Sparkles,'purple'],reach:[3,Layers3,'cyan'],
   shown:[18,ScanSearch,'cyan'],included:[2,Sparkles,'purple'],first:[21,MapPin,'green'],
@@ -72,6 +75,8 @@ function Band({active,setFilter}){
 }
 const routes = ['overview', 'ai', 'competitors', 'evidence', 'conversion', 'history', 'brief'];
 function Report(){
+ const [heightMap,tilt]=state(false);
+ function power(){setLayer('local');tilt(true);focusMap()}
  const [tab,page]=state(0),[client,mode]=state(false),[point,pick]=state(all.find(p=>p.featured===1&&p.phone&&p.local>3)||all[0]),[filter,filterBy]=state(filters[0]),[layer,paint]=state(()=>{const saved=preference('layer','auto');return location.hash==='#power'?'local':canUseLayer(saved)?saved:homeLayer}),[opponent,oppose]=state('');
  const [big,expand]=state(false),[detail,inspect]=state(null),[subset,narrow]=state(null),[second,duet]=state(null),[overlay,modal]=state(''),[brand,save]=state(readBrand);
  const [step,stepTo]=state(-1),[playing,run]=state(false),[speed,rate]=state(1),[atStage,remember]=state(null);
@@ -86,7 +91,7 @@ function Report(){
  }
  function stop(){stepTo(-1);run(false);manual.current=false}
  function setLayer(id,savePref=false){
-   stop();filterBy(filters[0]);oppose('');
+   stop();tilt(false);filterBy(filters[0]);oppose('');
    if(savePref)savePreference('layer',id);
    paint(id==='auto'?homeLayer:id);
    if(id==='opportunity'&&near.length)pick(near[0].p);
@@ -94,7 +99,7 @@ function Report(){
  function opportunity(){if(tab!==0)go(0);setLayer('opportunity');focusMap()}
  function setFilter(f){
   if(!f?.fn||!count(f.fn))return;
-  stop();filterBy(f);
+  stop();if(!f.legend)tilt(false);filterBy(f);
   if(f.id!==0&&!f.legend){paint(f.layer||homeLayer);oppose('')}
   else if(!f.legend&&!filter.legend&&['opening','paid'].includes(layer))paint(homeLayer);
   if(!f.fn(point))pick(all.find(f.fn))
@@ -105,7 +110,7 @@ function Report(){
  }
  function go(i,fromRoute=false,asClient=client){
   if(!fromRoute)route(routes[i],asClient);
-  stop();page(!hasAI&&i===1?0:i);expand(false);modal('');inspect(null);narrow(null);duet(null);
+  stop();tilt(false);page(!hasAI&&i===1?0:i);expand(false);modal('');inspect(null);narrow(null);duet(null);
   if(i===0){const saved=preference('layer','auto');filterBy(filters[0]);paint(canUseLayer(saved)?saved:homeLayer);oppose('')}
   window.scrollTo(0,0)
  }
@@ -119,9 +124,9 @@ function Report(){
  function open(p,list,where='play',stageId=null){
    if(!p)return;run(false);narrow(list?.length?list:all);pick(p);duet(null);remember(stageId);inspect(where);
  }
- function pair(a,b){open(a,all,'finder');duet(b)}
+ function pair(a,b,at='finder'){open(a,all,at);duet(b)}
  function close(){
-  if(location.hash.startsWith('#recording/'))history.replaceState(null,'','#overview');
+  if(location.hash.startsWith('#recording/')||location.hash==='#journey')history.replaceState(null,'','#overview');
   inspect(null);narrow(null);duet(null);remember(null);
   if(!filter.fn(point))filterBy(filters[0])
  }
@@ -155,8 +160,12 @@ function Report(){
     const index=routes.indexOf(part==='inference'?'history':part);
     mode(asClient);go(index<0||asClient&&![0,3,4,6].includes(index)?0:index,true,asClient);
     if(prefix==='recording'){const pin=all.find(p=>p.key===child);if(pin)open(pin,all,pin.review?'review':'frame')}
+    if(part==='reality'&&lenses.length){setLayer('reality');focusMap()}
+    if(part==='territory'&&intel.board.length){setLayer('territory');focusMap()}
+    if(part==='journey'&&intel.duo)pair(intel.duo.a,intel.duo.b,'opening')
+    if(part==='plan')requestAnimationFrame(()=>document.querySelector('.li-plan')?.scrollIntoView({block:'start'}))
     if(part==='opportunity'){setLayer('opportunity');focusMap()}
-    if(part==='power'){paint('local');focusMap()}
+    if(part==='power'&&total>1&&all.some(p=>p.power!=null))power()
     if(part==='replay'){mode(false);go(5,true,false)}
     if(part==='stages'&&count(filters[30].fn)){stage(0,!matchMedia('(prefers-reduced-motion: reduce)').matches);focusMap()}
     if(['present','ask','brand','story'].includes(part)||(part==='film'&&reelReady))show(part);
@@ -181,18 +190,19 @@ function Report(){
  return <div className={client?'client-view':'analyst-view'}>
  <Header tab={tab} go={go} client={client} switchMode={v=>{mode(v);go(0,false,v)}} show={show}/>
  <main className="container">
- {tab===0&&total>1&&<Band active={filter} setFilter={setFilter}/>}
+ {tab===0&&total>1&&<Band active={filter} power={power} setFilter={jump}/>}
  {tab===0&&<Summary show={show} classic={input.classicId}/>}
  <div className="rep-tools">
- {tab===0&&count(filters[30].fn)?<button className="rep-story" onClick={()=>go(4)}><ScanLine size={17}/><span><b>{pct(count(filters[3].fn))}</b> combined reach <i/> <b>{pct(count(filters[31].fn))}</b> showed the phone number before scrolling</span><ArrowUpRight size={14}/></button>:<span className="rep-filler"/>}
+ {tab===0&&localFirst&&intel.screen.length?<button className="rep-story" onClick={()=>go(4)}><ScanLine size={17}/><span><b>{intel.top.length} ranked top 3</b> · {intel.visible.length} visible before scrolling</span><ArrowUpRight size={14}/></button>:tab===0&&count(filters[30].fn)?<button className="rep-story" onClick={()=>go(4)}><ScanLine size={17}/><span><b>{pct(count(filters[3].fn))}</b> combined reach <i/> <b>{pct(count(filters[31].fn))}</b> showed the phone number before scrolling</span><ArrowUpRight size={14}/></button>:<span className="rep-filler"/>}
  <div>{tab===0&&<button aria-pressed={layer==='opportunity'} onClick={opportunity}><Target size={16}/>Opportunity map</button>}<button className="tell" onClick={()=>show('story')}><StoryIcon size={16}/>Tell the story</button><button onClick={()=>show('ask')}><MessageCircleQuestion size={16}/>Ask Stakeout</button><button onClick={()=>show('present')}><DeckIcon size={16}/>Present</button>{reelReady&&<button onClick={()=>show('film')}><Clapperboard size={16}/>Wins reel</button>}</div>
  </div>
+ {tab===0&&total>1&&<RealityBar {...{layer,go}} reality={()=>{setLayer(layer==='reality'?'local':'reality');focusMap()}} leaders={()=>{setLayer(layer==='territory'?'local':'territory');focusMap()}}/>}
  {tab===0?<><div className={'workspace '+(big?'big ':'')+(step>=0?'replaying':'')} ref={m}>
- <PointMap {...{select,layer,setLayer,setFilter,big,inspect,client,replay,move}} p={point} active={filter} setBig={expand} choose={pick} open={open} opponent={vs} setOpponent={oppose}/>
- {!big&&(step>=0?<ReplayInspector p={point} step={step} move={move} open={scene}/>:<Inspector opening={layer==='opening'} p={point} number={group.length} move={move} inspect={inspect} opponent={vs}/>)}</div>
- <Highlights {...{jump,open,opportunity}} history={replay.history}/><Pair pair={pair}/>{total>1&&completeAI&&<Coverage jump={jump} active={filter}/>}<FirstScreens jump={jump} open={open}/><Brief jump={jump} open={open} go={go}/>
+ <PointMap {...{heightMap,tilt,select,layer,setLayer,setFilter,big,inspect,client,replay,move}} p={point} active={filter} setBig={expand} choose={pick} open={open} opponent={vs} setOpponent={oppose}/>
+ {!big&&(step>=0?<ReplayInspector p={point} step={step} move={move} open={scene}/>:<Inspector open={open} opening={layer==='opening'} p={point} number={group.length} move={move} inspect={inspect} opponent={vs}/>)}</div>
+ <PairProof pair={pair}/><Priorities {...{jump,open}}/>{(intel.ai.length>0||historyScans.length>0)&&<Highlights {...{jump,open,opportunity}} history={replay.history}/>}{total>1&&completeAI&&<Coverage jump={jump} active={filter}/>}<FirstScreens jump={jump} open={open}/><Brief jump={jump} open={open} go={go}/>
  {review.length>0&&<button className="auditRow panel" onClick={()=>open(review[0],review,'review')}><Info size={17}/><span>Verify {review.length} reported rank{review.length===1?'':'s'} against the recording</span><b>{pinName(review[0])}</b><ArrowRight size={16}/></button>}</>
- :tab===1?<AI jump={jump}/>:tab===2?<Rivals {...{jump,compare,open}}/>:tab===3?<><Pair pair={pair}/><Evidence open={open}/></>:tab===4?<Conversion {...{pair,open,jump,client}}/>:tab===5?<Inference jump={jump} open={open}/>:<><Brief {...{jump,open,go}}/>{total>1&&completeAI&&<Coverage jump={jump} active={filter}/>}</>}
+ :tab===1?<AI jump={jump}/>:tab===2?<><Battle {...{jump,compare,open}}/><Rivals {...{jump,compare,open}}/></>:tab===3?<><PairProof pair={pair}/><Evidence open={open}/></>:tab===4?<><Audit {...{pair,open,jump}}/><PairProof pair={pair}/><Conversion {...{pair,open,jump,client}}/></>:tab===5?<Inference jump={jump} open={open}/>:<><Brief {...{jump,open,go}}/>{total>1&&completeAI&&<Coverage jump={jump} active={filter}/>}</>}
  <footer><span><ShieldCheck size={15}/>{total} of {s.totalPins} searches completed · {count(p=>p.receipt)} recordings</span>{client&&profile.pdf?<a href={profile.pdf} download>Original client PDF <Download size={14}/></a>:<a href={input.classicId?'/scans/'+input.classicId:s.share} rel="noreferrer" target={input.classicId?"_self":undefined}>{input.classicId?"Switch to Classic":"Report overview"} <ArrowUpRight size={14}/></a>}</footer></main>
  {!big&&!overlay&&detail==null&&!client&&<MobileBar {...{tab,go,show,opportunity,point,open}}/>}
  {['story','present'].includes(overlay)&&<Presentation storyMode={overlay==='story'} {...{brand,open,compare,jump}} close={dismiss}/>}

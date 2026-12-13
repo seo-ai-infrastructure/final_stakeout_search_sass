@@ -7,6 +7,7 @@ import {Arrows, Breakdown} from './ui'
 import {timestamps, precise, markTime, positions, labels, sampleIndex, moments, selectMoment, observation, saveEvidence} from './StudioProof'
 
 const phase = {
+  query:'summary',
   local: 'local',
   finder: 'ads',
   organic: 'organic',
@@ -15,6 +16,7 @@ const phase = {
   ai: 'ai'
 };
 const hue = {
+  query:'cyan',
   local: 'green',
   finder: 'gold',
   organic: 'cyan',
@@ -107,7 +109,7 @@ function useDeck(p, initial) {
     else start(duration && at >= duration - .01 ? 0 : at, true)
   }
   useEffect(() => {
-    if (initial === 'play' && p.video) start(marks[0]?.extracted ? marks[0].seek : 0, true)
+    if (initial === 'play' && p.video) start(marks[0]?.extracted ? (marks.find(m=>m.opening)||marks[0]).seek : 0, true)
   }, [])
   useEffect(() => {
     const v = video.current
@@ -295,7 +297,7 @@ function Playback({p, initial, opponent, annotate, brand}) {
     lastMark.current=mark
   },[mark])
   function cue(m) {
-    if (m) { d.cue(m); choose(phase[m.type]) }
+    if (m) { d.cue(m); choose(phase[m.type]||'summary') }
   }
   function changeSection(id) {
     choose(id)
@@ -313,6 +315,9 @@ function Playback({p, initial, opponent, annotate, brand}) {
         <div className="momentButtons">{marks.map(m=><button key={m.time} aria-pressed={mark===m} className={hue[m.type]} onClick={()=>cue(m)}><i/><span>{m.label}</span><time>{markTime(m.time)}</time></button>)}</div>
         {mark && <div className={'moment-note '+hue[mark.type]}><span><strong>{mark.opening?'Opening screen · ':''}{mark.label}</strong> at {markTime(mark.time)}</span><p>{observation(p,mark)}</p></div>}
       </div>}
+      {p.journey?.visible!=null&&<div className="j-trail"><button onClick={()=>cue(marks.find(m=>m.opening))}>First screen · {p.journey.visible?'Listing visible':'Listing absent'}</button>
+       {p.journey.at!=null&&<button onClick={()=>cue(marks.find(m=>m.business))}>{p.journey.depth? p.journey.depth+' scroll'+(p.journey.depth===1?'':'s'):'No scrolling'} · Listing</button>}
+       {p.journey.hours&&<button onClick={()=>cue(marks.find(m=>m.time===p.journey.listing))}>{p.journey.hours} · {p.journey.stars} ★</button>}</div>}
       <div className="subnav">{choices.filter(([id])=>(id!=='ai'||hasAI)&&(id!=='compare'||rival)).map(([id,n])=><button key={id} aria-pressed={section===id} onClick={()=>changeSection(id)}>{n}</button>)}</div>
       <div className="breakdown" ref={box}>
         {p.review && mark?.time!==p.review.time && <button className="review-link" onClick={()=>cue(marks.find(m=>m.time===p.review.time))}><AlertTriangle size={15}/>Check the 20+ result at {stamp(p.review.time)}<ArrowRight size={14}/></button>}
@@ -325,8 +330,8 @@ function Playback({p, initial, opponent, annotate, brand}) {
 const pool = all.filter(p=>p.video || p.media)
 const lookup = key => pool.find(p=>p.key===key)
 const demoA = pool.find(p=>p.local===1&&p.above>0), demoB = pool.find(p=>p.local===1&&p.above===0)
-const matching = [['opening','Opening'],['ai','AI Overview'],['frame','Listing'],['local','Local results'],['ads','Sponsored results'],['finder','Finder'],['organic','Organic']]
-const find = (marks,id)=>id==='opening' ? marks.find(m=>m.opening) :
+const matching = [['opening','First screen'],['business','Listing appears'],['ai','AI Overview'],['frame','Listing'],['local','Local results'],['ads','Sponsored results'],['finder','Finder'],['organic','Organic']]
+const find = (marks,id)=>id==='business'?marks.find(m=>m.business):id==='opening' ? marks.find(m=>m.opening) :
   marks.find(m=>m.type===id && !m.opening) || marks.find(m=>m.type===id)
 
 function Paired({pair, change, initial, annotate, brand}) {

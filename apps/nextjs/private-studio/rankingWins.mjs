@@ -10,13 +10,13 @@ const measured=p=>ranked(p)||['outside','own_onebox','other_onebox','none'].incl
 export const rankLabel=p=>ranked(p)?'#'+p.local:p.kind==='outside'?'20+':p.kind==='own_onebox'?'#1':p.kind==='other_onebox'?'NF':'—';
 export const places=n=>n+' location'+(n===1?'':'s');
 
-export function compareRanks(now,old,zone='America/New_York'){
+export function compareRanks(now,old,zone='America/New_York',{verifiedOnly=false}={}){
   if(!complete(now)||!complete(old)||identity.some(k=>old[k]!==now[k])||
     !(Date.parse(old.createdAt)<Date.parse(now.createdAt)))return null;
   const before=new Map(old.pins.map(p=>[p.key,p]));
   const pairs=now.pins.map(p=>({p,was:before.get(p.key)}));
   if(pairs.some(({p,was})=>!was||was.lat!==p.lat||was.lng!==p.lng))return null;
-  const comparable=pairs.filter(({p,was})=>measured(p)&&measured(was));
+  const comparable=pairs.filter(({p,was})=>(!verifiedOnly||(!p.review&&!was.review))&&measured(p)&&measured(was));
   const start=comparable.filter(x=>top(x.was)).length,end=comparable.filter(x=>top(x.p)).length;
   const wins=pairs.filter(({p,was})=>!p.review&&!was.review&&ranked(p)&&
     ((ranked(was)&&p.local<was.local)||(was.kind==='outside'&&was.local==null)))
@@ -29,8 +29,9 @@ export function compareRanks(now,old,zone='America/New_York'){
   const from=fmt(old.createdAt,sameDay),to=fmt(now.createdAt,sameDay);
   const city=[now.city,now.stateCode].filter(Boolean).join(', ');
   const hero=wins[0],n=comparable.length;
-  const coverage=start===end?'Local top 3 held at '+end+' of '+places(n)+'.':
-    'Local top 3 moved from '+start+' to '+end+' of '+places(n)+'.';
+  const population=n===pairs.length?places(n):n+' verified locations';
+  const coverage=start===end?'Local top 3 held at '+end+' of '+population+'.':
+    'Local top 3 moved from '+start+' to '+end+' of '+population+'.';
   const headline=hero?.p.local===1?'Reached #1':hero?.entered?'Cracked the top 3':
     hero?.change?'Up '+hero.change+' position'+(hero.change===1?'':'s'):'Into the top 20';
   const highlight=hero?.p.local===1?'Took the #1 spot':hero?.entered?'Broke into the local top 3':'Climbed in local search';
@@ -40,9 +41,8 @@ export function compareRanks(now,old,zone='America/New_York'){
 
 export function comparisons(now,history,zone){
   const cutoff=Date.parse(now.createdAt)-30*86400000;
-  return (history||[]).map(old=>compareRanks(now,old,zone)).filter(Boolean)
+  return (history||[]).map(old=>compareRanks(now,old,zone,{verifiedOnly:true})).filter(Boolean)
     .sort((a,b)=>Date.parse(a.old.createdAt)-Date.parse(b.old.createdAt))
     .map(c=>({...c,recent:Date.parse(c.old.createdAt)>=cutoff}));
 }
 export const preferred=list=>list.find(c=>c.recent&&c.wins.length)||list.find(c=>c.recent)||list.at(-1);
-

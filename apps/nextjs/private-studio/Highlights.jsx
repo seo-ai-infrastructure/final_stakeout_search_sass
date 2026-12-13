@@ -1,3 +1,4 @@
+import {intel,localFirst,intro} from './experience';
 import React from 'react';
 import {ArrowUpRight,ArrowDownRight,Target,ArrowRight,MessageSquare,History,MapPin,Video,Clapperboard,BookOpen,ChevronRight,TrendingUp} from 'lucide-react';
 import {s,all,loc,relative,filters,top} from './data';
@@ -6,7 +7,7 @@ import {near,changes,previous,summary,byKey} from './insights';
 
 export function Summary({show,classic}){
  return <div className="insight-strip">
-  <div><TrendingUp size={17}/><span>{summary}</span></div>
+  <div><TrendingUp size={17}/><span>{localFirst?intro:summary}</span></div>
   <div>{classic&&<a href={'/scans/'+classic}>Switch to Classic</a>}
    <a aria-label="Send feedback by email" href={'mailto:support@stakeoutsearch.com?subject='+encodeURIComponent('Reporting 2.0 feedback')}><MessageSquare size={14}/>Feedback</a>
   </div>

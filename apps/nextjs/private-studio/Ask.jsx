@@ -28,6 +28,10 @@ function pinAnswer(p,q,scope){
   const aiFinding=p.ai==null?'AI inclusion unavailable.':!p.shown?'Google showed no AI Overview.':p.featured?'Google included the business in AI card #'+p.featured+' of '+p.cardCount+'.':p.ai?'The AI answer included the business without a confirmed card rank.':'The AI answer omitted the business.'
   const notes=[]
   if(p.review)notes.push(p.review.detail)
+  if(typeof p.journey?.visible==='boolean'){
+    notes.push(p.journey.visible?'The listing name was visible before scrolling.':p.journey.depth!=null?'The listing appeared after '+p.journey.depth+' recorded scrolls.':'The first screen did not show the listing name.')
+    if(p.journey.call!=null)notes.push(p.journey.call?'A call button for this business was visible on the first screen.':'No call button for this business was visible on the first screen.')
+  }
   if(first(p))notes.push('First screen · '+p.chapters[0].label+(p.frame?.openingPhone?' with the business phone number.':'.'))
   if(p.frame?.note)notes.push(p.frame.note)
   if(p.above!=null)notes.push(p.above===0?'No paid listing appeared above the business in Local Finder.':p.above+' paid '+(p.above===1?'listing appeared':'listings appeared')+' above the business in Local Finder.')
@@ -63,6 +67,20 @@ function answer(raw,selected,previous){
   const match=fn=>scope.filter(fn)
   const n=fn=>count(fn,scope)
   const r=(title,text,fn,layer,label,where,extras={})=>({title,text,context:context?context+' · '+N+' searches':'',pins:fn?match(fn):[],scope,layer,label,where,...extras})
+  if(!mentionsAI && scope.some(p=>p.journey?.visible!=null)){
+    const depth=match(p=>p.journey?.depth!=null)
+    if(has(/\b(scrolls?|scroll depth|scrolling)\b/)&&!opening&&depth.length){
+      const deep=depth.filter(p=>p.journey.depth>0)
+      return r('Scrolls to the listing',deep.length+' of '+depth.length+' recordings with a visible listing required scrolling. Only verified listing appearances are counted.',p=>deep.includes(p),'depth','Scrolled to listing','business',{tab:4})
+    }
+    if(wantsCalls||opening||has(/\b(appear|appeared|visible) first\b/)){
+      const field=wantsCalls?(has(/\b(number|digits)\b/)?'phone':'call'):wantsAds?'sponsored':'visible'
+      const seen=match(p=>typeof p.journey?.[field]==='boolean')
+      const yes=seen.filter(p=>p.journey[field])
+      const label={call:'Call button for this business',phone:'Full phone number',visible:'Listing name',sponsored:'Sponsored results'}[field]
+      if(seen.length)return r(label+' before scrolling',yes.length+' of '+seen.length+' reviewed first screens showed '+({call:'a call button for this business',phone:'the full business number',visible:'the listing name',sponsored:'a sponsored result'}[field])+'.'+(wantsCalls?' The recordings cannot establish calls or sales.':''),p=>(yes.length?yes:seen).includes(p),field==='visible'?'screen':field==='call'?'call':'local',yes.length?label:'Reviewed first screens','opening',{tab:4})
+    }
+  }
   if(has(/\b(phone|number|calls?|opening|first screen|above the fold|before scrolling)\b/)&&!scope.some(p=>p.frame||p.phone!=null))
     return r('Screen review unavailable','These recordings have no verified phone or first-screen annotations. Review the saved results for each location.',p=>p.receipt,'local','Saved recordings','summary',{tab:3})
   if(has(/\b(ai|aio|overviews?)\b/)&&!hasAI)return r('AI Overview coverage',input.status,null,'local','','summary')
@@ -83,7 +101,7 @@ function answer(raw,selected,previous){
   if(has(/\b(30 days?|30 day|month ahead|priorit\w*|action\w*|fix\w*|focus|strateg\w*|next steps?|improv\w*|optimi\w*|do next|should (i|we)|roadmap|plan|start with|opportunit\w*)\b/)){
     const notes=[
       gaps.length?'Week 1 · Review '+gaps.map(x=>x.key).join(', ')+'. '+(highest?highest.name+' held a top-three spot at '+highest.n+' of these '+gaps.length+' locations. Compare its listing with yours.':'Check who appeared instead.'):'Week 1 · Check the weakest local rankings and confirm which results appear first.',
-      'Week 2 · Verify hours, phone and emergency service details on the business profile and website. The number appeared on '+n(openingNum)+' opening screens.',
+      'Week 2 · Verify hours, phone and service details on the business profile and website.'+(scope.some(p=>p.journey?.phone!=null)?' The number appeared on '+n(p=>p.journey?.phone)+' reviewed opening screens.':''),
       'Weeks 3–4 · Repeat the same mobile search at the same pins and compare visibility with tracked calls by date and location.'
     ]
     return r('A 30-day plan for '+s.city,adsOnFirst+' of '+firsts+' first-place results had ads above them in Local Finder. Start with the actual phone screens.',gaps.length?missing:firsts?numbered:()=>true,'coverage',gaps.length?'Coverage gaps':'Review locations','opening',{notes,tab:4})

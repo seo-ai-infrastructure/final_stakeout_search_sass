@@ -15,13 +15,13 @@ export function sampleIndex(ts,seconds){
  return lo-1
 }
 export function thumbnail(p) {
- const first=input.videoChapters?.[p.key]?.[0]
+ const first=input.videoChapters?.[p.key]?.find(m=>m.opening)||input.videoChapters?.[p.key]?.[0]
  return p.video && first ? '?asset=chapters/'+p.key+'-'+first.time+'.webp' : null
 }
 export function moments(p) {
  // Named moments come from this recording only. They never imply an opening-screen review.
  const indexed=input.videoChapters?.[p.key]
- if(p.video && indexed?.length)return indexed.map(m=>({...m,extracted:true,opening:false,boxes:[],range:null,
+ if(p.video && indexed?.length)return indexed.map(m=>({...m,extracted:true,opening:!!m.opening,business:m.time===p.journey?.at,boxes:[],range:null,
    src:'?asset=chapters/'+p.key+'-'+m.time+'.webp',index:sampleIndex(timestamps(p),m.time),seek:m.time}))
  const list=p.chapters.map((m,i)=>({...m,opening:!i,src:'?asset=chapters/'+p.key+'-'+m.time+'.webp'}))
  if(p.media)list.push({time:p.media.time,type:'frame',label:p.frame?.call?'Call button':p.frame?.hours?'Business listing':'Result details',src:'?asset=frames/'+p.key+'.webp'})
@@ -43,14 +43,22 @@ export function moments(p) {
 export function selectMoment(marks,initial,p){
  const match=typeof initial==='number'?m=>Math.abs(m.time-initial)<.0001:
    initial==='review'?m=>m.time===p.review?.time:
+   initial==='business'?m=>m.business:
    initial==='opening'?m=>m.opening:
    initial==='ads'?m=>m.type==='ads'||m.type==='finder':
    initial==='summary'?m=>m.type==='frame':
    m=>m.type===initial
- return marks.find(match)||marks.find(m=>m.type===initial)||marks.find(m=>m.type==='frame')||marks[0]
+ return marks.find(match)||marks.find(m=>m.type===initial)||marks.find(m=>m.type==='frame')||marks.find(m=>m.opening)||marks[0]
 }
 export function observation(p,m){
  if(!m)return ''
+ if(m.extracted&&m.opening&&typeof p.journey?.visible==='boolean')return (p.journey.visible?'The listing name is visible before scrolling.':'The listing name is outside this first screen.')+(p.journey.call===false?' No call button for this business is visible.':'')
+ if(m.business&&p.journey?.depth>0)return 'The listing name is visible after '+p.journey.depth+' recorded scroll'+(p.journey.depth===1?'':'s')+'.'
+ if(m.extracted&&m.time===p.journey?.listing){
+  const {hours,stars,reviews}=p.journey
+  const details=[hours,stars!=null&&stars+' stars',reviews!=null&&reviews+' reviews'].filter(Boolean)
+  if(details.length)return 'The listing shows '+details.join(' · ')+'.'
+ }
  if(m.extracted)return 'Recorded at '+pinName(p)+'. Play from this frame or use the arrows to step through the capture.'
  if(m.type==='frame')return p.frame?.note||'The selected result from the original mobile recording.'
  if(m.time===p.review?.time)return p.review.detail

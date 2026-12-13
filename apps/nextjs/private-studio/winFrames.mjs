@@ -45,7 +45,7 @@ function chart(c,t,geom){
     const active=intro?picked:won.has(p.key);
     const now=intro||x<=wipe;
     const pin=now?p:was;
-    const number=c.mode==='ai'?(pin.ai?'Yes':'No'):rankLabel(pin);
+    const number=c.mode==='ai'?(pin.ai?'Yes':'No'):p.review||was.review?'—':rankLabel(pin);
     const wave=intro?0:Math.max(0,1-Math.abs(x-wipe)/120);
     const size=r*(1+.22*wave+(intro&&picked?.32:0));
     const hit=active&&now;
@@ -129,10 +129,10 @@ export function frame(c,t,g,brand,credit){
     const count=wins.filter(w=>g.pos(w.p)[0]<=1080*unit((t-5.25)/2.6)).length;
     body+=label(changing?(c.mode==='ai'?'In the AI answer':'Local rankings'):after?c.to:c.from,540,570,73,after?mint:white)
       +chart(c,t,g)
-      +label(changing?count+(c.mode==='ai'?' gained':' moved up'):after?'After':'Before',540,1591,108,after||changing?mint:white);
+      +label(changing?count+(c.mode==='ai'?' gained':c.mode==='power'?' entered top 3':' moved up'):after?'After':'Before',540,1591,108,after||changing?mint:white);
     title=c.mode==='ai'?'Matched, readable AI answers':c.pairs.length===1?'Same keyword and location':'Same keyword, same '+places(c.pairs.length);
   }else{
-    body+=label(c.mode==='ai'?'New AI inclusions':c.mode==='market'?'New top 3 locations':c.opponent?'Passed '+c.opponent:places(wins.length)+' moved up',540,573,74,mint)
+    body+=label(c.mode==='ai'?'New AI inclusions':['power','market'].includes(c.mode)?'New top 3 locations':c.opponent?'Passed '+c.opponent:places(wins.length)+' moved up',540,573,74,mint)
       +ledger(c,t)+label(c.mode==='ai'?'AI visibility gains':'Local ranking gains',540,1572,68,white);
     title='Google mobile search';
   }
