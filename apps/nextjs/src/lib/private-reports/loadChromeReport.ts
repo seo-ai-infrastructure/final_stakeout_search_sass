@@ -1,4 +1,5 @@
 import 'server-only';
+import { withoutFlags } from '@stakeout/core/aiFlags';
 import { db } from '@stakeout/db';
 import { scanPageReport } from '@/lib/reports';
 import type { PrivateReportConfig } from '@/lib/privateReportAccess';
@@ -8,15 +9,21 @@ import { fitsSavedChromeBasemap, SAVED_CHROME_MAP_PROJECTION } from './mapProjec
 import { assetDataUrl, chromeReportAsset } from './chromeReportAssets';
 
 /** Use only after privateReportResponse authorizes the individual account. */
-export async function loadPrivateChromeReport(scope: PrivateReportConfig) {
-  const [report, detailRows] = await Promise.all([
-    scanPageReport({ id: scope.scanId, userId: scope.ownerId }, { admin: true, hydrateCensus: false }),
+export async function loadPrivateChromeReport(scope: PrivateReportConfig, customer = false) {
+  const [report, rawRows] = await Promise.all([
+    scanPageReport({ id: scope.scanId, userId: scope.ownerId }, { admin: !customer, hydrateCensus: customer }),
     db.gridPin.findMany({
       where: { scanId: scope.scanId, scan: { userId: scope.ownerId } },
-      select: { id: true, rowIdx: true, colIdx: true, videoUrl: true, metaJsonUrl: true, dumpsTarUrl: true, proxyMeta: true, insights: true, startedAt: true, updatedAt: true },
+      select: { id: true, rowIdx: true, colIdx: true, zip: true, topCompetitors: true, census: true, videoUrl: true, metaJsonUrl: true, dumpsTarUrl: true, proxyMeta: true, insights: true, startedAt: true, updatedAt: true },
     }),
   ]);
   if (report.targetType !== 'mobile_chrome') throw new Error('Private report requires a Chrome scan');
+  const flags = 'aiFlags' in report && report.aiFlags.shown;
+  const census = new Map(report.pins.map(p => [p.id, 'census' in p ? p.census : null] as const));
+  const detailRows = rawRows.map(row => ({
+    ...(flags ? row : withoutFlags(row)), census: census.get(row.id) ?? row.census,
+    ...(customer ? {dumpsTarUrl:null} : {}),
+  }));
   const sourceUrl = `https://www.stakeoutsearch.com/scans/${encodeURIComponent(scope.scanId)}`;
   let basemap = await buildChromeBasemap(report.pins, {
     center: { lat: report.centerLat, lng: report.centerLng },
@@ -35,5 +42,5 @@ export async function loadPrivateChromeReport(scope: PrivateReportConfig) {
     timeZone: 'America/New_York',
   });
   const metadata = { status: basemap.status, message: basemap.message, attribution: basemap.attribution, attributionUrl: basemap.attributionUrl };
-  return { ...result, data: { ...result.data, basemap: metadata }, detailRows, basemap, projection: basemap.projection };
+  return { ...result, data: { ...result.data, basemap: metadata }, detailRows, flags, basemap, projection: basemap.projection };
 }

@@ -28,7 +28,7 @@ export function isPrivateReportViewer(
     && validIdentifier(scanId) && config.ownerId === viewer.id;
 }
 
-function privateHeaders(nonce?: string) {
+function privateHeaders(nonce?: string, studio = false) {
   const headers = new Headers({
     'Content-Type': 'text/plain; charset=utf-8',
     'Cache-Control': 'private, no-store, max-age=0',
@@ -48,6 +48,7 @@ function privateHeaders(nonce?: string) {
     "style-src 'unsafe-inline'",
     "img-src data:",
     "font-src data:",
+    ...(studio ? ["media-src 'self' https://*.r2.cloudflarestorage.com"] : []),
     "connect-src 'none'",
     "frame-ancestors 'none'",
     "base-uri 'none'",
@@ -60,18 +61,20 @@ export type PrivateReportDependencies = {
   config: PrivateReportOwnerConfig | null;
   scanId: string;
   /** A closed set, never a caller-supplied redirect URL. */
-  view?: 'dashboard' | 'executive';
+  view?: 'dashboard' | 'executive' | 'studio';
   agent: boolean;
   getViewer: () => Promise<PrivateReportViewer>;
   ownsScan: (scope: PrivateReportConfig) => Promise<boolean>;
-  render: (scope: PrivateReportConfig, nonce: string) => Promise<string>;
+  render: (scope: PrivateReportConfig, nonce: string) => Promise<string | {
+    body: string | Uint8Array<ArrayBuffer>; type: string; range?: string; redirect?: string;
+  }>;
 };
 
 /** The HTML/data loader is deliberately lazy: it cannot run before both identity and ownership checks. */
 export async function privateReportResponse(deps: PrivateReportDependencies): Promise<Response> {
   const deny = () => new Response('Not found', { status: 404, headers: privateHeaders() });
   const { config, scanId } = deps;
-  if (!config || !validIdentifier(scanId) || deps.agent) return deny();
+  if ((!config && deps.view !== 'studio') || !validIdentifier(scanId) || deps.agent) return deny();
 
   let viewer: PrivateReportViewer;
   try {
@@ -79,20 +82,37 @@ export async function privateReportResponse(deps: PrivateReportDependencies): Pr
   } catch (error) {
     if (error instanceof Error && error.message === 'UNAUTHORIZED') {
       const headers = privateHeaders();
-      const suffix = deps.view === 'executive' ? '/executive' : '';
+      const suffix = deps.view === 'executive' ? '/executive' : deps.view === 'studio' ? '/studio' : '';
       headers.set('Location', '/login?next=' + encodeURIComponent(`/scans/${scanId}/report-v2${suffix}`));
       return new Response(null, { status: 307, headers });
     }
     return new Response('Report temporarily unavailable', { status: 503, headers: privateHeaders() });
   }
 
-  if (!isPrivateReportViewer(config, scanId, viewer, deps.agent)) return deny();
+  if (!config || !isPrivateReportViewer(config, scanId, viewer, deps.agent)) return deny();
   try {
     const scope = { ownerId: config.ownerId, scanId };
     if (!(await deps.ownsScan(scope))) return deny();
     const nonce = randomBytes(24).toString('base64');
     const html = await deps.render(scope, nonce);
-    const headers = privateHeaders(nonce);
+    const headers = privateHeaders(nonce, deps.view === 'studio');
+    if (typeof html !== 'string') {
+      if (deps.view !== 'studio') return deny();
+      if(html.redirect){
+        headers.set('Location',html.redirect);
+        return new Response(null,{status:307,headers});
+      }
+      headers.set('Content-Type',html.type);
+      if(html.type.startsWith('text/html')) headers.set('Content-Security-Policy',[
+        "default-src 'none'", "script-src 'nonce-"+nonce+"'", "style-src 'unsafe-inline'",
+        "img-src 'self' data: blob:", "font-src 'self' data:", "connect-src 'self'",
+        "media-src 'self' https://www.stakeoutsearch.com https://*.r2.cloudflarestorage.com",
+        "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'"
+      ].join('; '));
+      if (html.type==='video/mp4') headers.set('Accept-Ranges','bytes');
+      if (html.range) headers.set('Content-Range',html.range);
+      return new Response(html.body,{headers,status:html.range?206:200});
+    }
     headers.set('Content-Type', 'text/html; charset=utf-8');
     return new Response(html, { status: 200, headers });
   } catch {
@@ -134,4 +154,21 @@ export async function privateReportIndexResponse(deps: PrivateReportIndexDepende
   } catch {
     return new Response('Report workspace temporarily unavailable', { status: 503, headers: privateHeaders() });
   }
+}
+
+/** Opt-in applies only to the studio. The private index and classic preview keep their own gates. */
+export function customerStudioEnabled(
+  viewer: PrivateReportViewer & {teamOf?: string | null},
+  agent: boolean,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  if (agent || viewer.teamOf || viewer.role === 'BLOCKED' || !validIdentifier(viewer.id)) return false;
+  if (env.REPORTING_V2_ENABLED === 'false') return false;
+  if (env.REPORTING_V2_ENABLED === 'true') return true;
+  if (env.VERCEL_ENV === 'production' && !env.REPORTING_V2_OWNER_IDS?.trim()) return true;
+  return !!env.REPORTING_V2_OWNER_IDS?.split(',').some(id => id.trim() === viewer.id);
+}
+
+export function studioScanEligible(scan: {targetType:string; status:string; completedPins:number}) {
+  return scan.targetType === 'mobile_chrome' && ['COMPLETED','PARTIAL'].includes(scan.status) && scan.completedPins > 0;
 }

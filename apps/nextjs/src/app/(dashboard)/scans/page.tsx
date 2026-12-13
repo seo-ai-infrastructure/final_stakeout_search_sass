@@ -5,6 +5,7 @@ import { usePolling } from '@/lib/usePolling';
 import { clientKey } from '@stakeout/core/clientNames';
 
 type Run = {
+  studio?: boolean;
   id: string;
   targetBusiness: string;
   /** The client this scan is filed under: its business name, after any merges. */
@@ -36,6 +37,7 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { month: '
 const repeatText = (s: Run) => (s.scheduleType === 'once' ? 'Once' : s.scheduleType === 'daily' ? 'Every day' : s.scheduleType === 'biweekly' ? 'Every other week' : 'Every week');
 
 export default function ScanList() {
+  const [privateWorkspace, setPrivateWorkspace] = useState(false);
   const [runs, setRuns] = useState<Run[]>([]),
     [merges, setMerges] = useState<Record<string, string>>({}),
     [error, setError] = useState(''),
@@ -49,6 +51,7 @@ export default function ScanList() {
       const r = await fetch('/api/scans', { cache: 'no-store' }),
         d = await r.json();
       if (!r.ok) throw Error(d.error);
+      setPrivateWorkspace(d.privateWorkspace === true);
       setRuns(d.scans);
       setMerges(d.merges ?? {});
       setError('');
@@ -174,6 +177,7 @@ export default function ScanList() {
                 : `${clients.length} client${clients.length === 1 ? '' : 's'} · ${runs.length} scan${runs.length === 1 ? '' : 's'}, newest first`}
             </p>
           </div>
+          {privateWorkspace && <a className="ml-auto rounded-xl border border-red-400/40 bg-red-500/10 px-4 py-2.5 font-semibold text-red-200 hover:bg-red-500/20" href="/private/chrome-reports">Reporting 2.0 ↗</a>}
           <Link className="rounded-xl bg-emerald-400 px-4 py-2.5 font-bold text-slate-950" href={current ? '/new-scan?from=' + current.scans[0].id : '/new-scan'}>
             {current ? 'New scan for this client' : 'New scan'}
           </Link>
@@ -265,6 +269,7 @@ export default function ScanList() {
                       </td>
                       <td className="px-4 py-3 font-semibold">
                         <Link className="text-emerald-300" href={'/scans/' + s.id}>View</Link>
+                        {s.studio && <a className="ml-3 inline-block font-semibold text-red-200 hover:underline" href={'/scans/' + s.id + '/report-v2/studio'}>Try Reporting 2.0 <span className="ml-1 rounded bg-red-400/15 px-1.5 py-0.5 text-[10px] tracking-wide">NEW</span> ↗</a>}
                         {s.prevScanId && DONE.includes(s.status) && (
                           <Link className="ml-3 text-emerald-300" href={'/scans/compare?a=' + s.prevScanId + '&b=' + s.id}>Compare</Link>
                         )}
