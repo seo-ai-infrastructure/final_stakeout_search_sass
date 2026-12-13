@@ -40,10 +40,10 @@ function GuaranteeBanner() {
   return <div className="sh-guarantee">
     <a href="#call-guarantee" className="sh-wrap">
       <ShieldCheck className="sh-guarantee-mark" size={30} aria-hidden="true" />
-      <strong>30-Day 3-Pack Guarantee</strong>
+      <strong>No lift in calls or clicks? <span style={{ whiteSpace: 'nowrap' }}>Get both months back.</span></strong>
       <span className="sh-guarantee-cost">Requires the {monthlyListing}/month GBP add-on for two full months</span>
       <span className="sh-guarantee-promise">
-        Go from zero to 100% 3-pack coverage for a high-intent keyword with local search volume. Hold it for 30 days. If neither website clicks nor calls increase, <b>we’ll refund both months.</b>
+        Qualifying monthly plans include our <b>30-day 3-pack performance guarantee.</b>
       </span>
       <span className="sh-guarantee-toggle"><span>View terms</span><ArrowDown size={16} aria-hidden="true" /></span>
     </a>
@@ -51,20 +51,21 @@ function GuaranteeBanner() {
 }
 
 function CallGuarantee() {
-  const subject = encodeURIComponent('Refund request for the 30-Day 3-Pack Guarantee');
+  const subject = encodeURIComponent('Refund request for the 3-Pack Performance Guarantee');
   return <section id="call-guarantee" className="sh-policy sh-section" aria-labelledby="sh-policy-title">
     <div className="sh-wrap sh-policy-layout">
       <div className="sh-policy-intro">
         <div className="sh-kicker"><ShieldCheck size={21} aria-hidden="true" />Monthly tracking plans</div>
-        <h2 id="sh-policy-title">The 30-Day <span style={{ whiteSpace: 'nowrap' }}>3-Pack</span> Guarantee</h2>
-        <p>Go from zero pins in Google’s 3-pack to every pin on your grid. Stay there for 30 consecutive days. If neither website clicks nor calls increase, <strong>we’ll refund both months’ subscription fees in full.</strong></p>
+        <h2 id="sh-policy-title">The <span style={{ whiteSpace: 'nowrap' }}>3-Pack</span> Performance Guarantee</h2>
+        <p><strong>If neither calls nor website clicks increase over Month 1, we’ll refund both months’ subscription fees in full.</strong></p>
+        <p>Hold qualifying Google 3-pack visibility for 30 consecutive days on your target keyword. We compare your Google Business Profile calls and website clicks during those 30 days with your Month 1 totals.</p>
         <a className="sh-button sh-secondary" href="#monthly-plans">Compare monthly plans <ArrowUp size={18} aria-hidden="true" /></a>
       </div>
       <div className="sh-policy-steps">
         <div>
           <span aria-hidden="true"><Search size={20}/></span>
           <h3>Choose a high-intent keyword</h3>
-          <p>A search like <strong>“emergency plumber near me”</strong> signals someone is ready to hire. Your keyword must show intent to call, book or buy and have <strong>measurable search volume in your local market</strong>.</p>
+          <p>Choose a phrase like <strong>“emergency plumber near me”</strong> that shows intent to call, book or buy. It must have <strong>measurable search volume in your local market</strong>. If it doesn’t qualify, the guarantee won’t cover it. Choose another keyword before starting Month 1.</p>
         </div>
         <div>
           <span aria-hidden="true"><PhoneCall size={20}/></span>
@@ -79,9 +80,9 @@ function CallGuarantee() {
         <div>
           <span aria-hidden="true"><Mail size={20}/></span>
           <h3>Did website clicks or calls increase?</h3>
-          <p>We compare each total for those 30 days with its first-month total. If either increases, the guarantee doesn’t apply. If <strong>neither increases</strong>, email <a href={HREF.support + '?subject=' + subject}>support@stakeoutsearch.com</a> to request your full refund for both months.</p>
+          <p>We compare calls and website clicks separately. If either total increases, the guarantee doesn’t apply. If <strong>neither increases</strong>, email <a href={HREF.support + '?subject=' + subject}>support@stakeoutsearch.com</a> to request your full refund for both months.</p>
         </div>
-        <p className="sh-policy-note">We use totals for your entire Google Business Profile. Website clicks count taps on your website link. Calls count taps on the Call button, whether or not you answer.</p>
+        <p className="sh-policy-note">Both totals come from your entire Google Business Profile. Calls count taps on the Call button, whether or not you answer. Website clicks count taps on your website link.</p>
       </div>
     </div>
   </section>;
