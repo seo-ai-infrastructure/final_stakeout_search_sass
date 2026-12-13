@@ -1,5 +1,5 @@
 import { ACCOUNT_PLANS, ACCOUNT_PLAN_ORDER, LINES } from '@stakeout/core/gbpPlans';
-import { ArrowDown, ArrowUp, Check, ChevronDown, CirclePlay, FileText, Mail, MapPin, PhoneCall, PhoneMissed, RadioTower, ShieldCheck, Signal, Smartphone, Video } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, ChevronDown, CirclePlay, FileText, Mail, MapPin, PhoneCall, PhoneMissed, RadioTower, Search, ShieldCheck, Signal, Smartphone, Video } from 'lucide-react';
 import { DEMO, TRACKER_GRID } from '@/lib/demo-real-scans';
 import { CLOSER, POCKET, usd } from '@/lib/pricing';
 import { SessionAwareHeader } from '../SessionAwareHeader';
@@ -40,10 +40,10 @@ function GuaranteeBanner() {
   return <div className="sh-guarantee">
     <a href="#call-guarantee" className="sh-wrap">
       <ShieldCheck className="sh-guarantee-mark" size={30} aria-hidden="true" />
-      <strong>30-Day 3-Pack &amp; Call Guarantee</strong>
+      <strong>30-Day 3-Pack Guarantee</strong>
       <span className="sh-guarantee-cost">Requires the {monthlyListing}/month GBP add-on for two full months</span>
       <span className="sh-guarantee-promise">
-        Every pin in the 3-pack for 30 days and no increase in calls? <b>We’ll refund both months.</b>
+        Go from zero to 100% 3-pack coverage for a high-intent keyword with local search volume. Hold it for 30 days. If neither website clicks nor calls increase, <b>we’ll refund both months.</b>
       </span>
       <span className="sh-guarantee-toggle"><span>View terms</span><ArrowDown size={16} aria-hidden="true" /></span>
     </a>
@@ -51,32 +51,37 @@ function GuaranteeBanner() {
 }
 
 function CallGuarantee() {
-  const subject = encodeURIComponent('Refund request for the 30-Day 3-Pack & Call Guarantee');
+  const subject = encodeURIComponent('Refund request for the 30-Day 3-Pack Guarantee');
   return <section id="call-guarantee" className="sh-policy sh-section" aria-labelledby="sh-policy-title">
     <div className="sh-wrap sh-policy-layout">
       <div className="sh-policy-intro">
         <div className="sh-kicker"><ShieldCheck size={21} aria-hidden="true" />Monthly tracking plans</div>
-        <h2 id="sh-policy-title">The 30-Day 3-Pack &amp; Call Guarantee</h2>
-        <p>Hold a spot in Google’s 3-pack at every pin for 30 days and still see no increase in calls? <strong>We’ll refund both months’ subscription fees in full.</strong></p>
+        <h2 id="sh-policy-title">The 30-Day <span style={{ whiteSpace: 'nowrap' }}>3-Pack</span> Guarantee</h2>
+        <p>Go from zero pins in Google’s 3-pack to every pin on your grid. Stay there for 30 consecutive days. If neither website clicks nor calls increase, <strong>we’ll refund both months’ subscription fees in full.</strong></p>
         <a className="sh-button sh-secondary" href="#monthly-plans">Compare monthly plans <ArrowUp size={18} aria-hidden="true" /></a>
       </div>
       <div className="sh-policy-steps">
         <div>
+          <span aria-hidden="true"><Search size={20}/></span>
+          <h3>Choose a high-intent keyword</h3>
+          <p>A search like <strong>“emergency plumber near me”</strong> signals someone is ready to hire. Your keyword must show intent to call, book or buy and have <strong>measurable search volume in your local market</strong>.</p>
+        </div>
+        <div>
           <span aria-hidden="true"><PhoneCall size={20}/></span>
-          <h3>Month 1 · Establish your baseline</h3>
-          <p>Choose a high-intent commercial keyword and a grid of any shape or size. Connect your Google Business Profile via API with the <strong>{monthlyListing}/month listing add-on</strong> for both full months. We record your starting rankings and first month’s call total.</p>
+          <h3>Month 1 · Record your starting point</h3>
+          <p>Use any grid size. Your first scan must show your business <strong>outside Google’s local top three at every pin</strong>. Connect your Google Business Profile with the <strong>{monthlyListing}/month listing add-on</strong> for both full months so we can track website clicks and calls.</p>
         </div>
         <div>
           <span aria-hidden="true"><MapPin size={20}/></span>
-          <h3>Month 2 · Hold the 3-pack for 30 days</h3>
-          <p>For that same keyword, your business must move into the local 3-pack at <strong>every pin on the same grid</strong> and stay there for <strong>30 consecutive days</strong>. We compare calls during those 30 days with your first month.</p>
+          <h3>Month 2 · Stay in the 3-pack for 30 days</h3>
+          <p>For the same keyword on the same grid, your business must rank #1, #2 or #3 at <strong>every pin for 30 consecutive days</strong>. The clock starts when all pins are in the 3-pack.</p>
         </div>
         <div>
           <span aria-hidden="true"><Mail size={20}/></span>
-          <h3>Calls flat or down? Request your refund.</h3>
-          <p>If your Google Business Profile call total stays the same or drops, email <a href={HREF.support + '?subject=' + subject}>support@stakeoutsearch.com</a> to request your full refund for both months.</p>
+          <h3>Did website clicks or calls increase?</h3>
+          <p>We compare each total for those 30 days with its first-month total. If either increases, the guarantee doesn’t apply. If <strong>neither increases</strong>, email <a href={HREF.support + '?subject=' + subject}>support@stakeoutsearch.com</a> to request your full refund for both months.</p>
         </div>
-        <p className="sh-policy-note">Google’s Calls metric counts taps on the Call button across your Business Profile. Your call logs show how many you answered.</p>
+        <p className="sh-policy-note">We use totals for your entire Google Business Profile. Website clicks count taps on your website link. Calls count taps on the Call button, whether or not you answer.</p>
       </div>
     </div>
   </section>;
