@@ -57,12 +57,12 @@ export async function renderAdaptiveStudio(scope:PrivateReportConfig,nonce:strin
   });
   const {status,attribution,dataUrl}=report.basemap;
   const fonts=[assetDataUrl(regular,'font/woff'),assetDataUrl(bold,'font/woff')];
-  const payload={...model,history:historyRows,reviewed,logo:assetDataUrl(logo,'image/svg+xml'),fonts,
+  const payload={...model,classicId:scope.scanId,history:historyRows,reviewed,logo:assetDataUrl(logo,'image/svg+xml'),fonts,
     map:{...model.projection,credit:status==='available'?attribution:'Coordinates only · map imagery unavailable',
       image:status==='available'?dataUrl:null}};
   const style=css.toString().replaceAll('__REGULAR__',()=>fonts[0]).replaceAll('__BOLD__',()=>fonts[1]);
   const html=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Reporting 2.0 · Stakeout Search</title><style>${style}</style></head><body><div id="root"></div>
+  <title>Reporting 2.0 · Stakeout Search</title><style>${style}</style></head><body><div id="root"><div role="status" class="studio-loading"><b>Stakeout</b> Search<small>Loading your Chrome report…</small><i></i><i></i></div></div>
   <script nonce="${nonce}" type="application/json" id="report-payload">${privateReportJson(payload)}</script>
   <script nonce="${nonce}">${js.toString().replace(/<\/script/gi,'<\\/script')}</script></body></html>`;
   return {body:html,type:'text/html; charset=utf-8'};

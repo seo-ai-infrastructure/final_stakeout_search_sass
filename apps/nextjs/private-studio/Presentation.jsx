@@ -1,10 +1,11 @@
+import {story} from './insights';
 import {input, hasAI, completeAI, historyScans, reviewed} from './input';
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {ArrowUpRight, ChevronLeft, ChevronRight, X, Download, Printer, Play, Check} from 'lucide-react';
 import {s, map, all, total, business, place, miles, date, pct, count, pinName, stamp, top, ai, both, either, gap, extra, blocked, filters, places} from './data';
 
-const topics=['Executive summary','Market visibility','Local vs. AI','Conversion barriers','Competitors','Priorities','Recording evidence'];
+const standardTopics=['Executive summary','Market visibility','Local vs. AI','Conversion barriers','Competitors','Priorities','Recording evidence'];
 const white='#f5f7ff', muted='#bbc7d8', dim='#96a8bf', violet='#b59aff', mint='#51dfad', sky='#68d7fa', amber='#ffcc70', pink='#ff7f87', line='#2b384c';
 const sections=[[6,'Both',mint],[7,'Local only',sky],[5,'AI only',violet],[4,'Neither',pink]];
 const localCount=count(top), aiCount=count(ai), reach=count(either), extraCount=count(extra);
@@ -63,8 +64,8 @@ function Headline({lines,tone=white,sz=57,y=62}){
   return lines.map((t,i)=><Fit key={i} sz={sz} weight={700} max={598} y={y+i*65} letter={-2.3} fill={i===lines.length-1?tone:white}>{t}</Fit>);
 }
 function Keyline({y=0,x=0,w=600}){return <path d={'M'+x+' '+y+'h'+w} stroke={line} strokeWidth={1.5}/>;}
-function GridMap({id,open}){
-  const dw=Math.min(1050,585*map.widthMiles/map.heightMiles),dh=dw*map.heightMiles/map.widthMiles;
+function GridMap({id,open,highlight}){
+  const dw=Math.min(1050,545/Math.max(.01,...all.map(p=>2*Math.abs(p.x-.5))),440*map.widthMiles/map.heightMiles/Math.max(.01,...all.map(p=>2*Math.abs(p.y-.5)))),dh=dw*map.heightMiles/map.widthMiles;
   return <g>
     <clipPath id={id+'geo'}><rect width={610} height={505} rx={24}/></clipPath>
     <g clipPath={'url(#'+id+'geo)'}>
@@ -73,11 +74,12 @@ function GridMap({id,open}){
         const dx=(p.x-.5)*dw;
         const dy=(p.y-.5)*dh;
         const idx=both(p)?0:top(p)?1:p.ai?2:3;
+        const lit=highlight?.has(p.key);
         const radius=Math.min(23,Math.max(6,miles*dw/map.widthMiles*.28));
-        return <Hit key={p.key} transform={'translate('+(305+dx)+' '+(252.5+dy)+')'} label={p.key+', '+sections[idx][1]} on={p.video?()=>open(p,all,'frame'):null}>
+        return <Hit key={p.key} transform={'translate('+(305+dx)+' '+(252.5+dy)+')'} label={p.key+', '+(highlight?(lit?'Highlighted':'Other'):sections[idx][1])} on={()=>open(p,all,'summary')}>
           <circle r={radius+3} fill="#080f18" opacity=".84"/>
-          <circle r={radius} fill={sections[idx][2]} stroke="#ffffff9c" strokeWidth="1.6" className="deck-hit"/>
-          <Text anchor="middle" y={radius*.3} sz={radius*(idx===2?.86:1.02)} weight={800} fill="#081725">{['✓','L','AI','×'][idx]}</Text>
+          <circle r={radius} fill={highlight?lit?mint:'#334458':sections[idx][2]} stroke="#ffffff9c" strokeWidth="1.6" className="deck-hit"/>
+          <Text anchor="middle" y={radius*.3} sz={radius*(idx===2?.86:1.02)} weight={800} fill="#081725">{highlight?(lit?'✓':''):['✓','L','AI','×'][idx]}</Text>
         </Hit>;
       })}
     </g>
@@ -225,13 +227,24 @@ function Content({index,id,open,jump,compare}){
       </Hit>)}</>];
   }
 }
-function Slide({brand,index,compact=false,paper=false,open,compare,jump}){
+function StorySlide({index,id,open}){
+  const [,head,sub,description,highlights,pin]=story[index];
+  const image=index===4&&pin?.media&&pin.chapters?.[0];
+  return [<><Fit y={35} sz={26} fill={muted}>{'“'+s.keyword+'”'}</Fit>
+    <Headline y={122} lines={[head]} sz={58} tone={mint}/><Fit y={191} sz={32} weight={600}>{sub}</Fit>
+    <Keyline y={228}/><Para str={description} y={282} max={582} sz={24} lh={34}/>
+    {pin&&<LinkButton label={'Inspect '+pin.key} on={()=>open(pin,all,index===4?'opening':'summary')}/>}</>,
+    image?<g transform="translate(165 0)"><Snapshot shot={{src:'?asset=chapters/'+pin.key+'-'+image.time+'.webp'}} id={id}/><Text y={510} x={132} sz={19} anchor="middle">{pin.key+' · '+image.label}</Text></g>:<GridMap id={id} open={open} highlight={highlights}/>];
+}
+const storyTopics=story.map(row=>row[0]);
+function Slide({brand,index,compact=false,paper=false,open,compare,jump,storyMode}){
+  const topics=storyMode?storyTopics:standardTopics;
   brand=brand||{};
   const id='deck'+(paper?'p':'s')+index+'-';
   const W=compact?700:1440,H=compact?1360:810,left=compact?45:76,right=W-left;
   const name=brand.name?.trim()||'Stakeout Search',accent=brand.color||'#ec464f';
   const logo=brand.logo||(!brand.name||name==='Stakeout Search'?input.logo:null);
-  const [intro,graphic]=Content({index,id,open,jump,compare});
+  const [intro,graphic]=(storyMode?StorySlide:Content)({index,id,open,jump,compare});
   return <svg viewBox={'0 0 '+W+' '+H} width={W} height={H} className="deck-slide" fontFamily="Inter,Arial,sans-serif" role="group" aria-label={topics[index]} xmlns="http://www.w3.org/2000/svg">
     <title>{business+' — '+topics[index]}</title>
     <defs>
@@ -299,7 +312,8 @@ async function downloadSlide(src,index){
     setTimeout(()=>URL.revokeObjectURL(a.href),30000);
   }finally{URL.revokeObjectURL(url);}
 }
-export default function Presentation({brand={},close,open,compare,jump}){
+export default function Presentation({brand={},close,open,compare,jump,storyMode}){
+  const topics=storyMode?storyTopics:standardTopics;
   const [index,setIndex]=useState(0), [compact,setCompact]=useState(window.innerWidth<720&&window.innerHeight>window.innerWidth);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[,ready]=useState(false);
   const wrap=useRef(),slides=useRef(),focus=useRef(),scroll=useRef(),start=useRef();
@@ -360,14 +374,14 @@ export default function Presentation({brand={},close,open,compare,jump}){
   return createPortal(<div className="deck-root" ref={wrap} style={{'--deck-accent':brand?.color||'#ef4953'}} role="dialog" aria-modal="true" aria-label="Client presentation">
     <div className="deck-screen">
       <div className="deck-toolbar">
-        <strong>Client presentation</strong>
+        <strong>{storyMode?'Client story':'Client presentation'}</strong>
         <button onClick={save} title="Download this slide as PNG" disabled={busy}><Download size={16}/>{busy?'Saving…':'PNG'}</button>
         <button onClick={print} title="Print all seven slides or save as PDF"><Printer size={16}/>Print / PDF</button>
         <button ref={focus} onClick={close} aria-label="Close presentation"><X size={19}/></button>
       </div>
       <div className="deck-stage" ref={scroll} onTouchStart={e=>{start.current=e.touches.length===1?e.touches[0]:null;}} onTouchEnd={swipe}>
         <div className="deck-page" key={index}>
-          <Slide {...{index,brand,compact,open,compare,jump}}/>
+          <Slide {...{index,brand,compact,open,compare,jump,storyMode}}/>
         </div>
       </div>
       <div className="deck-nav">
@@ -379,7 +393,7 @@ export default function Presentation({brand={},close,open,compare,jump}){
       {error&&<div className="deck-error" role="alert">{error}</div>}
     </div>
     <div className="deck-paper" ref={slides} aria-hidden="true">
-      {topics.map((t,i)=><Slide key={t} index={i} brand={brand} open={open} compare={compare} jump={jump} paper/>)}
+      {topics.map((t,i)=><Slide key={t} index={i} brand={brand} storyMode={storyMode} open={open} compare={compare} jump={jump} paper/>)}
     </div>
   </div>,document.body);
 }

@@ -1,3 +1,4 @@
+import {thumbnail} from './StudioProof';
 import {input, hasAI, completeAI, historyScans, reviewed} from './input';
 import History from './History';
 import Territory from './Territory';
@@ -89,7 +90,7 @@ function Evidence({
   return <section className="panel content"><div className="sectionhead"><div><h2>Recording Studio <em>{list.length}</em></h2><p>{count(p=>p.video)?'Select a recording to inspect the results.':count(p=>p.receipt)?'Open the original receipt to play protected video.':'No video was saved for this scan.'}</p></div>
  <div className="searchbar"><label className="field"><Search /><input placeholder="Pin or ZIP code" aria-label="Find a location" value={q} onChange={e => type(e.target.value)} /></label>
  <select aria-label="Filter evidence" value={filter} onChange={e => set(+e.target.value)}>{filters.map(f => <option key={f.id} value={f.id}>{f.label}</option>)}</select></div></div>
- <div className="gallery">{list.map(p => <button key={p.key} onClick={() => p.video||p.media?open(p,list):window.open(p.receipt,"_blank","noopener,noreferrer")}><div className="poster">{!p.media&&<div className="studio-cover empty">{p.video?"Play recording":"Open original receipt ↗"}</div>}{p.media && <img loading="lazy" src={'?asset=frames/' + p.key + '.webp'} alt="" />}<span className="playbar"><i><Play fill="currentColor" size={12} /></i><time>{p.media ? stamp(p.media.duration) : null}</time></span></div>
+ <div className="gallery">{list.map(p => <button key={p.key} onClick={() => p.video||p.media?open(p,list):window.open(p.receipt,"_blank","noopener,noreferrer")}><div className="poster">{thumbnail(p)&&<img loading="lazy" src={thumbnail(p)} alt=""/>}{!p.media&&!thumbnail(p)&&<div className="studio-cover empty">{p.video?"Play recording":"Open original receipt ↗"}</div>}{p.media && <img loading="lazy" src={'?asset=frames/' + p.key + '.webp'} alt="" />}<span className="playbar"><i><Play fill="currentColor" size={12} /></i><time>{p.media ? stamp(p.media.duration) : thumbnail(p)?input.videoChapters[p.key].length+" chapters":null}</time></span></div>
  <strong>{pinName(p)}<small>{p.zip}</small></strong><div><span className={localColor(p)}>Local {loc(p)}</span><span className={p.ai ? 'purple' : ''}>{p.shown ? 'AI ' + aival(p) : 'No AI'}</span></div></button>)}</div>
  {!list.length && <p>No recordings match this search. <button className="reset" onClick={() => {
         type('');

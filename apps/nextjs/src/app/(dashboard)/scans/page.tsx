@@ -269,7 +269,7 @@ export default function ScanList() {
                       </td>
                       <td className="px-4 py-3 font-semibold">
                         <Link className="text-emerald-300" href={'/scans/' + s.id}>View</Link>
-                        {s.studio && <a className="ml-3 inline-block font-semibold text-red-200 hover:underline" href={'/scans/' + s.id + '/report-v2/studio'}>Reporting 2.0 ↗</a>}
+                        {s.studio && <a className="ml-3 inline-block font-semibold text-red-200 hover:underline" href={'/scans/' + s.id + '/report-v2/studio'}>Try Reporting 2.0 <span className="ml-1 rounded bg-red-400/15 px-1.5 py-0.5 text-[10px] tracking-wide">NEW</span> ↗</a>}
                         {s.prevScanId && DONE.includes(s.status) && (
                           <Link className="ml-3 text-emerald-300" href={'/scans/compare?a=' + s.prevScanId + '&b=' + s.id}>Compare</Link>
                         )}

@@ -155,3 +155,14 @@ export async function privateReportIndexResponse(deps: PrivateReportIndexDepende
     return new Response('Report workspace temporarily unavailable', { status: 503, headers: privateHeaders() });
   }
 }
+
+/** Opt-in applies only to the studio. The private index and classic preview keep their own gates. */
+export function customerStudioEnabled(
+  viewer: PrivateReportViewer & {teamOf?: string | null},
+  agent: boolean,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  if (agent || viewer.teamOf || viewer.role === 'BLOCKED' || !validIdentifier(viewer.id)) return false;
+  if (env.REPORTING_V2_ENABLED === 'true') return true;
+  return !!env.REPORTING_V2_OWNER_IDS?.split(',').some(id => id.trim() === viewer.id);
+}

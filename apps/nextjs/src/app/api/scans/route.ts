@@ -1,5 +1,5 @@
 import { db } from '@stakeout/db';
-import { privateReportConfiguration } from '@/lib/privateReportAccess';
+import { customerStudioEnabled, privateReportConfiguration } from '@/lib/privateReportAccess';
 import { isAgent } from '@/lib/acting';
 import { getAuthenticatedUser, getSignedInUser } from '@/lib/auth';
 import { errorResponse } from '@/lib/api';
@@ -13,6 +13,7 @@ export async function GET() {
     // A team session can resolve to the owner for billing, but cannot see private shortcuts.
     const privateWorkspace = config?.ownerId === user.id && !isAgent()
       && (await getSignedInUser()).id === config?.ownerId && user.role !== 'BLOCKED';
+    const studioEnabled = privateWorkspace || (customerStudioEnabled(user, isAgent()) && (await getSignedInUser()).id === user.id);
     const scans = await db.gridScan.findMany({
       where: { userId: user.id, targetType: { not: 'mobile_conversation' } },
       select: {
@@ -45,7 +46,7 @@ export async function GET() {
       merges,
       ...(privateWorkspace ? { privateWorkspace: true } : {}),
       scans: scans.map(({targetType, ...s}, i) => ({
-        ...(privateWorkspace && targetType === 'mobile_chrome' && ['COMPLETED','PARTIAL'].includes(s.status) && s.completedPins > 0
+        ...(studioEnabled && targetType === 'mobile_chrome' && ['COMPLETED','PARTIAL'].includes(s.status) && s.completedPins > 0
           ? { studio: true } : {}),
         ...s,
         client: clientName(s.targetBusiness, merges),

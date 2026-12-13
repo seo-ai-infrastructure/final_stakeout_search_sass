@@ -1,3 +1,4 @@
+import {reelChoices} from './signals.mjs';
 import React,{useRef,useState,useEffect,useMemo} from 'react';
 import {Check,Clapperboard,Copy,Download,History,Pause,Play,TrendingUp} from 'lucide-react';
 import {s,map,profile} from './data';
@@ -27,14 +28,20 @@ function LiveReel({comparison,brand,busy,setBusy,controls}){
    base.width=1080;base.height=1920;
    const bg=base.getContext('2d');
    bg.fillStyle='#090f1c';bg.fillRect(0,0,1080,1920);
+   const logo=brand.logo?new Image():null;
+   if(logo&&/^data:image\/(?:png|jpeg|webp);base64,/.test(brand.logo))logo.src=brand.logo;
    const image=new Image();
-   const g=layout(comparison,map.widthMiles/map.heightMiles||1);
+   const g=layout({...comparison,pairs:s.pins.map(p=>({p}))},map.widthMiles/map.heightMiles||1);
    const paint=async time=>{
      const data=frame(comparison,time,g,brand,map.credit);
      const url=URL.createObjectURL(new Blob([data],{type:'image/svg+xml;charset=utf-8'}));
      try{
        const vector=new Image();vector.src=url;await vector.decode();
-       if(active){ctx.drawImage(base,0,0);ctx.drawImage(vector,0,0)}
+       if(active){ctx.drawImage(base,0,0);ctx.drawImage(vector,0,0);
+         if(logo?.naturalWidth){
+           const ratio=Math.min(200/logo.naturalWidth,76/logo.naturalHeight);
+           ctx.drawImage(logo,90,9,logo.naturalWidth*ratio,logo.naturalHeight*ratio);
+         }}
      }finally{URL.revokeObjectURL(url)}
    };
    async function loop(){
@@ -105,15 +112,19 @@ function LiveReel({comparison,brand,busy,setBusy,controls}){
 
 export default function MapReel({brand,viewHistory}){
  const list=useMemo(()=>comparisons(s,[...historyScans,...importedHistory()],profile.zone),[]);
- const [current,select]=useState(()=>preferred(list)),[busy,setBusy]=useState(false);
+ const [baseline,select]=useState(()=>list.find(c=>c.recent&&reelChoices(c).length)||preferred(list));
+ const [mode,changeMode]=useState('rank');
+ const choices=useMemo(()=>reelChoices(baseline),[baseline]);
+ const current=choices.find(c=>c.mode===mode)||choices[0]||baseline;
+ const [busy,setBusy]=useState(false);
  const [copied,copy]=useState(false),[manual,display]=useState(false),[fallback,setFallback]=useState(false);
  const hero=current?.hero;
  const clip=input.winClip;
- const rendered=clip&&hero&&!fallback&&clip.before===current.old.createdAt&&clip.after===s.createdAt&&
+ const rendered=current?.mode==="rank"&&!brand.logo&&clip&&hero&&!fallback&&clip.before===current.old.createdAt&&clip.after===s.createdAt&&
    brand.name==='Stakeout Search'&&brand.color==='#de2529';
- const choose=list.length>1?<label>Compare with<select disabled={busy} value={list.indexOf(current)} onChange={e=>{
-   select(list[Number(e.target.value)]);copy(false);display(false);
- }}>{list.map((c,i)=><option key={c.old.createdAt} value={i}>{c.from} · {c.wins.length} up</option>)}</select></label>:null;
+ const choose=list.length>1?<label>Compare with<select disabled={busy} value={list.indexOf(baseline)} onChange={e=>{
+   select(list[Number(e.target.value)]);changeMode('rank');copy(false);display(false);
+ }}>{list.map((c,i)=><option key={c.old.createdAt} value={i}>{c.from} · {reelChoices(c).length?'Wins':'No wins'}</option>)}</select></label>:null;
  if(!hero)return <div className="win-empty">
    <div className="rep-kicker"><History size={16}/>Ranking wins</div>
    <h2>{current?'No ranking gains for these dates':input.history===null?'History unavailable':'One more scan to compare'}</h2>
@@ -126,12 +137,13 @@ export default function MapReel({brand,viewHistory}){
  </div>;
  const controls=save=><div className="win-details">
    <div className="rep-kicker"><Clapperboard size={16}/>Ranking wins</div>
-   <h2>{rankLabel(hero.was)} → <span>{rankLabel(hero.p)}</span> at {hero.p.key}</h2>
+   <h2>{current.stat||<>{rankLabel(hero.was)} → <span>{rankLabel(hero.p)}</span> at {hero.p.key}</>}</h2>
+   {choices.length>1?<label>Reel type<select aria-label="Reel type" value={current.mode} disabled={busy} onChange={e=>{changeMode(e.target.value);copy(false);display(false)}}>{choices.map(c=><option key={c.mode} value={c.mode}>{c.label}</option>)}</select></label>:<small>{current.label}</small>}
    <p className="win-query">“{s.keyword}”</p>
    <p>{current.from} → {current.to}</p>
    {choose}
-   <strong><TrendingUp size={17}/>{places(current.wins.length)} moved up</strong>
-   <p>{current.coverage}</p>
+   <strong><TrendingUp size={17}/>{current.summary||places(current.wins.length)+' moved up'}</strong>
+   <p>{current.detail||current.coverage}</p>
    <small>{duration}s · 1080 × 1920 · {rendered?'MP4':'Vertical video'}</small>
    {save}
    <button className="rep-ghost" onClick={async()=>{try{await navigator.clipboard.writeText(current.caption);copy(true)}catch{display(true)}}}>{copied?<Check size={16}/>:<Copy size={16}/>}{copied?'Caption copied':'Copy caption'}</button>
@@ -140,5 +152,5 @@ export default function MapReel({brand,viewHistory}){
  return rendered?<>
    <div className="win-screen"><video aria-label="Local ranking wins" poster={clip.poster} muted playsInline autoPlay={!matchMedia('(prefers-reduced-motion: reduce)').matches} loop controls src={clip.video} onError={()=>setFallback(true)}/></div>
    {controls(<a href={clip.video} download={name+'.mp4'} className="rep-open"><Download size={16}/>Download MP4</a>)}
- </>:<LiveReel key={current.old.createdAt} {...{comparison:current,brand,busy,setBusy,controls}}/>;
+ </>:<LiveReel key={current.old.createdAt+current.mode} {...{comparison:current,brand,busy,setBusy,controls}}/>;
 }

@@ -3,7 +3,7 @@ import {s,profile,business,place,date,time,pinName,stamp,loc,aival,organic,panel
 const {annotations={},StudioTimes:times={},StudioWindows:windows={}}=reviewed;
 // Native H.264 presentation timestamps (microseconds). These screen captures are
 // variable rate. A one-frame step can span considerably longer than 1/30 second.
-export const timestamps = p => s.createdAt===profile.recordedAt ? times[p.key]||[] : []
+export const timestamps = p => (s.createdAt===profile.recordedAt && times[p.key]) || input.videoTimes?.[p.key] || []
 export const precise = t => stamp(t)+'.'+String(Math.floor((t%1)*1000+.00001)).padStart(3,'0')
 export const markTime = t => Number.isInteger(t) ? stamp(t) : precise(t).replace(/0+$/,'')
 export const positions = {business:'#0a9c67',phone:'#087edb',ad:'#dd760d',call:'#8351e8'}
@@ -14,7 +14,15 @@ export function sampleIndex(ts,seconds){
  while(lo<hi){const mid=(lo+hi)>>>1;if(ts[mid]<=u)lo=mid+1;else hi=mid}
  return lo-1
 }
+export function thumbnail(p) {
+ const first=input.videoChapters?.[p.key]?.[0]
+ return p.video && first ? '?asset=chapters/'+p.key+'-'+first.time+'.webp' : null
+}
 export function moments(p) {
+ // Named moments come from this recording only. They never imply an opening-screen review.
+ const indexed=input.videoChapters?.[p.key]
+ if(p.video && indexed?.length)return indexed.map(m=>({...m,extracted:true,opening:false,boxes:[],range:null,
+   src:'?asset=chapters/'+p.key+'-'+m.time+'.webp',index:sampleIndex(timestamps(p),m.time),seek:m.time}))
  const list=p.chapters.map((m,i)=>({...m,opening:!i,src:'?asset=chapters/'+p.key+'-'+m.time+'.webp'}))
  if(p.media)list.push({time:p.media.time,type:'frame',label:p.frame?.call?'Call button':p.frame?.hours?'Business listing':'Result details',src:'?asset=frames/'+p.key+'.webp'})
  return list.sort((a,b)=>a.time-b.time).map(m=>{
@@ -36,13 +44,14 @@ export function selectMoment(marks,initial,p){
  const match=typeof initial==='number'?m=>Math.abs(m.time-initial)<.0001:
    initial==='review'?m=>m.time===p.review?.time:
    initial==='opening'?m=>m.opening:
-   initial==='ads'?m=>m.type==='finder':
+   initial==='ads'?m=>m.type==='ads'||m.type==='finder':
    initial==='summary'?m=>m.type==='frame':
    m=>m.type===initial
  return marks.find(match)||marks.find(m=>m.type===initial)||marks.find(m=>m.type==='frame')||marks[0]
 }
 export function observation(p,m){
  if(!m)return ''
+ if(m.extracted)return 'Recorded at '+pinName(p)+'. Play from this frame or use the arrows to step through the capture.'
  if(m.type==='frame')return p.frame?.note||'The selected result from the original mobile recording.'
  if(m.time===p.review?.time)return p.review.detail
  if(m.opening){

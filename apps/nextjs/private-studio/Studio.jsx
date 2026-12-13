@@ -1,3 +1,4 @@
+import {swipe} from './insights';
 import {input, hasAI, completeAI, historyScans, reviewed} from './input';
 import React, {useState, useMemo, useRef, useEffect, useLayoutEffect} from 'react'
 import {ArrowRight, ArrowUpRight, AlertTriangle, Check, Columns2, Eye, EyeOff, ImageDown, Link2, MapPin, Minimize2, Pause, Play, Presentation, SkipBack, SkipForward, StepForward, StepBack, Unlink, X} from 'lucide-react'
@@ -103,10 +104,10 @@ function useDeck(p, initial) {
   }
   function toggle() {
     if (playing || loading) pause()
-    else start(at >= duration - .01 ? 0 : at, true)
+    else start(duration && at >= duration - .01 ? 0 : at, true)
   }
   useEffect(() => {
-    if (initial === 'play' && p.video) start(0, true)
+    if (initial === 'play' && p.video) start(marks[0]?.extracted ? marks[0].seek : 0, true)
   }, [])
   useEffect(() => {
     const v = video.current
@@ -138,7 +139,7 @@ function useDeck(p, initial) {
     if (!v.requestVideoFrameCallback || v.paused) setFrame(sampleIndex(samples, v.currentTime))
   }
   const videoProps = {
-    ref: video, playsInline:true, muted:true, preload:'none', src:p.video,
+    ref: video, playsInline:true, muted:true, preload:p.media?'none':'metadata', src:p.video,
     onLoadedMetadata: e => {
       const v = e.currentTarget
       setDuration(v.duration)
@@ -234,6 +235,53 @@ function Download({decks,brand,annotate}) {
   </button>
 }
 
+// On unindexed recordings navigate by actual elapsed time. Use one muted decoder,
+// never export cross-origin pixels or infer a search feature from time alone.
+function TimePreviews({deck}) {
+  const strip=useRef(null)
+  const {p,duration,failed}=deck
+  const points=useMemo(()=>{
+    if(!Number.isFinite(duration)||duration<=0)return []
+    const length=Math.max(1,Math.min(5,Math.floor(duration)))
+    return Array.from({length},(_,i)=>Math.floor(duration*i/length))
+  },[duration])
+  useEffect(()=>{
+    if(!points.length||!p.video||failed)return
+    const node=strip.current
+    const frames=node.querySelectorAll('canvas')
+    const video=document.createElement('video')
+    video.playsInline=true
+    video.muted=true
+    video.preload='metadata'
+    let i=0,closed=false
+    const stop=()=>{
+      closed=true
+      video.onloadedmetadata=video.onseeked=video.onerror=null
+      video.removeAttribute('src')
+      video.load()
+    }
+    const next=()=>{
+      if(i>=points.length){stop();return}
+      video.currentTime=points[i]+Math.min(.04,duration/2)
+    }
+    video.onloadedmetadata=next
+    video.onerror=stop
+    video.onseeked=()=>{
+      if(closed)return
+      const canvas=frames[i++]
+      try{canvas.getContext('2d').drawImage(video,0,0,90,160)}catch{}
+      next()
+    }
+    video.src=p.video
+    return stop
+  },[p.video,points,failed])
+  if(failed)return null
+  return <div className="chapters"><div className="row-title"><h3>Recording timeline</h3><small>Time previews</small></div>
+    <div className="time-previews" ref={strip}>{points.length?points.map((t,i)=>
+      <button key={t} aria-label={'Jump to '+stamp(t)} aria-pressed={deck.at>=t&&(i===points.length-1||deck.at<points[i+1])} onClick={()=>deck.start(t)}>
+        <canvas width="90" height="160" aria-hidden="true"/><time>{stamp(t)}</time></button>):<small>Loading recording…</small>}</div></div>
+}
+
 function Playback({p, initial, opponent, annotate, brand}) {
   const d = useDeck(p,initial)
   const {marks, mark} = d
@@ -259,8 +307,9 @@ function Playback({p, initial, opponent, annotate, brand}) {
   return <div className="studio-body">
     {p.video||p.media?<Theater deck={d} actions={{...d,cue}} annotate={annotate}/>:<div className="content panel"><h2>{pinName(p)}</h2><p>{p.receipt?'This recording requires the original signed-in account.':'No recording saved for this location.'}</p>{p.receipt&&<a className="scope-action" href={p.receipt} target="_blank" rel="noreferrer">Open original receipt ↗</a>}</div>}
     <div className="studio-notes">
+      {!marks.length&&p.video&&<TimePreviews deck={d}/>}
       {!!marks.length&&<div className="chapters">
-        <div className="row-title"><h3>Recording timeline</h3><Download decks={[d]} brand={brand} annotate={annotate}/></div>
+        <div className="row-title"><h3>Video chapters</h3><Download decks={[d]} brand={brand} annotate={annotate}/></div>
         <div className="momentButtons">{marks.map(m=><button key={m.time} aria-pressed={mark===m} className={hue[m.type]} onClick={()=>cue(m)}><i/><span>{m.label}</span><time>{markTime(m.time)}</time></button>)}</div>
         {mark && <div className={'moment-note '+hue[mark.type]}><span><strong>{mark.opening?'Opening screen · ':''}{mark.label}</strong> at {markTime(mark.time)}</span><p>{observation(p,mark)}</p></div>}
       </div>}
@@ -441,7 +490,7 @@ export default function Studio({p,move,number,close,initial,opponent,brand,secon
     if (other) change([p,other],p===demoA || p===demoB ? 'finder':'opening')
   }
   const showTitle = annotate?'Hide highlights':'Show highlights'
-  return <dialog ref={modal} className={'studio proof-studio'+(wide?' present':'')+(pair?' paired':'')} onCancel={e=>{
+  return <dialog {...(!pair&&number>1?swipe(move):{})} ref={modal} className={'studio proof-studio'+(wide?' present':'')+(pair?' paired':'')} onCancel={e=>{
     e.preventDefault()
     wide ? present(false) : close()
   }} aria-label="Location evidence" onClick={e=>{if (e.target===modal.current) close()}}

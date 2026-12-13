@@ -1,3 +1,5 @@
+import {Opportunities} from './Highlights';
+import {byKey,changes,previous,preference,remember,swipe,suggested} from './insights';
 import {input, hasAI, completeAI, historyScans, reviewed} from './input';
 import React, { useState as state, useRef as ref, useEffect as effect, useLayoutEffect as layout } from 'react';
 import { ArrowRight, ArrowLeft, Check, MapPin, Maximize2, Minimize2, Plus, Minus, LocateFixed, Layers3, Play, Sparkles, Phone, X, SlidersHorizontal } from 'lucide-react';
@@ -19,9 +21,9 @@ export default function PointMap({
   inspect,
   opponent,
   setOpponent,
-  client, replay, move:walk
+  client, replay, move:walk,choose,open
 }) {
-  const [heat,heatOn]=state(false),[clean,focus]=state(false);
+  const [heat,heatOn]=state(()=>preference('heat',false)===true),[clean,focus]=state(false);
   effect(()=>{if(!big)focus(false)},[big]);
   const replaying=replay.step>=0,dual=layer==='dual';
   const view = ref(),
@@ -70,10 +72,15 @@ export default function PointMap({
   const move = e => {
     if (drag.current) pan(limit([e.clientX - drag.current[0], e.clientY - drag.current[1]]));
   };
-  const [fraction, slide] = state(null),
-    [swap, flip] = state(false),
-    [skin, paint] = state('dark'),
+  const [fraction, slide] = state(()=>{const n=preference('divider',null);return typeof n==='number'&&n>=0&&n<=1?n:null}),
+    [swap, flip] = state(()=>preference('swap',false)===true),
+    [skin, paint] = state(()=>{const id=preference('skin','dark');return ['aerial','light'].includes(id)&&map[id]?id:'dark'}),
     [heightMap, tilt] = state(globalThis.location?.hash==='#power');
+  const opportunity=layer==='opportunity';
+  const [motion,toggleMotion]=state(()=>preference('changes',true)!==false);
+  const showMotion=!!previous&&!replaying&&!opponent&&['local','dual'].includes(layer);
+  effect(()=>{const t=setTimeout(()=>remember('divider',fraction),250);return()=>clearTimeout(t)},[fraction]);
+  effect(()=>remember('swap',swap),[swap]);
   const split = layer === 'compare',
     landscape = !replaying && heightMap && ['local', 'ai'].includes(layer);
   const showHeat=!replaying&&!landscape&&heat&&['dual','ai','local'].includes(layer);
@@ -105,19 +112,30 @@ export default function PointMap({
   };
   const styleList = [['dark', 'Dark'], ['light', 'Light'], ['aerial', 'Aerial']].filter(([id]) => id === 'dark' || map[id]);
   const list = !hasAI?groups.slice(0,1):!replaying&&layer==='opening' ? [['opening','First screen'],...groups.slice(0,2)]:groups.slice(0,2);
-  const extras=groups.slice(2).filter(([id])=>id!=='coverage'||hasAI);
+  const extras=[['opportunity','Opportunity'],...groups.slice(2)].filter(([id])=>id!=='coverage'||hasAI);
   const compareLegend = opponent ? [['green', '1–3'], ['gold', '4–5'], ['orange', '6–10'], ['red', '11–20+'], ['sky', '1-Box'], ['grey', '— Outside captured list']] : [['green', '1–3'], ['gold', '4–5'], ['orange', '6–10'], ['red', all.some(a => a.local > 10) ? '11–20+' : '20+'], ['sky', '1-Box'], ['purple', 'AI position'], ['cyan', '✓ Included'], ['grey', '— No AI'], ['red', '× Absent']];
-  const legend=split?compareLegend:dual?[...legends.local.slice(0,-1),['purple','AI card rank'],['cyan','✓ Included'],['grey','– No AI'],['red','× Absent']]:layer==='paid'?[['gold','1–2 ads'],['orange','3+ ads'],['grey','None captured']]:legends[layer];
+  const legend=opportunity?[['green','High'],['gold','Medium'],['cyan','Watch'],['grey','Outside #4–10']]:split?compareLegend:dual?[...legends.local.slice(0,-1),['purple','AI card rank'],['cyan','✓ Included'],['grey','– No AI'],['red','× Absent']]:layer==='paid'?[['gold','1–2 ads'],['orange','3+ ads'],['grey','None captured']]:legends[layer];
+  const legendsShown=legend.filter(([c])=>hasAI||c!=='star');
+  const oppColor=['grey','cyan','gold','green'];
+  function matches(a,color,label,index){
+    if(opportunity)return oppColor[byKey.get(a.key)?.tier]===color;
+    if(layer==='opening'&&color==='cyan')return a.frame?.openingPhone===true;
+    if(layer==='paid')return color===(paid(a).length>=3?'orange':paid(a).length?'gold':'grey');
+    if(color==='star')return !!a.ai;
+    if((dual||split)&&index>=5&&!(split&&opponent))return symbol(a,'ai')[1]===color;
+    if(split&&opponent){
+      const rank=co(a,opponent);
+      const other=panel(a)&&rank?'sky':rank?localColor({local:rank}):'grey';
+      return color===other||color===symbol(a,'local')[1];
+    }
+    return symbol(a,layer)[1]===color;
+  }
   const activeName=extras.find(([id])=>id===layer)?.[1];
   effect(()=>{if(replaying)tilt(false)},[replaying]);
   function switchTo(id) {
     if (!['local', 'ai'].includes(id)) tilt(false);
-    if (id === 'compare') {
-      flip(false);
-      slide(null);
-    }
     setOpponent('');
-    setLayer(id);
+    setLayer(id,true);
   }
   function cycle() {
     if (landscape) {
@@ -128,21 +146,21 @@ export default function PointMap({
     tilt(true);
   }
   const cap = (name, isAI) => <span className={'side-label ' + (isAI ? 'b-side' : 'a-side')} title={name}>{isAI && !opponent ? <Sparkles size={14} /> : <MapPin size={14} />}<strong>{name}</strong></span>;
-  return <section className={'mapcard panel ' + skin + (split ? ' split' : '')+(big&&clean?' rep-clean':'')} aria-label="Visibility map">
+  return <section className={'mapcard panel ' + skin + (opportunity?' opp-active ':'') + (split ? ' split' : '')+(big&&clean?' rep-clean':'')} aria-label="Visibility map">
   <div className="maptop">
-    <h2>{replaying?'Search stages':opponent?'Compare businesses':'Visibility map'}</h2>
+    <h2>{replaying?'Search stages':opponent?'Compare businesses':opportunity?'Opportunity map':'Visibility map'}</h2>
     {!opponent&&!replaying&&<button className="rep-quick" onClick={replay.history} aria-label="Play historical Market Replay"><Play size={12} fill="currentColor"/>Market Replay</button>}
     {replaying?<div className="rep-live"><b>0{replay.step+1} / 06</b><strong>{stages[replay.step][1]}</strong><span>{stages[replay.step][4]}</span></div>:<div className="layers" aria-label="Map layers">
      {hasAI&&<button aria-pressed={dual} onClick={()=>switchTo('dual')}><Blend size={15}/>Dual</button>}
      {(hasAI||opponent)&&<button aria-pressed={split} onClick={() => switchTo('compare')}><Columns2 size={15} />Compare</button>}
      {list.map(([id, name]) => <button key={id} aria-pressed={layer === id} onClick={() => switchTo(id)}>
        <span>{name}</span><span className="short">{id === 'ai' ? 'AI' : id === 'local' ? 'Local' : id === 'ads' ? 'Ads' : name}</span></button>)}
-     <Menu kind={'extraLayers '+(activeName?'chosen':'')} label={activeName||'More'}>{extras.map(([id,name])=><button key={id} onClick={()=>switchTo(id)}>{name}{id===layer&&<Check size={14}/>}</button>)}</Menu>
+     <Menu kind={'extraLayers '+(activeName?'chosen':'')} label={activeName||'More'}><button onClick={()=>switchTo('auto')}>Auto · {suggested==='dual'?'Dual':suggested==='ai'?'AI':'Local'}</button>{extras.map(([id,name])=><button key={id} onClick={()=>switchTo(id)}>{name}{id===layer&&<Check size={14}/>}</button>)}</Menu>
     </div>}
     {big&&<button className="rep-focus" aria-label="Map only" title="Map only" onClick={()=>{focus(true);replay.pause()}}><Scan size={16}/><span>Map only</span></button>}
     <button title={big ? 'Restore map' : 'Expand map'} className="expand" aria-label={big ? 'Exit expanded map' : 'Expand map'} onClick={() => setBig(!big)}>{big ? <Minimize2 /> : <Maximize2 />}</button>
   </div>
-  <div className="mapview" ref={view}>
+  <div className="mapview" {...(zoom===1&&!split&&!landscape?swipe(walk):{})} ref={view}>
    {big&&clean&&<div className="rep-minimal"><div><b>{business}</b><small>{s.keyword} · {s.city}, {s.stateCode}</small></div><strong>{replaying?stages[replay.step][1]:dual?'Local rank + AI card':split?(opponent?'Local ranks':'Local vs. AI'):layer==='opening'?'First screen':groups.find(g=>g[0]===layer)?.[1]}{active.id!==0?' · '+active.label:''}</strong><button aria-label="Restore controls" onClick={()=>focus(false)}><PanelTopOpen size={16}/><span>Controls</span></button></div>}
    {landscape ? <Landscape points={all} selected={p} onSelect={select} image={image} background={skin} layer={layer} symbol={symbol} active={active.fn} map={{
         ...map,
@@ -171,16 +189,17 @@ export default function PointMap({
               const viewLayer = split ? second ? 'ai' : 'local' : layer,
                 rival = second && opponent,
                 rank = rival && co(a, opponent);
-              const [value, color] = layer==='paid'?[paid(a).length,paid(a).length>=3?'orange':paid(a).length?'gold':'grey']:opponent && !second && panel(a) ? ['—', 'grey'] : rival ? rank ? panel(a) ? ['1-Box', 'sky'] : [rank, localColor({
+              const shift=showMotion&&motion&&!landscape&&changes.moves.get(a.key);
+              const [value, color] = opportunity?[a.local||loc(a),oppColor[byKey.get(a.key).tier]]:layer==='paid'?[paid(a).length,paid(a).length>=3?'orange':paid(a).length?'gold':'grey']:opponent && !second && panel(a) ? ['—', 'grey'] : rival ? rank ? panel(a) ? ['1-Box', 'sky'] : [rank, localColor({
                 local: rank
               })] : ['—', 'grey'] : symbol(a, viewLayer);
-              const tip = replaying?stages[replay.step][6](a):viewLayer === 'opening' ? (a.chapters[0]?.label || 'No frame') + (a.frame?.openingPhone ? ' · Number visible' : '') : opponent ? theirLocal(a, business) + ' vs ' + theirLocal(a, opponent) : loc(a) + ' local · ' + (a.shown ? 'AI ' + aival(a) : 'No AI');
+              const tip = shift?loc(shift.was)+' → '+loc(a)+' since '+previous.from:opportunity?loc(a)+' · '+(a.power==null?'No estimate':(100*a.power).toFixed(1)+'% of buying power'):replaying?stages[replay.step][6](a):viewLayer === 'opening' ? (a.chapters[0]?.label || 'No frame') + (a.frame?.openingPhone ? ' · Number visible' : '') : opponent ? theirLocal(a, business) + ' vs ' + theirLocal(a, opponent) : loc(a) + ' local · ' + (a.shown ? 'AI ' + aival(a) : 'No AI');
               return <button key={a.key} className={'pin ' + color + (String(value).length > 2 ? ' sm' : '') + (value === '1-Box' ? ' box' : '') + (active.fn(a) ? '' : ' dim') + (rival ? ' rival-pin' : '')} style={{
-                '--delay': rankInScan.get(a.key)*850/Math.max(1,all.length-1)+'ms',
+                '--delay': rankInScan.get(a.key)*480/Math.max(1,all.length-1)+'ms',
                 left: 100 * x + '%',
                 top: 100 * y + '%'
               }} aria-label={a.key + ', ' + (rival || (dual?'Local rank':layer==='paid'?'Search ads':null) || groups.find(g => g[0] === viewLayer)?.[1] || 'First screen') + ' ' + value + ', ' + tip} aria-pressed={p.key === a.key} onClick={() => select(a,clean&&big)}>
-         <span key={viewLayer} className="rep-num">{value}</span>{dual&&<i className={'rep-ai '+(a.ai==null||!a.shown?'noai':!a.ai?'miss':!a.featured?'textai':'')}>{a.ai==null?'–':a.featured||(a.ai?'✓':a.shown?'×':'–')}</i>}{layer === 'opening' && a.frame?.openingPhone && <i className="phoneDot"><Phone size={11} fill="currentColor" /></i>}{layer === 'local' && a.ai && <i><Sparkles size={11} fill="currentColor" /></i>}{a.review && !rival && (dual||viewLayer === 'local') && <i className="flag">!</i>}
+         <span key={viewLayer} className="rep-num">{value}</span>{shift&&<b aria-hidden="true" className={'rank-delta '+(shift.delta>0?'gain':'drop')}>{shift.delta>0?'↑':'↓'}{px>25&&Math.abs(shift.delta)}</b>}{dual&&<i className={'rep-ai '+(a.ai==null||!a.shown?'noai':!a.ai?'miss':!a.featured?'textai':'')}>{a.ai==null?'–':a.featured||(a.ai?'✓':a.shown?'×':'–')}</i>}{layer === 'opening' && a.frame?.openingPhone && <i className="phoneDot"><Phone size={11} fill="currentColor" /></i>}{layer === 'local' && a.ai && <i><Sparkles size={11} fill="currentColor" /></i>}{a.review && !rival && (dual||viewLayer === 'local') && <i className="flag">!</i>}
          <span className={'hint ' + (a.row === 0 ? 'below' : '')}>{a.key} · {tip}</span></button>;
             })}
     </div>
@@ -218,10 +237,10 @@ export default function PointMap({
           }} disabled={!count(f.fn)}>{active.id === f.id ? <Check size={14} /> : <i />}{f.label}<em>{count(f.fn)}</em></button>)}
    </Menu>{active.id !== 0 && <button className="clear" aria-label="Clear filter" onClick={() => setFilter(filters[0])}><X size={14} /></button>}</div>}
    <div className="mapstyles">
-    {!replaying&&!landscape&&all.length>2&&['dual','ai','local'].includes(layer)&&<button className="heatBtn" aria-pressed={showHeat} aria-label="Estimated heatmap" title="Estimated heatmap" onClick={()=>heatOn(!heat)}><Flame size={16}/><span>Heat</span></button>}
+    {!replaying&&!landscape&&all.length>2&&['dual','ai','local'].includes(layer)&&<button className="heatBtn" aria-pressed={showHeat} aria-label="Estimated heatmap" title="Estimated heatmap" onClick={()=>{heatOn(!heat);remember('heat',!heat)}}><Flame size={16}/><span>Heat</span></button>}
     {!replaying&&all.length>1&&all.some(p=>p.power!=null)&&<button onClick={cycle} aria-pressed={landscape} disabled={!all.some(a=>a.power!=null)} title="Height shows buying power" aria-label="3D buying power map" ><Box size={15} />3D</button>}
     <Menu kind="basemap" label={<><Layers3 size={15} /><span>{styleList.find(([id]) => id === skin)?.[1]}</span></>}>
-      {styleList.map(([id, t]) => <button key={id} onClick={() => paint(id)}><span className="skinSample" style={{
+      {styleList.map(([id, t]) => <button key={id} onClick={() => {paint(id);remember('skin',id)}}><span className="skinSample" style={{
               backgroundImage: 'url(' + (id === 'dark' ? map.image : map[id]) + ')'
             }} />{t}{skin === id && <Check size={15} />}</button>)}
     </Menu>
@@ -229,7 +248,16 @@ export default function PointMap({
    <span className="source">{skin === 'aerial' ? map.aerialCredit : map.credit}</span>
   </div>
   {landscape&&<div className="bp-readout"><strong>{p.key} · {p.power==null?'No estimate':(100*p.power).toFixed(2)+'% of buying power'}</strong><span>Height by share · Color by {layer==='ai'?'AI result':'local rank'} · {count(a=>a.power!=null)}/{all.length} estimated</span><details><summary>Method</summary>Owner-occupied homes × median household income per Census tract, divided among pins in that tract. Flat markers lack an estimate. Shares stay fixed across filters.</details></div>}
-  <div className="legend">{legend.map(([color, t]) => <span key={t} className={color}>{color === 'star' ? <i className="purple"><Sparkles size={11} fill="currentColor" /></i> : <i />}{t}</span>)}</div>
+  {!replaying&&<div className="legend" aria-label="Filter map pins">
+   {showMotion&&!landscape&&changes.moves.size>0&&<button className="change-toggle" aria-pressed={motion} onClick={()=>{remember('changes',!motion);toggleMotion(!motion)}}>↑↓ Since {previous.from}</button>}
+   {legendsShown.map(([color,t],i)=>{
+     const fn=a=>matches(a,color,t,i),n=count(fn),id='legend-'+layer+i;
+     const current=active.id===id;
+     const text=t==='1–3'&&all.some(p=>p.kind==='own_onebox')?'1–3 incl. own panel':t==='1-Box (single business)'?'Other panel':t==='No overview'||t.includes('No AI')?'No AI / unknown':t;
+     return <button key={id} disabled={!n} aria-pressed={current} title={n+' locations'} onClick={()=>setFilter(current?filters[0]:{id,fn,layer,label:text,legend:true})}><span className={color}>{color==='star'?<i className="purple"><Sparkles size={11}/></i>:<i/>}{text}</span></button>
+   })}
+  </div>}
+  {opportunity&&!replaying&&<Opportunities {...{p,open}} choose={a=>{if(!active.fn(a))setFilter(filters[0]);choose(a)}}/>}
   <Rail {...replay}/>
  </section>;
 }

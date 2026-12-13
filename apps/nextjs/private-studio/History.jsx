@@ -1,3 +1,4 @@
+import {preference,remember} from './insights';
 import {input, hasAI, completeAI, historyScans, reviewed} from './input';
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import { ChevronLeft, ChevronRight, Download, MapPin, Pause, Play, Plus, RotateCcw, X } from 'lucide-react';
@@ -170,7 +171,7 @@ function PointDetails({row,prior,current,open,jump,mode}){
   </div>
 }
 export default function History({open,jump}){
-  const [imports,setImports]=useState(fileScans), [range,setRange]=useState(30);
+  const [imports,setImports]=useState(fileScans), [range,setRange]=useState(()=>[30,90,0].includes(preference('range',30))?preference('range',30):30);
   const archive=[...snapshots,...imports].filter(x=>x.createdAt<=latestReport).sort(byTime);
   const windowed=days=>archive.filter(x=>!days||Date.parse(latestReport)-Date.parse(x.createdAt)<=days*86400000);
   const scans=windowed(range);
@@ -225,7 +226,7 @@ export default function History({open,jump}){
   }
   return <section className="hist panel" aria-label="Scan history">
     <div className="hist-head">
-      <div><h2>Market Replay</h2><select style={{background:'#182333',color:'white',border:'1px solid #364357',borderRadius:7,padding:6,marginRight:10}} aria-label="History window" value={range} onChange={e=>{const d=Number(e.target.value);setRange(d);seek(windowed(d).length-1)}}><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option><option value={0}>All history</option></select><small>{places(scans.length,'scan','scans')} · {size} matching locations · {miles} mi spacing</small></div>
+      <div><h2>Market Replay</h2><select style={{background:'#182333',color:'white',border:'1px solid #364357',borderRadius:7,padding:6,marginRight:10}} aria-label="History window" value={range} onChange={e=>{const d=Number(e.target.value);remember("range",d);setRange(d);seek(windowed(d).length-1)}}><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option><option value={0}>All history</option></select><small>{places(scans.length,'scan','scans')} · {size} matching locations · {miles} mi spacing</small></div>
       <div className="hist-switch">{modes.filter(m=>!["ai","coverage"].includes(m.key)||scans.some(v=>v.pins.some(p=>p.shown))).map(m=><button key={m.key} aria-pressed={mode.key===m.key} onClick={()=>{setMode(m);pick(null)}}>{m.label}</button>)}</div>
     </div>
     <div className="hist-grid">

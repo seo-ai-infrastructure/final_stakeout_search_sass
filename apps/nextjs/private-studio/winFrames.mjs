@@ -45,7 +45,7 @@ function chart(c,t,geom){
     const active=intro?picked:won.has(p.key);
     const now=intro||x<=wipe;
     const pin=now?p:was;
-    const number=rankLabel(pin);
+    const number=c.mode==='ai'?(pin.ai?'Yes':'No'):rankLabel(pin);
     const wave=intro?0:Math.max(0,1-Math.abs(x-wipe)/120);
     const size=r*(1+.22*wave+(intro&&picked?.32:0));
     const hit=active&&now;
@@ -79,8 +79,8 @@ function ledger(c,t){
       const win=p.key===q.key;
       row+=circle(153+(q.col-(grid-1)/2)*spacing,y+(q.row-(grid-1)/2)*spacing,spacing*(win?.48:.23),win?mint:'#52637a');
     }
-    row+=label(p.key,224,y+15,40,white,'start',159)+label(rankLabel(was),491,y+18,57,muted,'middle',170)
-       +arrow(625,y,.48)+box(681,y-49,182,98,26,'#153f39')+label(rankLabel(p),772,y+19,58,mint,'middle',161);
+    row+=label(p.key,224,y+15,40,white,'start',159)+label(c.mode==='ai'?'No':rankLabel(was),491,y+18,57,muted,'middle',170)
+       +arrow(625,y,.48)+box(681,y-49,182,98,26,'#153f39')+label(c.mode==='ai'?'Yes':rankLabel(p),772,y+19,58,mint,'middle',161);
     out+=group(show,30*(1-show),row);
   });
   if(c.wins.length>4)out+=label('+ '+places(c.wins.length-4)+' also moved up',540,1412,30,muted);
@@ -108,7 +108,10 @@ export function frame(c,t,g,brand,credit){
     const back=chapter===3;
     const eased=ease(since/.8);
     body+=chart(c,back?8.5:since,g);
-    if(!back||c.end<=c.start){
+    if(c.stat){
+      body+=label(c.headline,540,573,76,mint)+label(c.stat,540,1580,104,mint);
+      title=c.opponent?'Ahead of '+c.opponent:c.mode==='market'?c.detail:back?c.detail:c.summary;
+    }else if(!back||c.end<=c.start){
       body+=label(back?places(wins.length)+' moved up':c.headline,540,573,77,mint)
          +label(rankLabel(hero.was),323,1591,148,white,'middle',328)
          +arrow(530+13*eased,1536,.96)
@@ -124,13 +127,13 @@ export function frame(c,t,g,brand,credit){
   }else if(chapter===1){
     const after=t>=7.85,changing=t>5.25&&!after;
     const count=wins.filter(w=>g.pos(w.p)[0]<=1080*unit((t-5.25)/2.6)).length;
-    body+=label(changing?'Local rankings':after?c.to:c.from,540,570,73,after?mint:white)
+    body+=label(changing?(c.mode==='ai'?'In the AI answer':'Local rankings'):after?c.to:c.from,540,570,73,after?mint:white)
       +chart(c,t,g)
-      +label(changing?count+' moved up':after?'After':'Before',540,1591,108,after||changing?mint:white);
-    title=c.pairs.length===1?'Same keyword and location':'Same keyword, same '+places(c.pairs.length);
+      +label(changing?count+(c.mode==='ai'?' gained':' moved up'):after?'After':'Before',540,1591,108,after||changing?mint:white);
+    title=c.mode==='ai'?'Matched, readable AI answers':c.pairs.length===1?'Same keyword and location':'Same keyword, same '+places(c.pairs.length);
   }else{
-    body+=label(places(wins.length)+' moved up',540,573,74,mint)
-      +ledger(c,t)+label('Local ranking gains',540,1572,68,white);
+    body+=label(c.mode==='ai'?'New AI inclusions':c.mode==='market'?'New top 3 locations':c.opponent?'Passed '+c.opponent:places(wins.length)+' moved up',540,573,74,mint)
+      +ledger(c,t)+label(c.mode==='ai'?'AI visibility gains':'Local ranking gains',540,1572,68,white);
     title='Google mobile search';
   }
   sub=label(title,540,1673,38,'#d4e2f4','middle',865)

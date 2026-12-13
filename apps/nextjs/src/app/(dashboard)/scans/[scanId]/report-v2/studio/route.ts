@@ -1,7 +1,7 @@
 import { db } from '@stakeout/db';
 import { getSignedInUser } from '@/lib/auth';
 import { isAgent } from '@/lib/acting';
-import { privateReportConfiguration, privateReportResponse } from '@/lib/privateReportAccess';
+import { customerStudioEnabled, privateReportConfiguration, privateReportResponse } from '@/lib/privateReportAccess';
 import { privateChromePreviewAvailable, privateChromeSummarySelect, renderPrivateChromePending, type PrivateChromeScanRow } from '@/lib/private-reports/privateChromeIndex';
 
 export const runtime = 'nodejs';
@@ -13,11 +13,24 @@ export const maxDuration = 30;
 export async function GET(_request: Request, context: { params: Promise<{ scanId: string }> }) {
   const { scanId } = await context.params;
   let summary: PrivateChromeScanRow | null = null;
+  const agent = isAgent();
+  let config = privateReportConfiguration();
+  // Only the requester can become the scope owner. The scan lookup below still checks ownership.
+  let viewer: ReturnType<typeof getSignedInUser> | undefined;
+  const getViewer = () => viewer ??= getSignedInUser();
+  if (!agent && (process.env.REPORTING_V2_ENABLED === 'true' || process.env.REPORTING_V2_OWNER_IDS?.trim())) {
+    try {
+      const user = await getViewer();
+      if (customerStudioEnabled(user, agent)) config = {ownerId: user.id};
+    } catch {
+      // privateReportResponse handles the same rejected promise without granting access.
+    }
+  }
   return privateReportResponse({
-    view: 'studio', config: privateReportConfiguration(),
+    view: 'studio', config,
     scanId,
-    agent: isAgent(),
-    getViewer: getSignedInUser,
+    agent,
+    getViewer,
     ownsScan: async ({ ownerId, scanId: id }) => {
       summary = await db.gridScan.findFirst({
         where: { id, userId: ownerId, targetType: 'mobile_chrome' },
