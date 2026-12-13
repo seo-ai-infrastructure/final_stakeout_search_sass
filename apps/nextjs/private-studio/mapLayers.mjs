@@ -16,12 +16,12 @@ export function rankMark(p){
   return {band,label:i===5?'1-Box':i===6?'NF':i===4?'20+':i===7?'—':String(n),
     style:{'--mark':fill,'--edge':edge,'--ink':i===2?'#19160a':'white','--ring':p.shown===true?'#e879f9':'transparent'}};
 }
-export const incomeColors=['#44371e','#735717','#9b771c','#c79a22','#edbf3d','#ffe484'];
+export const incomeColors=['#172544','#1e3761','#23517f','#2c709e','#4898c5','#85cdee'];
 export const breaks=[40000,60000,80000,100000,150000];
 export function incomeStyle({inc,rel}){
   if(!Number.isFinite(inc)||inc<0)return null;
   const band=breaks.filter(v=>inc>=v).length;
-  return {fill:incomeColors[band],opacity:(rel===0?.4:1)*(.15+band*.044)};
+  return {fill:incomeColors[band],opacity:(rel===0?.4:1)*(.34+band*.024)};
 }
 export function viewport(scan,map,reviewed){
   if(!reviewed&&map.viewport)return map.viewport;

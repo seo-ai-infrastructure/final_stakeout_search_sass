@@ -291,7 +291,7 @@ export default function PointMap({
    </div>
    <span className="source">{skin === 'aerial' ? map.aerialCredit : map.credit}</span>
   </div>
-  {landscape&&<div className="li-key">{neighborhoods?'Neighborhood height shows owner-occupied homes. Yellow shows median household income.':'Column height shows buying power. The circle shows placement.'}</div>}
+  {landscape&&<div className="li-key">{neighborhoods?'Neighborhood height shows owner-occupied homes. Blue shading shows median household income.':'Column height shows buying power. The circle shows placement.'}</div>}
   {landscape&&!neighborhoods&&<div className="bp-readout"><strong>{p.key} · {p.power==null?'No estimate':(100*p.power).toFixed(2)+'% of buying power'}</strong><span>Height by share · Color by {layer==='ai'?'AI result':'local rank'} · {count(a=>a.power!=null)}/{all.length} estimated</span><details><summary>Method</summary>Owner-occupied homes × median household income per Census tract, divided among pins in that tract. Flat markers lack an estimate. Shares stay fixed across filters.</details></div>}
   {zone&&!clean&&<div className="li-zones">{intel.board.map((r,i)=>{
     const f=filterFor(r.name,r.keys,'territory');

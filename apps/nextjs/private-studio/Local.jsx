@@ -55,29 +55,6 @@ export function Priorities({jump,open}){
   })}</div>
  </section>
 }
-export function Battle({jump,compare,open}){
- const [selected,change]=useState(m.leader?.name||m.board[0]?.name);
- const row=m.board.find(x=>x.name===selected)||m.board[0];
- if(!row)return null;
- const known=m.board.reduce((a,b)=>a+b.keys.length,0),rival=m.rival;
- const wins=row.keys;
- const ahead=wins.filter(p=>!top(p));
- return <section className="li-section li-battle panel">
- <div className="li-head"><div><small>Competitive territory</small><h2>Who ranks first?</h2></div>
- <button onClick={()=>jump(filterFor('First place',m.board.flatMap(x=>x.keys),'territory'))}><MapIcon/>Open territory map</button></div>
- <div className="li-two"><div className="li-ranking">
- {m.board.map(r=><button key={r.name} style={{'--t':r.color}} aria-pressed={r===row} onClick={()=>change(r.name)}><i/><span>{r.name}{r.mine?' · You':''}</span><b>{r.keys.length}</b>
- <em style={{width:100*r.keys.length/known+'%'}}/></button>)}
- </div><div className="li-rival" style={{'--t':row.color}}>
- <small>{row.name}</small><strong>{percent(wins.length,known)} <span>first at {wins.length} of {known}</span></strong>
- <p>{row.mine?'Your first-place footprint across the captured locations.':'You were outside the top three at '+ahead.length+' of the '+wins.length+' locations this business led.'}</p>
- <div>{!row.mine&&<button onClick={()=>compare(row.name)}><Columns2/>Head to head</button>}
- <button onClick={()=>jump(filterFor(row.name,wins,'territory'))}>Show territory<ArrowRight/></button></div>
- <div className="li-keys">{wins.map(p=><button key={p.key} onClick={()=>open(p,wins,'local')}>{p.key}{p.video?<Play/>:<ChevronRight/>}</button>)}</div>
- </div></div>
- {rival&&<p className="li-note">{rival.name} appeared in the top three at {rival.keys.length} of {m.below.length} locations you missed. {known<all.length?'First-place shares exclude locations without a confirmed leader.':''}</p>}
- </section>
-}
 export function PairProof({pair}){
  const duo=m.duo;
  if(!duo)return null;

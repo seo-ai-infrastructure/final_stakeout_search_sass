@@ -71,9 +71,9 @@ export const Neighborhoods=memo(function Neighborhoods({areas,x=0,y=0,width=1,he
       const top=level=><svg key={level} x={tile.left+dx*level} y={tile.top+dy*level}
         width={tile.w} height={tile.h} overflow="hidden"
         viewBox={'0 0 '+tile.extent+' '+tile.extent} preserveAspectRatio="none">
-        <path d={p.d} fillRule="evenodd" fill={level===lift?p.fill:'#72531e'}
+        <path d={p.d} fillRule="evenodd" fill={level===lift?p.fill:'#183a5e'}
           fillOpacity={level===lift?Math.min(1,p.opacity*1.9):.45}
-          stroke="#f9da85" strokeOpacity={level===lift?.55:0} strokeWidth=".6" vectorEffect="non-scaling-stroke"/>
+          stroke="#93c9f1" strokeOpacity={level===lift?.55:0} strokeWidth=".6" vectorEffect="non-scaling-stroke"/>
       </svg>;
       const sides=[];
       for(let z=0;z<lift;z+=3)sides.push(top(z));
@@ -81,7 +81,7 @@ export const Neighborhoods=memo(function Neighborhoods({areas,x=0,y=0,width=1,he
     })):areas.data.map((tile,i)=><svg key={i} x={tile.left} y={tile.top} width={tile.w} height={tile.h}
       overflow="hidden" viewBox={'0 0 '+tile.extent+' '+tile.extent} preserveAspectRatio="none">
       {tile.paths.map((p,j)=><path key={j} d={p.d} fillRule="evenodd" fill={p.fill} fillOpacity={p.opacity}
-        stroke="#f9da85" strokeOpacity=".25" strokeWidth=".65" vectorEffect="non-scaling-stroke"/>)}
+        stroke="#93c9f1" strokeOpacity=".25" strokeWidth=".65" vectorEffect="non-scaling-stroke"/>)}
     </svg>)}
   </svg>
 },(a,b)=>a.areas===b.areas&&a.width===b.width&&a.height===b.height&&a.x===b.x&&a.y===b.y&&a.raised===b.raised&&(!a.raised||a.matrix===b.matrix));
