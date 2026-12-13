@@ -38,6 +38,15 @@ export function premiumModel(report:Report,details:Row[],videoMode:'private'|'sh
     projection:{degreesPerMileY,degreesPerMileX,widthMiles,heightMiles:widthMiles*projection.pixelHeight/projection.pixelWidth}};
 }
 export type PremiumScan=ReturnType<typeof premiumModel>['scan'];
+/** Only the current share can authorize video. Drop the authenticated dashboard and receipt URLs. */
+export function clientScan(scan: PremiumScan, token: string): PremiumScan {
+  return {...scan, share:'#overview', pins:scan.pins.map(pin=>{
+    const video=pin.video && /^\/api\/proof\/[a-zA-Z0-9_-]+\?kind=video$/.test(pin.video)
+      ? pin.video+'&share='+encodeURIComponent(token) : null;
+    return {...pin,video,receipt:video};
+  })};
+}
+
 export function matchingGrid(current:PremiumScan,old:PremiumScan){
   if(current.status!=='COMPLETED'||old.status!=='COMPLETED'||old.createdAt>=current.createdAt||
     current.totalPins!==old.totalPins||old.pins.length!==current.totalPins||current.pins.length!==current.totalPins||
