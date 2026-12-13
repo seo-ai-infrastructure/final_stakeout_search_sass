@@ -91,6 +91,18 @@ export function verifiedMapsSearch(xml: string, keyword: string): boolean {
   });
 }
 
+/** A short list is complete only when successive scrolls reached its bottom. */
+export function recoveryListCovered(scroll: string[], names: string[]): boolean {
+  if (scroll.length < 16 || !names.length) return false;
+  if (names.length >= 12) return true;
+  const last = scroll.slice(-3).map((xml) => trees(xml).flatMap((root) => {
+    const list = walk(root).find((node) => rid(node) === 'search_list_layout');
+    return list ? walk(list).filter((n) => rid(n) === 'title' && label(n) && n.bounds)
+      .map((n) => [label(n), n.bounds]) : [];
+  }));
+  return last[0].length > 0 && last.every((cards) => JSON.stringify(cards) === JSON.stringify(last[0]));
+}
+
 export function parsePinXmlBundle(
   scroll: string[],
   ai: string[],

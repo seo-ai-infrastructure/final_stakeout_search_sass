@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { leaderboardTarget, listingLabel } from '../packages/core/listingLabel';
 import { meteredOnlyRecovery, needsMapsRecovery } from '../packages/core/mobileRecovery';
-import { verifiedMapsSearch } from '../apps/worker/src/xmlParser';
+import { verifiedMapsSearch, recoveryListCovered } from '../apps/worker/src/xmlParser';
 
 test('numeric Maps labels stay plain text, distinct from the base location', () => {
   const name = listingLabel('&#119832;&#119828;&#119813;&#119842;&#119857;&#119842;&#119853; - Union City');
@@ -37,4 +37,15 @@ test('require the exact Maps search with a named result in the same window', () 
   assert.equal(verifiedMapsSearch(xml.replace('id/title','id/call'),'mac repair'), false);
   assert.equal(verifiedMapsSearch(xml.replace('search_list_layout','explore_tab_home_title_card'),'mac repair'), false);
   assert.equal(verifiedMapsSearch(xml.replace(box,box+'</node><node>'),'mac repair'), false);
+});
+
+test('a still-moving series of six names is not a complete native list', () => {
+  const names = ['A','B','C','D','E','F'];
+  const shots = Array.from({length:16}, (_, n) => '<hierarchy><node resource-id="search_list_layout"><node resource-id="title" text="F" bounds="[1,'+n+'][4,20]"/></node></hierarchy>');
+  assert.equal(recoveryListCovered(shots.slice(0,13), names),false);
+  assert.equal(recoveryListCovered(shots, names),false);
+  assert.equal(recoveryListCovered(shots, Array.from({length:15}, (_,i)=>String(i))),true);
+  shots[14]=shots[15]=shots[13];
+  assert.equal(recoveryListCovered(shots, names),true);
+  assert.equal(recoveryListCovered(shots, []),false);
 });
