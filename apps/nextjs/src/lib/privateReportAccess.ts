@@ -65,7 +65,9 @@ export type PrivateReportDependencies = {
   agent: boolean;
   getViewer: () => Promise<PrivateReportViewer>;
   ownsScan: (scope: PrivateReportConfig) => Promise<boolean>;
-  render: (scope: PrivateReportConfig, nonce: string) => Promise<string>;
+  render: (scope: PrivateReportConfig, nonce: string) => Promise<string | {
+    body: string | Uint8Array<ArrayBuffer>; type: string; range?: string;
+  }>;
 };
 
 /** The HTML/data loader is deliberately lazy: it cannot run before both identity and ownership checks. */
@@ -94,6 +96,19 @@ export async function privateReportResponse(deps: PrivateReportDependencies): Pr
     const nonce = randomBytes(24).toString('base64');
     const html = await deps.render(scope, nonce);
     const headers = privateHeaders(nonce, deps.view === 'studio');
+    if (typeof html !== 'string') {
+      if (deps.view !== 'studio') return deny();
+      headers.set('Content-Type',html.type);
+      if(html.type.startsWith('text/html')) headers.set('Content-Security-Policy',[
+        "default-src 'none'", "script-src 'nonce-"+nonce+"'", "style-src 'unsafe-inline'",
+        "img-src 'self' data: blob:", "font-src 'self' data:", "connect-src 'self'",
+        "media-src 'self' https://www.stakeoutsearch.com https://*.r2.cloudflarestorage.com",
+        "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'"
+      ].join('; '));
+      if (html.type==='video/mp4') headers.set('Accept-Ranges','bytes');
+      if (html.range) headers.set('Content-Range',html.range);
+      return new Response(html.body,{headers,status:html.range?206:200});
+    }
     headers.set('Content-Type', 'text/html; charset=utf-8');
     return new Response(html, { status: 200, headers });
   } catch {

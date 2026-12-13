@@ -27,6 +27,9 @@ export async function GET(_request: Request, context: { params: Promise<{ scanId
     },
     render: async (scope, nonce) => {
       if (summary && !privateChromePreviewAvailable(summary)) return renderPrivateChromePending(summary);
+      const { premiumBundle } = await import('@/lib/private-reports/premiumBundle');
+      const bundle = await premiumBundle(scope, _request, nonce);
+      if (bundle) return bundle;
       const { renderAdaptiveStudio } = await import('@/lib/private-reports/renderAdaptiveStudio');
       return renderAdaptiveStudio(scope, nonce);
     },
