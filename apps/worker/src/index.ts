@@ -1,3 +1,4 @@
+import { meteredOnlyRecovery } from '@stakeout/core/mobileRecovery';
 import {indexChromeVideo,kickIndex,closeIndex} from './chromeRecording';
 import { adbUnreachable, failureCode, phoneInScope } from '@stakeout/core/fleetHealth';
 import { fleetWhere } from '@stakeout/core/hardware';
@@ -112,6 +113,12 @@ async function execute(job: Job, token?: string) {
     ? { conversationRetryKey: conversationRetryKey(pin.insights) } : undefined;
   const expectedStatus = fence?.conversationRetryKey ? CONVERSATION_RERUN_PENDING : 'PENDING';
   if (pin.status !== expectedStatus || (fence && (!conversationJobMatches(job.data, fence.conversationRetryKey) || pin.startedAt))) return;
+  const recovery = meteredOnlyRecovery(pin, lanesOn());
+  // For a refunded cross-border mobile retry, ask for a carrier in the actual
+  // point's state. Never modify the saved grid, GPS or result verification.
+  if (recovery && pin.stateCode !== pin.scan.stateCode) {
+    pin.scan = { ...pin.scan, stateCode: pin.stateCode };
+  }
   const residentialComparison = isAdminResidentialTest(pin.scan);
   let comparisonReceipt: ResidentialComparisonReceipt | null = null;
   let lanePoint = false;
@@ -209,7 +216,7 @@ async function execute(job: Job, token?: string) {
     // out on metered mobile data too while the lines are off, so a buyer is not left waiting; it
     // never falls back to home internet, and waits if metered data has no exit for its state.
     if (!lanesOn() && !closing && pinNetwork(pin.scan.network, pin.rowIdx, pin.colIdx) === 'mobile') {
-      if (overflowReady() && !(await meteredRefused(pin.scan.stateCode))) {
+      if (overflowReady() && (recovery || !(await meteredRefused(pin.scan.stateCode)))) {
         onMetered = true;
         console.log('[lane] lines off: point', pin.id, 'goes out on metered mobile data');
       } else if (!pin.scan.laneOnly && (await homeOverflowReady(pin.scan))) {
@@ -377,6 +384,9 @@ async function execute(job: Job, token?: string) {
         await noteRefused(pin, d, e, job.attemptsMade + 1, attemptStart).catch((err) => console.warn('[refused] not listed:', (err as Error).message));
         await job.updateData({ ...job.data, lastPhone: d.imageId }).catch(() => {});
       }
+      if (recovery && e instanceof Error && e.message.includes('Countries in the current geographic location')) {
+        await job.updateData({ ...job.data, lastPhone: d.imageId }).catch(() => {});
+      }
       // Can't reach the phone over ADB: our outbound IP may have changed. Re-whitelist it.
       if (e instanceof Error && e.message.startsWith('ADB_CONNECT_FAILED') && Date.now() - lastWhitelistFix > 60000) {
         lastWhitelistFix = Date.now();
@@ -447,7 +457,7 @@ async function execute(job: Job, token?: string) {
       // Metered mobile data has no usable exit for this state (wrong state, refused): for 20
       // minutes its points wait for a 5G line instead of taking phones for tries that cannot work.
       // (A pocket test moves on after any metered failure, so its next try takes a line or the idle proxy.)
-      if (onMetered && (msg.startsWith('PROXY_GATE_REJECTED') || pin.scan.laneOnly)) await noteMeteredRefused(pin.scan.stateCode);
+      if (onMetered && !recovery && (msg.startsWith('PROXY_GATE_REJECTED') || pin.scan.laneOnly)) await noteMeteredRefused(pin.scan.stateCode);
       const since = Number(job.data.proxyWaitSince) || Date.now();
       if (Date.now() - since < PROXY_WAIT_MS) {
         const waits = (Number(job.data.proxyWaits) || 0) + 1;

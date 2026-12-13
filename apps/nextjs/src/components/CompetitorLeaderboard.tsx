@@ -1,5 +1,6 @@
 // apps/nextjs/src/components/CompetitorLeaderboard.tsx
 'use client';
+import { leaderboardTarget } from '@stakeout/core/listingLabel';
 import { pinAi, readByFlags } from '@stakeout/core/aiFlags';
 import React, { useMemo, useState } from 'react';
 import { Search, ArrowUpDown, Download, Sparkles } from 'lucide-react';
@@ -72,6 +73,8 @@ export function CompetitorLeaderboard({
     const totalCompleted = completedPins.length;
     if (totalCompleted === 0) return [];
     const normalizedTarget = normalizeBizName(targetBusiness);
+    const exactPresent = completedPins.some((pin) => Array.isArray(pin.topCompetitors) &&
+      pin.topCompetitors.some((name) => typeof name === 'string' && normalizeBizName(name) === normalizedTarget));
     const map = new Map<
       string,
       {
@@ -92,11 +95,7 @@ export function CompetitorLeaderboard({
       const norm = normalizeBizName(rawName);
       let entry = map.get(norm);
       if (!entry) {
-        const matchesTarget =
-          norm === normalizedTarget ||
-          (normalizedTarget.length > 2 &&
-            (norm.includes(normalizedTarget) ||
-              normalizedTarget.includes(norm)));
+        const matchesTarget = leaderboardTarget(norm, normalizedTarget, exactPresent);
         entry = {
           displayName: rawName.trim(),
           isTarget: matchesTarget,

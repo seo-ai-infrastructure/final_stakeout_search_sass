@@ -1,3 +1,4 @@
+import { listingLabel } from '@stakeout/core/listingLabel';
 import { firstOverviewMapCard } from '@stakeout/core/aioMapCard';
 import { pinAi, presenceOf, withoutFlags } from '@stakeout/core/aiFlags';
 import { getSettings } from '@stakeout/core/settings';
@@ -183,6 +184,9 @@ async function prepareReport(found: Awaited<ReturnType<typeof loadReport>>, wher
       const route = '/api/proof/' + p.id + '?kind=';
       return {
         ...p,
+        topCompetitors: Array.isArray(p.topCompetitors)
+          ? p.topCompetitors.map((value) => typeof value === 'string' ? listingLabel(value) : value)
+          : p.topCompetitors,
         rankFound: localRankOf(m, p.rankFound),
         videoUrl: p.videoUrl
           ? route + 'video' + (token ? '&share=' + token : '')

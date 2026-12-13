@@ -9,6 +9,8 @@ APP=$1; LAT=$2; LNG=$3; Q=$4; QE=$5; SCAN=$6; PIN=$7; TRACK_AI=\${8:-0}
 RT=/data/local/tmp/rt
 D=$RT/\${SCAN}_\${PIN}
 REC_SECS=120
+VERIFY_MAPS=0
+if [ "$APP" = maps ] && [ "$9" = verify-maps ]; then VERIFY_MAPS=1; REC_SECS=175; fi
 MAX_STOPS=8
 MAX_SWIPES=14
 WANT=20
@@ -132,11 +134,45 @@ REC_PID=$!
 TR=$(date +%s); echo "rec_start=$TR" >> "$D/meta.txt"
 sleep 1
 case $APP in
- maps)   rsleep 800 1600; monkey -p $PKG -c android.intent.category.LAUNCHER 1 ;;
+ maps)   if [ "$VERIFY_MAPS" = 1 ]; then
+           am start -a android.intent.action.VIEW -d "geo:0,0?q=$QE" $PKG
+         else
+           rsleep 800 1600; monkey -p $PKG -c android.intent.category.LAUNCHER 1
+         fi ;;
  google) am start -a android.intent.action.WEB_SEARCH --es query "$Q" $PKG ;;
  chrome) am start -a android.intent.action.VIEW -d "https://www.google.com/search?q=$QE" $PKG ;;
 esac >/dev/null 2>&1
-if [ "$APP" = maps ]; then
+if [ "$VERIFY_MAPS" = 1 ]; then
+ # This retry stays in native Maps on the phone's configured GPS.
+ echo "maps_search=verified_intent" >> "$D/meta.txt"
+ mark search
+ map_list() {
+   [ -s "$1" ] && grep -q 'com.google.android.apps.maps:id/search_list_layout' "$1" &&
+     grep -q 'com.google.android.apps.maps:id/title"' "$1"
+ }
+ map_read() {
+   rm -f "$1"
+   DuoPlusDumpUI "$1" >/dev/null 2>&1
+   map_list "$1" && return 0
+   rm -f "$1"
+   uiautomator dump "$1" >/dev/null 2>&1
+   map_list "$1"
+ }
+ sleep 4
+ n=0
+ while [ $n -lt 5 ]; do
+   if map_read "$D/probe.xml" && grep -Fiq -e "$Q" "$D/probe.xml"; then break; fi
+   n=$((n+1))
+   sleep 2
+ done
+ if [ $n -ge 5 ]; then
+   echo "UNRECOGNIZED_RESULT_LAYOUT: no Maps results with titles"
+   kill -INT $REC_PID 2>/dev/null; wait "$REC_PID" 2>/dev/null
+   exit 1
+ fi
+ cp "$D/probe.xml" "$D/dump_0.xml"
+ mark dump_0
+elif [ "$APP" = maps ]; then
  # Template: wait for "Search here", tap it, type the keyword, press Enter. The keyword must
  # be confirmed in the search box before Enter; never scroll a map that was not searched.
  mark launch
@@ -247,6 +283,24 @@ if [ "$APP" = chrome ] || [ "$APP" = google ]; then
      | grep -oE '(text|content-desc)="[^"]*(From your|Based on your)[^"]*"' \\
      | head -n1 | sed 's/^[a-z-]*="//; s/"$//')
  echo "location_source=$L" >> "$D/meta.txt"
+elif [ "$VERIFY_MAPS" = 1 ]; then
+ # Keep overlapping snapshots. Never jump several screens between samples.
+ r=1
+ while [ $r -le 12 ]; do
+   if [ $(( $(date +%s) - TR )) -gt 155 ]; then
+     echo "UNRECOGNIZED_RESULT_LAYOUT: incomplete Maps recording"
+     kill -INT $REC_PID 2>/dev/null; wait "$REC_PID" 2>/dev/null; exit 1
+   fi
+   mswipe; sleep 1
+   if ! map_read "$D/dump_$r.xml"; then
+     echo "UNRECOGNIZED_RESULT_LAYOUT: lost Maps results"
+     kill -INT $REC_PID 2>/dev/null; wait "$REC_PID" 2>/dev/null; exit 1
+   fi
+   mark dump_$r
+   r=$((r+1))
+ done
+ cp "$D/dump_12.xml" "$D/final.xml"
+ echo "stops=13" >> "$D/meta.txt"
 else
  # Template: scroll the results list 15-22 times. Done as three rounds of 5-7
  # swipes with a dump of the first screen and after each round: a native list
