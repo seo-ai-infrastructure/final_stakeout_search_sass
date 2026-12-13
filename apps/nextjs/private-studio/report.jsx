@@ -1,5 +1,5 @@
 import BusinessHistory from './BusinessHistory';
-import {LocalBand,RealityBar,Priorities,Audit,PairProof,Battle} from './Local';
+import {LocalBand,RealityBar,Priorities,Audit,PairProof} from './Local';
 import {intel,localFirst,lenses} from './experience';
 import {Summary,Highlights,MobileBar} from './Highlights';
 import {near,canUseLayer,suggested,preference,remember as savePreference,swipe} from './insights';
@@ -221,7 +221,7 @@ function Report(){
  {!big&&(step>=0?<ReplayInspector p={point} step={step} move={move} open={scene}/>:<Inspector open={open} opening={layer==='opening'} p={point} number={group.length} move={move} inspect={inspect} opponent={vs}/>)}</div>
  <PairProof pair={pair}/><Priorities {...{jump,open}}/>{(intel.ai.length>0||historyScans.length>0)&&<Highlights {...{jump,open,opportunity}} history={replay.history}/>}{total>1&&completeAI&&<Coverage jump={jump} active={filter}/>}<FirstScreens jump={jump} open={open}/><Brief jump={jump} open={open} go={go}/>
  {review.length>0&&<button className="auditRow panel" onClick={()=>open(review[0],review,'review')}><Info size={17}/><span>Verify {review.length} reported rank{review.length===1?'':'s'} against the recording</span><b>{pinName(review[0])}</b><ArrowRight size={16}/></button>}</>
- :tab===1?<AI jump={jump}/>:tab===2?<><Battle {...{jump,compare,open}}/><Rivals {...{jump,compare,open}}/></>:tab===3?<><PairProof pair={pair}/><Evidence open={open}/></>:tab===4?<><Audit {...{pair,open,jump}}/><PairProof pair={pair}/><Conversion {...{pair,open,jump,client}}/></>:tab===5?<>{!client&&input.classicId&&s.status==="COMPLETED"&&s.totalPins===total&&<BusinessHistory/>}<Inference jump={jump} open={open}/></>:<><Brief {...{jump,open,go}}/>{total>1&&completeAI&&<Coverage jump={jump} active={filter}/>}</>}
+ :tab===1?<AI jump={jump}/>:tab===2?<Rivals {...{jump,compare,open}}/>:tab===3?<><PairProof pair={pair}/><Evidence open={open}/></>:tab===4?<><Audit {...{pair,open,jump}}/><PairProof pair={pair}/><Conversion {...{pair,open,jump,client}}/></>:tab===5?<>{!client&&input.classicId&&s.status==="COMPLETED"&&s.totalPins===total&&<BusinessHistory/>}<Inference jump={jump} open={open}/></>:<><Brief {...{jump,open,go}}/>{total>1&&completeAI&&<Coverage jump={jump} active={filter}/>}</>}
  <footer><span><ShieldCheck size={15}/>{total} of {s.totalPins} searches completed · {count(p=>p.receipt)} recordings</span>{client&&profile.pdf?<a href={profile.pdf} download>Original client PDF <Download size={14}/></a>:<a href={input.classicId?'/scans/'+input.classicId:s.share} rel="noreferrer" target={input.classicId?"_self":undefined}>{input.classicId?"Switch to Classic":"Report overview"} <ArrowUpRight size={14}/></a>}</footer></main>
  {!big&&!overlay&&detail==null&&!client&&<MobileBar {...{tab,go,show,opportunity,point,open}}/>}
  {['story','present'].includes(overlay)&&<Presentation storyMode={overlay==='story'} {...{brand,open,compare,jump}} close={dismiss}/>}

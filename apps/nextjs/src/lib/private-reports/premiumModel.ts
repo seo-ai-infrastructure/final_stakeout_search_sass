@@ -18,6 +18,8 @@ export function premiumModel(report:Report,details:Row[],videoMode:'private'|'sh
     const organic=web?.state==='captured'?web.results.map(r=>({rank:r.position,domain:r.domain,title:r.title})):[];
     return {key:p.id,row:p.row,col:p.col,lat:p.lat,lng:p.lng,x:p.x,y:p.y,zip:d?.zip||'',started:p.started,
       status:'COMPLETED',power:p.power,kind:p.local,local:p.rank,localMeasured:p.top!==null,competitors,
+      // A partial Finder list may begin at #2 or skip a position. Keep its actual ranks.
+      ...(p.rivals.length && !p.panel ? {packPositions:e.localTop3.map(entry=>entry.pos)} : {}),
       ai:p.included,shown:p.shown,featured:p.card,cardCount:e.businessCard?.total??null,names:p.names,
       named:p.included!==null&&presence.named===true,cites:strings(presence.citedSites),site:p.site,
       text:(p.answer||'').replace(/\[Highlight (?:start|end)\]/g,'').replace(/\s+/g,' ').trim(),

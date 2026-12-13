@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {rankMark,incomeStyle,tilePlan,gridCenter} from './mapLayers.mjs';
+import {rankMark,incomeStyle,incomeColors,tilePlan,gridCenter} from './mapLayers.mjs';
 
 test('Classic map uses the AI trigger even when the business is absent from the AI answer',()=>{
   const p={kind:'ranked',local:1,shown:true,ai:false};
@@ -21,4 +21,15 @@ test('Projected grid center and wrapped tile addresses stay within bounds',()=>{
   const plan=tilePlan(v,4,13);
   assert.ok(plan.tiles.length>0&&plan.tiles.length<=36);
   assert.ok(plan.tiles.every(t=>t.x>=0&&t.y>=0&&t.x<2**t.z&&t.y<2**t.z));
+});
+
+test('Income legend follows the six blue map bands from dark to light',()=>{
+  const fills=[39999,40000,60000,80000,100000,150000].map(inc=>incomeStyle({inc}).fill);
+  assert.deepEqual(fills,incomeColors);
+  let last=0;
+  for(const fill of fills){
+    const [r,g,b]=fill.slice(1).match(/../g).map(v=>parseInt(v,16));
+    assert.ok(b>g && g>r && r+g+b>last);
+    last=r+g+b;
+  }
 });
