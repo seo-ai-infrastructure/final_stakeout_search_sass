@@ -6,3 +6,19 @@
 .studio-cover.empty{display:grid;place-items:center;color:#c2cfde;font-size:13px;padding:16px;text-align:center}
 @media(max-width:900px){.band.panel{grid-template-columns:repeat(2,minmax(0,1fr))}.scope-note{flex-wrap:wrap}.scope-note a{margin-left:0}}
 @media(max-width:450px){.band.panel .metric{min-width:0;padding:12px}.band.panel .metriclabel{font-size:11px;white-space:normal}}
+
+.rep-share.film{width:min(93vw,788px);overflow:auto;background:#0d1421;color:#f7faff;border:1px solid #304054}
+.rep-share.film:has(.win-empty){width:min(92vw,480px)}
+.rep-share-body>.win-screen{position:relative;flex:none;width:min(45%,39dvh);aspect-ratio:9/16;background:#090f1c;border-radius:16px;overflow:hidden;outline:1px solid #314052}
+.rep-share .win-screen :is(video,canvas){display:block;width:100%;height:100%;aspect-ratio:9/16;object-fit:contain}
+.win-screen button{position:absolute;bottom:8px;left:8px;background:#060e1dcc;border-radius:50%;padding:10px;color:white;display:flex}
+.rep-share .win-empty{padding:8px}
+.win-details h2 span,.win-details strong{color:#62f2b6}
+.rep-share .win-query{color:#f8fbff;font-size:16px;font-weight:600;overflow-wrap:anywhere}
+.rep-share .win-details strong{display:flex;align-items:center;gap:7px;margin:18px 0 0}
+.rep-share.film small{display:block;color:#afbdd0}
+.rep-share.film .rep-open,.rep-share.film .rep-ghost{display:flex;justify-content:center;align-items:center;gap:9px;width:100%;border-radius:10px;padding:12px;color:#f6fbff}
+.rep-share.film .rep-open{background:#60e9af;color:#08211c;font-weight:700}
+.rep-share.film select,.rep-share.film textarea{max-width:64%;font:inherit;font-size:13px;border:1px solid #3c4b60;border-radius:7px;padding:8px;background:#111b29;color:white}
+.rep-share.film textarea{max-width:100%;height:136px}
+@media(max-width:680px){.rep-share.film .rep-share-body{flex-direction:column;padding:22px;gap:15px}.rep-share-body>.win-screen{width:min(215px,25dvh)}.win-details .rep-kicker{display:none}.rep-share .win-details strong{margin-top:10px}.rep-share .win-details p{margin-block:6px}.rep-share .win-details h2{margin-top:0}}

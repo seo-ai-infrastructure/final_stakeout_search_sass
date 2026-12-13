@@ -1,79 +1,144 @@
-import React,{useEffect,useRef,useState} from 'react';
-import {business,s,date,place,map,all,pct,top,loc,aival} from './data';
-import {input,hasAI} from './input';
-import {Download} from 'lucide-react';
+import React,{useRef,useState,useEffect,useMemo} from 'react';
+import {Check,Clapperboard,Copy,Download,History,Pause,Play,TrendingUp} from 'lucide-react';
+import {s,map,profile} from './data';
+import {input,historyScans} from './input';
+import {importedHistory} from './History';
+import {comparisons,preferred,rankLabel,places} from './rankingWins.mjs';
+import {duration,frame,layout} from './winFrames.mjs';
 
-// Recorded locally from observed pins. The grid is a chart, never simulated phone footage.
-export default function MapReel({brand}){
- const canvas=useRef(),stop=useRef(),[busy,setBusy]=useState(false),[issue,error]=useState('');
- const slides=[
-   ['Local top 3',p=>p.localMeasured,top,loc,'#58e4ae'],
-   ...(hasAI?[['AI inclusion',p=>p.ai!==null,p=>p.ai,p=>p.featured?'#'+p.featured:p.ai?'✓':p.shown?'×':'–','#bf9bff']]:[]),
-   ['Ads above listing',p=>p.above!=null,p=>p.above>0,p=>p.above,'#ffc476'],
-   ['Organic visibility',p=>p.organicKnown&&s.targetDomain,p=>!!p.organic.find(x=>x.domain===s.targetDomain),p=>p.organic.find(x=>x.domain===s.targetDomain)?.rank||'–','#75d6ff']
- ].filter(([,known])=>all.some(known));
- if(!slides.length)slides.push(['Search locations',()=>true,()=>true,p=>p.key,'#75d6ff']);
- const draw=useRef();
+const name='Ranking-wins-'+s.createdAt.slice(0,10);
+function saveBlob(b,ext){
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(b);a.download=name+ext;a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+}
+
+// Compositing a clean map and self-contained vector frames needs no upload or video service.
+function LiveReel({comparison,brand,busy,setBusy,controls}){
+ const canvas=useRef(),recorder=useRef(),playback=useRef();
+ const [paused,pause]=useState(()=>matchMedia('(prefers-reduced-motion: reduce)').matches);
+ const [issue,error]=useState(''),[progress,update]=useState(0),[ready,setReady]=useState(false);
+ const [file,setFile]=useState(null);
+ const pos=useRef(0),run=useRef(!paused);
  useEffect(()=>{
-   const ctx=canvas.current.getContext('2d'),base=performance.now(),image=new Image();
-   image.src=map.image;let id;
-   const paint=ms=>{
-     const pos=ms*slides.length/20000;
-     const [title,known,hit,label,color]=slides[Math.floor(pos)%slides.length];
-     const n=all.filter(p=>known(p)&&hit(p)).length,d=all.filter(known).length;
-     ctx.fillStyle='#0c111b';ctx.fillRect(0,0,1080,1350);
-     const text=(str,x,y,size,tone='#f8faff',max=952)=>{
-       ctx.fillStyle=tone;ctx.font='bold '+size+'px Inter, sans-serif';ctx.fillText(str,x,y,max);
-     };
-     ctx.textAlign='left';ctx.fillStyle=brand.color||'#de2529';ctx.fillRect(64,61,15,47);
-     text(brand.name||'Stakeout Search',99,100,40,'#ffffff',884);
-     text(business,64,212,68);text('“'+s.keyword+'”',64,282,42,'#b8c8da');
-     ctx.save();ctx.beginPath();ctx.roundRect(64,344,952,662,26);ctx.clip();
-     ctx.fillStyle='#1b293b';ctx.fillRect(64,344,952,662);
-     if(image.naturalWidth){ctx.globalAlpha=.62;ctx.drawImage(image,64,344,952,662);ctx.globalAlpha=1}
-     ctx.textAlign='center';
-     all.forEach((p,i)=>{
-       const x=64+p.x*952,y=344+p.y*662;
-       const r=Math.min(48,202/Math.max(s.gridSize,1))*Math.min(1,.3+Math.max(0,(pos%1)*8-i/all.length));
-       ctx.fillStyle=known(p)&&hit(p)?color:'#283444';ctx.strokeStyle='#e7f1ff';ctx.lineWidth=2;
-       ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);ctx.fill();ctx.stroke();
-       text(known(p)?label(p):'–',x,y+r*.28,r*.8,known(p)&&hit(p)?'#0c1421':'#fff',1.7*r)
-     });
-     ctx.restore();text(map.credit,64,1039,19,'#bdc8d5');
-     text(pct(n,d),64,1172,104,color,315);text(title,405,1122,50,'white',600);
-     text(n+' of '+d+' measured',405,1183,35,'#b8c8da');
-     text(place+'   /   '+date(),64,1284,34);
-     ctx.fillStyle=color;ctx.fillRect(0,1340,1080*(ms%20000)/20000,10);
+   let active=true,request,prev=null;
+   const ctx=canvas.current.getContext('2d');
+   const base=document.createElement('canvas');
+   base.width=1080;base.height=1920;
+   const bg=base.getContext('2d');
+   bg.fillStyle='#090f1c';bg.fillRect(0,0,1080,1920);
+   const image=new Image();
+   const g=layout(comparison,map.widthMiles/map.heightMiles||1);
+   const paint=async time=>{
+     const data=frame(comparison,time,g,brand,map.credit);
+     const url=URL.createObjectURL(new Blob([data],{type:'image/svg+xml;charset=utf-8'}));
+     try{
+       const vector=new Image();vector.src=url;await vector.decode();
+       if(active){ctx.drawImage(base,0,0);ctx.drawImage(vector,0,0)}
+     }finally{URL.revokeObjectURL(url)}
    };
-   draw.current=paint;
-   function loop(t){if(!busy)paint((t-base)%20000);id=requestAnimationFrame(loop)}
-   id=requestAnimationFrame(loop);
-   return ()=>cancelAnimationFrame(id)
- },[busy,brand]);
- useEffect(()=>()=>stop.current?.(),[]);
- function save(){
-   let stream,rec,timer,cancelled=false;
-   const finish=()=>{clearInterval(timer);stream?.getTracks().forEach(t=>t.stop())};
-   stop.current=()=>{cancelled=true;finish()};
+   async function loop(){
+     if(!active)return;
+     const now=performance.now();
+     const rec=recorder.current;
+     if(rec&&rec.state==='recording'){
+       const elapsed=(now-rec.started)/1000;
+       if(elapsed>=duration){rec.stop();run.current=false;pause(true);prev=null}
+       else pos.current=elapsed;
+     }else if(run.current&&prev!=null)pos.current=(pos.current+(now-prev)/1000)%duration;
+     prev=now;
+     if(playback.current!==pos.current){
+       playback.current=pos.current;
+       try{await paint(pos.current)}catch{if(active){error('The browser could not draw this reel.');rec?.cancel();}return}
+       if(active){update(Math.floor(pos.current));setReady(true)}
+     }
+     if(active)request=requestAnimationFrame(loop);
+   }
+   image.onload=()=>{if(active){bg.drawImage(image,g.x,g.y,g.width,g.height);loop()}};
+   image.onerror=()=>loop();
+   image.src=map.image;
+   return ()=>{active=false;cancelAnimationFrame(request);recorder.current?.cancel()};
+ },[comparison,brand]);
+ function record(){
+   error('');let stream;
    try{
-     setBusy(true);error('');
-     const mimeType=['video/mp4','video/webm;codecs=vp9','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
-     if(!mimeType)throw Error();
-     stream=canvas.current.captureStream(24);rec=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:5000000});
-     const chunks=[];rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
-     rec.onerror=()=>{stop.current();setBusy(false);error('Recording failed. Try a desktop browser.')};
-     rec.onstop=()=>{finish();if(cancelled)return;
-       setBusy(false);if(!chunks.length){error('No video was produced.');return}
-       const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(chunks,{type:mimeType}));
-       a.download='Stakeout-'+s.createdAt.slice(0,10)+(mimeType.startsWith('video/mp4')?'.mp4':'.webm');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+     const type=['video/mp4;codecs=avc1.42E028','video/mp4','video/webm;codecs=vp9','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+     if(!type)throw Error();
+     stream=canvas.current.captureStream(24);
+     const rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:6500000});
+     recorder.current=rec;
+     const chunks=[];
+     function release(){
+       document.removeEventListener('visibilitychange',visibility);
+       stream.getTracks().forEach(t=>t.stop());recorder.current=null;
+     }
+     function visibility(){
+       if(document.hidden){rec.cancel();setBusy(false);error('Keep this tab visible while exporting. Please try again.')}
+     }
+     rec.cancel=()=>{rec.onstop=null;rec.onerror=null;if(rec.state==='recording')rec.stop();release()};
+     rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+     rec.onerror=()=>{rec.cancel();setBusy(false);error('Recording failed. Try another browser.')};
+     rec.onstop=()=>{
+       release();setBusy(false);
+       if(!chunks.length){error('No video was produced.');return}
+       const result=[new Blob(chunks,{type}),type.startsWith('video/mp4')?'.mp4':'.webm'];
+       setFile(result);saveBlob(...result);
      };
-     draw.current(0);rec.start();const t=performance.now();
-     timer=setInterval(()=>{const ms=performance.now()-t;if(ms>=20000){clearInterval(timer);rec.stop()}else draw.current(ms)},1000/24)
-   }catch{finish();setBusy(false);error('Video export requires browser support for canvas recording.')}
+     pos.current=0;run.current=true;pause(false);
+     rec.started=performance.now();rec.start();document.addEventListener('visibilitychange',visibility);setBusy(true);
+   }catch{
+     stream?.getTracks().forEach(t=>t.stop());recorder.current=null;setBusy(false);
+     error('This browser cannot record video. Try desktop Chrome or Safari.');
+   }
  }
- return <><canvas ref={canvas} width="1080" height="1350" style={{width:'100%',maxWidth:375,maxHeight:'57vh',objectFit:'contain'}} aria-label="Animated map of measured results"/>
- <div><div className="rep-kicker">20 seconds · 1080 × 1350</div><h2>Market highlights</h2>
- <p>Uses the actual scan map, business name and keyword. Keep this tab visible while recording.</p>
- <button className="rep-open" disabled={busy} onClick={save}><Download size={16}/>{busy?'Recording 20 seconds…':'Save map reel'}</button>
- {issue&&<p role="alert">{issue}</p>}</div></>
+ return <>
+  <div className="win-screen">
+   <canvas ref={canvas} width="1080" height="1920" aria-label={comparison.caption}/>
+   <button disabled={busy} aria-label={paused?'Play reel':'Pause reel'} onClick={()=>{run.current=paused;pause(!paused)}}>{paused?<Play size={16}/>:<Pause size={16}/>}</button>
+  </div>
+  {controls(<>
+    <button className="rep-open" disabled={busy||!ready} onClick={()=>file?saveBlob(...file):record()}><Download size={16}/>{busy?'Exporting · '+(duration-progress)+'s':file?'Download '+file[1].slice(1).toUpperCase():'Save reel'}</button>
+    {busy&&<p>Keep this tab open and visible.</p>}{issue&&<p role="alert">{issue}</p>}
+  </>)}
+ </>
+}
+
+export default function MapReel({brand,viewHistory}){
+ const list=useMemo(()=>comparisons(s,[...historyScans,...importedHistory()],profile.zone),[]);
+ const [current,select]=useState(()=>preferred(list)),[busy,setBusy]=useState(false);
+ const [copied,copy]=useState(false),[manual,display]=useState(false),[fallback,setFallback]=useState(false);
+ const hero=current?.hero;
+ const clip=input.winClip;
+ const rendered=clip&&hero&&!fallback&&clip.before===current.old.createdAt&&clip.after===s.createdAt&&
+   brand.name==='Stakeout Search'&&brand.color==='#de2529';
+ const choose=list.length>1?<label>Compare with<select disabled={busy} value={list.indexOf(current)} onChange={e=>{
+   select(list[Number(e.target.value)]);copy(false);display(false);
+ }}>{list.map((c,i)=><option key={c.old.createdAt} value={i}>{c.from} · {c.wins.length} up</option>)}</select></label>:null;
+ if(!hero)return <div className="win-empty">
+   <div className="rep-kicker"><History size={16}/>Ranking wins</div>
+   <h2>{current?'No ranking gains for these dates':input.history===null?'History unavailable':'One more scan to compare'}</h2>
+   <p>“{s.keyword}” · {s.targetBusiness}</p>
+   {choose}
+   <p>{current?current.from+' → '+current.to+'. No confirmed upward moves between these scans. Choose another comparison or check back after the next scan.':
+    input.history===null?'Reload this report to try loading historical results again.':
+    'A wins reel needs two completed scans of the same keyword at the same locations. Repeat this grid or load a matching earlier scan in History.'}</p>
+   <button className="rep-open" onClick={viewHistory}><History size={16}/>View history</button>
+ </div>;
+ const controls=save=><div className="win-details">
+   <div className="rep-kicker"><Clapperboard size={16}/>Ranking wins</div>
+   <h2>{rankLabel(hero.was)} → <span>{rankLabel(hero.p)}</span> at {hero.p.key}</h2>
+   <p className="win-query">“{s.keyword}”</p>
+   <p>{current.from} → {current.to}</p>
+   {choose}
+   <strong><TrendingUp size={17}/>{places(current.wins.length)} moved up</strong>
+   <p>{current.coverage}</p>
+   <small>{duration}s · 1080 × 1920 · {rendered?'MP4':'Vertical video'}</small>
+   {save}
+   <button className="rep-ghost" onClick={async()=>{try{await navigator.clipboard.writeText(current.caption);copy(true)}catch{display(true)}}}>{copied?<Check size={16}/>:<Copy size={16}/>}{copied?'Caption copied':'Copy caption'}</button>
+   {manual&&<textarea aria-label="Reel caption" value={current.caption} readOnly autoFocus onFocus={e=>e.target.select()}/>}
+ </div>;
+ return rendered?<>
+   <div className="win-screen"><video aria-label="Local ranking wins" poster={clip.poster} muted playsInline autoPlay={!matchMedia('(prefers-reduced-motion: reduce)').matches} loop controls src={clip.video} onError={()=>setFallback(true)}/></div>
+   {controls(<a href={clip.video} download={name+'.mp4'} className="rep-open"><Download size={16}/>Download MP4</a>)}
+ </>:<LiveReel key={current.old.createdAt} {...{comparison:current,brand,busy,setBusy,controls}}/>;
 }

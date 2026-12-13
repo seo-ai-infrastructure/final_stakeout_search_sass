@@ -34,7 +34,7 @@ function Header({show,
     <button onClick={() => switchMode(true)}><UserRound size={16} />Client view{client && <Check size={14} />}</button>
    </Menu>
    <Menu kind="export" label={<><Download size={15} />Export</>}>
-    {reelReady&&<button onClick={()=>show('film')}><Clapperboard size={16}/>Highlight reel</button>}
+    {reelReady&&<button onClick={()=>show('film')}><Clapperboard size={16}/>Ranking wins reel</button>}
     <button onClick={()=>show('present')}><DeckIcon size={16}/>Present &amp; export slides</button>
     <button onClick={()=>show('brand')}><Palette size={16}/>Agency branding</button>
     {profile.pdf && <a href={profile.pdf} target="_blank" rel="noopener" download><FileText size={16} />Original client PDF</a>}
@@ -175,7 +175,7 @@ function Report(){
  <div className="scope-note"><span>{input.status}</span><a href="/private/chrome-reports">My Chrome scans ↗</a></div>
  <div className="rep-tools">
  {tab===0&&count(filters[30].fn)?<button className="rep-story" onClick={()=>go(4)}><ScanLine size={17}/><span><b>{pct(count(filters[3].fn))}</b> combined reach <i/> <b>{pct(count(filters[31].fn))}</b> showed the phone number before scrolling</span><ArrowUpRight size={14}/></button>:<span className="rep-filler"/>}
- <div><button onClick={()=>show('ask')}><MessageCircleQuestion size={16}/>Ask Stakeout</button><button onClick={()=>show('present')}><DeckIcon size={16}/>Present</button>{reelReady&&<button onClick={()=>show('film')}><Clapperboard size={16}/>Reel</button>}</div>
+ <div><button onClick={()=>show('ask')}><MessageCircleQuestion size={16}/>Ask Stakeout</button><button onClick={()=>show('present')}><DeckIcon size={16}/>Present</button>{reelReady&&<button onClick={()=>show('film')}><Clapperboard size={16}/>Wins reel</button>}</div>
  </div>
  {tab===0?<><div className={'workspace '+(big?'big ':'')+(step>=0?'replaying':'')} ref={m}>
  <PointMap {...{select,layer,setLayer,setFilter,big,inspect,client,replay,move}} p={point} active={filter} setBig={expand} opponent={vs} setOpponent={oppose}/>
@@ -186,7 +186,7 @@ function Report(){
  <footer><span><ShieldCheck size={15}/>{total} of {s.totalPins} searches completed · {count(p=>p.receipt)} recordings</span>{client&&profile.pdf?<a href={profile.pdf} download>Original client PDF <Download size={14}/></a>:<a href={s.share} rel="noreferrer" target="_blank">Original report <ArrowUpRight size={14}/></a>}</footer></main>
  {overlay==='present'&&<Presentation {...{brand,open,compare,jump}} close={dismiss}/>}
  {overlay==='ask'&&<Ask {...{open,compare,jump,client,go}} selected={point} close={dismiss}/>}
- {['film','brand'].includes(overlay)&&<Share type={overlay} {...{brand,save,show}} close={dismiss}/>}
+ {['film','brand'].includes(overlay)&&<Share type={overlay} {...{brand,save}} viewHistory={()=>{mode(false);go(5,false,false)}} close={dismiss}/>}
  {detail!=null&&<Studio p={point} move={move} number={group.length} close={close} initial={detail} opponent={vs} brand={brand} secondPin={second}/>}</div>
 }
 createRoot(document.getElementById('root')).render(total ? <Report /> : <main className="container content"><h1>{business}</h1><p>No completed locations to display for this scan.</p></main>);

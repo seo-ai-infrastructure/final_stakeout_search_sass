@@ -52,6 +52,7 @@ const snapshots = [...historyScans,s].flatMap(value=>{
 function byTime(a,b){return a.createdAt.localeCompare(b.createdAt)}
 // Imported comparisons live only in this document. Refreshing removes them.
 let fileScans=[];
+export const importedHistory=()=>fileScans;
 const latestReport = new Date(s.createdAt).toISOString();
 const day = t => new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:profile.zone});
 const modes = [
