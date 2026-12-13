@@ -59,6 +59,7 @@ function Facts({
   return <div className="facts">{rows.filter(([id])=>(hasAI||id!=='ai')&&(id!=='ads'||p.journey?.visible==null)&&(id!=='organic'||p.organicKnown)).map(([id, Icon, t, result, color]) => <button key={id} onClick={() => inspect(id)}><Icon />{t}<strong className={color}>{result}</strong><ChevronRight size={14} /></button>)}</div>;
 }
 function Inspector({
+  children,
   open,
   p,
   move,
@@ -68,6 +69,7 @@ function Inspector({
   opening
 }) {
   return <aside className="panel inspector" aria-label="Selected location">
+  {children}
   <div className="sidehead"><h2><MapPin size={17} />{pinName(p)}</h2><Arrows move={move} number={number} /></div>
   <div className="subhead">{s.city}, {s.stateCode} {p.zip} <b /> {relative(p)}</div>
   {all.length>1&&all.some(a=>a.power!=null)&&<div className="power-line">Buying power <strong>{p.power==null?"No estimate":(100*p.power).toFixed(2)+"% of grid"}</strong></div>}

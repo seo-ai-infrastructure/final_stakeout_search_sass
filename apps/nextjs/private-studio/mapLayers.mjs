@@ -3,8 +3,8 @@
 export const bands=[
   ['first','#1','#1f7a5c','#59c79c'],['top3','#2–3','#3a8f6f','#7fd3b1'],
   ['lower','#4–10','#c98a1e','#ecc06e'],['beyond','#11–20','#b6402f','#e07a68'],
-  ['outside','20+','#b6402f','#e07a68'],['own','1-Box · Own panel','#1f7a5c','#fde047'],
-  ['other','NF · Other panel','#3a3f4b','#fde047'],['unknown','Unmeasured','#3c4853','#778795'],
+  ['outside','20+','#b6402f','#e07a68'],['own','Your 1-Box','#066d51','#65edbb'],
+  ['other','Rival’s 1-Box','#b8313d','#ff9694'],['unknown','Unmeasured','#3c4853','#778795'],
   ['trigger','AI Overview triggered','#273447','#e879f9']
 ];
 export function rankMark(p){
@@ -13,7 +13,7 @@ export function rankMark(p){
     p.kind==='outside'||p.kind==='none'||n>20?4:
     p.kind!=='ranked'||!Number.isInteger(n)||n<1?7:n===1?0:n<=3?1:n<=10?2:3;
   const [band,,fill,edge]=bands[i];
-  return {band,label:i===5?'1-Box':i===6?'NF':i===4?'20+':i===7?'—':String(n),
+  return {band,label:i===5||i===6?'1-Box':i===4?'20+':i===7?'—':String(n),
     style:{'--mark':fill,'--edge':edge,'--ink':i===2?'#19160a':'white','--ring':p.shown===true?'#e879f9':'transparent'}};
 }
 export const incomeColors=['#172544','#1e3761','#23517f','#2c709e','#4898c5','#85cdee'];

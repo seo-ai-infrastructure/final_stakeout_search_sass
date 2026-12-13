@@ -43,7 +43,7 @@ async function history(scope:PrivateReportConfig,model:ReturnType<typeof premium
       where:{...where,...business},orderBy:[{createdAt:'desc'},{id:'desc'}],
       ...(cursor?{cursor:{id:cursor},skip:1}:{}),take:5,
       select:{id:true,createdAt:true,targetKgmid:true,targetBusiness:true,campaignId:true,pins:{select:{id:true,rowIdx:true,colIdx:true,lat:true,lng:true,city:true,status:true,
-        rankFound:true,proxyMeta:true,topCompetitors:true,hasAiOverview:true,targetCitedInAi:true,insights:true}}}
+        rankFound:true,videoUrl:true,proxyMeta:true,topCompetitors:true,hasAiOverview:true,targetCitedInAi:true,insights:true}}}
     });
     cursor=batch.length===5?batch[4].id:undefined;
     for(const row of batch){
@@ -51,11 +51,11 @@ async function history(scope:PrivateReportConfig,model:ReturnType<typeof premium
       const pins=row.pins.map(p=>({...(flags?p:withoutFlags(p)),packRank:packRankReading(p,row.targetBusiness)}));
       const raw={...criteria,...row,pins,status:'COMPLETED',failedPins:0,completedPins:pins.length};
       const prior=links.find(l=>l.priorCampaign===row.campaignId);
-      const old=historicalName(premiumModel(mapPrivateChromeReport(raw,pins),pins,'external').scan,row.campaignId,prior?{...prior,name:targetBusiness}:null);
+      const old=historicalName(premiumModel(mapPrivateChromeReport(raw,pins),pins,localVideo()&&!results.length?'private':'external').scan,row.campaignId,prior?{...prior,name:targetBusiness}:null);
       if(!matchingGrid(current,old))continue;
       results.push({...old,identityFallback:row.targetKgmid!==targetKgmid,
-        pins:old.pins.map(({key,row,col,lat,lng,status,kind,local,shown,ai,above,competitors})=>
-          ({key,row,col,lat,lng,status,kind,local,shown,ai,above,competitors}))});
+        pins:old.pins.map(({key,row,col,lat,lng,status,kind,local,shown,ai,above,competitors,video})=>
+          ({key,row,col,lat,lng,status,kind,local,shown,ai,above,competitors,...(video?{video}:{})}))});
     }
   } while(cursor);
   return {results:results.reverse(),match:change?.correctionScan===scope.scanId?{former:change.former}:undefined};

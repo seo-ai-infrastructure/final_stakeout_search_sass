@@ -7,7 +7,7 @@ const complete=s=>s?.status==='COMPLETED' && s.failedPins===0 && s.totalPins>0 &
 const ranked=p=>p.kind==='ranked' && Number.isInteger(p.local) && p.local>=1 && p.local<=20;
 const top=p=>p.kind==='own_onebox'||(ranked(p)&&p.local<=3);
 const measured=p=>ranked(p)||['outside','own_onebox','other_onebox','none'].includes(p.kind);
-export const rankLabel=p=>ranked(p)?'#'+p.local:p.kind==='outside'?'20+':p.kind==='own_onebox'?'#1':p.kind==='other_onebox'?'NF':'—';
+export const rankLabel=p=>ranked(p)?'#'+p.local:p.kind==='outside'?'20+':p.kind==='own_onebox'?'Your 1-Box':p.kind==='other_onebox'?'Rival 1-Box':'—';
 export const places=n=>n+' location'+(n===1?'':'s');
 
 export function compareRanks(now,old,zone='America/New_York',{verifiedOnly=false}={}){

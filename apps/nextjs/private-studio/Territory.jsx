@@ -205,7 +205,7 @@ export default function Territory({open,compare,jump}) {
   }
   const explanations = {
     local:'A dash means no top-three rank was captured. A question mark flags results for review.'+
-      (all.some(box)?' Single-business panels (1-Box or NF) are excluded from both counts.':''),
+      (all.some(box)?' Single-business panels (1-Box) are excluded from both counts.':''),
     ai:'Inclusion counts a business in the answer or its cards. If Google showed no AI Overview, neither business appears.',
     ads:'Exact advertiser names across search, Local Services and Finder. Each business counts once per location. Ad positions can vary.'
   };
