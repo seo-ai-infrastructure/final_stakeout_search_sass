@@ -113,9 +113,9 @@ function LiveReel({comparison,brand,busy,setBusy,controls}){
 export default function MapReel({brand,viewHistory}){
  const list=useMemo(()=>comparisons(s,[...historyScans,...importedHistory()],profile.zone),[]);
  const [baseline,select]=useState(()=>list.find(c=>c.recent&&reelChoices(c).length)||preferred(list));
- const [mode,changeMode]=useState('rank');
+ const [mode,changeMode]=useState('auto');
  const choices=useMemo(()=>reelChoices(baseline),[baseline]);
- const current=choices.find(c=>c.mode===mode)||choices[0]||baseline;
+ const current=choices.find(c=>c.mode===mode)||choices.find(c=>c.mode==='market'&&c.full&&c.pairs.length>1)||choices[0]||baseline;
  const [busy,setBusy]=useState(false);
  const [copied,copy]=useState(false),[manual,display]=useState(false),[fallback,setFallback]=useState(false);
  const hero=current?.hero;
@@ -123,7 +123,7 @@ export default function MapReel({brand,viewHistory}){
  const rendered=current?.mode==="rank"&&!brand.logo&&clip&&hero&&!fallback&&clip.before===current.old.createdAt&&clip.after===s.createdAt&&
    brand.name==='Stakeout Search'&&brand.color==='#de2529';
  const choose=list.length>1?<label>Compare with<select disabled={busy} value={list.indexOf(baseline)} onChange={e=>{
-   select(list[Number(e.target.value)]);changeMode('rank');copy(false);display(false);
+   select(list[Number(e.target.value)]);changeMode('auto');copy(false);display(false);
  }}>{list.map((c,i)=><option key={c.old.createdAt} value={i}>{c.from} · {reelChoices(c).length?'Wins':'No wins'}</option>)}</select></label>:null;
  if(!hero)return <div className="win-empty">
    <div className="rep-kicker"><History size={16}/>Ranking wins</div>

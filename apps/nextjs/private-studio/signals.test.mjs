@@ -56,3 +56,21 @@ test('a flagged exit cannot create a takeover by changing the denominator',()=>{
  assert.equal(c.start,c.end);
  assert.equal(reelChoices(c).some(x=>x.mode==='market'),false);
 });
+
+test('a full grid win uses all eight new pins, both names and the actual coverage change',()=>{
+ const earlier=Array.from({length:25},(_,i)=>({...pin('R'+(1+Math.floor(i/5))+'C'+(1+i%5),i<17?1:6),row:Math.floor(i/5),col:i%5,x:i%5/5,y:Math.floor(i/5)/5}));
+ const latest=earlier.map(p=>({...p,local:2}));
+ const c=compare(earlier,latest);
+ c.old.recordedBusiness='Earlier listing';
+ const win=reelChoices(c).find(x=>x.mode==='market');
+ assert.equal(win.wins.length,8);
+ assert.equal(win.stat,'68% → 100%');
+ assert.equal(win.full,true);
+ assert.ok(win.caption.includes('Earlier listing'));
+ const draw=t=>frame(win,t,layout(win,1.4),{name:'Agency'},'');
+ assert.ok(draw(5).includes('Earlier listing'));
+ assert.ok(draw(8.5).includes('Roofing &amp; Co.'));
+ const table=draw(13);
+ assert.ok(win.wins.every(({p})=>table.includes('>'+p.key+'<')));
+ assert.ok(draw(16).includes('68% → 100%'));
+});

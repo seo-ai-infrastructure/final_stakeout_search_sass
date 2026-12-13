@@ -87,6 +87,58 @@ function ledger(c,t){
   return out;
 }
 
+// For a coverage win keep every matched position visible. The sweep uses only
+// the actual before/after ranks and the ledger lists each new top-three location.
+function coverageGrid(c,t,g){
+  const before=t>=4.2&&t<8.15;
+  const progress=before?unit((t-5.75)/2.4):1;
+  const sweep=progress*1100-10;
+  const gained=new Set(c.wins.map(w=>w.p.key));
+  const r=g.radius*1.16;
+  let out='';
+  const lines=new Map();
+  for(const {p} of c.pairs)lines.set(p.key,g.pos(p));
+  for(const {p} of c.pairs){
+    const [x,y]=g.pos(p);
+    for(const key of ['R'+(p.row+1)+'C'+(p.col+2),'R'+(p.row+2)+'C'+(p.col+1)]){
+      const other=lines.get(key);
+      if(other)out+=`<path d="M${x} ${y}L${other[0]} ${other[1]}" stroke="#acd8ed" stroke-opacity=".22" stroke-width="2" stroke-dasharray="6 9"/>`;
+    }
+  }
+  for(const {p,was} of c.pairs){
+    const [x,y]=g.pos(p), after=x<sweep;
+    const pin=after?p:was;
+    const top=pin.kind==='own_onebox'||pin.kind==='ranked'&&pin.local<=3;
+    const gainedHere=gained.has(p.key)&&after;
+    const phase=(t*.68+p.row*.07+p.col*.045)%1;
+    const pulse=before&&progress>0?Math.max(0,1-Math.abs(x-sweep)/118):0;
+    const size=r*(1+.19*pulse);
+    if(gainedHere)out+=circle(x,y,size*(1.08+.5*phase),'none',mint,4,.85*(1-phase));
+    out+=circle(x,y,size+6,navy,'none',0,.78)+circle(x,y,size,top?(gainedHere?'#80ffcb':'#117253'):'#6e391b',top?mint:'#ffb369',3)
+      +label(rankLabel(pin),x,y+size*.29,size*.85,gainedHere?navy:white,'middle',size*1.64);
+  }
+  if(progress>0&&progress<1)out+=box(sweep-20,592,40,883,0,mint,.14)+box(sweep-2,592,4,883,0,mint);
+  return out;
+}
+function coverageLedger(c,t){
+  const rows=c.wins.slice(0,8);
+  const cols=rows.length>4?2:1;
+  const per=Math.ceil(rows.length/cols);
+  const top=1030-(per-1)*87;
+  let out='';
+  rows.forEach(({p,was},i)=>{
+    const x=cols===1?540:310+460*Math.floor(i/per),y=top+i%per*174;
+    const show=ease((t-9.45-i*.17)/.42);
+    out+=group(show,24*(1-show),
+      box(x-216,y-74,432,148,22,'#101f31',.98,'#354960')+
+      label(p.key,x,y-22,29,muted,'middle',250,700,2)+
+      label(rankLabel(was),x-100,y+43,55,white,'middle',148)+arrow(x,y+22,.46)+
+      label(rankLabel(p),x+102,y+43,58,mint,'middle',140));
+  });
+  if(c.wins.length>8)out+=label('+ '+places(c.wins.length-8)+' also entered the top 3',540,1440,28,muted);
+  return out;
+}
+
 export function frame(c,t,g,brand,credit){
   if(!c.hero)throw Error('A verified ranking gain is required');
   const {hero,now,wins}=c;
@@ -97,14 +149,31 @@ export function frame(c,t,g,brand,credit){
   header+=box(90,145,10,39,5,/^#[0-9a-f]{6}$/i.test(brand.color)?brand.color:'#eb383f');
   header+=label(brand.name||'Stakeout Search',120,177,34,white,'start',452)
     +label(c.city,976,177,32,'#c3d3e7','end',365)
-    +label(now.targetBusiness,540,291,63,white,'middle',890);
+    +label(chapter===1&&t<6.95&&c.old.recordedBusiness?c.old.recordedBusiness:now.targetBusiness,540,291,63,white,'middle',890);
   const words=split(now.keyword);
   header+=box(83,330,914,words.length===1?103:139,48,'#162235',.99,'#344459');
   header+=circle(141,words.length===1?377:395,17,'none',muted,5)
     +`<path d="m154 ${words.length===1?390:408} 14 14" stroke="${muted}" stroke-width="5" stroke-linecap="round"/>`;
   words.forEach((w,i)=>{header+=label(w,194,words.length===1?397:389+i*51,45,white,'start',756)});
   let body='',title='',sub='';
-  if(chapter===0||chapter===3){
+  if(c.mode==='market'){
+    const percent=n=>+(100*n/c.pairs.length).toFixed(1)+'%';
+    if(chapter===2){
+      body+=label(places(wins.length)+' entered the top 3',540,570,63,mint)
+        +coverageLedger(c,t)+label('Local ranking gains',540,1560,66,white);
+      title='Same keyword · Same '+places(c.pairs.length);
+    }else{
+      const comparing=chapter===1,changing=comparing&&t>=5.75&&t<8.15, earlier=comparing&&t<5.75;
+      const stat=changing?c.stat:earlier?percent(c.start):comparing?percent(c.end):c.stat;
+      const first=c.pairs.filter(x=>x.p.kind==='own_onebox'||x.p.local===1).length;
+      const headline=comparing?(changing?'Local top 3 coverage':earlier?c.from:c.to):chapter===3&&c.full?'Top 3 across the grid':'Local top 3 coverage';
+      body+=label(headline,540,563,73,earlier?white:mint)+coverageGrid(c,t,g)
+        +label(stat,540,1579,125,earlier?white:mint,'middle',865);
+      title=chapter===3&&first?'Ranked #1 at '+first+' of '+places(c.pairs.length):
+        changing||!comparing?c.start+' → '+c.end+' of '+places(c.pairs.length)+' in the top 3':
+        'Top 3 at '+(earlier?c.start:c.end)+' of '+places(c.pairs.length);
+    }
+  }else if(chapter===0||chapter===3){
     const back=chapter===3;
     const eased=ease(since/.8);
     body+=chart(c,back?8.5:since,g);
@@ -144,5 +213,5 @@ export function frame(c,t,g,brand,credit){
     header+=box(x,104,218,6,3,'#354354')+box(x,104,218*unit((t-progress[i])/(progress[i+1]-progress[i])),6,3,mint);
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920" font-family="Inter,Arial,sans-serif">
-  <defs><linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">${[[0,1],[.27,1],[.36,.19],[.71,.19],[.78,1],[1,1]].map(([k,o])=>`<stop offset="${k}" stop-color="${navy}" stop-opacity="${o}"/>`).join('')}</linearGradient></defs>${header}${group(show,24*(1-show),body+sub)}${label(credit||'',540,1844,19,'#8095ae','middle',920,400)}</svg>`;
+  <defs><linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">${[[0,1],[.27,1],[.36,.19],[.71,.19],[.78,1],[1,1]].map(([k,o])=>`<stop offset="${k}" stop-color="${navy}" stop-opacity="${o}"/>`).join('')}</linearGradient></defs>${header}${group(show,24*(1-show),body+sub)}${label(credit?.includes('Coordinates only')?'Google mobile search · Scan coordinates':credit||'',540,1844,19,'#8095ae','middle',920,400)}</svg>`;
 }

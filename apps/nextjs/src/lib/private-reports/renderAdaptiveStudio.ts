@@ -1,6 +1,6 @@
 import 'server-only';
 import {withoutFlags} from '@stakeout/core/aiFlags';
-import {listingEvidence,rankedAnchor,reconcileListing} from './listingContinuity';
+import {approvedChange,historicalName} from './listingContinuity';
 import {recordingIndex} from './recordingIndex';
 import {db} from '@stakeout/db';
 import {packRankReading} from '@stakeout/core/localRank';
@@ -23,54 +23,41 @@ async function history(scope:PrivateReportConfig,model:ReturnType<typeof premium
   }});
   if(!identity)return {results:[],match:undefined};
   const {createdAt,targetKgmid,...criteria}=identity;
-  const where={...criteria,status:'COMPLETED',createdAt:{lt:createdAt}};
+  const {campaignId,targetBusiness,...grid}=criteria;
+  const link=campaignId?await db.kept.findUnique({
+    where:{scope_key:{scope:'chrome-name-history:'+scope.ownerId,key:campaignId}},select:{value:true},
+  }):null;
+  const change=approvedChange(link?.value,targetBusiness,campaignId);
+  const campaigns=[{campaignId,targetBusiness}];
+  if(change)campaigns.push({campaignId:change.priorCampaign,targetBusiness:change.former});
+  const where={...grid,AND:[{OR:campaigns}],status:'COMPLETED',createdAt:{lt:createdAt}};
   const known=criteria.campaignId&&criteria.targetDomain ? await db.gridScan.findMany({
     where:{...where,targetKgmid:{not:null}},select:{targetKgmid:true},distinct:['targetKgmid'],take:2,
   }):[];
   const business=historyIdentity(targetKgmid,known.map(r=>r.targetKgmid),criteria.campaignId,criteria.targetDomain);
   // Keep each query small even for dense grids. No storage keys or raw readings go to the browser.
-  const candidates=[];
-  // Strong identifiers take precedence. A name reordering is only relevant on name-only scans.
-  const byName=!criteria.targetPlaceId&&!targetKgmid&&!known.length;
+  const results=[];
   let cursor:string|undefined;
   do {
     const batch=await db.gridScan.findMany({
       where:{...where,...business},orderBy:[{createdAt:'desc'},{id:'desc'}],
       ...(cursor?{cursor:{id:cursor},skip:1}:{}),take:5,
-      select:{id:true,createdAt:true,targetKgmid:true,pins:{select:{id:true,rowIdx:true,colIdx:true,lat:true,lng:true,city:true,status:true,
+      select:{id:true,createdAt:true,targetKgmid:true,targetBusiness:true,campaignId:true,pins:{select:{id:true,rowIdx:true,colIdx:true,lat:true,lng:true,city:true,status:true,
         rankFound:true,proxyMeta:true,topCompetitors:true,hasAiOverview:true,targetCitedInAi:true,insights:true}}}
     });
     cursor=batch.length===5?batch[4].id:undefined;
     for(const row of batch){
       if(!row.pins.length||row.pins.length!==current.totalPins)continue;
-      const pins=row.pins.map(p=>({...(flags?p:withoutFlags(p)),packRank:packRankReading(p,criteria.targetBusiness)}));
+      const pins=row.pins.map(p=>({...(flags?p:withoutFlags(p)),packRank:packRankReading(p,row.targetBusiness)}));
       const raw={...criteria,...row,pins,status:'COMPLETED',failedPins:0,completedPins:pins.length};
-      const old=premiumModel(mapPrivateChromeReport(raw,pins),pins,'external').scan;
+      const old=historicalName(premiumModel(mapPrivateChromeReport(raw,pins),pins,'external').scan,row.campaignId,change);
       if(!matchingGrid(current,old))continue;
-      const evidence=byName?listingEvidence(criteria.targetBusiness,pins):null;
-      candidates.push({old,evidence,identityFallback:row.targetKgmid!==targetKgmid});
+      results.push({...old,identityFallback:row.targetKgmid!==targetKgmid,
+        pins:old.pins.map(({key,row,col,lat,lng,status,kind,local,shown,ai,above,competitors})=>
+          ({key,row,col,lat,lng,status,kind,local,shown,ai,above,competitors}))});
     }
   } while(cursor);
-  let anchor:ReturnType<typeof rankedAnchor>=null;
-  const results=[];
-  for(const {old,evidence,identityFallback} of candidates.reverse()){
-    const adjusted=reconcileListing(old,evidence,anchor);
-    anchor=rankedAnchor(old,evidence)??anchor;
-    results.push({...old,identityFallback,listingMatch:adjusted?.info,
-      pins:(adjusted?.pins??old.pins).map(({key,row,col,lat,lng,status,kind,local,shown,ai,above,competitors})=>
-        ({key,row,col,lat,lng,status,kind,local,shown,ai,above,competitors}))});
-  }
-  const match=anchor&&reconcileListing(current,listingEvidence(current.targetBusiness,report.detailRows),anchor);
-  if(match){
-    current.pins=match.pins;
-    const top=(p:PremiumScan['pins'][number])=>p.local!=null&&p.local<=3;
-    for(const card of model.cards){
-      if(card.id==='top')card.count=current.pins.filter(top).length;
-      if(card.id==='first')card.count=current.pins.filter(p=>p.local===1).length;
-      if(card.id==='reach')card.count=current.pins.filter(p=>p.ai!=null&&(p.ai||top(p))).length;
-    }
-  }
-  return {results,match:match?.info};
+  return {results:results.reverse(),match:change?.correctionScan===scope.scanId?{former:change.former}:undefined};
 }
 
 export async function renderAdaptiveStudio(scope:PrivateReportConfig,nonce:string){

@@ -73,9 +73,16 @@ export function reelChoices(c){
   }
   const tracked=c.pairs.filter(({p,was})=>!p.review&&!was.review&&measured(p)&&measured(was));
   const start=tracked.filter(x=>inPack(x.was)).length,end=tracked.filter(x=>inPack(x.p)).length;
-  if(tracked.length===c.pairs.length&&end>start&&entered.length)make('market','Market takeover',entered,'Local top 3 growth',start+' → '+end,
-    'Top 3 at '+end+' of '+places(tracked.length)+'.','Net gain of '+places(end-start)+' in the local top 3.',
-    c.now.targetBusiness+' grew its top-three footprint from '+start+' to '+places(end)+'.',{pairs:tracked});
+  if(tracked.length===c.pairs.length&&end>start&&entered.length){
+    const pct=n=>+(100*n/tracked.length).toFixed(1)+'%';
+    const gain=places(end-start);
+    const stat=pct(start)+' → '+pct(end);
+    const label='Top 3 at '+end+' of '+places(tracked.length)+'.';
+    const formerly=c.old.recordedBusiness&&c.old.recordedBusiness!==c.now.targetBusiness?' Previously tracked as '+c.old.recordedBusiness+'.':'';
+    make('market','Market takeover',entered,'Local top 3 coverage',stat,label,'Net gain of '+gain+' in the local top 3.',
+      c.now.targetBusiness+' went from '+start+' to '+end+' of '+places(tracked.length)+' in the local top 3 ('+stat+').'+formerly,
+      {pairs:tracked,full:end===tracked.length});
+  }
   // Keep the latest household weights fixed across both dates. Name the
   // matched subset, including when some pins were flagged for rank review.
   const weighted=tracked.filter(x=>Number.isFinite(x.p.power)&&x.p.power>0);
