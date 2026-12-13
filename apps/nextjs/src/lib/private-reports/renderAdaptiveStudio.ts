@@ -10,12 +10,12 @@ import type {PrivateReportConfig} from '../privateReportAccess';
 import {loadPrivateChromeReport} from './loadChromeReport';
 import {mapPrivateChromeReport, privateReportJson} from './mapChromeReport';
 import {chromeReportAsset,assetDataUrl} from './chromeReportAssets';
-import {premiumModel,matchingGrid,historyIdentity,type PremiumScan} from './premiumModel';
+import {clientScan,premiumModel,matchingGrid,historyIdentity,type PremiumScan} from './premiumModel';
 import {reviewedEvidence} from './premiumBundle';
 
 const owner=(scope:PrivateReportConfig)=>({id:scope.scanId,userId:scope.ownerId,targetType:'mobile_chrome'});
 const localVideo=()=>Boolean(process.env.R2_ACCESS_KEY_ID&&process.env.R2_SECRET_ACCESS_KEY);
-async function history(scope:PrivateReportConfig,model:ReturnType<typeof premiumModel>,report:Awaited<ReturnType<typeof loadPrivateChromeReport>>){
+async function history(scope:PrivateReportConfig,model:ReturnType<typeof premiumModel>,report:Awaited<ReturnType<typeof loadPrivateChromeReport>>,client:boolean){
   const {flags}=report,current=model.scan;
   if(current.status!=='COMPLETED'||current.pins.length!==current.totalPins)return {results:[],match:undefined};
   const identity=await db.gridScan.findFirst({where:owner(scope),select:{
@@ -40,7 +40,7 @@ async function history(scope:PrivateReportConfig,model:ReturnType<typeof premium
   let cursor:string|undefined;
   do {
     const batch=await db.gridScan.findMany({
-      where:{...where,...business},orderBy:[{createdAt:'desc'},{id:'desc'}],
+      where:{...where,...business,...(client?{shareToken:{not:null}}:{})},orderBy:[{createdAt:'desc'},{id:'desc'}],
       ...(cursor?{cursor:{id:cursor},skip:1}:{}),take:5,
       select:{id:true,createdAt:true,targetKgmid:true,targetBusiness:true,campaignId:true,pins:{select:{id:true,rowIdx:true,colIdx:true,lat:true,lng:true,city:true,status:true,
         rankFound:true,videoUrl:true,proxyMeta:true,topCompetitors:true,hasAiOverview:true,targetCitedInAi:true,insights:true}}}
@@ -51,9 +51,9 @@ async function history(scope:PrivateReportConfig,model:ReturnType<typeof premium
       const pins=row.pins.map(p=>({...(flags?p:withoutFlags(p)),packRank:packRankReading(p,row.targetBusiness)}));
       const raw={...criteria,...row,pins,status:'COMPLETED',failedPins:0,completedPins:pins.length};
       const prior=links.find(l=>l.priorCampaign===row.campaignId);
-      const old=historicalName(premiumModel(mapPrivateChromeReport(raw,pins),pins,localVideo()&&!results.length?'private':'external').scan,row.campaignId,prior?{...prior,name:targetBusiness}:null);
+      const old=historicalName(premiumModel(mapPrivateChromeReport(raw,pins),pins,!client&&localVideo()&&!results.length?'private':'external').scan,row.campaignId,prior?{...prior,name:targetBusiness}:null);
       if(!matchingGrid(current,old))continue;
-      results.push({...old,identityFallback:row.targetKgmid!==targetKgmid,
+      results.push({...old,...(client?{share:''}:{}),identityFallback:row.targetKgmid!==targetKgmid,
         pins:old.pins.map(({key,row,col,lat,lng,status,kind,local,shown,ai,above,competitors,video})=>
           ({key,row,col,lat,lng,status,kind,local,shown,ai,above,competitors,...(video?{video}:{})}))});
     }
@@ -61,18 +61,19 @@ async function history(scope:PrivateReportConfig,model:ReturnType<typeof premium
   return {results:results.reverse(),match:change?.correctionScan===scope.scanId?{former:change.former}:undefined};
 }
 
-export async function renderAdaptiveStudio(scope:PrivateReportConfig,nonce:string){
+export async function renderAdaptiveStudio(scope:PrivateReportConfig,nonce:string,shareToken?:string){
+  const client=Boolean(shareToken);
   const [report,css,js,logo,regular,bold,shared,review]=await Promise.all([
-    loadPrivateChromeReport(scope,true),chromeReportAsset('premium.css'),chromeReportAsset('premium.js'),
+    loadPrivateChromeReport(scope,true,shareToken),chromeReportAsset('premium.css'),chromeReportAsset('premium.js'),
     chromeReportAsset('brand.svg'),chromeReportAsset('regular.woff'),chromeReportAsset('bold.woff'),
-    db.gridScan.findFirst({where:{...owner(scope),shareToken:{not:null}},select:{id:true}}),
-    reviewedEvidence(scope)
+    client?null:db.gridScan.findFirst({where:{...owner(scope),shareToken:{not:null}},select:{id:true}}),
+    client?null:reviewedEvidence(scope)
   ]);
-  const model=premiumModel(report,report.detailRows,localVideo()?'private':shared?'shared':'external');
+  const model=premiumModel(report,report.detailRows,client||localVideo()?'private':shared?'shared':'external');
   const reviewed=review?.createdAt===model.scan.createdAt?review:null;
   const [indexed,historyRows]=await Promise.all([
     localVideo()&&!reviewed?recordingIndex(scope).catch(()=>{console.warn('Recording chapters unavailable');return null}):null,
-    history(scope,model,report).catch((err:unknown)=>{
+    history(scope,model,report,client).catch((err:unknown)=>{
     console.error('Private Chrome history failed',err instanceof Error?err.name:'unknown');return null;
     })
   ]);
@@ -90,7 +91,10 @@ export async function renderAdaptiveStudio(scope:PrivateReportConfig,nonce:strin
     id:p.key,lat:p.lat,lng:p.lng,status:p.status,rankFound:p.kind==='own_onebox'?1:p.local,
     insights:details.get(p.key)?.insights as InsightPin['insights']
   })),{lat:model.scan.centerLat,lng:model.scan.centerLng})?.radius;
-  const payload={...model,...indexed,classicId:scope.scanId,history:historyRows?.results??null,listingMatch:historyRows?.match,reviewed,logo:assetDataUrl(logo,'image/svg+xml'),fonts,
+  const audience=shareToken
+    ? {shared:true,scan:clientScan(model.scan,shareToken)}
+    : {classicId:scope.scanId,listingMatch:historyRows?.match,reviewed};
+  const payload={...model,...indexed,...audience,history:historyRows?.results??null,logo:assetDataUrl(logo,'image/svg+xml'),fonts,
     map:{...model.projection,viewport:report.projection,radius,
       vintage:/^acs\d{4}$/.test(CENSUS_VINTAGE)?CENSUS_VINTAGE:null,
       credit:status==='available'?attribution:'Coordinates only · map imagery unavailable',

@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import { redirect } from 'next/navigation';
+import { chromeShare } from '@/lib/chromeShare';
 import { headers } from 'next/headers';
 import { GeoGridDashboard } from '@/components/GeoGridDashboard';
 import { hostOf } from '@stakeout/core/brandHost';
@@ -28,5 +30,20 @@ export async function generateMetadata({ params }: { params: Promise<{ scanId: s
 
 export default async function Page({ params, searchParams }: { params: Promise<{ scanId: string }>; searchParams: Promise<ReportEvidenceQuery> }) {
   const [route, query] = await Promise.all([params, searchParams]);
+  const token = route.scanId;
+  const host = hostOf(await headers());
+  const scope = query.classic === '1' ? null : await chromeShare(token, host).catch(() => null);
+  if (scope) {
+    const { initialPin, initialTab } = reportEvidenceQuery(query);
+    let fragment = initialTab === 'evidence' ? '#evidence' : '';
+    if (initialPin) {
+      const pin = await db.gridPin.findFirst({
+        where: { id: initialPin, scanId: scope.scanId, status: 'COMPLETED' },
+        select: { rowIdx: true, colIdx: true },
+      });
+      if (pin) fragment = '#recording/R' + (pin.rowIdx + 1) + 'C' + (pin.colIdx + 1);
+    }
+    redirect('/share/' + token + '/report-v2' + fragment);
+  }
   return <GeoGridDashboard identifier={route.scanId} shared {...reportEvidenceQuery(query)} />;
 }

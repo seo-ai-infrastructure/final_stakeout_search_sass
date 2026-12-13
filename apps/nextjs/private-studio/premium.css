@@ -276,7 +276,7 @@ nav>button svg{display:none}.studio[open],.studio.present[open]{width:100vw;max-
 .metric .dots{display:grid;width:34px;gap:2.5px}.metric{padding:12px 14px}
 .identity{padding:16px 0}.metriclabel{font-size:12px}.value{margin-top:5px}
 nav button{font-size:12.5px}
-.analyst-view nav>button:nth-child(n+4){display:none}
+.analyst-view nav>button:nth-child(n+4),.shared-view nav>button:nth-child(n+4){display:none}
 .overflowNav{display:block}.overflowNav .trigger{padding:0;gap:3px;font-size:12.5px;font-weight:500;color:#bfc9d8}.overflowNav .options{min-width:152px}.overflowNav .options button{height:auto}
 .mapcard{height:clamp(565px,125vw,655px)}
 .layers button span:first-child{display:none}.layers button .short{display:block}

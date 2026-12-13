@@ -28,7 +28,7 @@ export function isPrivateReportViewer(
     && validIdentifier(scanId) && config.ownerId === viewer.id;
 }
 
-function privateHeaders(nonce?: string, studio = false) {
+export function privateHeaders(nonce?: string, studio = false) {
   const headers = new Headers({
     'Content-Type': 'text/plain; charset=utf-8',
     'Cache-Control': 'private, no-store, max-age=0',
@@ -54,6 +54,22 @@ function privateHeaders(nonce?: string, studio = false) {
     "base-uri 'none'",
     "form-action 'none'",
   ].join('; '));
+  return headers;
+}
+
+function studioPolicy(nonce: string) {
+  return [
+    "default-src 'none'", "script-src 'nonce-"+nonce+"'", "style-src 'unsafe-inline'",
+    "img-src 'self' data: blob:", "font-src 'self' data:", "connect-src 'self'",
+    "media-src 'self' https://www.stakeoutsearch.com https://*.r2.cloudflarestorage.com",
+    "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'"
+  ].join('; ');
+}
+
+export function studioDocumentHeaders(nonce: string) {
+  const headers = privateHeaders(nonce, true);
+  headers.set('Content-Type', 'text/html; charset=utf-8');
+  headers.set('Content-Security-Policy', studioPolicy(nonce));
   return headers;
 }
 
@@ -103,12 +119,7 @@ export async function privateReportResponse(deps: PrivateReportDependencies): Pr
         return new Response(null,{status:307,headers});
       }
       headers.set('Content-Type',html.type);
-      if(html.type.startsWith('text/html')) headers.set('Content-Security-Policy',[
-        "default-src 'none'", "script-src 'nonce-"+nonce+"'", "style-src 'unsafe-inline'",
-        "img-src 'self' data: blob:", "font-src 'self' data:", "connect-src 'self'",
-        "media-src 'self' https://www.stakeoutsearch.com https://*.r2.cloudflarestorage.com",
-        "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'"
-      ].join('; '));
+      if(html.type.startsWith('text/html')) headers.set('Content-Security-Policy', studioPolicy(nonce));
       if (html.type==='video/mp4') headers.set('Accept-Ranges','bytes');
       if (html.range) headers.set('Content-Range',html.range);
       return new Response(html.body,{headers,status:html.range?206:200});

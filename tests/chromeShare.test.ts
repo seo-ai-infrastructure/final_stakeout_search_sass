@@ -1,0 +1,95 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import ts from 'typescript';
+import * as access from '../apps/nextjs/src/lib/privateReportAccess';
+import { clientScan, type PremiumScan } from '../apps/nextjs/src/lib/private-reports/premiumModel';
+
+function load(path:string, deps:Record<string,unknown>) {
+  const source=readFileSync(join(__dirname,'../apps/nextjs/src/',path),'utf8');
+  const out=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}});
+  const mod={exports:{} as any};
+  new Function('require','module','exports',out.outputText)((id:string)=>{
+    if(!Object.hasOwn(deps,id)) throw Error('Unexpected dependency '+id);
+    return deps[id];
+  },mod,mod.exports);
+  return mod.exports;
+}
+
+const token='ab'.repeat(24);
+const scope={ownerId:'owner',scanId:'scan'};
+
+test('Only an active, opted-in Chrome grant on the primary host enters the unbranded studio',async()=>{
+  const scan={id:'scan',userId:'owner',status:'PARTIAL',targetType:'mobile_chrome',completedPins:1};
+  let value='on',allowed=true,branded=false;
+  const host='example.org';
+  const {chromeShare}=load('lib/chromeShare.ts',{
+    'server-only':{},'./privateReportAccess':access,'@stakeout/core/brandHost':{isPrimaryHost:(h:string)=>h===host},
+    './brandShare':{brandForShare:async()=>({allowed,brand:branded?{}:null})},
+    '@stakeout/db':{db:{
+      gridScan:{findFirst:async({where}:any)=>where.shareToken===token?scan:null},
+      kept:{findUnique:async({where}:any)=>{
+        assert.deepEqual(where.scope_key,{scope:'share-chrome-v2',key:scan.id});
+        return {value};
+      }},
+    }},
+  });
+  assert.deepEqual(await chromeShare(token,host),scope);
+  for (const invalid of ['scan','',token+'0','1'.repeat(48)]) assert.equal(await chromeShare(invalid,host),null);
+  assert.equal(await chromeShare(token,'other.example'),null);
+  allowed=false; assert.equal(await chromeShare(token,host),null);
+  allowed=true; branded=true; assert.equal(await chromeShare(token,host),null);
+  branded=false; value='off'; assert.equal(await chromeShare(token,host),null);
+  value='on'; scan.completedPins=0; assert.equal(await chromeShare(token,host),null);
+  scan.completedPins=1; scan.targetType='mobile_maps'; assert.equal(await chromeShare(token,host),null);
+});
+
+test('The client model replaces owner links and only accepts local video proofs',()=>{
+  const video='/api/proof/p1?kind=video';
+  const scan={share:'/scans/secret',pins:[video,'https://other.example'+video,'/api/proof/p2?kind=meta',video+'&share=other',null]
+    .map(video=>({video,receipt:'/scans/secret?tab=evidence'}))} as PremiumScan;
+  const client=clientScan(scan,token);
+  assert.equal(client.pins[0].video,video+'&share='+token);
+  assert.equal(client.pins[0].receipt,client.pins[0].video);
+  assert.ok(client.pins.slice(1).every(p=>!p.video&&!p.receipt));
+  assert.doesNotMatch(JSON.stringify(client),/secret|other|\/scans\//);
+  assert.equal(scan.pins[0].video,video);
+});
+
+test('Signed-out studio guards HTML and chapters and never serves private assets or stale grants',async()=>{
+  let enabled=false,revoke=false,reads=0;
+  const route=load('app/share/[scanId]/report-v2/route.ts',{
+    'node:crypto':{randomBytes:()=>Buffer.from('nonce')},
+    '@stakeout/core/brandHost':{hostOf:()=> 'example.org'},
+    '@/lib/privateReportAccess':access,
+    '@/lib/chromeShare':{chromeShare:async(t:string)=>enabled&&t===token?scope:null},
+    '@/lib/private-reports/recordingIndex':{recordingFrame:async(s:any,asset:string)=>{
+      assert.deepEqual(s,scope); reads++;
+      return asset==='chapters/R1C1-1.webp'?{body:new Uint8Array([1]),type:'image/webp'}:null;
+    }},
+    '@/lib/private-reports/renderAdaptiveStudio':{renderAdaptiveStudio:async(s:any,n:string,t:string)=>{
+      assert.deepEqual(s,scope); assert.equal(t,token); assert.ok(n); reads++;
+      if(revoke)enabled=false;
+      return {body:'studio'};
+    }},
+  });
+  const get=(qs='')=>route.GET(new Request('https://example.org/share/'+token+'/report-v2'+qs),{params:Promise.resolve({scanId:token})});
+  const frame='?asset=chapters/R1C1-1.webp';
+  for (const q of ['',frame])assert.equal((await get(q)).status,404);
+  assert.equal(reads,0);
+  enabled=true;
+  for (const q of ['?asset=report.pdf','?asset=frames/R1C1.webp','?recording=R1C1',frame+'&asset=bad'])assert.equal((await get(q)).status,404);
+  assert.equal(reads,0);
+  const html=await get();
+  assert.equal(await html.text(),'studio');
+  assert.match(html.headers.get('cache-control')!,/no-store/);
+  assert.match(html.headers.get('x-robots-tag')!,/noindex/);
+  assert.match(html.headers.get('content-security-policy')!,/script-src 'nonce-/);
+  assert.equal(html.headers.get('referrer-policy'),'no-referrer');
+  assert.equal((await get(frame)).headers.get('content-type'),'image/webp');
+  assert.equal((await get('?asset=chapters/R8C8-5.webp')).status,404);
+  revoke=true;
+  assert.equal((await get()).status,404);
+  assert.equal((await get(frame)).status,404);
+});

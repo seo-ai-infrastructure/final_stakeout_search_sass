@@ -8,12 +8,13 @@ import { buildChromeBasemap } from './chromeBasemap';
 import { fitsSavedChromeBasemap, SAVED_CHROME_MAP_PROJECTION } from './mapProjection';
 import { assetDataUrl, chromeReportAsset } from './chromeReportAssets';
 
-/** Use only after privateReportResponse authorizes the individual account. */
-export async function loadPrivateChromeReport(scope: PrivateReportConfig, customer = false) {
+/** Requires a verified account scope or a verified share grant for this scan. */
+export async function loadPrivateChromeReport(scope: PrivateReportConfig, customer = false, shareToken?: string) {
+  const grant = shareToken ? { shareToken } : {};
   const [report, rawRows] = await Promise.all([
-    scanPageReport({ id: scope.scanId, userId: scope.ownerId }, { admin: !customer, hydrateCensus: customer }),
+    scanPageReport({ id: scope.scanId, userId: scope.ownerId, ...grant }, { admin: !customer && !shareToken, hydrateCensus: customer }),
     db.gridPin.findMany({
-      where: { scanId: scope.scanId, scan: { userId: scope.ownerId } },
+      where: { scanId: scope.scanId, scan: { userId: scope.ownerId, ...grant } },
       select: { id: true, rowIdx: true, colIdx: true, zip: true, topCompetitors: true, census: true, videoUrl: true, metaJsonUrl: true, dumpsTarUrl: true, proxyMeta: true, insights: true, startedAt: true, updatedAt: true },
     }),
   ]);
