@@ -1,3 +1,4 @@
+import { needsMapsRecovery } from '@stakeout/core/mobileRecovery';
 import { appleHomepageSearch } from '@stakeout/core/appleMaps';
 import { rpaTemplate } from './rpa';
 import { CONVERSATION_SURFACE } from '@stakeout/core/conversationCapture';
@@ -41,7 +42,7 @@ import { readBundle, readBundleFile } from './bundle';
 import { recoverAppleFailureBundle } from './appleFailureBundle';
 import { stateTimezone } from '@stakeout/core/fleetHealth';
 import { HUNT_FOOTER, SKIP_FOOTER_HUNT, locationKey, locationPathOf, nextLocationRuns, skipFooterHunt, withEvidence, type Evidence, type LocationRun, type Marks } from '@stakeout/core/runLog';
-import { parsePinXmlBundle, parseWebResults, screenDigest } from './xmlParser';
+import { parsePinXmlBundle, parseWebResults, screenDigest, verifiedMapsSearch } from './xmlParser';
 import { shellQuote, RUN_PIN_SH_V2 } from '@stakeout/core/runner';
 import {
   cityMatches,
@@ -1242,7 +1243,11 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
   const putUrl = pullEvidence ? '' : await uploadURL(tarKey);
 
   const pidFile = `${RT_DIR}/${tag}.pid`;
-  const rpaMode = (searchMode() === 'rpa' || Boolean(runner.execute)) && pullEvidence;
+  // Use the installed native runner after an unreadable Maps template capture.
+  // Keep the same device, carrier checks, video, storage and settlement path.
+  const recoverMaps = runner.surface === 'maps' && pullEvidence && p.isRefunded &&
+    !runner.execute && needsMapsRecovery(p.proxyMeta);
+  const rpaMode = !recoverMaps && (searchMode() === 'rpa' || Boolean(runner.execute)) && pullEvidence;
   const rpaSecs = Math.max(120, Number(process.env.RPA_TIMEOUT_SECONDS ?? 420));
   const surface = runner.surface;
   const appleRpa = rpaMode && surface === 'apple' && !runner.execute;
@@ -1275,6 +1280,13 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
       `nohup sh ${RT_DIR}/observe.sh ${shellQuote(tagBase)} ${shellQuote(point)} ${rpaSecs + 60} ${shellQuote(tag)} ${waitRec} ${shellQuote(runner.execute ? runner.execute.provenance.kind : surface === 'apple' ? 'apple_rpa' : 'rpa')} >${RT_DIR}/last_run.log 2>&1 & echo $! > ${pidFile}`,
     );
   } else {
+    if (recoverMaps) {
+      args.push(shellQuote('verify-maps'));
+      ev.template = 'maps-verified-v1';
+      Object.assign(proof, { captureRunner: { kind: 'maps_native', version: '1' } });
+      run.marks.started = Date.now();
+      console.log('[maps] verified native retry', p.id);
+    }
     // One command starts the capture in the background and records its PID.
     await shell(
       d,
@@ -1620,6 +1632,9 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
       }
     }
 
+    if (recoverMaps && (!b.scroll[0] || !verifiedMapsSearch(b.scroll[0], scan.keyword))) {
+      throw new Error('UNRECOGNIZED_RESULT_LAYOUT');
+    }
     // The results page dump (serp.xml) holds the AI Overview too on web surfaces.
     const aiDumps = scan.trackAiOverviews ? [...b.ai, ...(b.serp && surface !== 'maps' ? [b.serp] : [])] : [];
     const result =

@@ -80,6 +80,17 @@ function mapsListCards(root: Node): { name: string; ad: boolean; kind: 'sponsore
   return cards;
 }
 
+/** The recovery runner must prove the keyword and list belong to the same screen. */
+export function verifiedMapsSearch(xml: string, keyword: string): boolean {
+  const key = (value: string) => value.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
+  return !!key(keyword) && trees(xml).some((root) => {
+    const list = mapsListCards(root);
+    return !!list?.length && walk(root).some((node) =>
+      rid(node) === 'search_omnibox_text_box' && node.package === 'com.google.android.apps.maps' &&
+      [node.text, node['content-desc']].some((value) => typeof value === 'string' && key(value) === key(keyword)));
+  });
+}
+
 export function parsePinXmlBundle(
   scroll: string[],
   ai: string[],

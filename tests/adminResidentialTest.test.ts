@@ -1,3 +1,4 @@
+import { meteredOnlyRecovery } from '../packages/core/mobileRecovery';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -127,7 +128,7 @@ function workerHarness(options: { role?: string; comparison?: boolean; started?:
     redis: () => ({ get: async (key: string) => JSON.stringify(key === 'stakeout:health' ? h : receipt), set: noop }),
     listsEnabled: () => true, pinOutageKey: (p: any) => { routed.push(p.scan.network); if (options.comparison === false) throw new Error('TEST_ROUTE_ONLY'); return null; },
     listsForPin: async () => [], proxyPlace: () => ({ city: 'Huntington', stateCode: 'NY' }),
-    lanesOn: () => false, pinNetwork: (network: string) => network, closing: false,
+    meteredOnlyRecovery, lanesOn: () => false, pinNetwork: (network: string) => network, closing: false,
     acquireDeviceLease: async () => ({ device }), held: new Map(), leftIdle: noop, phoneTails: new Map(),
     phonePowerStatus: async () => ({ on: true }), POINT_CAP_MS: 10000, restPhone: noop, leaveLane: noop,
     isAppleScan: () => true, measureApple: async () => { captures++; throw new Error('PROXY_GATE_REJECTED test preflight failure'); },
