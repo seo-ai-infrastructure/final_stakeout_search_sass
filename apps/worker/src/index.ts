@@ -1,3 +1,4 @@
+import {indexChromeVideo,kickIndex,closeIndex} from './chromeRecording';
 import { adbUnreachable, failureCode, phoneInScope } from '@stakeout/core/fleetHealth';
 import { fleetWhere } from '@stakeout/core/hardware';
 import { evidenceOf, failureKind, parseEntries, refusedRun, refusedSummary, stageSeconds, timingLine, timingSummary, REFUSED_KEEP, REFUSED_KEY, TIMINGS_KEEP, TIMINGS_KEY, type Marks, type RefusedRun, type RunTiming } from '@stakeout/core/runLog';
@@ -365,6 +366,7 @@ async function execute(job: Job, token?: string) {
       if (!released) await d.assertOwned();
       if (comparisonReceipt) Object.assign(result.proxyMeta, { networkComparison: comparisonReceipt });
       await settlePin(pin.id, { data: result }, fence);
+      if(pin.scan.targetType==='mobile_chrome') void indexChromeVideo(pin.id).catch(()=>console.warn('[chrome-index] enqueue failed'));
       await recordDeviceOutcome(d.imageId, null).catch(() => {});
     } catch (e) {
       pinError = e;
@@ -1156,9 +1158,10 @@ async function close() {
   closing = true;
   clearInterval(timer);
   clearInterval(forecastTimer);
+  clearInterval(recordingTimer);
   const running = held.size;
   console.log('[stop] asked to stop:', running, 'point(s) running; they get up to', Math.round(DRAIN_MS / 60000), 'minutes to finish, nothing new is started');
-  const finished = Promise.all([deviceWorker.close(), cronWorker.close(), forecastWorker.close(), officeWorker.then((worker) => worker?.close())]).then(() => true);
+  const finished = Promise.all([closeIndex(), deviceWorker.close(), cronWorker.close(), forecastWorker.close(), officeWorker.then((worker) => worker?.close())]).then(() => true);
   const inTime = await Promise.race([finished, new Promise<boolean>((r) => setTimeout(() => r(false), DRAIN_MS))]).catch(() => false);
   if (inTime) {
     // Evidence still being pulled from phones already handed back.
@@ -1230,3 +1233,7 @@ if ((process.env.SEARCH_MODE ?? '').toLowerCase() === 'rpa') {
       .then((l) => l.from === 'VOIDMOB_USERNAME' && console.log('[voidmob] mobile login: VOIDMOB_USERNAME (set VOIDMOB_API_KEY and VOIDMOB_PROXY_ID to use a package\'s own login)'))
       .catch((e) => console.warn('[voidmob]', e instanceof Error ? e.message : String(e)));
 }
+
+// Recover jobs after a deploy. Honor the existing idle worker cadence.
+setTimeout(kickIndex, 12000);
+const recordingTimer=setInterval(()=>{if(Date.now()-lastBusy<600000)kickIndex()},60000);
