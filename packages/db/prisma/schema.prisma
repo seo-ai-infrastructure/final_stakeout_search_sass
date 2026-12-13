@@ -156,7 +156,23 @@ model ConversationReportShare {
   @@unique([scanId, snapshotHash])
 }
 
+// One background analysis per current video. A rerun replaces it and scan deletion cascades.
+model ChromeRecording {
+  pinId     String   @id
+  pin       GridPin  @relation(fields: [pinId], references: [id], onDelete: Cascade)
+  source    String
+  phase     String   @default("pending")
+  attempt   Int      @default(0)
+  nextAt    DateTime @default(now()) @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  manifest  Json?
+  version   Int      @default(1)
+
+  @@index([phase, nextAt])
+}
+
 model GridPin {
+  recording ChromeRecording?
   id               String   @id @default(cuid())
   scanId           String
   scan             GridScan @relation(fields: [scanId], references: [id], onDelete: Cascade)
