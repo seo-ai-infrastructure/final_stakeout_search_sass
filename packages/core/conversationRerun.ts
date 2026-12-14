@@ -137,7 +137,7 @@ export async function requestConversationRerun(scanId:string,userId:string,reque
     }
     const completed = reopened.filter(p=>p.status==='COMPLETED').length;
     await tx.gridScan.update({where:{id:scanId},data:{creditsCharged:{increment:quote.credits},
-      completedPins:{decrement:completed},failedPins:{decrement:reopened.length-completed},status:'RUNNING',completedAt:null}});
+      completedPins:{decrement:completed},failedPins:{decrement:reopened.length-completed},status:'QUEUED',completedAt:null}});
     // Per-pin holds carry the money; this zero-amount receipt identifies the entire accepted request.
     await tx.creditLedger.create({data:{scanId,userId,amount:0,...ledgerIdentity(scanId,userId,request,idempotencyKey,selectedPinId)}});
     return {scanId,rerunCount:quote.pinIds.length,credits:quote.credits};
