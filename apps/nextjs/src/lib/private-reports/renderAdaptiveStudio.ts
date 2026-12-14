@@ -3,6 +3,7 @@ import {withoutFlags} from '@stakeout/core/aiFlags';
 import {nameChain,nameScope,historicalName} from './listingContinuity';
 import {winningRadius, type InsightPin} from '../marketInsights';
 import {CENSUS_VINTAGE} from '../censusLayer';
+import {reelGrant} from './reelGrant';
 import {recordingIndex} from './recordingIndex';
 import {db} from '@stakeout/db';
 import {packRankReading} from '@stakeout/core/localRank';
@@ -15,7 +16,8 @@ import {reviewedEvidence} from './premiumBundle';
 
 const owner=(scope:PrivateReportConfig)=>({id:scope.scanId,userId:scope.ownerId,targetType:'mobile_chrome'});
 const localVideo=()=>Boolean(process.env.R2_ACCESS_KEY_ID&&process.env.R2_SECRET_ACCESS_KEY);
-async function history(scope:PrivateReportConfig,model:ReturnType<typeof premiumModel>,report:Awaited<ReturnType<typeof loadPrivateChromeReport>>,client:boolean){
+async function history(scope:PrivateReportConfig,model:ReturnType<typeof premiumModel>,report:Awaited<ReturnType<typeof loadPrivateChromeReport>>,shareToken?:string){
+  const client=Boolean(shareToken);
   const {flags}=report,current=model.scan;
   if(current.status!=='COMPLETED'||current.pins.length!==current.totalPins)return {results:[],match:undefined};
   const identity=await db.gridScan.findFirst({where:owner(scope),select:{
@@ -42,20 +44,29 @@ async function history(scope:PrivateReportConfig,model:ReturnType<typeof premium
     const batch=await db.gridScan.findMany({
       where:{...where,...business,...(client?{shareToken:{not:null}}:{})},orderBy:[{createdAt:'desc'},{id:'desc'}],
       ...(cursor?{cursor:{id:cursor},skip:1}:{}),take:5,
-      select:{id:true,createdAt:true,targetKgmid:true,targetBusiness:true,campaignId:true,pins:{select:{id:true,rowIdx:true,colIdx:true,lat:true,lng:true,city:true,status:true,
+      select:{id:true,shareToken:true,createdAt:true,targetKgmid:true,targetBusiness:true,campaignId:true,pins:{select:{id:true,rowIdx:true,colIdx:true,lat:true,lng:true,city:true,status:true,
         rankFound:true,videoUrl:true,proxyMeta:true,topCompetitors:true,hasAiOverview:true,targetCitedInAi:true,insights:true}}}
     });
     cursor=batch.length===5?batch[4].id:undefined;
-    for(const row of batch){
+    for(const {shareToken:priorToken,...row} of batch){
       if(!row.pins.length||row.pins.length!==current.totalPins)continue;
       const pins=row.pins.map(p=>({...(flags?p:withoutFlags(p)),packRank:packRankReading(p,row.targetBusiness)}));
       const raw={...criteria,...row,pins,status:'COMPLETED',failedPins:0,completedPins:pins.length};
       const prior=links.find(l=>l.priorCampaign===row.campaignId);
-      const old=historicalName(premiumModel(mapPrivateChromeReport(raw,pins),pins,!client&&localVideo()&&!results.length?'private':'external').scan,row.campaignId,prior?{...prior,name:targetBusiness}:null);
+      const old=historicalName(premiumModel(mapPrivateChromeReport(raw,pins),pins,!client&&localVideo()?'private':'external').scan,row.campaignId,prior?{...prior,name:targetBusiness}:null);
       if(!matchingGrid(current,old))continue;
+      // Mint only after the same owner, business, keyword and full grid match.
+      const clips=new Map<string,string>();
+      if(shareToken&&localVideo()){
+        for(const pin of row.pins){
+          const grant=reelGrant(shareToken,priorToken,row.id,pin);
+          if(grant)clips.set('R'+(pin.rowIdx+1)+'C'+(pin.colIdx+1),
+            '/api/proof/'+encodeURIComponent(pin.id)+'/reel?share='+shareToken+'&clip='+grant);
+        }
+      }
       results.push({...old,...(client?{share:''}:{}),identityFallback:row.targetKgmid!==targetKgmid,
         pins:old.pins.map(({key,row,col,lat,lng,status,kind,local,shown,ai,above,competitors,video})=>
-          ({key,row,col,lat,lng,status,kind,local,shown,ai,above,competitors,...(video?{video}:{})}))});
+          ({key,row,col,lat,lng,status,kind,local,shown,ai,above,competitors,...(video?{video}:{}),...(clips.has(key)?{reel:clips.get(key)}:{})}))});
     }
   } while(cursor);
   return {results:results.reverse(),match:change?.correctionScan===scope.scanId?{former:change.former}:undefined};
@@ -73,7 +84,7 @@ export async function renderAdaptiveStudio(scope:PrivateReportConfig,nonce:strin
   const reviewed=review?.createdAt===model.scan.createdAt?review:null;
   const [indexed,historyRows]=await Promise.all([
     localVideo()&&!reviewed?recordingIndex(scope).catch(()=>{console.warn('Recording chapters unavailable');return null}):null,
-    history(scope,model,report,client).catch((err:unknown)=>{
+    history(scope,model,report,shareToken).catch((err:unknown)=>{
     console.error('Private Chrome history failed',err instanceof Error?err.name:'unknown');return null;
     })
   ]);

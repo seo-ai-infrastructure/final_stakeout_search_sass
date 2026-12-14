@@ -20,7 +20,7 @@ export function Share({type,close,brand,save,viewHistory}){
    edit(b=>({...b,logo:cv.toDataURL()}))
   }catch{err('Please choose a readable PNG, JPG or WebP logo.')}finally{wait(false)}
  }
- return <dialog className={'rep-share '+(type==='film'?'film':'branding')} ref={modal} aria-label={type==='film'?'Ranking wins reel':'Presentation branding'} onClick={e=>{if(e.target===modal.current)close()}} onCancel={e=>{e.preventDefault();close()}}>
+ return <dialog className={'rep-share '+(type==='film'?'film':'branding')} ref={modal} aria-label={type==='film'?'Reel Maker':'Presentation branding'} onClick={e=>{if(e.target===modal.current)close()}} onCancel={e=>{e.preventDefault();close()}}>
  <div className="rep-share-body"><button className="rep-x" aria-label="Close" onClick={close}><X size={18}/></button>
  {type==='film'?<MapReel brand={brand} viewHistory={viewHistory}/>:<div>
  <div className="rep-kicker"><Palette size={15}/>Branding</div><h2>Make the report yours</h2><p>Your logo, name and accent apply to the presentation and exported evidence images. Your agency name and accent also appear on reels. Saved only in this browser.</p>
