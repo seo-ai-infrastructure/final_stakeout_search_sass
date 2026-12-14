@@ -3,23 +3,49 @@ import { getAuthenticatedUser, readScope } from '@/lib/auth';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { bucket, r2 } from '@stakeout/core/r2';
 import { recordingManifest, RECORDING_VERSION } from '@stakeout/core/chromeRecording';
+import { hostOf } from '@stakeout/core/brandHost';
+import { chromeShare } from '@/lib/chromeShare';
+import { reelGrant, matchesGrant } from '@/lib/private-reports/reelGrant';
 import { errorResponse } from '@/lib/api';
 
 export const runtime = 'nodejs';
 const headers = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
 const missing = () => new Response(null, { status: 404, headers });
 
-// Canvas needs same-origin pixels. Recheck the viewer's scope on every seek.
-// Never accept storage paths or client-share tokens as recording authority.
+// Fetching a clip never falls through to a signed-in session when a share
+// parameter is present. Check both report grants on every seek and chapter read.
+async function clipScope(req: Request, params: URLSearchParams, id: string) {
+  const share = params.get('share');
+  const clip = params.get('clip');
+  if (share === null) {
+    if (clip !== null) return null;
+    const viewer = await getAuthenticatedUser();
+    return viewer ? { scan: readScope(viewer) } : null;
+  }
+  if (params.getAll('share').length !== 1 || params.getAll('clip').length > 1) return null;
+  const current = await chromeShare(share, hostOf(req.headers));
+  if (!current) return null;
+  const userId = current.ownerId;
+  if (clip === null) return { scan: { id: current.scanId, userId, shareToken: share } };
+  if (!/^[a-f0-9]{64}$/.test(clip)) return null;
+  const prior = await db.gridPin.findFirst({
+    where: { id, status: 'COMPLETED', scan: { id: { not: current.scanId }, userId,
+      targetType: 'mobile_chrome', status: 'COMPLETED', shareToken: { not: null } } },
+    select: { id: true, scanId: true, videoUrl: true, scan: {select: {shareToken: true}} },
+  });
+  if (!prior || !matchesGrant(clip, reelGrant(share, prior.scan.shareToken, prior.scanId, prior))) return null;
+  return { videoUrl: prior.videoUrl, scan: { id: prior.scanId, userId, shareToken: prior.scan.shareToken } };
+}
+
 export async function GET(req: Request, context: { params: Promise<{ pinId: string }> }) {
   try {
     const params = new URL(req.url).searchParams;
-    if (params.has('share')) return missing();
-    const viewer = await getAuthenticatedUser();
-    if (!viewer) return missing();
+    const { pinId } = await context.params;
+    const scope = await clipScope(req, params, pinId);
+    if (!scope) return missing();
     const where = {
-      id: (await context.params).pinId, status: 'COMPLETED' as const,
-      scan: { ...readScope(viewer), targetType: 'mobile_chrome' as const, status: 'COMPLETED' as const },
+      ...scope, id: pinId, status: 'COMPLETED' as const,
+      scan: { ...scope.scan, targetType: 'mobile_chrome' as const, status: 'COMPLETED' as const },
     };
     if (params.has('marks')) {
       const pin = await db.gridPin.findFirst({ where, select: {

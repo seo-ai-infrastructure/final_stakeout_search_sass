@@ -6,6 +6,7 @@ import ts from 'typescript';
 import {footageFor,planReels,project} from '../apps/nextjs/private-studio/reelStory.mjs';
 import {mp4} from '../apps/nextjs/private-studio/reelExport.mjs';
 import {listScore} from '../apps/nextjs/private-studio/reelMedia.mjs';
+import * as grants from '../apps/nextjs/src/lib/private-reports/reelGrant';
 import * as manifests from '../packages/core/chromeRecording';
 
 function scan(day:number,values:number[]){
@@ -91,16 +92,47 @@ test('unindexed local footage needs three evenly spaced review rows to auto-sele
  assert.ok(sample([80,188,296])>0);
 });
 
+const token='ab'.repeat(24),beforeToken='cd'.repeat(24);
+const older={id:'prior',videoUrl:'scans/earlier/pin_0_1/attempt1/video.mp4'};
+const stamp=grants.reelGrant(token,beforeToken,'earlier',older)!;
+test('shared reel uses only scoped clips, strips them from the output model and honors both privacy switches',()=>{
+ const {best}=planReels(now,[old]);
+ const win=best.choices[0],hero=win.wins[0];
+ const pair={p:{...hero.p,video:hero.p.video+'&share='+token},
+   was:{...hero.was,video:null,reel:'/api/proof/prior/reel?share='+token+'&clip='+stamp}};
+ assert.deepEqual(footageFor(pair,true,{}),[pair.was.reel,'/api/proof/test13-pin0/reel?share='+token]);
+ assert.deepEqual(footageFor({...pair,was:hero.was},true,{}),[null,'/api/proof/test13-pin0/reel?share='+token]);
+ assert.equal(footageFor(pair,false,{}),null);
+ assert.equal(footageFor({...pair,was:{...pair.was,reel:pair.was.reel.replace(token,beforeToken)}},true,{}),null);
+ assert.equal(footageFor({...pair,p:{video:null},was:{reel:'https://example.com'+pair.was.reel}},true,{}),null);
+ for(const hideName of [true,false])for(const hideKeyword of [true,false]){
+   const options={hideName,hideKeyword};
+   const model=project(best.c,win,pair,options,brand);
+   assert.doesNotMatch(JSON.stringify(model),/api\/proof|share=|clip=/);
+   assert.equal(!!footageFor(pair,true,options),!hideName&&!hideKeyword);
+ }
+});
+
 function proofRoute(){
  const code=readFileSync(join(__dirname,'../apps/nextjs/src/app/api/proof/[pinId]/reel/route.ts'),'utf8');
  const js=ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  let viewer:any={id:'owner'},key='scans/scan/pin_0_1/attempt1/video.mp4';
+ let link:string|null=beforeToken,enabled=true;
  const reads:any[]=[],objects:any[]=[];
  const deps:Record<string,unknown>={
+   '@stakeout/core/brandHost':{hostOf:()=> 'example.org'},
+   '@/lib/chromeShare':{chromeShare:async(t:string)=>enabled&&t===token?{ownerId:'owner',scanId:'scan'}:null},
+   '@/lib/private-reports/reelGrant':grants,
    '@/lib/auth':{getAuthenticatedUser:async()=>viewer,readScope:(v:any)=>({userId:v.id})},
    '@stakeout/db':{db:{gridPin:{findFirst:async(q:any)=>{
      reads.push(q.where);
-     if(q.where.id!=='ok')return null;
+     if(q.where.id==='prior'){
+       const scan=q.where.scan;
+       if(scan.userId!=='owner'||scan.targetType!=='mobile_chrome'||scan.status!=='COMPLETED'||!link)return null;
+       if(scan.id?.not!=='scan'&&(scan.id!=='earlier'||scan.shareToken!==link||q.where.videoUrl!==older.videoUrl))return null;
+       return {...older,scanId:'earlier',scan:{shareToken:link},rowIdx:0,colIdx:1};
+     }
+     if(q.where.id!=='ok'||(q.where.scan.id&&q.where.scan.id!=='scan'))return null;
      return {scanId:'scan',rowIdx:0,colIdx:1,videoUrl:key,recording:{phase:'ready',version:1,source:'stale'}};
    }}}},
    '@aws-sdk/client-s3':{GetObjectCommand:class{constructor(args:any){objects.push(args)}}},
@@ -110,10 +142,10 @@ function proofRoute(){
  };
  const mod={exports:{} as any};
  new Function('require','module','exports',js)((id:string)=>deps[id],mod,mod.exports);
- return {reads,objects,logout:()=>{viewer=null},change:()=>{key='scans/different/pin_0_1/video.mp4'},
+ return {reads,objects,revoke:()=>{enabled=false},rotate:(v:string|null)=>{link=v},logout:()=>{viewer=null},change:()=>{key='scans/different/pin_0_1/video.mp4'},
    request:(query='',pinId='ok',range='bytes=0-1')=>mod.exports.GET(new Request('https://localhost/test'+query,{headers:{range}}),{params:Promise.resolve({pinId})})};
 }
-test('clip seeks remain signed-in, scoped, private and bound to the stored scan and pin',async()=>{
+test('signed-in clip seeks remain scoped to the stored scan and pin',async()=>{
  const r=proofRoute();
  assert.equal((await r.request('?share=token')).status,404);
  assert.equal((await r.request('','other')).status,404);
@@ -129,4 +161,30 @@ test('clip seeks remain signed-in, scoped, private and bound to the stored scan 
  r.change();assert.equal((await r.request()).status,404);
  r.logout();assert.equal((await r.request()).status,404);
  assert.equal(r.objects.length,1);
+});
+
+test('anonymous seeks and chapter reads require a live current share and a pin-bound grant for older footage',async()=>{
+ const r=proofRoute(),nowQuery='?share='+token,query=nowQuery+'&clip='+stamp;
+ r.logout();
+ assert.equal((await r.request(nowQuery)).status,206);
+ assert.deepEqual(r.reads.at(-1).scan,{id:'scan',userId:'owner',shareToken:token,targetType:'mobile_chrome',status:'COMPLETED'});
+ assert.equal((await r.request(nowQuery,'prior')).status,404);
+ assert.equal((await r.request(query,'prior')).status,206);
+ assert.equal(r.objects.at(-1).Key,older.videoUrl);
+ assert.deepEqual(await (await r.request(query+'&marks=1','prior')).json(),[]);
+ assert.equal((await r.request('?clip='+stamp,'prior')).status,404);
+ assert.equal((await r.request(query+'&share='+token,'prior')).status,404);
+ assert.equal((await r.request(query+'&clip='+stamp,'prior')).status,404);
+ assert.equal((await r.request(query.replace(stamp,'0'.repeat(64)),'prior')).status,404);
+ assert.equal((await r.request(query.replace(stamp,grants.reelGrant(token,beforeToken,'earlier',{...older,id:'other'})!),'prior')).status,404);
+ assert.equal((await r.request(query.replace(stamp,grants.reelGrant(token,beforeToken,'earlier',{...older,videoUrl:'changed'})!),'prior')).status,404);
+ for(const newer of ['ef'.repeat(24),null]){
+   r.rotate(newer);
+   assert.equal((await r.request(query,'prior')).status,404);
+   assert.equal((await r.request(query+'&marks=1','prior')).status,404);
+ }
+ r.rotate(beforeToken);r.revoke();
+ assert.equal((await r.request(nowQuery)).status,404);
+ assert.equal((await r.request(query,'prior')).status,404);
+ assert.equal(r.objects.length,2);
 });

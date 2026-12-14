@@ -1,5 +1,5 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {Check,Clapperboard,Copy,Download,History,Image as Picture,Pause,Play,ShieldCheck} from 'lucide-react';
+import {Check,Clapperboard,Copy,Download,History,Image as Picture,Pause,Play,Share2,ShieldCheck} from 'lucide-react';
 import {s,map,profile} from './data';
 import {input,historyScans} from './input';
 import {importedHistory} from './History';
@@ -10,10 +10,11 @@ import {renderVideo} from './reelExport.mjs';
 
 const clock=t=>'0:'+String(Math.floor(t)).padStart(2,'0');
 const titles=['Opening','Earlier grid','Before','After','Movement','Results'];
+const filename=ext=>'Search-highlights-'+s.createdAt.slice(0,10)+ext;
 function save(blob,ext){
  const a=document.createElement('a');
  a.href=URL.createObjectURL(blob);
- a.download='Search-highlights-'+s.createdAt.slice(0,10)+ext;
+ a.download=filename(ext);
  document.body.append(a);a.click();a.remove();
  setTimeout(()=>URL.revokeObjectURL(a.href),60000);
 }
@@ -32,6 +33,20 @@ function Preview({model,paths,controls,settings,lock}){
  const [copied,copy]=useState(false),[manual,display]=useState(false);
  const job=useRef(null),lifetime=useRef(null);
  const busy=progress!==null;
+ // File sharing needs a fresh tap after encoding. Send only the finished file,
+ // never a report URL, original recording or draft caption.
+ const shareData=useMemo(()=>{
+   if(!cached||!navigator.share||!navigator.canShare)return null;
+   try{
+     const file=new File([cached],filename(cached.type==='video/mp4'?'.mp4':'.webm'),{type:cached.type});
+     const data={files:[file]};
+     return navigator.canShare(data)?data:null;
+   }catch{return null}
+ },[cached]);
+ async function shareVideo(){
+   try{await navigator.share(shareData)}
+   catch(e){if(e.name!=='AbortError')error('Sharing is unavailable here. Download the video and share it from your device.')}
+ }
  useEffect(()=>{
    const controller=new AbortController();lifetime.current=controller;
    return ()=>{controller.abort();job.current?.abort()}
@@ -43,8 +58,11 @@ function Preview({model,paths,controls,settings,lock}){
    async function prepare(){
      let frames=null;
      if(paths&&clipMode){
-       try{frames=await loadPair(paths,model.mode,range,signal)}
-       catch{if(!signal.aborted)info('No usable pair of scenes. Showing rank cards instead.')}
+       try{
+         frames=await loadPair(paths,model.mode,range,signal);
+         if(!signal.aborted&&frames.includes(null))info((frames[0]?'Before':'After')+' phone clip available. The other date uses a rank card.');
+       }
+       catch{if(!signal.aborted)info('No matching phone scenes. Showing rank cards instead.')}
      }
      if(signal.aborted)return;
      const art=await compositor(model,map,input.logo,frames);
@@ -103,7 +121,7 @@ function Preview({model,paths,controls,settings,lock}){
    <div className="rm-player">
      <div className="win-screen">
        <canvas ref={canvas} width="1080" height="1920" aria-label={model.caption} />
-       {!art&&<div role="status">{loading?(paths&&clipMode?'Finding both phone scenes…':'Drawing your map…'):'Preview unavailable'}</div>}
+       {!art&&<div role="status">{loading?(paths&&clipMode?'Finding phone scenes…':'Drawing your map…'):'Preview unavailable'}</div>}
      </div>
      <div className="rm-transport">
        <button type="button" disabled={!art||busy} aria-label={play?'Pause reel':'Play reel'} onClick={()=>playing(!play)}>{play?<Pause/>:<Play/>}</button>
@@ -121,17 +139,18 @@ function Preview({model,paths,controls,settings,lock}){
        {titles.map((label,i)=><button type="button" aria-pressed={i===stage} disabled={busy||!art} key={label} onClick={()=>jump(scenes[i]+(i===2||i===3?1.9:.65))}><small>{clock(scenes[i])}</small>{label}</button>)}
      </div>
      {paths&&<label className="rm-check"><input type="checkbox" checked={clipMode} disabled={busy} onChange={e=>{reset();useClips(e.target.checked)}}/>Use phone clips</label>}
-     {media&&<details className="rm-adjust" onToggle={e=>{if(e.currentTarget.open)jump(6.9)}}>
+     {media&&<details className="rm-adjust" onToggle={e=>{if(e.currentTarget.open)jump(media[0]?6.9:9.9)}}>
        <summary>Review or adjust phone clips</summary>
-       {media.map(({at,duration},i)=><label key={i}>{i?'After':'Before'}
-         <input type="range" step=".1" min="0" max={duration-.1} defaultValue={at} disabled={busy} aria-label={(i?'After':'Before')+' clip time'}
+       {media.map((clip,i)=>clip&&<label key={i}>{i?'After':'Before'}
+         <input type="range" step=".1" min="0" max={clip.duration-.1} defaultValue={clip.at} disabled={busy} aria-label={(i?'After':'Before')+' clip time'}
            onChange={e=>{e.target.nextSibling.textContent=Number(e.target.value).toFixed(1)+'s'}}
-           onBlur={e=>{if(Math.abs(+e.target.value-at)>.06){const next=[...range];next[i]=+e.target.value;jump(i?9.9:6.9);reset();adjust(next)}}}
+           onBlur={e=>{if(Math.abs(+e.target.value-clip.at)>.06){const next=[...range];next[i]=+e.target.value;jump(i?9.9:6.9);reset();adjust(next)}}}
            onPointerUp={e=>e.currentTarget.blur()} onKeyUp={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/>
-         <span>{at.toFixed(1)}s</span></label>)}
+         <span>{clip.at.toFixed(1)}s</span></label>)}
      </details>}
      <div className="rm-note" role="status">{model.masked?<><ShieldCheck size={15}/>Clean grid and rank cards hide labels and phone footage. The source report stays unchanged.</>:notice||(media?'Check the selected phone clips before sharing.':loading?'Preparing your reel…':'Animated grid with before and after results.')}</div>
      <div className="rm-output">
+       {shareData&&<button type="button" style={{gridColumn:'1 / -1'}} className="rep-open" onClick={shareVideo}><Share2 size={16}/>Share video</button>}
        <button className="rep-open" disabled={!art} onClick={busy?cancel:download}><Download size={16}/>{busy?'Cancel · '+progress+'%':cached?'Download '+(cached.type==='video/mp4'?'MP4':'WebM'):'Save reel'}</button>
        <button className="rep-ghost" disabled={busy||!art} onClick={cover}><Picture size={16}/>Save cover</button>
      </div>

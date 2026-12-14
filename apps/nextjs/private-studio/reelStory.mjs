@@ -9,7 +9,9 @@ const box=p=>p.kind==='own_onebox';
 const panel=p=>box(p)||p.kind==='other_onebox';
 const pct=(n,d)=>+(100*n/d).toFixed(1)+'%';
 const url=p=>/^\/api\/proof\/[\w-]+\?kind=video$/.test(p.video||'')?p.video.replace('?kind=video','/reel'):null;
-const hasFilm=pair=>!!(url(pair.p)&&url(pair.was));
+const sharedCurrent=/^(\/api\/proof\/[\w-]+)\?kind=video&share=([a-f0-9]{48})$/;
+const sharedPrior=/^\/api\/proof\/[\w-]+\/reel\?share=([a-f0-9]{48})&clip=[a-f0-9]{64}$/;
+const hasFilm=pair=>!!((url(pair.p)&&url(pair.was))||(sharedCurrent.test(pair.p.video)&&sharedPrior.test(pair.was.reel)));
 const prioritise=(a,b)=>Number(b.p.local===1)-Number(a.p.local===1)||
  Number(hasFilm(b))-Number(hasFilm(a))||(b.change??0)-(a.change??0)||a.p.key.localeCompare(b.p.key);
 
@@ -73,8 +75,16 @@ export function planReels(scan,history,zone){
 }
 
 export function footageFor(pair,shared,privacy){
- if(shared||privacy.hideName||privacy.hideKeyword||!hasFilm(pair))return null;
- return [url(pair.was),url(pair.p)];
+ if(privacy.hideName||privacy.hideKeyword)return null;
+ if(!shared){
+   const paths=[url(pair.was),url(pair.p)];
+   if((pair.was.video&&!paths[0])||(pair.p.video&&!paths[1]))return null;
+   return paths.some(Boolean)?paths:null;
+ }
+ const current=sharedCurrent.exec(pair.p.video),prior=sharedPrior.exec(pair.was.reel);
+ if(current&&prior&&current[2]!==prior[1])return null;
+ if(!current&&!prior)return null;
+ return [prior?prior[0]:null,current?current[1]+'/reel?share='+current[2]:null];
 }
 
 const fold=s=>String(s||'').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');

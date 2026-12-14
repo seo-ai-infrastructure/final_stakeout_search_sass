@@ -49,7 +49,7 @@ export function listScore(img){
 async function extract(path,mode,signal,override){
  const video=document.createElement('video');
  video.muted=true;video.playsInline=true;video.preload='auto';
- const marks=fetch(path+'?marks=1',{signal}).then(r=>r.ok?r.json():[]).catch(()=>[]);
+ const marks=fetch(path+(path.includes('?')?'&':'?')+'marks=1',{signal}).then(r=>r.ok?r.json():[]).catch(()=>[]);
  try{
    await waitFor(video,'loadeddata',signal,()=>{video.src=path});
    const duration=video.duration;
@@ -104,6 +104,13 @@ export async function loadPair(paths,mode,overrides,signal){
  const controller=new AbortController(),abort=()=>controller.abort();
  signal.throwIfAborted();signal.addEventListener('abort',abort,{once:true});
  const deadline=setTimeout(abort,24000);
- try{return await Promise.all(paths.map((path,i)=>extract(path,mode,controller.signal,overrides[i])))}
+ try{
+   // If only one date has usable phone evidence, draw a rank card for the other.
+   const pair=await Promise.all(paths.map((path,i)=>path?
+     extract(path,mode,controller.signal,overrides[i]).catch(()=>null):null));
+   signal.throwIfAborted();
+   if(!pair.some(Boolean))throw Error('No usable scenes');
+   return pair;
+ }
  finally{clearTimeout(deadline);signal.removeEventListener('abort',abort);abort()}
 }
