@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { db, type GridPin, type GridScan } from '@stakeout/db';
 import { listsForPin, normPlace, locationVerified, topLineVerified, proxyPlace, proxyState } from '@stakeout/core/proxyLists';
+import { coordinateBackedLocation } from '@stakeout/core/locationProof';
 import { dataLine, dataUsed, parseIfaceBytes, parseUidBytes, parseUidPackages, type DataUse } from '@stakeout/core/dataUse';
 import { IDLE_MAP_KEY, paidExitKey, pocketIdleKey } from '@stakeout/core/idleProxy';
 import { laneOf, laneSaw, lanesOn, laneWave } from './lane';
@@ -1673,7 +1674,20 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
       // template refreshed the location on this run. A footer line that disagrees is never overruled.
       const zips = [p.zip, (p.census as { zcta?: { id?: string } } | null)?.zcta?.id];
       const top = [b.serp, b.final, ...b.scroll].map((x) => (x ? readResultsPage(x).location : null)).find((x) => topLineVerified(x, p.stateCode, zips));
-      if (!result.locationSource && top && /location_refreshed=1/.test(b.meta)) {
+      const coordinateProof = rpaMode && surface === 'chrome'
+        ? coordinateBackedLocation(p, result.locationSource, b.meta)
+        : null;
+      if (coordinateProof) {
+        // Keep Google's literal label alongside the original proxy/geographic label and
+        // the independent on-device receipt. Never relabel the pin or alter its coordinates.
+        Object.assign(proof, { locationCheckedBy: 'device_coordinates', locationVerification: {
+          ...coordinateProof, expected: { lat: p.lat, lng: p.lng, zip: p.zip, city: p.city, state: p.stateCode },
+          googleLocation: result.locationSource,
+        } });
+        console.info('[location] accepted coordinate-backed nearby label', p.id,
+          'expected ZIP', p.zip, 'observed ZIP', coordinateProof.observedZip,
+          'fix distance m', coordinateProof.fixDistanceM);
+      } else if (!result.locationSource && top && /location_refreshed=1/.test(b.meta)) {
         Object.assign(result, { locationSource: top + ' (top of the results)' });
         Object.assign(proof, { locationCheckedBy: 'top_line' });
       } else {
