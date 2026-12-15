@@ -7,7 +7,8 @@
  */
 import { US_STATE_NAMES } from './proxySeller';
 
-type IpinfoExit = { ip: string; country: string; region: string; city: string; org: string };
+type Coordinate = { lat: number; lng: number };
+type IpinfoExit = { ip: string; country: string; region: string; city: string; org: string; coordinates?: Coordinate };
 type IpapiExit = {
   ip: string;
   countryCode: string;
@@ -19,6 +20,7 @@ type IpapiExit = {
   as: string; // e.g. "AS7922 Comcast Cable Communications, LLC"
   hosting: boolean;
   proxy: boolean;
+  coordinates?: Coordinate;
 };
 type GoogleProbe = { host: string | null; lang: string | null; usFooter: boolean | null };
 type ExitEvidence = { ipinfo: IpinfoExit | null; ipapi: IpapiExit | null; google: GoogleProbe | null };
@@ -105,6 +107,7 @@ type GateVerdict = {
   hosting: boolean | null;
   googleLang: string | null;
   sourcesAgree: boolean | null;
+  nearbyMetro?: { rule: 'dc_mobile_metro'; maxKm: number; sources: { source: 'ipinfo' | 'ipapi'; state: string; city: string; distanceKm: number; locationBasis: 'provider' | 'city_centroid' }[] };
 };
 
 /**
@@ -170,12 +173,78 @@ export function judgeExit(
   };
 }
 
+
+/** DC is a small jurisdiction surrounded by MD/VA carrier egress. A city/ASN
+ * mismatch is only an exception when every responding source verifies a nearby
+ * US mobile carrier. Never apply the broad anyState lane rule to this path. */
+const DC_CENTER = { lat: 38.9072, lng: -77.0369 };
+const DC_EXIT_MAX_KM = 80;
+const DC_METRO_STATES = ['DC', 'MD', 'VA'];
+const MOBILE_CARRIER_ASNS = new Set([20057, 21928, 6167, 22394]);
+
+function validCoordinate(p: Coordinate | null | undefined): p is Coordinate {
+  return !!p && Number.isFinite(p.lat) && Number.isFinite(p.lng) &&
+    Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180;
+}
+function distanceKm(a: Coordinate, b: Coordinate) {
+  const rad = Math.PI / 180;
+  const h = Math.sin((a.lat - b.lat) * rad / 2) ** 2 +
+    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin((a.lng - b.lng) * rad / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(Math.min(1, h)));
+}
+function parseCoordinates(lat: unknown, lng: unknown): Coordinate | null {
+  if ((typeof lat !== 'number' && typeof lat !== 'string') ||
+      (typeof lng !== 'number' && typeof lng !== 'string') ||
+      String(lat).trim() === '' || String(lng).trim() === '') return null;
+  const p = { lat: Number(lat), lng: Number(lng) };
+  return validCoordinate(p) ? p : null;
+}
+export function dcMetroPoint(point: Coordinate) {
+  return validCoordinate(point) && distanceKm(point, DC_CENTER) <= 40;
+}
+
+export function judgeDcMetroExit(
+  ev: ExitEvidence,
+  opts: { point: Coordinate; isp?: string | null; policy?: GatePolicy; extraAsns?: number[] },
+  cityCoords: (city: string, state: string) => Coordinate | null,
+): GateVerdict {
+  const exact = judgeExit(ev, { ...opts, stateCode: 'DC' });
+  if (exact.ok || !dcMetroPoint(opts.point)) return exact;
+  // State is the only permitted relaxation. The cross-state path positively
+  // checks the country, sticky IP, carrier, hosting and existing Google/ISP rules.
+  const strict = judgeExit(ev, { ...opts, stateCode: 'DC', anyState: true, policy: 'strict' });
+  if (!strict.ok) return { ...strict, reasons: [...strict.reasons, 'DC_METRO_OTHER_GATE'] };
+  const asns = [...(ev.ipinfo ? [asnOf(ev.ipinfo.org)] : []), ...(ev.ipapi ? [asnOf(ev.ipapi.as)] : [])];
+  if (!asns.length || asns.some(a => a === null || !MOBILE_CARRIER_ASNS.has(a)) || new Set(asns).size !== 1)
+    return { ...strict, ok: false, reasons: ['DC_METRO_MOBILE_CARRIER_UNVERIFIED'] };
+  const sources: NonNullable<GateVerdict['nearbyMetro']>['sources'] = [];
+  const evidence = [
+    ...(ev.ipinfo ? [{ source: 'ipinfo' as const, region: ev.ipinfo.region, code: null, city: ev.ipinfo.city, coords: ev.ipinfo.coordinates }] : []),
+    ...(ev.ipapi ? [{ source: 'ipapi' as const, region: ev.ipapi.regionName, code: ev.ipapi.region, city: ev.ipapi.city, coords: ev.ipapi.coordinates }] : []),
+  ];
+  for (const e of evidence) {
+    const state = DC_METRO_STATES.find(s => (!e.code || e.code.toUpperCase() === s) && (!e.region || stateMatches(e.region, null, s)) && Boolean(e.code || e.region));
+    if (!state) return { ...strict, ok: false, reasons: ['DC_METRO_REGION_OUTSIDE'] };
+    const usingProvider = validCoordinate(e.coords);
+    const coords = usingProvider ? e.coords : e.city ? cityCoords(e.city, state) : null;
+    if (!validCoordinate(coords)) return { ...strict, ok: false, reasons: ['DC_METRO_LOCATION_UNKNOWN'] };
+    const distance = distanceKm(opts.point, coords);
+    if (distance > DC_EXIT_MAX_KM)
+      return { ...strict, ok: false, reasons: ['DC_METRO_EXIT_TOO_FAR'] };
+    sources.push({ source: e.source, state, city: e.city, distanceKm: Math.round(distance * 10) / 10, locationBasis: usingProvider ? 'provider' : 'city_centroid' });
+  }
+  if (!sources.length || sources.every(s => s.state === 'DC')) return exact;
+  return { ...strict, nearbyMetro: { rule: 'dc_mobile_metro', maxKm: DC_EXIT_MAX_KM, sources } };
+}
+
 /** Parses ipinfo.io/json. */
 export function parseIpinfo(raw: string): IpinfoExit | null {
   try {
     const j = JSON.parse(raw);
     if (!j?.ip) return null;
-    return { ip: String(j.ip), country: String(j.country ?? ''), region: String(j.region ?? ''), city: String(j.city ?? ''), org: String(j.org ?? '') };
+    const loc = typeof j.loc === 'string' ? j.loc.split(',') : [];
+    const coords = loc.length === 2 ? parseCoordinates(loc[0], loc[1]) : null;
+    return { ip: String(j.ip), country: String(j.country ?? ''), region: String(j.region ?? ''), city: String(j.city ?? ''), org: String(j.org ?? ''), ...(coords ? { coordinates: coords } : {}) };
   } catch {
     return null;
   }
@@ -197,6 +266,7 @@ export function parseIpapi(raw: string): IpapiExit | null {
       as: String(j.as ?? ''),
       hosting: j.hosting === true,
       proxy: j.proxy === true,
+      ...(parseCoordinates(j.lat, j.lon) ? { coordinates: parseCoordinates(j.lat, j.lon)! } : {}),
     };
   } catch {
     return null;

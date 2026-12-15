@@ -77,6 +77,18 @@ export function coordinateBackedLocation(
   if (!coordinateValid(label)) return null;
   const labelDistanceM = metres(point, label);
   if (labelDistanceM > MAX_LABEL_DISTANCE_M) return null;
+  const proof = deviceCoordinateFix(point, meta);
+  if (!proof) return null;
+  return {
+    observedZip, observedCity: place.city, observedState: place.state,
+    labelDistanceM: Math.round(labelDistanceM), ...proof,
+  };
+}
+
+
+/** Same-run independent on-device fix; never use the configured or proxy coordinates as evidence. */
+export function deviceCoordinateFix(point: Coordinate, meta: string) {
+  if (!coordinateValid(point) || !/^location_refreshed=1$/m.test(meta) || /^(?:surface_error|blocked)=.+$|^done_status=failed$/m.test(meta)) return null;
   const startMs = readUptime(meta, 'gps_capture_start_uptime');
   const endMs = readUptime(meta, 'gps_observed_uptime');
   if (startMs === null || endMs === null || endMs < startMs) return null;
@@ -88,9 +100,31 @@ export function coordinateBackedLocation(
   if (!precise.length || precise.some(f => metres(point, f) > MAX_FIX_DISTANCE_M)) return null;
   const best = precise.sort((a,b) => b.elapsedMs - a.elapsedMs)[0];
   return {
-    observedZip, observedCity: place.city, observedState: place.state,
-    labelDistanceM: Math.round(labelDistanceM), deviceFix: best,
-    fixAgeMs: Math.round(endMs - best.elapsedMs), fixDistanceM: Math.round(metres(point, best)),
-    source: 'android_last_location' as const,
+    deviceFix: best, fixAgeMs: Math.round(endMs - best.elapsedMs),
+    fixDistanceM: Math.round(metres(point, best)), source: 'android_last_location' as const,
   };
+}
+
+
+/** The metro exception still needs a plausible Google device-sourced label. A
+ * ZIP, if supplied, is checked for proximity, not equality; without a ZIP a
+ * named DC/MD/VA city must independently place near the pin. */
+export function dcMetroLocationProof(
+  point: Coordinate, footer: string | null | undefined, meta: string,
+  cityCoords: (city: string, state: string) => Coordinate | null,
+) {
+  const line = (footer ?? '').trim();
+  const source = /^(.+?)\s+[-–—]\s+From your device$/i.exec(line);
+  if (!source || /IP address/i.test(line)) return null;
+  if (/\b\d{5}\b/.test(source[1])) return coordinateBackedLocation(point, footer, meta);
+  const place = /^(.+?),\s*(DC|MD|VA|District of Columbia|Maryland|Virginia)$/i.exec(source[1]);
+  if (!place) return null;
+  const states: Record<string, string> = { dc: 'DC', 'district of columbia': 'DC', md: 'MD', maryland: 'MD', va: 'VA', virginia: 'VA' };
+  const state = states[place[2].toLowerCase()];
+  const center = cityCoords(place[1].trim(), state);
+  if (!center || !coordinateValid(center)) return null;
+  const distance = metres(point, center);
+  if (distance > MAX_LABEL_DISTANCE_M) return null;
+  const proof = deviceCoordinateFix(point, meta);
+  return proof ? { ...proof, observedZip: null, observedCity: place[1].trim(), observedState: state, labelDistanceM: Math.round(distance) } : null;
 }
