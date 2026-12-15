@@ -97,3 +97,14 @@ test('metro exit cannot waive phone location verification', () => {
   for (const broken of [meta.replace('location_refreshed=1', 'location_refreshed=0'), meta.replace('3662.00', '3800.00'), meta.replace('hAcc=15.0', 'hAcc=500.0'), meta.replace('38.9072,-77.0369', '38.92,-77.0369'), 'location_refreshed=1'])
     assert.equal(dcMetroLocationProof(point, footer, broken, cityCoords), null);
 });
+
+test('DC neighborhoods and differing or unavailable ZIP labels are regional, not a GPS target', () => {
+  for (const label of ['Woodley Park, Washington, DC', 'Shaw, Washington, DC', 'H Street Corridor, Washington, DC', '20540, Washington, DC', 'Washington, DC 20003']) {
+    const proof = dcMetroLocationProof(point, label + ' - From your device', meta, cityCoords);
+    assert.ok(proof, label);
+    assert.equal(proof.fixDistanceM, 0);
+    assert.equal(proof.observedState, 'DC');
+  }
+  assert.equal(dcMetroLocationProof(point, 'Shaw, Washington, DC - From your IP address', meta, cityCoords), null);
+  assert.equal(dcMetroLocationProof(point, 'Shaw, Washington, DC - From your device', meta.replace('38.9072,-77.0369','38.92,-77.0369'), cityCoords), null);
+});

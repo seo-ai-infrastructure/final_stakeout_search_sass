@@ -48,3 +48,25 @@ test('accepts newer Android fused providers and multi-day elapsed realtime', () 
   assert.equal(proof.deviceFix.provider, 'fused');
   assert.equal(proof.fixAgeMs, 750);
 });
+
+test('framework elapsed clock repairs incompatible virtual device uptime without trusting a cached coordinate', () => {
+  const frameworkFix = fix.replace('+1h1m1s250ms', '+328d16h55m53s396ms');
+  const at = (((328 * 24 + 16) * 60 + 55) * 60 + 53) * 1000 + 396;
+  const legacy = meta.replace(fix, frameworkFix).replace('3650.00','158808.25').replace('3662.00','158927.67');
+  assert.equal(coordinateBackedLocation(point, footer, legacy), null);
+  const sameClock = legacy + '\ngps_capture_start_elapsed_ms=' + (at - 100000) + '\ngps_observed_elapsed_ms=' + (at + 1000);
+  const result = coordinateBackedLocation(point, footer, sameClock);
+  assert.ok(result);
+  assert.equal(result.clockSource, 'android_framework_elapsed');
+  assert.equal(result.fixAgeMs, 1000);
+  assert.equal(result.fixDistanceM, 0);
+  assert.equal(coordinateBackedLocation(point, footer, sameClock.replace(''+(at+1000), ''+(at+121000))), null);
+  assert.equal(coordinateBackedLocation(point, footer, sameClock.replace(''+(at-100000), ''+(at+1))), null);
+  assert.equal(coordinateBackedLocation(point, footer, sameClock.replace('gps_observed_elapsed_ms=', 'missing_clock=')), null);
+  assert.equal(coordinateBackedLocation(point, footer, sameClock + '\ngps_observed_elapsed_ms=' + (at+1000)), null);
+  assert.equal(coordinateBackedLocation(point, footer, sameClock.replace('hAcc=15.0','hAcc=200.0')), null);
+});
+test('partial framework clock cannot silently fall back to matching kernel uptime', () => {
+  assert.equal(coordinateBackedLocation(point, footer, meta + '\ngps_capture_start_elapsed_ms=3650000'), null);
+  assert.equal(coordinateBackedLocation(point, footer, meta + '\ngps_observed_elapsed_ms=3662000'), null);
+});
