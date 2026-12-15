@@ -1,0 +1,53 @@
+/** Per-scan protection. No durable scan state, phone state, or billing is changed here. */
+export const CIRCUIT_COOLDOWN_MS = 5 * 60_000;
+export const CIRCUIT_PROBE_MS = 30 * 60_000;
+export const CIRCUIT_WINDOW_MS = 30 * 60_000;
+type Attempt = { phone: string; reason: string | null; at: number };
+export type CircuitState = {
+  attempts: Attempt[];
+  ignoreBefore?: number;
+  hold?: { reason: string; retryAt: number; probe?: { token: string; expiresAt: number } };
+};
+export const emptyCircuit = (): CircuitState => ({ attempts: [] });
+
+/** Cancellation/lease loss is not a technical result. Other failures count in the
+ * denominator but only specific, stable technical categories can trip the circuit. */
+export function circuitReason(kind: string | null, message = ''): string | null | undefined {
+  if (kind === null) return null;
+  if (/^(CANCELLED|DEVICE_LEASE|DelayedError|RPA_TASK_FAILED cancelled)/i.test(kind) || /^(CANCELLED|ADMIN_STOP)/i.test(message)) return undefined;
+  if (/^LOCATION_(GPS_|REFRESH_|SOURCE_|CAPTURE_|FROM_IP|UNVERIFIED)/.test(kind)) return kind;
+  if (/^PROXY_(MOBILE_|GATE_REJECTED|SUPPLY_DOWN|EXIT_CHANGED)/.test(kind)) return kind;
+  if (/Countries in the current geographic location/i.test(message)) return 'DUOPLUS_GEOGRAPHIC_REJECTION';
+  if (/^(ADB_CONNECT_FAILED|DEVICE_BUNDLE_TIMEOUT|EMPTY_VIDEO|RPA_TASK_TIMEOUT|POINT_TIME_CAP|WRONG_QUERY|UNRECOGNIZED_RESULT_LAYOUT)$/.test(kind)) return kind;
+  return 'OTHER';
+}
+
+export function circuitBlocked(state: CircuitState, now: number) {
+  return !!state.hold && (state.hold.retryAt > now || (state.hold.probe?.expiresAt ?? 0) > now);
+}
+
+export function claimCircuit(state: CircuitState, token: string, now: number) {
+  if (!state.hold) return { allowed: true, state, probe: false };
+  if (circuitBlocked(state, now)) return { allowed: false, state, probe: false };
+  return { allowed: true, probe: true, state: { ...state,
+    hold: { ...state.hold, probe: { token, expiresAt: now + CIRCUIT_PROBE_MS } } } };
+}
+
+export function finishCircuit(state: CircuitState, event: { token: string; phone: string; started: number; reason: string | null | undefined }, now: number): { state: CircuitState; transition: 'opened' | 'reopened' | 'closed' | null } {
+  if (state.hold) {
+    // Only the half-open probe resolves or extends a hold. Outstanding searches
+    // finish normally; they don't reopen/close the circuit behind the probe.
+    if (state.hold.probe?.token !== event.token) return { state, transition: null };
+    if (event.reason === null) return { state: { attempts: [], ignoreBefore: now }, transition: 'closed' as const };
+    return { state: { ...state, hold: { reason: event.reason && event.reason !== 'OTHER' ? event.reason : state.hold.reason,
+      retryAt: now + CIRCUIT_COOLDOWN_MS } }, transition: event.reason === undefined ? null : 'reopened' as const };
+  }
+  if (event.reason === undefined || event.started < (state.ignoreBefore ?? 0)) return { state, transition: null };
+  const attempts = [...state.attempts.filter(a => now - a.at <= CIRCUIT_WINDOW_MS), { phone: event.phone, reason: event.reason, at: now }].slice(-5);
+  // Three matching failures in the most recent five, across at least two phones.
+  const reason = [...new Set(attempts.map(a => a.reason))].find(r => r && r !== 'OTHER' &&
+    attempts.filter(a => a.reason === r).length >= 3 && new Set(attempts.filter(a => a.reason === r).map(a => a.phone)).size >= 2);
+  const next = { ...state, attempts };
+  return reason ? { state: { ...next, hold: { reason, retryAt: now + CIRCUIT_COOLDOWN_MS } }, transition: 'opened' as const }
+    : { state: next, transition: null };
+}
