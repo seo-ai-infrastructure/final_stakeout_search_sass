@@ -18,12 +18,13 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { db, type GridPin, type GridScan } from '@stakeout/db';
 import { listsForPin, normPlace, locationVerified, topLineVerified, proxyPlace, proxyState } from '@stakeout/core/proxyLists';
-import { coordinateBackedLocation } from '@stakeout/core/locationProof';
+import { coordinateBackedLocation, dcMetroLocationProof } from '@stakeout/core/locationProof';
+import { cityCoords } from '@stakeout/core/grid';
 import { dataLine, dataUsed, parseIfaceBytes, parseUidBytes, parseUidPackages, type DataUse } from '@stakeout/core/dataUse';
 import { IDLE_MAP_KEY, paidExitKey, pocketIdleKey } from '@stakeout/core/idleProxy';
 import { laneOf, laneSaw, lanesOn, laneWave } from './lane';
 import type { LaneConfig } from '@stakeout/core/lane';
-import { judgeExit, parseIpinfo, parseIpapi, parseGoogleProbe, portOrder, ispMatches, type GatePolicy } from '@stakeout/core/proxyGate';
+import { judgeExit, judgeDcMetroExit, dcMetroPoint, parseIpinfo, parseIpapi, parseGoogleProbe, portOrder, ispMatches, type GatePolicy } from '@stakeout/core/proxyGate';
 import { redis } from '@stakeout/core/redis';
 import { isProxyProblem, pinOutageKey, supplyDown } from '@stakeout/core/proxyWait';
 import { pinNetwork } from '@stakeout/core/network';
@@ -255,7 +256,7 @@ async function googleProbe(d: LeasedDevice): Promise<string> {
 }
 
 /** Binds the proxy and GPS, then checks the exit through it: two geolocation services and Google itself. */
-async function preflightExit(d: LeasedDevice, p: Pin, isp: string, stateCode = proxyState(p), lane = false, record?: string) {
+async function preflightExit(d: LeasedDevice, p: Pin, isp: string, stateCode = proxyState(p), lane = false, record?: string, dcMetro = false) {
   await applyNetworkAndGps(d, p, record);
   await sleep(6000);
   const token = process.env.IPINFO_TOKEN ? '?token=' + encodeURIComponent(process.env.IPINFO_TOKEN) : '';
@@ -263,13 +264,16 @@ async function preflightExit(d: LeasedDevice, p: Pin, isp: string, stateCode = p
   const ipapi =
     process.env.PROXY_GATE_IPAPI === 'false'
       ? null
-      : parseIpapi(await deviceGet(d, 'http://ip-api.com/json/?fields=status,countryCode,region,regionName,city,isp,org,as,hosting,proxy,query'));
+      : parseIpapi(await deviceGet(d, 'http://ip-api.com/json/?fields=status,countryCode,region,regionName,city,isp,org,as,hosting,proxy,query,lat,lon'));
   // A scripted request to Google seconds before the search looks like a bot: off unless PROXY_GATE_GOOGLE=true.
   const google = process.env.PROXY_GATE_GOOGLE !== 'true' ? null : parseGoogleProbe(await googleProbe(d));
   // A lane's port sits wherever its modem is, and databases file some carriers' 5G blocks under
   // consumer internet: so no state rule and no carrier list there. Hosting and data-centre
   // networks, and anything outside the US, are still refused.
-  const verdict = judgeExit({ ipinfo, ipapi, google }, { stateCode, isp, policy: lane && gatePolicy() !== 'off' ? 'deny' : gatePolicy(), extraAsns: extraAsns(), anyState: lane });
+  const evidence = { ipinfo, ipapi, google };
+  const verdict = dcMetro && !lane
+    ? judgeDcMetroExit(evidence, { point: p, isp, policy: gatePolicy(), extraAsns: extraAsns() }, cityCoords)
+    : judgeExit(evidence, { stateCode, isp, policy: lane && gatePolicy() !== 'off' ? 'deny' : gatePolicy(), extraAsns: extraAsns(), anyState: lane });
   return { verdict, ipinfo, ipapi, google };
 }
 
@@ -414,6 +418,10 @@ type GatewayTarget = {
  * per point, put through the same pre-flight gatekeeper as Proxy-Seller's ports. Each target is
  * tried a few times (a new session is a new IP), in order.
  */
+function usesDcMetro(p: Pin) {
+  return searchMode() === 'rpa' && p.scan.targetType === 'mobile_chrome' && p.scan.stateCode?.toUpperCase() === 'DC' && dcMetroPoint(p);
+}
+
 async function provisionGateway(
   device: LeasedDevice,
   p: Pin,
@@ -477,7 +485,8 @@ async function provisionGateway(
       await redis().del(`stakeout:devport:${device.imageId}`).catch(() => {});
       // "Mix of ISPs": the ISP is a preference, so a residential IP in the right state will do.
       // Mobile data: any carrier the gatekeeper knows as a real mobile network.
-      const g = await preflightExit(device, p, p.scan.ispMode === 'mix' ? '' : g0.isp, target.state ?? proxyState(p), Boolean(target.lane), shared);
+      const g = await preflightExit(device, p, p.scan.ispMode === 'mix' ? '' : g0.isp, target.state ?? proxyState(p), Boolean(target.lane), shared,
+        g0.network === 'mobile' && !target.lane && transportFor(device) === 'adb' && usesDcMetro(p));
       if (superseded) await duoplusPost('/api/v1/proxy/delete', { ids: [superseded] }).catch((e) => console.warn('[duoplus] old proxy record', superseded, 'not deleted -', errText(e)));
       if (!g.verdict.ok) {
         tried.push(target.rung + ':' + session + ':' + g.verdict.reasons.join('+'));
@@ -511,7 +520,7 @@ async function provisionGateway(
         ispRuleApplied: false,
         ispObserved: v.network || null,
         ispMatched: g0.isp ? ispMatches(g0.isp, v.network) : null,
-        stateMatched: (target.state ?? proxyState(p)).toUpperCase() === proxyState(p).toUpperCase(),
+        stateMatched: !v.nearbyMetro && (target.state ?? proxyState(p)).toUpperCase() === proxyState(p).toUpperCase(),
         cityMatched: cityMatches(city, p.city),
         port: g0.port,
         portReused: false,
@@ -527,6 +536,7 @@ async function provisionGateway(
           googleHost: g.google?.host ?? null,
           ipinfoIp: g.ipinfo?.ip ?? null,
           ipapiIp: g.ipapi?.ip ?? null,
+          ...(v.nearbyMetro ? { nearbyMetro: v.nearbyMetro } : {}),
         },
       };
     }
@@ -567,7 +577,12 @@ async function provisionVoidmob(device: LeasedDevice, p: Pin) {
   // The package's own Flex login (read from VoidMob with VOIDMOB_API_KEY + VOIDMOB_PROXY_ID), or the fixed one.
   const { host, port, username: base, password } = await voidmobLogin();
   const minutes = Number(process.env.VOIDMOB_SESSION_MINUTES ?? 30);
-  const hubs = mobileHubs(proxyPlace(p), { crossState: process.env.MOBILE_CROSS_STATE !== 'false' });
+  // DC's approved narrow exception targets the nearest local hubs first; do not
+  // change the general cross-state setting or other markets.
+  const hubs = usesDcMetro(p) && transportFor(device) === 'adb'
+    ? mobileHubs({ lat: p.lat, lng: p.lng, stateCode: 'DC' }, { crossState: true, maxOther: 3, maxKm: 80 })
+      .filter(h => ['DC', 'MD', 'VA'].includes(h.state)).sort((a,b) => (a.km ?? Infinity) - (b.km ?? Infinity))
+    : mobileHubs(proxyPlace(p), { crossState: process.env.MOBILE_CROSS_STATE !== 'false' });
   return provisionGateway(device, p, {
     source: 'voidmob',
     network: 'mobile',
@@ -1667,7 +1682,23 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
     // On web surfaces Google states where it placed the search. It must say it used the
     // device and name this point's state or ZIP; anything else (another country, another
     // language, an IP guess) fails and is refunded instead of being recorded.
-    if ((surface === 'chrome' || surface === 'google') && !locationVerified(result.locationSource, p.stateCode, p.zip, p.city)) {
+    // A DC metro proxy exception is never enough on its own. Only a fresh, precise
+    // device fix plus Google's device-sourced footer can substantiate the pin.
+    const nearbyMetro = (proof as { gate?: { nearbyMetro?: unknown } }).gate?.nearbyMetro;
+    if (nearbyMetro) {
+      const verified = rpaMode && surface === 'chrome'
+        ? dcMetroLocationProof(p, result.locationSource, b.meta, cityCoords)
+        : null;
+      if (!verified) {
+        await keepRefusedEvidence();
+        throw new Error('LOCATION_UNVERIFIED');
+      }
+      Object.assign(proof, { locationCheckedBy: 'device_coordinates', locationVerification: {
+        ...verified, expected: { lat: p.lat, lng: p.lng, zip: p.zip, city: p.city, state: p.stateCode },
+        googleLocation: result.locationSource,
+      } });
+      console.info('[location] DC metro carrier exit independently verified', p.id, 'fix distance m', verified.fixDistanceM);
+    } else if ((surface === 'chrome' || surface === 'google') && !locationVerified(result.locationSource, p.stateCode, p.zip, p.city)) {
       // No footer line was captured at all (the page was never scrolled to its end, e.g. the Local
       // Finder opened late). Google's line at the top of the results names the place too: it counts
       // when it names this point's exact ZIP code (our label or the Census ZIP area) and the
