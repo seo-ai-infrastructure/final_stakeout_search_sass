@@ -13,11 +13,37 @@ const inventory = (width: number, ready = 0, busy: string[] = [], delayed: strin
   ({ width, ready, busy: new Set(busy), delayed: new Set(delayed) });
 const ids = (items: { id: string }[]) => items.map(s => s.id);
 
-test('two phone grids per owner across phone surfaces, independent of backlog size', () => {
+test('three grids across all phone surfaces, first slots before seconds, desktop exempt', () => {
   const a = Array.from({ length: 40 }, (_, i) => scan('a', i, { targetType: i ? 'mobile_chrome' : 'mobile_apple' }));
+  assert.deepEqual(ids(admissions(a).active), ['a0', 'a1']);
   const { active } = admissions([...a.reverse(), scan('b', 5), scan('b', 4), scan('b', 3),
-    scan('a', 51, { targetType: 'desktop_aimode' }), scan('c', 1, { targetType: 'mobile_conversation' })]);
-  assert.deepEqual(ids(active), ['a0', 'a1', 'c1', 'b3', 'b4', 'a51']);
+    scan('a', 51, { targetType: 'desktop_aimode' }), scan('c', 1, { targetType: 'mobile_conversation' }), scan('d', 4)]);
+  assert.deepEqual(ids(active.filter(s => s.targetType !== 'desktop_aimode')), ['a0', 'c1', 'b3']);
+  assert.ok(active.some(s => s.id === 'a51'));
+});
+
+test('one completion refills one slot while two other grids continue undisturbed', () => {
+  const [a, b, c, d, e] = [scan('a', 1), scan('a', 2), scan('b', 3), scan('b', 4), scan('c', 5)];
+  const batch = [a, b, c, d];
+  const first = admissions(batch).active;
+  assert.deepEqual(ids(first), ['a1', 'b3', 'a2']);
+  for (const s of first) s.status = 'RUNNING';
+  batch.push(e);
+  assert.deepEqual(ids(admissions(batch).active).sort(), ['a1', 'a2', 'b3']);
+  b.status = 'COMPLETED';
+  assert.deepEqual(ids(admissions(batch).active), ['a1', 'b3', 'c5']);
+  e.status = 'RUNNING';
+  a.status = 'CANCELLED';
+  assert.deepEqual(ids(admissions(batch).active), ['b3', 'c5', 'b4']);
+});
+
+test('legacy fleet excess is parked in dispatch order, leaving desktop work untouched', () => {
+  const running = ['a', 'b', 'c', 'd', 'e'].map((owner, i) =>
+    scan(owner, i, { status: 'RUNNING', dispatchedAt: new Date(5 - i) }));
+  const desktop = scan('e', 8, { status: 'RUNNING', targetType: 'desktop_aimode' });
+  const { active, parked } = admissions([...running, desktop, scan('f', 0)]);
+  assert.deepEqual(ids(active), ['e4', 'd3', 'c2', 'e8']);
+  assert.deepEqual(ids(parked), ['b1', 'a0']);
 });
 
 test('running slots are sticky and terminal or future scans cannot reserve one', () => {
@@ -41,6 +67,8 @@ test('a legacy surplus goes back in line by original dispatch order without affe
 test('Scan Now precedes unstarted scheduled work, then FIFO by due time with stable ties', () => {
   const scheduled = [1, 2, 3].map(n => scan('a', n, { speed: 'scheduled', runAt: new Date(12 - n) }));
   assert.deepEqual(ids(admissions([...scheduled, scan('a', 12)]).active), ['a12', 'a3']);
+  const later = scan('c', 0, { speed: 'scheduled' });
+  assert.deepEqual(ids(admissions([later, scan('a', 2), scan('a', 1), scan('b', 3)]).active), ['a1', 'b3', 'a2']);
   const same = [4, 2, 3].map(n => scan('a', n, { createdAt: new Date(3) }));
   assert.deepEqual(ids(admissions(same).active), ['a2', 'a3']);
 });
@@ -72,7 +100,7 @@ test('ignore non-admitted points, in-flight jobs and backoff without losing othe
   assert.deepEqual(ids(next), ['a1-2', 'a2-1', 'a1-3']);
 });
 
-test('drain a 20-grid burst in fleet-sized waves with FIFO admission, no duplicate points or third slots', () => {
+test('drain 20 grids in fleet-sized waves with FIFO, both caps and no duplicate points', () => {
   const sizes = [[29, 12, 18, 24, 25, 16, 16], [51, 58, 63, 54, 59, 60, 64, 61, 64, 62, 58, 66], [1]];
   const scans = sizes.flatMap((grids, i) => grids.map((_, j) => scan(String(i) + '/', j)));
   const pending = new Map(scans.flatMap((s, i) => points(s, sizes.flat()[i])).map(p => [p.id, p]));
@@ -82,10 +110,16 @@ test('drain a 20-grid burst in fleet-sized waves with FIFO admission, no duplica
   let turn = 0;
   while (pending.size) {
     const { active } = admissions([...scans].reverse());
+    let eligibleSlots = 0;
     for (const userId of ['0/', '1/', '2/']) {
       const next = scans.filter(s => s.userId === userId && s.status !== 'COMPLETED').slice(0, 2);
-      assert.deepEqual(ids(active.filter(s => s.userId === userId)).sort(), ids(next).sort());
+      eligibleSlots += next.length;
+      const chosen = active.filter(s => s.userId === userId);
+      assert.ok(chosen.length <= 2);
+      assert.deepEqual(ids(chosen).sort(), ids(next.slice(0, chosen.length)).sort());
     }
+    assert.equal(active.length, Math.min(3, eligibleSlots));
+    assert.ok(scans.every(s => s.status !== 'RUNNING' || active.includes(s)));
     for (const s of active) {
       s.status = 'RUNNING';
       s.dispatchedAt ??= new Date(waves);

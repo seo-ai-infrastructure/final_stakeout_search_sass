@@ -1,4 +1,5 @@
 // A slot belongs to a scan. An account with one grid can use the whole fleet.
+export const PHONE_SCANS_PER_FLEET = 3;
 export const PHONE_SCANS_PER_ACCOUNT = 2;
 
 export type RouteScan = {
@@ -17,12 +18,23 @@ function byArrival(a: RouteScan, b: RouteScan) {
     || a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id);
 }
 
-// Keep running work first. Preserve Scan Now precedence over scheduled work
-// still waiting to start. Each account has its own FIFO within a service level.
+// Keep running grids. Refill individual slots on each dispatch, without
+// waiting for the other grids to finish or displacing them for new arrivals.
 export function admissions<T extends RouteScan>(scans: readonly T[]) {
   const active: T[] = [];
   const parked: T[] = [];
   const counts = new Map<string, number>();
+  const immediate: T[] = [];
+  const scheduled: T[] = [];
+  let phoneScans = 0;
+  function admit(s: T) {
+    const n = counts.get(s.userId) ?? 0;
+    if (phoneScans >= PHONE_SCANS_PER_FLEET || n >= PHONE_SCANS_PER_ACCOUNT) return false;
+    counts.set(s.userId, n + 1);
+    phoneScans++;
+    active.push(s);
+    return true;
+  }
   const candidates = scans.filter(s => s.status === 'RUNNING' || s.status === 'QUEUED');
   candidates.sort((a, b) => {
     const running = Number(b.status === 'RUNNING') - Number(a.status === 'RUNNING');
@@ -34,15 +46,27 @@ export function admissions<T extends RouteScan>(scans: readonly T[]) {
     return Number(a.speed === 'scheduled') - Number(b.speed === 'scheduled') || byArrival(a, b);
   });
   for (const s of candidates) {
-    if (s.targetType !== 'desktop_aimode') {
-      const n = counts.get(s.userId) ?? 0;
-      if (n >= PHONE_SCANS_PER_ACCOUNT) {
-        if (s.status === 'RUNNING') parked.push(s);
-        continue;
-      }
-      counts.set(s.userId, n + 1);
+    if (s.targetType === 'desktop_aimode') {
+      active.push(s);
+    } else if (s.status === 'RUNNING') {
+      if (!admit(s)) parked.push(s);
+    } else {
+      (s.speed === 'scheduled' ? scheduled : immediate).push(s);
     }
-    active.push(s);
+  }
+  // Within a service level, give each account its first slot before
+  // awarding seconds. Both passes keep the original arrival order.
+  for (const queue of [immediate, scheduled]) {
+    const seconds: T[] = [];
+    for (const s of queue) {
+      if (phoneScans >= PHONE_SCANS_PER_FLEET) break;
+      if (counts.has(s.userId)) seconds.push(s);
+      else admit(s);
+    }
+    for (const s of seconds) {
+      if (phoneScans >= PHONE_SCANS_PER_FLEET) break;
+      admit(s);
+    }
   }
   return { active, parked };
 }
