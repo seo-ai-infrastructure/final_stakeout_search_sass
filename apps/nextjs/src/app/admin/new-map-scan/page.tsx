@@ -13,5 +13,13 @@ export default async function PrivateMapScan() {
         Save a business in <a href="/new-scan">New scan</a> first.
       </p>
     );
-  return <Builder {...data} />;
+  return (
+    <Builder
+      sites={data.sites}
+      siteId={data.siteId}
+      balance={data.balance}
+      price={data.price}
+      origin={{ lat: data.snapshot.lat, lng: data.snapshot.lng, label: data.snapshot.label }}
+    />
+  );
 }

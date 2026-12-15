@@ -1,3 +1,6 @@
+import { resolveCoverage } from '../cache';
+import { CoverageError } from '../geometry';
+import type { Site } from '../plan';
 import { POST as createScan } from '@/app/api/scans/create/route';
 import { errorResponse } from '@/lib/api';
 import { requestKeyValid } from '@stakeout/core/requestKey';
@@ -20,18 +23,19 @@ export async function POST(req: Request) {
     const key = req.headers.get('idempotency-key');
     if (!key || !requestKeyValid(key)) return reject('Reopen the review before launching.');
     const body = await req.json();
-    const site = data.sites.find((s) => s.id === body?.id);
+    const site = data.sites.find((s: Site) => s.id === body?.id);
     const o = body?.options;
     if (
       !site ||
       !o ||
       !launchable(o.mode) ||
-      ![0, 1, 2].includes(o.band) ||
+      ![0, 1, 2, 3, 4].includes(o.band) ||
+      (o.mode !== 'drive' && o.band !== 0) ||
       !scales.includes(o.miles) ||
       !OFFERED_GRID_SIZES.includes(o.size) ||
-      (o.mode === 'drive' && site.id !== data.siteId) ||
+      (o.mode !== 'grid' && (body.selection?.mode !== o.mode || !body.revision)) ||
       !Array.isArray(body.skip) ||
-      body.skip.length > 2000 ||
+      body.skip.length > 15000 ||
       typeof body.keyword !== 'string' ||
       !body.keyword.trim() ||
       body.keyword.length > 200 ||
@@ -39,7 +43,12 @@ export async function POST(req: Request) {
     )
       return reject('Check your business, keyword and coverage.');
     // The browser cannot specify coordinates, a scan owner, a network or a charge.
-    const map = build(site, site.id === data.siteId ? data.snapshot : null, o);
+    const snap =
+      o.mode === 'grid'
+        ? null
+        : (await resolveCoverage(data, site, body.selection, 'launch', body.revision)).snapshot;
+    if (snap && (!snap.zones[o.band] || snap.mode !== o.mode)) return reject('Review this coverage again.');
+    const map = build(site, snap, o);
     const pins = placement(map, o, body.skip);
     if (!pins) return reject('Select a supported pin count and keep the center included.');
     const total = (map.pins.length - body.skip.length) * data.price;
@@ -83,6 +92,7 @@ export async function POST(req: Request) {
       }),
     );
   } catch (e) {
+    if (e instanceof CoverageError) return reject(e.message, 409);
     return errorResponse(e);
   }
 }

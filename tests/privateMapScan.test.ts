@@ -56,14 +56,8 @@ test('only land inside the time contour is sent, minus the automatic center', ()
       { lat: 30.99, lng: -81 },
     ],
   });
-  for (const key of ['1_0', '0_0', 'bad'])
-    assert.equal(placement(map, opt, [key]), null);
-  for (const mode of [
-    'density',
-    'boundaries',
-    'competitors',
-    'corridor',
-  ] as const)
+  for (const key of ['1_0', '0_0', 'bad']) assert.equal(placement(map, opt, [key]), null);
+  for (const mode of ['density', 'boundaries', 'competitors', 'corridor'] as const)
     assert.equal(placement(map, { ...opt, mode }, []), null);
   const grid = { ...opt, mode: 'grid' as const };
   assert.deepEqual(placement(build(site, snap, grid), grid, ['0_0']), {
@@ -76,4 +70,75 @@ test('auto respects the service cap, number of terms and available sessions', ()
   assert.equal(recommend([70, 20, 6], 100, 1), 0);
   assert.equal(recommend([70, 20, 6], 100, 3), 1);
   assert.equal(recommend([70, 20, 6], 30, 3), 2);
+});
+
+import {
+  bounds,
+  clip,
+  inside,
+  lattice,
+  sample,
+  excludeWater,
+} from '../apps/nextjs/src/app/admin/new-map-scan/geometry';
+import type { LL } from '../apps/nextjs/src/app/admin/new-map-scan/plan';
+const square: LL[] = [
+  [30.98, -81.02],
+  [31.02, -81.02],
+  [31.02, -80.98],
+  [30.98, -80.98],
+  [30.98, -81.02],
+];
+test('clip supports holes and excludes Census water points', () => {
+  const outer = clip(square, [-81.01, 30.99, -80.99, 31.01]);
+  assert.deepEqual(bounds(outer), [-81.01, 30.99, -80.99, 31.01]);
+  assert(!inside([square, outer])([31, -81]));
+  assert(inside([square, outer])([31.015, -81]));
+  assert.deepEqual(lattice(snap, 0, 0), [31, -81]);
+  const fixture = sample(snap, 'boundaries', [{ polys: [[square]] }]);
+  const point = fixture.dots.find((d) => d[0] === 1 && d[1] === 0)!;
+  const x = point[5],
+    y = point[4];
+  excludeWater(fixture.dots, [
+    {
+      properties: {},
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [x - 0.001, y - 0.001],
+            [x + 0.001, y - 0.001],
+            [x + 0.001, y + 0.001],
+            [x - 0.001, y + 0.001],
+            [x - 0.001, y - 0.001],
+          ],
+        ],
+      },
+    },
+  ]);
+  assert.equal(point[2], -1);
+  const area = build(site, fixture, { ...opt, mode: 'boundaries' });
+  assert.equal(area.water.length, 1);
+  assert(!area.pins.some((p) => p.key === '1_0'));
+});
+test('all advanced masks dispatch only their own approved interior coordinates', () => {
+  for (const mode of ['density', 'boundaries', 'corridor', 'competitors', 'drive'] as const) {
+    const data = sample(snap, mode, [{ polys: [[square]] }]);
+    const o = { ...opt, mode };
+    const layout = build(site, data, o);
+    const pins = placement(layout, o, ['1_0'])?.points;
+    assert(pins);
+    assert.equal(pins.length, layout.pins.length - 2);
+    assert(!pins.some((p) => p.lat === snap.lat && p.lng === snap.lng));
+    assert.throws(() => build(site, data, { ...o, mode: mode === 'drive' ? 'density' : 'drive' }));
+  }
+});
+test('extended time bands do not collide with water exclusion codes', () => {
+  const data = sample(
+    snap,
+    'drive',
+    [0, 1, 2, 3, 4].map((n) => ({ polys: [[square]], test: ([lat, lng]: LL) => n >= 3 || lng === snap.lng })),
+  );
+  const layout = build(site, data, { ...opt, band: 3 });
+  assert(layout.pins.some((p) => p.band === 3));
+  assert.equal(layout.water.length, 0);
 });
