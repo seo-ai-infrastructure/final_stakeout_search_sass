@@ -18,13 +18,13 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { db, type GridPin, type GridScan } from '@stakeout/db';
 import { listsForPin, normPlace, locationVerified, topLineVerified, proxyPlace, proxyState } from '@stakeout/core/proxyLists';
-import { coordinateBackedLocation, dcMetroLocationProof } from '@stakeout/core/locationProof';
+import { coordinateBackedLocation, dcMetroLocationProof, mobileChromeLocationProof } from '@stakeout/core/locationProof';
 import { cityCoords } from '@stakeout/core/grid';
 import { dataLine, dataUsed, parseIfaceBytes, parseUidBytes, parseUidPackages, type DataUse } from '@stakeout/core/dataUse';
 import { IDLE_MAP_KEY, paidExitKey, pocketIdleKey } from '@stakeout/core/idleProxy';
 import { laneOf, laneSaw, lanesOn, laneWave } from './lane';
 import type { LaneConfig } from '@stakeout/core/lane';
-import { judgeExit, judgeDcMetroExit, dcMetroPoint, parseIpinfo, parseIpapi, parseGoogleProbe, portOrder, ispMatches, type GatePolicy } from '@stakeout/core/proxyGate';
+import { judgeExit, judgeDcMetroExit, judgeMobileCarrierExit, dcMetroPoint, parseIpinfo, parseIpapi, parseGoogleProbe, portOrder, ispMatches, type GatePolicy } from '@stakeout/core/proxyGate';
 import { redis } from '@stakeout/core/redis';
 import { isProxyProblem, pinOutageKey, supplyDown } from '@stakeout/core/proxyWait';
 import { pinNetwork } from '@stakeout/core/network';
@@ -256,7 +256,7 @@ async function googleProbe(d: LeasedDevice): Promise<string> {
 }
 
 /** Binds the proxy and GPS, then checks the exit through it: two geolocation services and Google itself. */
-async function preflightExit(d: LeasedDevice, p: Pin, isp: string, stateCode = proxyState(p), lane = false, record?: string, dcMetro = false) {
+async function preflightExit(d: LeasedDevice, p: Pin, isp: string, stateCode = proxyState(p), lane = false, record?: string, dcMetro = false, mobileChrome = false) {
   await applyNetworkAndGps(d, p, record);
   await sleep(6000);
   const token = process.env.IPINFO_TOKEN ? '?token=' + encodeURIComponent(process.env.IPINFO_TOKEN) : '';
@@ -264,14 +264,16 @@ async function preflightExit(d: LeasedDevice, p: Pin, isp: string, stateCode = p
   const ipapi =
     process.env.PROXY_GATE_IPAPI === 'false'
       ? null
-      : parseIpapi(await deviceGet(d, 'http://ip-api.com/json/?fields=status,countryCode,region,regionName,city,isp,org,as,hosting,proxy,query,lat,lon'));
+      : parseIpapi(await deviceGet(d, 'http://ip-api.com/json/?fields=status,countryCode,region,regionName,city,isp,org,as,hosting,proxy,query,lat,lon,mobile'));
   // A scripted request to Google seconds before the search looks like a bot: off unless PROXY_GATE_GOOGLE=true.
   const google = process.env.PROXY_GATE_GOOGLE !== 'true' ? null : parseGoogleProbe(await googleProbe(d));
   // A lane's port sits wherever its modem is, and databases file some carriers' 5G blocks under
   // consumer internet: so no state rule and no carrier list there. Hosting and data-centre
   // networks, and anything outside the US, are still refused.
   const evidence = { ipinfo, ipapi, google };
-  const verdict = dcMetro && !lane
+  const verdict = mobileChrome && !lane
+    ? judgeMobileCarrierExit(evidence, { stateCode, point: p, dcMetro, isp, extraAsns: extraAsns() }, cityCoords)
+    : dcMetro && !lane
     ? judgeDcMetroExit(evidence, { point: p, isp, policy: gatePolicy(), extraAsns: extraAsns() }, cityCoords)
     : judgeExit(evidence, { stateCode, isp, policy: lane && gatePolicy() !== 'off' ? 'deny' : gatePolicy(), extraAsns: extraAsns(), anyState: lane });
   return { verdict, ipinfo, ipapi, google };
@@ -418,6 +420,10 @@ type GatewayTarget = {
  * per point, put through the same pre-flight gatekeeper as Proxy-Seller's ports. Each target is
  * tried a few times (a new session is a new IP), in order.
  */
+function usesMobileChromeProof(p: Pin, d: LeasedDevice) {
+  return searchMode() === 'rpa' && process.env.EVIDENCE_TRANSFER !== 'phone_upload' && p.scan.targetType === 'mobile_chrome' && transportFor(d) === 'adb';
+}
+
 function usesDcMetro(p: Pin) {
   return searchMode() === 'rpa' && process.env.EVIDENCE_TRANSFER !== 'phone_upload' && p.scan.targetType === 'mobile_chrome' && p.scan.stateCode?.toUpperCase() === 'DC' && dcMetroPoint(p);
 }
@@ -485,8 +491,9 @@ async function provisionGateway(
       await redis().del(`stakeout:devport:${device.imageId}`).catch(() => {});
       // "Mix of ISPs": the ISP is a preference, so a residential IP in the right state will do.
       // Mobile data: any carrier the gatekeeper knows as a real mobile network.
+      const mobileChrome = g0.source === 'voidmob' && g0.network === 'mobile' && !target.lane && usesMobileChromeProof(p, device);
       const g = await preflightExit(device, p, p.scan.ispMode === 'mix' ? '' : g0.isp, target.state ?? proxyState(p), Boolean(target.lane), shared,
-        g0.network === 'mobile' && !target.lane && transportFor(device) === 'adb' && usesDcMetro(p));
+        g0.network === 'mobile' && !target.lane && transportFor(device) === 'adb' && usesDcMetro(p), mobileChrome);
       if (superseded) await duoplusPost('/api/v1/proxy/delete', { ids: [superseded] }).catch((e) => console.warn('[duoplus] old proxy record', superseded, 'not deleted -', errText(e)));
       if (!g.verdict.ok) {
         tried.push(target.rung + ':' + session + ':' + g.verdict.reasons.join('+'));
@@ -511,6 +518,7 @@ async function provisionGateway(
         country: g.ipinfo?.country || g.ipapi?.countryCode || '',
         timezone: '',
         proxySource: g0.source,
+        ...(mobileChrome ? { mobileChromePolicy: { stateCode: target.state ?? proxyState(p), dcMetro: usesDcMetro(p) } } : {}),
         network: g0.network,
         listId: null,
         rungUsed: target.rung,
@@ -541,7 +549,8 @@ async function provisionGateway(
       };
     }
   }
-  throw new Error((supplyDown(tried) ? 'PROXY_SUPPLY_DOWN ' : 'PROXY_GATE_REJECTED ') + tried.join(',').slice(0, 300));
+  const carrierUnverified = g0.source === 'voidmob' && usesMobileChromeProof(p, device) && tried.some(t => /MOBILE_CARRIER_UNVERIFIED/.test(t));
+  throw new Error((supplyDown(tried) ? 'PROXY_SUPPLY_DOWN ' : carrierUnverified ? 'PROXY_MOBILE_CARRIER_UNVERIFIED ' : 'PROXY_GATE_REJECTED ') + tried.join(',').slice(0, 300));
 }
 
 /**
@@ -1516,11 +1525,16 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
     if (rpaError) {
       if (!/^(CANCELLED|DEVICE_LEASE)/.test(errMsg(rpaError)))
         await salvageEvidence(errMsg(rpaError)).catch((e) => console.warn('[evidence]', tag, 'not kept after a failed template:', errMsg(e).slice(0, 140)));
+      if ((proof as { mobileChromePolicy?: unknown }).mobileChromePolicy && /^RPA_SURFACE_ERROR location_not_refreshed/.test(errMsg(rpaError))) {
+        throw new Error('LOCATION_REFRESH_UNSUCCESSFUL');
+      }
       throw rpaError;
     }
   } else await sleep(30000);
 
   let b: Awaited<ReturnType<typeof readBundleFile>>;
+  let mobileExitRecheckError: Error | null = null;
+  const mobilePolicy = (proof as { mobileChromePolicy?: { stateCode: string; dcMetro: boolean } }).mobileChromePolicy;
   if (pullEvidence) {
     await waitForBundleOnPhone();
     run.marks.bundle = Date.now();
@@ -1533,7 +1547,25 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
       const after = parseIpinfo(await deviceGet(d, (process.env.IP_CHECK_URL || 'https://ipinfo.io/json') + token));
       approved.exitAfter = after?.ip ?? null;
       approved.exitHeld = after ? after.ip === approved.ip : null;
-      if (after && after.ip !== approved.ip) throw new Error('PROXY_EXIT_CHANGED ' + approved.ip + '>' + after.ip);
+      if (mobilePolicy && (!after || after.ip !== approved.ip)) {
+        // The exit may rotate. Validate the replacement from the same phone before
+        // releasing it, without changing its GPS or initiating another Google search.
+        const ipapi = process.env.PROXY_GATE_IPAPI === 'false' ? null :
+          parseIpapi(await deviceGet(d, 'http://ip-api.com/json/?fields=status,countryCode,region,regionName,city,isp,org,as,hosting,proxy,query,lat,lon,mobile'));
+        const checked = judgeMobileCarrierExit({ ipinfo: after, ipapi, google: null },
+          { ...mobilePolicy, point: p, extraAsns: extraAsns() }, cityCoords);
+        approved.exitAfter = checked.ip;
+        approved.exitHeld = checked.ip ? checked.ip === approved.ip : null;
+        Object.assign(proof, { exitReverified: { passed: checked.ok, reasons: checked.reasons,
+          asn: checked.asn, sourcesAgree: checked.sourcesAgree, nearbyMetro: checked.nearbyMetro ?? null } });
+        if (!checked.ok) mobileExitRecheckError = new Error('PROXY_MOBILE_EXIT_RECHECK_FAILED ' + checked.reasons.join('+'));
+        else if (checked.ip && checked.ip !== approved.ip) {
+          // Keep the existing per-IP pacing limits and idle-exit accounting.
+          const capped = await ipCapReached(checked.ip, d.imageId);
+          if (capped) mobileExitRecheckError = new Error('PROXY_MOBILE_EXIT_RECHECK_FAILED ' + capped);
+          else await redis().set(paidExitKey(d.imageId), checked.ip, 'EX', 7 * 86400).catch(() => {});
+        }
+      } else if (after && after.ip !== approved.ip) throw new Error('PROXY_EXIT_CHANGED ' + approved.ip + '>' + after.ip);
     }
     const used = await dataEnd('ok');
     if (used) Object.assign(proof, { data: used });
@@ -1634,6 +1666,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
     )
       throw new Error('FLAG_CAPTCHA_DETECTED');
     if (b.flags.trim()) throw new Error('FLAG_MAP_DRIFT_OR_CHALLENGE');
+    if (mobileExitRecheckError) { await keepRefusedEvidence(); throw mobileExitRecheckError; }
     if (!b.video.length) throw new Error('EMPTY_VIDEO');
     // The results must be for this point's keyword. Chrome titles Google's results page "<words> -
     // Google Search": a run that never searched the keyword (its typing failed, so the page is still
@@ -1685,7 +1718,27 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
     // A DC metro proxy exception is never enough on its own. Only a fresh, precise
     // device fix plus Google's device-sourced footer can substantiate the pin.
     const nearbyMetro = (proof as { gate?: { nearbyMetro?: unknown } }).gate?.nearbyMetro;
-    if (nearbyMetro) {
+    if (mobilePolicy && rpaMode && surface === 'chrome') {
+      // Preserve template/surface failures rather than treating them as accepted GPS receipts.
+      if (verdict && !/^location_not_refreshed/.test(verdict)) {
+        await keepRefusedEvidence();
+        throw new Error('RPA_SURFACE_ERROR ' + verdict.slice(0, 160));
+      }
+      const zips = [p.zip, (p.census as { zcta?: { id?: string } } | null)?.zcta?.id];
+      const top = !result.locationSource
+        ? [b.serp, b.final, ...b.scroll].map(x => x ? readResultsPage(x).location : null).find(x => topLineVerified(x, p.stateCode, zips))
+        : null;
+      const verified = mobileChromeLocationProof(p, result.locationSource, b.meta, top);
+      if (!result.locationSource && top && verified.ok) Object.assign(result, { locationSource: top + ' (top of the results)' });
+      if (!verified.ok) {
+        await keepRefusedEvidence();
+        throw new Error(verified.reason);
+      }
+      Object.assign(proof, { locationCheckedBy: 'device_coordinates', locationVerification: {
+        ...verified.proof, expected: { lat: p.lat, lng: p.lng, zip: p.zip, city: p.city, state: p.stateCode },
+        googleLocation: result.locationSource,
+      } });
+    } else if (nearbyMetro) {
       const verified = rpaMode && surface === 'chrome'
         ? dcMetroLocationProof(p, result.locationSource, b.meta, cityCoords)
         : null;

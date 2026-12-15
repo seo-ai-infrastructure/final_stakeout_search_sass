@@ -1,4 +1,7 @@
 import { admissions, planWave } from './scanRouting';
+import { randomUUID } from 'node:crypto';
+import { mobileCircuitWaiting, beginMobileAttempt, endMobileAttempt } from './mobileCircuit';
+import { circuitReason } from './mobileCircuitState';
 import { meteredOnlyRecovery } from '@stakeout/core/mobileRecovery';
 import {indexChromeVideo,kickIndex,closeIndex} from './chromeRecording';
 import { adbUnreachable, failureCode, phoneInScope } from '@stakeout/core/fleetHealth';
@@ -127,6 +130,12 @@ async function execute(job: Job, token?: string) {
     pin.scan = { ...pin.scan, stateCode: pin.stateCode };
   }
   const residentialComparison = isAdminResidentialTest(pin.scan);
+  const circuitScoped = pin.scan.targetType === 'mobile_chrome' && pin.scan.network === 'mobile' && !residentialComparison;
+  // Delay only this scan; never consume another attempt or acquire a phone while held.
+  if (circuitScoped && await mobileCircuitWaiting(pin.scanId).catch(() => true)) {
+    await job.moveToDelayed(Date.now() + 60000 + Math.floor(Math.random() * 15000), token);
+    throw new DelayedError();
+  }
   let comparisonReceipt: ResidentialComparisonReceipt | null = null;
   let lanePoint = false;
   // This try went out on metered mobile data (the spill-over from a busy line).
@@ -307,11 +316,31 @@ async function execute(job: Job, token?: string) {
       await job.moveToDelayed(Date.now() + 5000, token);
       throw new DelayedError();
     }
-    // First time a phone picks this pin up: the end of its queue wait.
-    if (!residentialComparison && pin.scan.targetType !== CONVERSATION_SURFACE) await db.gridPin.updateMany({
-      where: { id: pin.id, startedAt: null },
-      data: { startedAt: new Date() },
-    });
+    // Fence a half-open probe after a phone is ready; a hold may have opened while the
+    // job was waiting for its lease. Re-read the point to respect any intervening stop.
+    const circuitToken = circuitScoped && pin.scan.network === 'mobile' ? randomUUID() : null;
+    if (circuitToken) {
+      const current = await db.gridPin.findUnique({ where: { id: pin.id }, select: { status: true, scan: { select: { status: true } } } }).catch(() => undefined);
+      if (current === undefined) {
+        held.delete(d.imageId);
+        await d.release();
+        await job.moveToDelayed(Date.now() + 60000, token);
+        throw new DelayedError();
+      }
+      if (!current || current.status !== expectedStatus || current.scan.status !== 'RUNNING') {
+        held.delete(d.imageId);
+        await d.release();
+        if (lanePoint) await leaveLane(pin.id).catch(() => {});
+        return;
+      }
+      const permission = await beginMobileAttempt(pin.scanId, circuitToken).catch(() => null);
+      if (!permission?.allowed) {
+        held.delete(d.imageId);
+        await d.release();
+        await job.moveToDelayed(Date.now() + 60000 + Math.floor(Math.random() * 15000), token);
+        throw new DelayedError();
+      }
+    }
     let pinError: unknown = null;
     let claimLost = false;
     // This attempt's moments (for the timing record), and the early hand-back of the phone.
@@ -346,6 +375,11 @@ async function execute(job: Job, token?: string) {
       if (!closing) void Promise.resolve(phoneTails.get(d.imageId)).then(() => idleNow(d.imageId)).catch(() => {});
     };
     try {
+      // First time a phone picks this pin up: the end of its queue wait.
+      if (!residentialComparison && pin.scan.targetType !== CONVERSATION_SURFACE) await db.gridPin.updateMany({
+        where: { id: pin.id, status: expectedStatus, startedAt: null },
+        data: { startedAt: new Date() },
+      });
       if (fence) {
         // A cancelled generation may still have a queued job or a phone arriving from a slow lease.
         const claimed = await db.$executeRaw`UPDATE "GridPin" SET "startedAt"=NOW(), "assignedDeviceId"=${d.imageId}, "updatedAt"=NOW(), "lastError"=NULL
@@ -443,6 +477,17 @@ async function execute(job: Job, token?: string) {
       // Failed, or stopped at the time limit: its place in the mobile wave is given back, so one
       // stuck phone never keeps a wave from ending.
       if (lanePoint) await leaveLane(pin.id).catch(() => {});
+      if (circuitToken) {
+        // A stop may win the race with an in-flight search. Do not count its
+        // cancellation as a geographic failure or a successful recovery probe.
+        try {
+          const current = await db.gridPin.findUnique({ where: { id: pin.id }, select: { status: true, lastError: true } });
+          const cancelled = !current || (current.status === 'FAILED' && /^(CANCELLED|ADMIN_STOP|AUTO_PAUSED)/i.test(current.lastError ?? ''));
+          const reason = cancelled || (!pinError && current?.status !== 'COMPLETED') ? undefined :
+            circuitReason(pinError ? failureKind(pinError) : null, pinError instanceof Error ? pinError.message : '');
+          await endMobileAttempt(pin.scanId, circuitToken, d.imageId, attemptStart, reason);
+        } catch (err) { console.warn('[mobile-circuit] outcome not saved:', formatErr(err).name ?? 'runtime'); }
+      }
       await noteTiming(pin, d.imageId, attemptStart, marks, pinError).catch(() => {});
     }
   } catch (e) {
@@ -608,8 +653,13 @@ async function admitScans() {
 async function dispatch() {
   const due = await db.gridScan.updateMany({ where: { status: 'SCHEDULED', runAt: { lte: new Date() } }, data: { status: 'QUEUED' } });
   if (due.count) console.log('[schedule]', due.count, 'scheduled scan(s) due: queued');
-  const scans = await admitScans();
-  if (!scans) return;
+  const admitted = await admitScans();
+  if (!admitted) return;
+  // Don't fill the waiting wave with held scans. Already delayed jobs can probe after
+  // the cooldown; the execute fence permits exactly one probe across workers.
+  const scans = (await Promise.all(admitted.map(async s =>
+    s.targetType === 'mobile_chrome' && s.network === 'mobile' && await mobileCircuitWaiting(s.id).catch(() => true) ? null : s
+  ))).filter((s): s is NonNullable<typeof s> => s !== null);
   const accounts = new Set(scans.map(s => s.userId));
   for (const id of lastServed.keys()) if (!accounts.has(id)) lastServed.delete(id);
   if (!scans.length) return;

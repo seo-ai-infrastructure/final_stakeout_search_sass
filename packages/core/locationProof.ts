@@ -93,29 +93,54 @@ export function coordinateBackedLocation(
 }
 
 
-/** Same-run independent on-device fix; never use the configured or proxy coordinates as evidence. */
-export function deviceCoordinateFix(point: Coordinate, meta: string) {
-  if (!coordinateValid(point) || !/^location_refreshed=1$/m.test(meta) || /^(?:surface_error|blocked)=.+$|^done_status=failed$/m.test(meta)) return null;
-  // When the Android framework clock is captured, use both ends of THAT clock.
-  // Never mix framework elapsed time and kernel uptime, including partial receipts.
+/** Same-run independent on-device fix; never use configured or proxy coordinates as evidence. */
+export function assessDeviceCoordinateFix(point: Coordinate, meta: string) {
+  if (!coordinateValid(point)) return { ok: false, reason: 'LOCATION_GPS_OUTSIDE_TOLERANCE' } as const;
+  if (!/^location_refreshed=1$/m.test(meta)) return { ok: false, reason: 'LOCATION_REFRESH_UNSUCCESSFUL' } as const;
+  if (/^(?:surface_error|blocked)=.+$|^done_status=failed$/m.test(meta)) return { ok: false, reason: 'LOCATION_CAPTURE_FAILED' } as const;
+  // Both ends must use the same Android framework clock; never mix partial receipts.
   const framework = /^(?:gps_capture_start_elapsed_ms|gps_observed_elapsed_ms)=/m.test(meta);
   const startMs = framework ? readElapsedMs(meta, 'gps_capture_start_elapsed_ms') : readUptime(meta, 'gps_capture_start_uptime');
   const endMs = framework ? readElapsedMs(meta, 'gps_observed_elapsed_ms') : readUptime(meta, 'gps_observed_uptime');
-  if (startMs === null || endMs === null || endMs < startMs) return null;
-  const fixes = meta.split(/\r?\n/).map(parseFix).filter((f): f is Fix => f !== null)
-    .filter(f => f.elapsedMs >= startMs && f.elapsedMs <= endMs && endMs - f.elapsedMs <= MAX_FIX_AGE_MS);
-  if (!fixes.length) return null;
-  // Conflicting recent precise fixes are not trustworthy, even if one matches the target.
+  if (startMs === null || endMs === null || endMs < startMs) return { ok: false, reason: 'LOCATION_GPS_CLOCK_MISMATCH' } as const;
+  const observed = meta.split(/\r?\n/).map(parseFix).filter((f): f is Fix => f !== null);
+  if (!observed.length) return { ok: false, reason: 'LOCATION_GPS_MISSING' } as const;
+  const fixes = observed.filter(f => f.elapsedMs >= startMs && f.elapsedMs <= endMs && endMs - f.elapsedMs <= MAX_FIX_AGE_MS);
+  if (!fixes.length) return { ok: false, reason: observed.some(f => f.elapsedMs > endMs) ? 'LOCATION_GPS_CLOCK_MISMATCH' : 'LOCATION_GPS_STALE' } as const;
   const precise = fixes.filter(f => f.accuracyM <= MAX_FIX_ACCURACY_M);
-  if (!precise.length || precise.some(f => metres(point, f) > MAX_FIX_DISTANCE_M)) return null;
+  if (!precise.length) return { ok: false, reason: 'LOCATION_GPS_INACCURATE' } as const;
+  if (precise.some(f => metres(point, f) > MAX_FIX_DISTANCE_M)) return { ok: false, reason: 'LOCATION_GPS_OUTSIDE_TOLERANCE' } as const;
   const best = precise.sort((a,b) => b.elapsedMs - a.elapsedMs)[0];
-  return {
+  return { ok: true, proof: {
     deviceFix: best, fixAgeMs: Math.round(endMs - best.elapsedMs),
     fixDistanceM: Math.round(metres(point, best)), source: 'android_last_location' as const,
     clockSource: framework ? 'android_framework_elapsed' as const : 'legacy_kernel_uptime' as const,
-  };
+  } } as const;
+}
+export function deviceCoordinateFix(point: Coordinate, meta: string) {
+  const assessment = assessDeviceCoordinateFix(point, meta);
+  return assessment.ok ? assessment.proof : null;
 }
 
+/** Only for verified VoidMob Chrome RPA captures. Google's display label is not a coordinate. */
+export function mobileChromeLocationProof(point: Coordinate, footer: string | null | undefined, meta: string, verifiedTop?: string | null) {
+  const line = (footer ?? '').trim();
+  if (/IP address/i.test(line)) return { ok: false, reason: 'LOCATION_FROM_IP' } as const;
+  const assessed = assessDeviceCoordinateFix(point, meta);
+  if (!assessed.ok) return assessed;
+  // For this path a successful Chrome refresh and a same-run device fix are required.
+  // Preserve an affirmative device source; do not turn a missing/ambiguous source into a pass.
+  const source = /^(.+?)\s+[-–—]\s+From your device$/i.exec(line);
+  if (!source && (line || !verifiedTop)) return { ok: false, reason: 'LOCATION_SOURCE_UNVERIFIED' } as const;
+  const label = source?.[1] ?? verifiedTop!;
+  const zips = [...label.matchAll(/\b\d{5}\b/g)];
+  const state = /,\s*([A-Z]{2})(?:\s+\d{5})?\s*$/.exec(label)?.[1] ?? null;
+  return { ok: true, proof: {
+    ...assessed.proof, observedZip: zips.length === 1 ? zips[0][0] : null,
+    googleLabel: label, observedState: state, observedCity: null, labelDistanceM: null,
+    labelVerification: source ? 'device_source_only' as const : 'verified_top_line' as const,
+  } } as const;
+}
 
 /** The metro exception needs a plausible device-sourced label and independent GPS.
  * Washington's ZIPs (including federal/agency ZIPs) and neighborhoods are only

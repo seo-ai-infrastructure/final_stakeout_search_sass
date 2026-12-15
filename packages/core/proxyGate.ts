@@ -20,6 +20,7 @@ type IpapiExit = {
   as: string; // e.g. "AS7922 Comcast Cable Communications, LLC"
   hosting: boolean;
   proxy: boolean;
+  mobile?: boolean;
   coordinates?: Coordinate;
 };
 type GoogleProbe = { host: string | null; lang: string | null; usFooter: boolean | null };
@@ -182,6 +183,23 @@ const DC_EXIT_MAX_KM = 80;
 const DC_METRO_STATES = ['DC', 'MD', 'VA'];
 const MOBILE_CARRIER_ASNS = new Set([20057, 21928, 6167, 22394]);
 
+/** A mobile-only exit has positive carrier evidence, not just a generic residential ISP name.
+ * A mixed-use ASN (e.g. AT&T 7018) requires the provider's positive cellular classification. */
+export function judgeMobileCarrierExit(
+  ev: ExitEvidence,
+  opts: { stateCode: string; point: Coordinate; dcMetro?: boolean; isp?: string | null; extraAsns?: number[] },
+  cityCoords: (city: string, state: string) => Coordinate | null,
+): GateVerdict {
+  const verdict = opts.dcMetro
+    ? judgeDcMetroExit(ev, { ...opts, policy: 'strict' }, cityCoords)
+    : judgeExit(ev, { ...opts, policy: 'strict' });
+  if (!verdict.ok) return verdict;
+  const asns = [...(ev.ipinfo ? [asnOf(ev.ipinfo.org)] : []), ...(ev.ipapi ? [asnOf(ev.ipapi.as)] : [])];
+  const mobile = asns.length > 0 && asns.every(a => a !== null) && new Set(asns).size === 1 &&
+    (MOBILE_CARRIER_ASNS.has(asns[0]!) || (ev.ipapi?.mobile === true && asns[0] === 7018));
+  return mobile ? verdict : { ...verdict, ok: false, reasons: ['MOBILE_CARRIER_UNVERIFIED'] };
+}
+
 function validCoordinate(p: Coordinate | null | undefined): p is Coordinate {
   return !!p && Number.isFinite(p.lat) && Number.isFinite(p.lng) &&
     Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180;
@@ -266,6 +284,7 @@ export function parseIpapi(raw: string): IpapiExit | null {
       as: String(j.as ?? ''),
       hosting: j.hosting === true,
       proxy: j.proxy === true,
+      ...(typeof j.mobile === 'boolean' ? { mobile: j.mobile } : {}),
       ...(parseCoordinates(j.lat, j.lon) ? { coordinates: parseCoordinates(j.lat, j.lon)! } : {}),
     };
   } catch {
