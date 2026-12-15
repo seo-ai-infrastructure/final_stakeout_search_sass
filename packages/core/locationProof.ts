@@ -37,6 +37,13 @@ function readUptime(meta: string, key: string) {
   return Number.isFinite(ms) && ms > 0 ? ms : null;
 }
 
+function readElapsedMs(meta: string, key: string) {
+  const matches = [...meta.matchAll(new RegExp('^' + key + '=(\\d+)$', 'gm'))];
+  if (matches.length !== 1) return null;
+  const n = Number(matches[0][1]);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
 function parseFix(line: string): Fix | null {
   const m = /^gps_fix=last location=Location\[(gps|fused) (-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?) ([^\r\n\]]*)\]/.exec(line);
   if (!m) return null;
@@ -89,8 +96,11 @@ export function coordinateBackedLocation(
 /** Same-run independent on-device fix; never use the configured or proxy coordinates as evidence. */
 export function deviceCoordinateFix(point: Coordinate, meta: string) {
   if (!coordinateValid(point) || !/^location_refreshed=1$/m.test(meta) || /^(?:surface_error|blocked)=.+$|^done_status=failed$/m.test(meta)) return null;
-  const startMs = readUptime(meta, 'gps_capture_start_uptime');
-  const endMs = readUptime(meta, 'gps_observed_uptime');
+  // When the Android framework clock is captured, use both ends of THAT clock.
+  // Never mix framework elapsed time and kernel uptime, including partial receipts.
+  const framework = /^(?:gps_capture_start_elapsed_ms|gps_observed_elapsed_ms)=/m.test(meta);
+  const startMs = framework ? readElapsedMs(meta, 'gps_capture_start_elapsed_ms') : readUptime(meta, 'gps_capture_start_uptime');
+  const endMs = framework ? readElapsedMs(meta, 'gps_observed_elapsed_ms') : readUptime(meta, 'gps_observed_uptime');
   if (startMs === null || endMs === null || endMs < startMs) return null;
   const fixes = meta.split(/\r?\n/).map(parseFix).filter((f): f is Fix => f !== null)
     .filter(f => f.elapsedMs >= startMs && f.elapsedMs <= endMs && endMs - f.elapsedMs <= MAX_FIX_AGE_MS);
@@ -102,13 +112,15 @@ export function deviceCoordinateFix(point: Coordinate, meta: string) {
   return {
     deviceFix: best, fixAgeMs: Math.round(endMs - best.elapsedMs),
     fixDistanceM: Math.round(metres(point, best)), source: 'android_last_location' as const,
+    clockSource: framework ? 'android_framework_elapsed' as const : 'legacy_kernel_uptime' as const,
   };
 }
 
 
-/** The metro exception still needs a plausible Google device-sourced label. A
- * ZIP, if supplied, is checked for proximity, not equality; without a ZIP a
- * named DC/MD/VA city must independently place near the pin. */
+/** The metro exception needs a plausible device-sourced label and independent GPS.
+ * Washington's ZIPs (including federal/agency ZIPs) and neighborhoods are only
+ * display labels, not coordinates. Retain the existing regional plausibility
+ * checks for MD/VA labels, including refusal of distant or IP-derived labels. */
 export function dcMetroLocationProof(
   point: Coordinate, footer: string | null | undefined, meta: string,
   cityCoords: (city: string, state: string) => Coordinate | null,
@@ -116,6 +128,15 @@ export function dcMetroLocationProof(
   const line = (footer ?? '').trim();
   const source = /^(.+?)\s+[-–—]\s+From your device$/i.exec(line);
   if (!source || /IP address/i.test(line)) return null;
+  // Google's common "Woodley Park, Washington, DC" and "20003, Washington, DC"
+  // labels are valid regional corroboration; precise location is the Android fix.
+  const washington = /^(?:(?:.+?),\s*)?Washington,\s*(?:DC|District of Columbia)(?:\s+\d{5})?$/i.exec(source[1]);
+  if (washington) {
+    const proof = deviceCoordinateFix(point, meta);
+    if (!proof) return null;
+    const zips = [...source[1].matchAll(/\b\d{5}\b/g)];
+    return { ...proof, observedZip: zips.length === 1 ? zips[0][0] : null, observedCity: 'Washington', observedState: 'DC', labelDistanceM: null, labelVerification: 'dc_region' as const };
+  }
   if (/\b\d{5}\b/.test(source[1])) return coordinateBackedLocation(point, footer, meta);
   const place = /^(.+?),\s*(DC|MD|VA|District of Columbia|Maryland|Virginia)$/i.exec(source[1]);
   if (!place) return null;
