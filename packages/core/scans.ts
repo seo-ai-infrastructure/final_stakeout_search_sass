@@ -406,14 +406,14 @@ export { RERUN_MARKER } from './rerun';
  * charged the normal price again, and refunded automatically if the re-run fails too. With `free`
  * (an admin re-running a customer's scan after a fault on our side) nothing is charged and each
  * point keeps its first refund, so a point that fails again is not refunded twice. The scan
- * reopens, and the worker queues the points ahead of waiting ones within seconds.
+ * reopens in its owner's queue, and retries lead the grid once it has a slot.
  */
 export async function requestRerun(scanId: string, userId: string, pinIds?: string[], opts: { free?: boolean } = {}) {
   return db.$transaction(
     async (tx) => {
       const scan = await tx.gridScan.findFirst({
         where: { id: scanId, userId },
-        select: { id: true, targetType: true, creditsCharged: true, totalPins: true, ispMode: true, isps: true, network: true, speed: true },
+        select: { id: true, status: true, targetType: true, creditsCharged: true, totalPins: true, ispMode: true, isps: true, network: true, speed: true },
       });
       if (!scan) throw new InputError('Scan unavailable.', 404);
       if (scan.targetType === CONVERSATION_SURFACE) throw new InputError('Open the Conversation Loop report to rerun its failed pins.', 409);
@@ -456,7 +456,8 @@ export async function requestRerun(scanId: string, userId: string, pinIds?: stri
       }
       await tx.gridScan.update({
         where: { id: scanId },
-        data: { failedPins: { decrement: points.length }, creditsRefunded: { decrement: credits }, status: 'RUNNING', completedAt: null },
+        data: { failedPins: { decrement: points.length }, creditsRefunded: { decrement: credits },
+          status: scan.status === 'RUNNING' ? 'RUNNING' : 'QUEUED', completedAt: null },
       });
       return { points: points.length, credits, free: Boolean(opts.free) };
     },

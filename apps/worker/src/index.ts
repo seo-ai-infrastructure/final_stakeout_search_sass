@@ -1,3 +1,4 @@
+import { admissions, planWave } from './scanRouting';
 import { meteredOnlyRecovery } from '@stakeout/core/mobileRecovery';
 import {indexChromeVideo,kickIndex,closeIndex} from './chromeRecording';
 import { adbUnreachable, failureCode, phoneInScope } from '@stakeout/core/fleetHealth';
@@ -109,6 +110,12 @@ async function execute(job: Job, token?: string) {
     include: { scan: true },
   });
   if (!pin || (pin.status !== 'PENDING' && pin.status !== CONVERSATION_RERUN_PENDING)) return;
+  // A pre-deploy job may still be in Redis after its scan went back in line.
+  if (pin.scan.status === 'QUEUED') {
+    await job.moveToDelayed(Date.now() + 30000, token);
+    throw new DelayedError();
+  }
+  if (pin.scan.status !== 'RUNNING') return;
   const fence = pin.scan.targetType === CONVERSATION_SURFACE
     ? { conversationRetryKey: conversationRetryKey(pin.insights) } : undefined;
   const expectedStatus = fence?.conversationRetryKey ? CONVERSATION_RERUN_PENDING : 'PENDING';
@@ -567,40 +574,135 @@ async function readNextDue() {
   nextDue = Math.min(run?.runAt?.getTime() ?? Infinity, rescan?.freeRescanAt?.getTime() ?? Infinity, hook?.getTime() ?? Infinity);
 }
 
+const lastServed = new Map<string, number>();
+let turn = 0;
+
+// Admission and status changes are one short, serialized transaction. Overlapping
+// deploys take the same lock. No Redis or phone calls inside the transaction.
+async function admitScans() {
+  return db.$transaction(async tx => {
+    const [lock] = await tx.$queryRaw<{ acquired: boolean }[]>`SELECT pg_try_advisory_xact_lock(737291043) AS acquired`;
+    if (!lock?.acquired) return null;
+    const open = await tx.gridScan.findMany({
+      where: { status: { in: ['QUEUED', 'RUNNING'] } },
+      select: {
+        id: true, userId: true, targetType: true, speed: true, status: true, createdAt: true, runAt: true,
+        dispatchedAt: true, scheduleType: true, scheduleCron: true, requestKey: true, network: true,
+        totalPins: true, creditsCharged: true, laneOnly: true, gridSize: true, spacingKm: true,
+      },
+    });
+    const { active, parked } = admissions(open);
+    if (parked.length) await tx.gridScan.updateMany({
+      where: { id: { in: parked.map(s => s.id) }, status: 'RUNNING' },
+      data: { status: 'QUEUED' },
+    });
+    const entering = active.filter(s => s.status === 'QUEUED');
+    if (entering.length) await tx.gridScan.updateMany({
+      where: { id: { in: entering.map(s => s.id) }, status: 'QUEUED' },
+      data: { status: 'RUNNING' },
+    });
+    return active;
+  });
+}
+
 async function dispatch() {
-  // Scheduled scans whose time has come join the queue (behind Scan Now: see the priority below).
   const due = await db.gridScan.updateMany({ where: { status: 'SCHEDULED', runAt: { lte: new Date() } }, data: { status: 'QUEUED' } });
   if (due.count) console.log('[schedule]', due.count, 'scheduled scan(s) due: queued');
-  const queued = await db.gridScan.findMany({
-    where: { dispatchedAt: null, status: 'QUEUED' },
-    include: { pins: { select: { id: true } } },
-    orderBy: { createdAt: 'asc' },
-    take: 10,
-  });
-  if (queued.length) lastBusy = Date.now();
-  for (const s of queued) {
-    if (s.scheduleType !== 'once' && s.scheduleCron) {
-      await registerStakeoutSchedule(
-        schedules,
-        s.id,
-        s.scheduleCron.replace(/^PAUSED:/, ''),
-      );
+  const scans = await admitScans();
+  if (!scans) return;
+  const accounts = new Set(scans.map(s => s.userId));
+  for (const id of lastServed.keys()) if (!accounts.has(id)) lastServed.delete(id);
+  if (!scans.length) return;
+  lastBusy = Date.now();
+
+  // A crash before registration leaves dispatchedAt null, so the next tick
+  // retries the idempotent scheduler upsert. Reopening a grid keeps its date.
+  const ids: string[] = [];
+  const started: string[] = [];
+  for (const s of scans) {
+    if (!s.dispatchedAt) {
+      if (s.scheduleType !== 'once' && s.scheduleCron) {
+        try {
+          await registerStakeoutSchedule(schedules, s.id, s.scheduleCron.replace(/^PAUSED:/, ''));
+        } catch (error) {
+          console.warn('[schedule] registration will retry', formatErr(error));
+          continue;
+        }
+      }
+      started.push(s.id);
     }
-    // Scan Now points go first, scheduled ones behind them; Scale and Agency Max ahead of the rest at each speed.
-    // A $1 pocket test has a buyer watching it live: its one point goes first too.
-    const priority = queuePriority(s.speed, Boolean(s.requestKey?.startsWith('pocket:')) || (await priorityAccount(s.userId)));
-    await pins.addBulk(
-      s.pins.map((p) => ({
-        name: 'measure',
-        data: { pinId: p.id },
-        opts: { ...jobOptions, attempts: adminTestAttempts(s), jobId: p.id, ...(priority ? { priority } : {}) },
-      })),
-    );
-    await db.gridScan.updateMany({
-      where: { id: s.id, status: 'QUEUED' },
-      data: { dispatchedAt: new Date(), status: 'RUNNING' },
-    });
+    ids.push(s.id);
   }
+  if (started.length) await db.gridScan.updateMany({
+    where: { id: { in: started }, status: 'RUNNING', dispatchedAt: null },
+    data: { dispatchedAt: new Date() },
+  });
+
+  // One wave ready behind the phones. Leave the backlog in Postgres so
+  // a new account needn't stand behind hundreds of jobs from an earlier one.
+  const width = deviceWorker.concurrency;
+  const [waiting, priority] = await Promise.all([pins.getWaitingCount(), pins.getPrioritizedCount()]);
+  if (waiting + priority >= width) return;
+  const [ready, active, delayed] = await Promise.all([
+    pins.getJobs(['waiting', 'prioritized', 'paused']), pins.getActive(), pins.getDelayed(),
+  ]);
+  if (ready.length >= width) return;
+  const known = (jobs: Job[]) => new Set<string>(jobs.map(job => job.data.pinId));
+  const pending = await db.gridPin.findMany({
+    where: {
+      scanId: { in: ids }, scan: { status: 'RUNNING' },
+      OR: [
+        { status: 'PENDING' },
+        { status: CONVERSATION_RERUN_PENDING, lastError: CONVERSATION_RERUN_MARKER, startedAt: null },
+      ],
+    },
+    select: { id: true, scanId: true, status: true, lastError: true },
+    orderBy: [{ scanId: 'asc' }, { rowIdx: 'asc' }, { colIdx: 'asc' }],
+  });
+  // Requested retries lead their own grid. They still share the same two slots.
+  const requested = (p: typeof pending[number]) => Number(p.lastError === RERUN_MARKER || p.status === CONVERSATION_RERUN_PENDING);
+  const wave = planWave(scans, pending.sort((a, b) => requested(b) - requested(a)), {
+    busy: known([...ready, ...active]), delayed: known(delayed), width, ready: ready.length,
+  }, lastServed);
+  const byId = new Map(scans.map(s => [s.id, s]));
+  const jobs = [];
+  const retries: string[] = [];
+  const priorities = new Map<string, number | undefined>();
+  for (const p of wave) {
+    const s = byId.get(p.scanId)!;
+    if (!priorities.has(s.id)) priorities.set(s.id, queuePriority(s.speed,
+      Boolean(s.requestKey?.startsWith('pocket:')) || await priorityAccount(s.userId)));
+    const rank = priorities.get(s.id);
+    const opts = { ...jobOptions, attempts: adminTestAttempts(s), ...(rank ? { priority: rank } : {}) };
+    if (p.status === CONVERSATION_RERUN_PENDING) {
+      if (s.targetType !== CONVERSATION_SURFACE) continue;
+      // Read the receipt only for a selected paid retry. The atomic phone
+      // claim owns the marker and the generation check, as before.
+      const receipt = await db.gridPin.findFirst({
+        where: { id: p.id, status: CONVERSATION_RERUN_PENDING, lastError: CONVERSATION_RERUN_MARKER, startedAt: null },
+        select: { insights: true },
+      });
+      const retryKey = receipt && conversationRetryKey(receipt.insights);
+      if (!retryKey) continue;
+      await queueUnclaimedConversationRetry(pins, p.id, retryKey, opts);
+    } else {
+      if (p.lastError === RERUN_MARKER) {
+        const old = await pins.getJob(p.id);
+        if (old) {
+          if (!['failed', 'completed'].includes(await old.getState())) continue;
+          await old.remove();
+        }
+        retries.push(p.id);
+      }
+      jobs.push({ name: 'measure', data: { pinId: p.id }, opts: { ...opts, jobId: p.id } });
+    }
+    lastServed.set(s.userId, ++turn);
+  }
+  if (jobs.length) await pins.addBulk(jobs);
+  if (retries.length) await db.gridPin.updateMany({
+    where: { id: { in: retries }, status: 'PENDING', lastError: RERUN_MARKER },
+    data: { lastError: null },
+  });
 }
 
 async function reconcile() {
@@ -609,6 +711,7 @@ async function reconcile() {
   const pending = await db.gridPin.findMany({
     where: {
       status: { in: ['PENDING', CONVERSATION_RERUN_PENDING] },
+      OR: [{ lastError: null }, { lastError: { not: RERUN_MARKER } }],
       updatedAt: { lt: staleCutoff },
       scan: { status: 'RUNNING' },
     },
@@ -619,11 +722,10 @@ async function reconcile() {
   for (const p of pending) {
     const conversation = p.scan.targetType === CONVERSATION_SURFACE;
     const retryKey = conversation ? conversationRetryKey(p.insights) : null;
-    const {jobId, data} = conversationMeasureJob(p.id, retryKey);
+    const { jobId } = conversationMeasureJob(p.id, retryKey);
     const job = await pins.getJob(jobId);
-    if (!job) {
-      await pins.add('measure', data, { ...jobOptions, attempts: adminTestAttempts(p.scan), jobId });
-    } else {
+    // A missing job is normal between waves. Dispatch alone fills those gaps.
+    if (job) {
       const state = await job.getState();
       if (retryKey && state === 'completed' && !p.startedAt) {
         // A worker from before paid retries skipped the new pin status during a rolling deployment.
@@ -634,8 +736,7 @@ async function reconcile() {
       } else if (!conversation && state === 'failed') {
         if (job.finishedOn && p.updatedAt.getTime() > job.finishedOn) {
           await job.remove();
-          await pins.add('measure', data, { ...jobOptions, attempts: adminTestAttempts(p.scan), jobId });
-          console.log('[reconcile] re-running point', p.id);
+          // The next wave will pick it up under its original account.
         } else await settlePin(p.id, {error:job.failedReason || 'WORKER_INTERRUPTED'});
       }
     }
@@ -1019,40 +1120,6 @@ function syncSoon() {
   if (Date.now() - lastFleetSync > 60000) lastFleetSync = Math.min(lastFleetSync, Date.now() - every + 30000);
 }
 
-/**
- * Points the owner asked to re-run (RERUN_MARKER): queued ahead of waiting points within seconds.
- * An old job left by the failed attempt is removed first, so it is never settled again.
- */
-async function startReruns() {
-  const asked = await db.gridPin.findMany({
-    where: { OR: [
-      { status: 'PENDING', lastError: RERUN_MARKER },
-      { status: CONVERSATION_RERUN_PENDING, lastError: CONVERSATION_RERUN_MARKER, startedAt: null },
-    ] },
-    select: { id: true, lastError: true, insights: true, scan: true },
-    take: 50,
-  });
-  for (const p of asked) {
-    if (p.scan.targetType === CONVERSATION_SURFACE) {
-      const retryKey = conversationRetryKey(p.insights);
-      if (p.lastError !== CONVERSATION_RERUN_MARKER || !retryKey) continue;
-      // The retry marker is cleared by the atomic phone claim, rather than by this dispatcher.
-      await queueUnclaimedConversationRetry(pins,p.id,retryKey,{ ...jobOptions, attempts:adminTestAttempts(p.scan), lifo:true });
-      lastBusy = Date.now();
-      continue;
-    }
-    const old = await pins.getJob(p.id);
-    if (old) {
-      if ((await old.getState()) === 'active') continue;
-      await old.remove().catch(() => {});
-    }
-    await pins.add('measure', { pinId: p.id }, { ...jobOptions, attempts: adminTestAttempts(p.scan), jobId: p.id, lifo: true });
-    await db.gridPin.updateMany({ where: { id: p.id, status: 'PENDING', lastError: RERUN_MARKER }, data: { lastError: null } });
-    lastBusy = Date.now();
-    console.log('[rerun] queued point', p.id);
-  }
-}
-
 // Scan-finished webhooks: sent, or tried again later (a resting worker wakes for a retry that is due).
 let webhooksBusy = false;
 function sendWebhooks() {
@@ -1093,7 +1160,6 @@ async function tick() {
     if (Date.now() - lastBusy <= IDLE_AFTER_MS) resting = false;
     lastFull = Date.now();
     await dispatch();
-    await startReruns();
     // Scan-finished webhooks that are due (Scale and up), sent beside this loop so a slow address never holds up scans.
     sendWebhooks();
     // Every 10 minutes: free re-runs of first audits that are due, and when the next scheduled work is.

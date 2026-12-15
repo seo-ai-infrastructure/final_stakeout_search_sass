@@ -99,7 +99,7 @@ const executable = ts.transpileModule(executeSource + '\nmodule.exports = execut
 
 function workerHarness(options: { role?: string; comparison?: boolean; started?: boolean; conversation?: boolean; retryKey?: string } = {}) {
   const point = { id: 'pin', scanId: 'scan', status: options.retryKey ? CONVERSATION_RERUN_PENDING : 'PENDING', insights:{conversation:{retryKey:options.retryKey}}, rowIdx: 1, colIdx: 1, startedAt: options.started ? new Date() : null,
-    scan: { ...scan, ...(options.comparison === false ? { requestKey: 'ordinary-scan' } : {}), ...(options.conversation ? { targetType: CONVERSATION_SURFACE, network: 'mobile', requestKey: 'conversation-canary' } : {}) } };
+    scan: { ...scan, status: 'RUNNING', ...(options.comparison === false ? { requestKey: 'ordinary-scan' } : {}), ...(options.conversation ? { targetType: CONVERSATION_SURFACE, network: 'mobile', requestKey: 'conversation-canary' } : {}) } };
   const h = { ...health, at: new Date().toISOString(), traffic: { ...health.traffic, at: new Date().toISOString(), expires: '22.12.2099 23:59:59' } };
   const receipt = { ...residentialComparisonReceipt(h), budgetBefore: 388_723_829, budgetAfter: 328_723_829 };
   let roleReads = 0, captures = 0, releases = 0;
@@ -138,9 +138,24 @@ function workerHarness(options: { role?: string; comparison?: boolean; started?:
     isProxyProblem: () => false, DelayedError, UnrecoverableError,
   };
   vm.runInNewContext(executable, context);
-  const job = { data: { pinId: 'pin' }, timestamp: Date.now(), attemptsMade: 0, opts: { attempts: 3 }, updateData: noop };
-  return { execute: (key?:string) => module.exports({...job,data:{...job.data,conversationRetryKey:key}}), point, settlements, routed, counts: () => ({ roleReads, captures, releases }), UnrecoverableError };
+  const delays: number[] = [];
+  const job = { moveToDelayed: async (at: number) => { delays.push(at); }, data: { pinId: 'pin' }, timestamp: Date.now(), attemptsMade: 0, opts: { attempts: 3 }, updateData: noop };
+  return { delays, DelayedError, execute: (key?:string) => module.exports({...job,data:{...job.data,conversationRetryKey:key}}), point, settlements, routed, counts: () => ({ roleReads, captures, releases }), UnrecoverableError };
 }
+
+test('queued and stopped scans cannot take a phone from a stale job', async () => {
+  const h = workerHarness();
+  h.point.scan.status = 'QUEUED';
+  const now = Date.now();
+  await assert.rejects(h.execute(), h.DelayedError);
+  assert.equal(h.delays.length, 1);
+  assert.ok(h.delays[0] > now);
+  h.point.scan.status = 'PARTIAL';
+  await h.execute();
+  assert.equal(h.delays.length, 1);
+  assert.deepEqual(h.counts(), { roleReads: 0, captures: 0, releases: 0 });
+  assert.equal(h.settlements.length, 0);
+});
 
 test('worker uses a fresh admin role and preserves ordinary phone mobile routing', async () => {
   const forbidden = workerHarness({ role: 'CUSTOMER' });
