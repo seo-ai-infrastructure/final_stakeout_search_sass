@@ -214,8 +214,8 @@ export function judgeDcMetroExit(
   // checks the country, sticky IP, carrier, hosting and existing Google/ISP rules.
   const strict = judgeExit(ev, { ...opts, stateCode: 'DC', anyState: true, policy: 'strict' });
   if (!strict.ok) return { ...strict, reasons: [...strict.reasons, 'DC_METRO_OTHER_GATE'] };
-  const asns = [asnOf(ev.ipinfo?.org), asnOf(ev.ipapi?.as)].filter((v): v is number => v !== null);
-  if (!asns.length || asns.some(a => !MOBILE_CARRIER_ASNS.has(a)) || new Set(asns).size !== 1)
+  const asns = [...(ev.ipinfo ? [asnOf(ev.ipinfo.org)] : []), ...(ev.ipapi ? [asnOf(ev.ipapi.as)] : [])];
+  if (!asns.length || asns.some(a => a === null || !MOBILE_CARRIER_ASNS.has(a)) || new Set(asns).size !== 1)
     return { ...strict, ok: false, reasons: ['DC_METRO_MOBILE_CARRIER_UNVERIFIED'] };
   const sources: NonNullable<GateVerdict['nearbyMetro']>['sources'] = [];
   const evidence = [

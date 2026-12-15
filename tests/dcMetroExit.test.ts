@@ -57,12 +57,16 @@ test('all network, region, carrier and available-source safeguards remain in for
     (e: ReturnType<typeof ev>) => { e.ipinfo.region = 'New York'; },
     (e: ReturnType<typeof ev>) => { e.ipapi.regionName = 'New York'; },
     (e: ReturnType<typeof ev>) => { e.ipapi.as = 'AS6167 Verizon Wireless'; },
+    (e: ReturnType<typeof ev>) => { e.ipapi.as = ''; e.ipapi.isp = 'Comcast'; },
+    (e: ReturnType<typeof ev>) => { e.ipinfo.org = ''; },
     (e: ReturnType<typeof ev>) => { e.ipinfo.org = 'AS7922 Comcast'; e.ipapi.as = 'AS7922 Comcast'; },
     (e: ReturnType<typeof ev>) => { e.google.host = 'google.ca'; },
   ]) {
     const e = ev(); bad(e); assert.equal(decide(e).ok, false);
   }
   assert.equal(judgeDcMetroExit(ev(), { point, isp: 'Verizon' }, cityCoords).ok, false);
+  assert.ok(decide({ ...ev(), ipapi: null }).nearbyMetro);
+  assert.ok(decide({ ...ev(), ipinfo: null }).nearbyMetro);
 });
 
 test('city lookup is a conservative fallback when a geolocation source omits coordinates', () => {

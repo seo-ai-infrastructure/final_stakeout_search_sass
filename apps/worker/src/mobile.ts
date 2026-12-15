@@ -419,7 +419,7 @@ type GatewayTarget = {
  * tried a few times (a new session is a new IP), in order.
  */
 function usesDcMetro(p: Pin) {
-  return searchMode() === 'rpa' && p.scan.targetType === 'mobile_chrome' && p.scan.stateCode?.toUpperCase() === 'DC' && dcMetroPoint(p);
+  return searchMode() === 'rpa' && process.env.EVIDENCE_TRANSFER !== 'phone_upload' && p.scan.targetType === 'mobile_chrome' && p.scan.stateCode?.toUpperCase() === 'DC' && dcMetroPoint(p);
 }
 
 async function provisionGateway(
