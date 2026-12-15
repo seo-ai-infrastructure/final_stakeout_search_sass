@@ -8,6 +8,7 @@ declare module 'zipcodes' {
     longitude: number;
   };
   const data: {
+    lookup(zip: string | number): Zip | undefined;
     lookupByCoords(lat: number, lng: number): Zip | undefined;
     /** Every ZIP code in a state, by its two-letter code. */
     lookupByState(state: string): Zip[];

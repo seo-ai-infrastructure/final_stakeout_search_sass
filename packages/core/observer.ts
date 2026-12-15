@@ -9,7 +9,7 @@
  * (the template failed or timed out), only the screen as it is now is kept, without scrolling.
  */
 export const OBSERVE_SH = `#!/system/bin/sh
-# observe v16
+# observe v17
 SCAN=$1; PIN=$2; MAXS=$3; RUN=$4; WAITREC=\${5:-0}; CAPTUREMODE=\${6:-rpa}
 [ -n "$MAXS" ] || MAXS=420
 TS=$(date +%s)
@@ -20,6 +20,10 @@ mkdir -p "$D"; rm -f "$D"/*
 S=$(wm size | tail -n1 | sed 's/.*: //'); W=$(echo "$S" | cut -dx -f1); H=$(echo "$S" | cut -dx -f2)
 X=$((W/2)); SW=$((W/4*2)); SH=$((H/4*2))
 { echo "mode=$CAPTUREMODE"; echo "scan=$SCAN"; echo "pin=$PIN"; } > "$D/meta.txt"
+# Device elapsed realtime bounds this exact run, not a previous pin's cached fix.
+if [ "$CAPTUREMODE" = rpa ]; then
+  echo "gps_capture_start_uptime=$(cut -d' ' -f1 /proc/uptime)" >> "$D/meta.txt"
+fi
 # Templates that mark the moment (v3.9+: "$T/$RUN.rec", right before typing the keyword)
 # ordinarily fall back to recording after WAITREC. Apple RPA must never film its warm-up.
 APPLE_MARKED=0
@@ -54,6 +58,12 @@ while [ ! -f "$D/stop" ] && [ ! -f "$T/$RUN.done" ]; do
   sleep 1
 done
 echo "rpa_end_t=$(( $(date +%s) - T0 ))" >> "$D/meta.txt"
+# Read only the current Android GPS/fused provider locations at completion, before
+# the worker releases the phone. No permission, GPS setting, or RPA UI changes.
+if [ "$CAPTUREMODE" = rpa ] && [ -e "$T/$RUN".location_refreshed ]; then
+  dumpsys -t 4 location 2>/dev/null | grep -E '^[[:space:]]*last location=Location\\[(gps|fused) ' | head -n 16 | cut -c 1-400 | sed 's/^[[:space:]]*/gps_fix=/' >> "$D/meta.txt"
+  echo "gps_observed_uptime=$(cut -d' ' -f1 /proc/uptime)" >> "$D/meta.txt"
+fi
 # The template's own verdict, recorded before cleanup (race-free for the worker).
 if [ -n "$RUN" ]; then
   for x in blocked surface_error; do [ -s "$T/$RUN.$x" ] && echo "$x=$(head -c 160 "$T/$RUN.$x" | tr '\n' ' ')" >> "$D/meta.txt"; done
