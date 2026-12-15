@@ -872,3 +872,137 @@
     gap: 5px;
   }
 }
+
+.filters,
+.source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px 0;
+  font-size: 12px;
+}
+.filters label,
+.filters form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.filters form {
+  flex: 1;
+  min-width: min(235px, 100%);
+}
+.filters input,
+.filters select,
+.filters button {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #34465f;
+  background: #0c1422;
+  color: #edf4ff;
+  max-width: 100%;
+  min-width: 0;
+}
+.filters input {
+  flex: 1;
+  min-width: 130px;
+}
+.filters select {
+  max-width: min(260px, 100%);
+}
+.filters form button {
+  background: #254369;
+}
+.filters .refresh {
+  margin-left: auto;
+  background: transparent;
+  color: #acccfa;
+}
+.filters .refresh svg {
+  width: 13px;
+}
+.source {
+  padding: 10px 16px 14px;
+  color: #b1c5df;
+  overflow-wrap: anywhere;
+}
+.source strong {
+  font-weight: 500;
+  color: #f2c98c;
+}
+.presets {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  padding: 12px 12px 0;
+}
+.presets button {
+  gap: 7px;
+  padding: 9px 5px;
+  justify-content: center;
+}
+.presets button svg {
+  display: none;
+}
+.presets span small {
+  font-size: 11px;
+}
+.presets b {
+  font-size: 12px;
+}
+.steps button {
+  min-width: 0;
+}
+.steps:has(> button:nth-child(5)) {
+  gap: 4px;
+}
+.steps:has(> button:nth-child(5)) button {
+  font-size: 12px;
+}
+.steps:has(> button:nth-child(5)) small {
+  font-size: 10px;
+}
+@media (max-width: 1220px) {
+  .presets button {
+    flex-direction: column;
+    gap: 3px;
+    text-align: center;
+  }
+  .presets strong small {
+    display: inline;
+    margin-left: 2px;
+  }
+}
+@media (max-width: 650px) {
+  .filters,
+  .source {
+    padding: 10px;
+  }
+  .filters input,
+  .filters select {
+    font-size: 16px;
+  }
+  .filters label {
+    max-width: 100%;
+  }
+  .presets {
+    padding: 10px 8px 0;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .presets button {
+    grid-column: span 2;
+  }
+  .presets button:nth-child(n + 4) {
+    grid-column: span 3;
+    flex-direction: row;
+  }
+  .presets b {
+    font-size: 11px;
+  }
+  .presets span small {
+    font-size: 10px;
+  }
+}

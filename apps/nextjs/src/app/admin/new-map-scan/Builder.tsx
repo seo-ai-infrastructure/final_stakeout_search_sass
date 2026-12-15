@@ -1,5 +1,5 @@
 'use client';
-import { useState, useMemo, useRef, useCallback } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   ArrowRight,
   Building2,
@@ -26,7 +26,19 @@ import {
 } from 'lucide-react';
 import { OFFERED_GRID_SIZES } from '@stakeout/core/gridSizes';
 import MapView, { colors } from './MapView';
-import { build, cap, launchable, presets, recommend, scales, type Mode, type Site, type Snapshot } from './plan';
+import {
+  build,
+  cap,
+  minutes,
+  type Selection,
+  type Layout,
+  presets,
+  recommend,
+  scales,
+  type Mode,
+  type Site,
+  type Snapshot,
+} from './plan';
 import s from './builder.module.css';
 
 const modes = [
@@ -53,22 +65,22 @@ type Result = { scanId: string; creditsCharged: number };
 export default function Builder({
   sites,
   siteId,
-  snapshot,
+  origin,
   balance,
   price,
 }: {
   sites: Site[];
   siteId: string;
-  snapshot: Snapshot;
+  origin: Pick<Snapshot, 'lat' | 'lng' | 'label'>;
   balance: number;
   price: number;
 }) {
   const first = sites.find((b) => b.id === siteId) || sites[0];
   const [site, setSite] = useState(first);
-  const snap = site.id === siteId ? snapshot : null;
+
   const [terms, type] = useState(first.keywords[0] || '');
   const keys = words(terms);
-  const [mode, changeMode] = useState<Mode>(snap ? 'drive' : 'grid');
+  const [mode, changeMode] = useState<Mode>('drive');
   const [band, zone] = useState(2),
     [size, grid] = useState(5),
     [manual, setManual] = useState<number | null>(null);
@@ -86,11 +98,105 @@ export default function Builder({
     lock = useRef(false),
     token = useRef('');
   const drive = mode === 'drive',
-    square = mode === 'grid',
-    demo = !launchable(mode);
+    square = mode === 'grid';
+  const [threshold, density] = useState(1500),
+    [city, municipality] = useState(''),
+    [width, buffer] = useState(1);
+  const [rival, focusRival] = useState(''),
+    [target, editTarget] = useState(''),
+    [destination, setDestination] = useState(''),
+    [address, locate] = useState('');
+  const [version, refresh] = useState(0);
+  const [result, setResult] = useState<{ id: string; revision?: string; snapshot?: Snapshot; error?: string }>();
+  const intent: Selection = drive
+    ? { mode, minutes: Math.max(15, minutes[band]) }
+    : mode === 'density'
+      ? { mode, threshold }
+      : mode === 'boundaries'
+        ? { mode, city }
+        : mode === 'corridor'
+          ? { mode, width, destination }
+          : mode === 'competitors'
+            ? { mode, width, rival, term: keys[0], address }
+            : { mode };
+  const query = JSON.stringify({ id: site.id, selection: intent });
+  const id = query + '#' + version;
+  const current = result?.id === id ? result : null;
+  const snap = current?.snapshot || null;
+  const force = useRef(false);
+  const message =
+    mode === 'corridor' && !destination
+      ? 'Enter a destination to map the driving route.'
+      : mode === 'competitors' && !keys[0] && !address
+        ? 'Enter a keyword or competitor address.'
+        : '';
+  const pending = !square && !message && !current;
+  useEffect(() => {
+    if (square || message) return;
+    const controller = new AbortController();
+    const timer = setTimeout(
+      async () => {
+        try {
+          const payload = { ...JSON.parse(query), refresh: force.current };
+          force.current = false;
+          const r = await fetch('/admin/new-map-scan/coverage', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            cache: 'no-store',
+            redirect: 'error',
+            signal: controller.signal,
+          });
+          const data = await r.json();
+          if (!controller.signal.aborted)
+            setResult(
+              r.ok && data.snapshot?.mode === payload.selection.mode
+                ? { id, ...data }
+                : { id, error: data.error || 'Refresh the map and try again.' },
+            );
+        } catch {
+          if (!controller.signal.aborted)
+            setResult({ id, error: 'Coverage unavailable. Check your sign-in and retry.' });
+        }
+      },
+      mode === 'competitors' ? 550 : 80,
+    );
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [id, query, square, message]);
+  function resetPins() {
+    exclude([]);
+    setManual(null);
+    show(false);
+  }
+  function update() {
+    force.current = true;
+    resetPins();
+    refresh((n) => n + 1);
+  }
+  const unavailable = !square && !snap;
+  const center =
+    site.id === siteId ? origin : { lat: site.centerLat, lng: site.centerLng, label: site.centerLabel };
+  const which = drive ? band : 0;
+
   const cost = price * Math.max(1, keys.length);
   const plans = useMemo(
-    () => scales.map((miles) => build(site, snap, { mode, band, size, miles })),
+    () =>
+      scales.map((miles): Layout =>
+        !square && !snap
+          ? {
+              center: [center.lat, center.lng],
+              label: center.label,
+              mode,
+              rings: [],
+              outside: [],
+              pins: [],
+              water: [],
+            }
+          : build(site, snap, { mode, band: which, size, miles }),
+      ),
     [site, snap, mode, band, size],
   );
   const recommended = square
@@ -105,9 +211,10 @@ export default function Builder({
     layout = plans[index];
   const previews = useMemo(
     () =>
-      !snap
+      !snap || !drive
         ? []
         : presets.map((_, i) => {
+            if (!snap.zones[i]) return 'Load area';
             const counts = scales.map(
               (mi) => build(site, snap, { mode: 'drive', band: i, size: 5, miles: mi }).pins.length,
             );
@@ -122,26 +229,40 @@ export default function Builder({
   const quote = active * price,
     total = keys.length * quote;
   const finished = results.length === keys.length && keys.length > 0;
-  const warn = demo
-    ? 'Illustrative coverage only. Choose a drive time or standard grid to launch.'
-    : active > cap
-      ? 'Over ' + cap + ' pins. Widen spacing or exclude points.'
-      : active < 3
-        ? 'Keep at least three pins.'
-        : !keys.length
-          ? 'Enter a keyword to review.'
-          : keys.some((k) => k.length > 200) || keys.length > 10
-            ? 'Use up to 10 keywords, each 200 characters or less.'
-            : total > balance
-              ? 'Short by ' + num(total - balance) + ' sessions. Reduce pins or keywords.'
-              : timing === 'later' && (!time || !date)
-                ? 'Choose a date and time.'
-                : '';
+  const draft =
+    (mode === 'corridor' || mode === 'competitors') &&
+    target.trim() !== (mode === 'corridor' ? destination : address);
+  const warn = draft
+    ? 'Apply the address change before review.'
+    : unavailable
+      ? pending
+        ? 'Preparing coverage…'
+        : 'Choose an available area to review.'
+      : active > cap
+        ? 'Over ' + cap + ' pins. Widen spacing or exclude points.'
+        : active < 3
+          ? 'Keep at least three pins.'
+          : !keys.length
+            ? 'Enter a keyword to review.'
+            : keys.some((k) => k.length > 200) || keys.length > 10
+              ? 'Use up to 10 keywords, each 200 characters or less.'
+              : total > balance
+                ? 'Short by ' + num(total - balance) + ' sessions. Reduce pins or keywords.'
+                : timing === 'later' && (!time || !date)
+                  ? 'Choose a date and time.'
+                  : '';
   const toggle = useCallback(
     (key: string) => exclude((old) => (old.includes(key) ? old.filter((x) => x !== key) : [...old, key])),
     [],
   );
   function choose(m: Mode) {
+    if (mode !== m) {
+      editTarget('');
+      locate('');
+      setDestination('');
+      focusRival('');
+      municipality('');
+    }
     changeMode(m);
     exclude([]);
     show(false);
@@ -173,7 +294,9 @@ export default function Builder({
             domain: site.domain || '',
             kgmid: site.kgmid || '',
             center: layout.center.join(','),
-            options: { mode, band, size, miles },
+            options: { mode, band: which, size, miles },
+            selection: intent,
+            revision: current?.revision,
             skip,
             keyword: keys[i],
             timing,
@@ -246,7 +369,9 @@ export default function Builder({
                     const b = sites.find((t) => t.id === e.target.value)!;
                     setSite(b);
                     type(b.keywords[0] || '');
-                    choose(b.id === siteId ? 'drive' : 'grid');
+                    choose('drive');
+                    zone(2);
+                    municipality('');
                     compare(false);
                   }}
                 >
@@ -269,6 +394,7 @@ export default function Builder({
                 placeholder="One per line or comma-separated"
                 onChange={(e) => {
                   type(e.target.value);
+                  focusRival('');
                   exclude([]);
                 }}
               />
@@ -313,14 +439,14 @@ export default function Builder({
                   <button aria-pressed={square} onClick={() => choose('grid')}>
                     Standard
                   </button>
-                  <button aria-pressed={!square} disabled={!snap} onClick={() => choose('drive')}>
+                  <button aria-pressed={!square} onClick={() => choose('drive')}>
                     Advanced
                   </button>
                 </span>
               </h2>
-              {!snap && <p>Drive-time coverage is available for the pilot location only.</p>}
+
               <div className={s.line}>
-                Grid spacing {drive && '· ' + (band + 1) * 5 + ' min'}
+                Grid spacing {drive && '· ' + minutes[band] + ' min'}
                 {!square && (
                   <button
                     className={s.auto}
@@ -331,12 +457,12 @@ export default function Builder({
                     }}
                   >
                     <Sparkles />
-                    Auto · {scales[recommended]} mi
+                    Auto · {unavailable ? '—' : scales[recommended] + ' mi'}
                   </button>
                 )}
               </div>
               <div className={s.steps}>
-                {plans.map((p, i) => (
+                {plans.slice(0, !square && ((drive && band >= 3) || recommended >= 3) ? 5 : 3).map((p, i) => (
                   <button
                     key={i}
                     aria-pressed={index === i}
@@ -346,7 +472,7 @@ export default function Builder({
                     }}
                   >
                     <b>{scales[i]} mi</b>
-                    <small>{p.pins.length} pins</small>
+                    <small>{unavailable ? '—' : p.pins.length + ' pins'}</small>
                   </button>
                 ))}
               </div>
@@ -422,35 +548,152 @@ export default function Builder({
                     }}
                   >
                     <strong>
-                      {5 * (i + 1)}
+                      {minutes[i]}
                       <small>MIN</small>
                     </strong>
                     <span>
                       <b>{p}</b>
-                      <small>{previews[i]}</small>
+                      <small>{previews[i] || (i === band && pending ? 'Loading…' : 'Load area')}</small>
                     </span>
                     {band === i && <Check />}
                   </button>
                 ))}
               </div>
             )}
-            {demo && (
-              <div className={s.notice}>
-                <Info />
-                Preview only · Illustrative shape, no live geographic data
+            {!square && (
+              <div className={s.filters}>
+                {mode === 'density' && (
+                  <label>
+                    Population per mi²
+                    <select
+                      value={threshold}
+                      onChange={(e) => {
+                        density(+e.target.value);
+                        resetPins();
+                      }}
+                    >
+                      {[0, 500, 1500, 3000, 5000, 10000].map((n) => (
+                        <option key={n} value={n}>
+                          {n === 0 ? 'All block groups' : 'At least ' + num(n)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {mode === 'boundaries' && (
+                  <label>
+                    Area
+                    <select
+                      value={city || snap?.selected || ''}
+                      onChange={(e) => {
+                        municipality(e.target.value);
+                        resetPins();
+                      }}
+                    >
+                      <option value="">ZIP area at origin</option>
+                      {(snap?.cities || result?.snapshot?.cities || []).map((c) => (
+                        <option value={c.id} key={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {mode === 'competitors' && (
+                  <label>
+                    Observed rival
+                    <select
+                      value={address ? 'address' : rival || snap?.selected || ''}
+                      onChange={(e) => {
+                        focusRival(e.target.value);
+                        locate('');
+                        editTarget('');
+                        resetPins();
+                      }}
+                    >
+                      <option value="">Most observed · first keyword</option>
+                      {address && (
+                        <option value="address" disabled>
+                          Using street address
+                        </option>
+                      )}
+                      {snap?.rivals?.map((r) => (
+                        <option key={r.name} value={r.name}>
+                          {r.name} · {r.count} locations
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {(mode === 'corridor' || mode === 'competitors') && (
+                  <>
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!target.trim()) return;
+                        if (mode === 'corridor') setDestination(target.trim());
+                        else locate(target.trim());
+                        resetPins();
+                      }}
+                    >
+                      <input
+                        value={target}
+                        onChange={(e) => editTarget(e.target.value)}
+                        maxLength={200}
+                        aria-label={mode === 'corridor' ? 'Driving destination' : 'Competitor address'}
+                        placeholder={
+                          mode === 'corridor' ? 'Destination, city and state' : 'Or enter a competitor address'
+                        }
+                      />
+                      <button disabled={!target.trim()} type="submit">
+                        {mode === 'corridor' ? 'Route' : 'Map address'}
+                      </button>
+                    </form>
+                    <label>
+                      Buffer
+                      <select
+                        value={width}
+                        onChange={(e) => {
+                          buffer(+e.target.value);
+                          resetPins();
+                        }}
+                      >
+                        {[0.5, 1, 2].map((n) => (
+                          <option key={n} value={n}>
+                            {n} mi
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </>
+                )}
+                {!message && (
+                  <button onClick={update} disabled={pending} className={s.refresh}>
+                    <RotateCcw />
+                    {pending ? 'Loading…' : 'Refresh'}
+                  </button>
+                )}
+              </div>
+            )}
+            {!square && (
+              <div className={s.source} role="status">
+                {message ||
+                  current?.error ||
+                  (pending ? 'Checking geography and excluding mapped water…' : snap?.detail)}
+                {snap?.originOnly && <strong>Business origin included separately outside this area.</strong>}
               </div>
             )}
             <MapView layout={layout} skip={skip} toggle={toggle} ring={ring} ghosts={ghosts} drive={drive} />
             <div className={s.meta}>
-              {drive
-                ? 'Geoapify snapshot · No live traffic · Census water excluded'
-                : square
-                  ? 'Standard grid · Check for water manually'
-                  : 'Illustrative mask'}
+              {square
+                ? 'Standard grid · Check for water manually'
+                : snap?.stamp
+                  ? 'Census water excluded · ' + new Date(snap.stamp).toLocaleString()
+                  : 'Waiting for coverage'}
               {!square && (
                 <button aria-pressed={ghosts} onClick={() => show(!ghosts)}>
                   {ghosts ? 'Hide' : 'Show'} skipped ({layout.outside.length} outside
-                  {drive ? ' · ' + layout.water.length + ' water' : ''})
+                  {' · ' + layout.water.length + ' water'})
                 </button>
               )}
             </div>
@@ -463,7 +706,8 @@ export default function Builder({
                 colors.slice(0, band + 1).map((c, i) => (
                   <span key={i}>
                     <i style={{ background: c }} />
-                    {5 * i}–{5 * i + 5} min · {on.filter((p) => p.band === i && !p.center).length}
+                    {i ? minutes[i - 1] : 0}–{minutes[i]} min ·{' '}
+                    {on.filter((p) => p.band === i && !p.center).length}
                   </span>
                 ))
               ) : (
@@ -546,14 +790,20 @@ export default function Builder({
         <p>
           <MapPin /> {layout.label} · {layout.center.join(', ')}
         </p>
-        {drive && (
+        {!square && (
           <p>
-            Using the street address from the saved drive-time snapshot. The business profile will stay unchanged.
+            {snap?.detail}
+            {snap?.originOnly ? ' · Business origin included separately.' : ''}
           </p>
         )}
         <div className={s.summary}>
           <b>
-            {square ? size + ' × ' + size + ' grid' : 5 * (band + 1) + ' min drive'} · {miles} mi spacing
+            {square
+              ? size + ' × ' + size + ' grid'
+              : drive
+                ? minutes[band] + ' min drive'
+                : modes.find(([m]) => m === mode)?.[1]}{' '}
+            · {miles} mi spacing
           </b>
           <p>
             {active} pins per keyword · {timingNames[timing]} {timing === 'later' && date + ' ' + time + ' ' + tz}

@@ -3,9 +3,9 @@ import { useRef, useState, useEffect } from 'react';
 import type * as Leaflet from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Focus, Maximize2, Minimize2, Minus, Plus, Layers } from 'lucide-react';
-import type { Layout, LL } from './plan';
+import { minutes, type Layout, type LL } from './plan';
 import s from './builder.module.css';
-export const colors = ['#4ce8bd', '#60b5ff', '#c0a0ff'];
+export const colors = ['#4ce8bd', '#60b5ff', '#c0a0ff', '#ffc06d', '#f989b3'];
 type Engine = { L: typeof Leaflet; m: Leaflet.Map };
 export default function MapView({
   layout,
@@ -69,7 +69,11 @@ export default function MapView({
     if (!engine) return;
     const { m, L } = engine;
     const bounds = L.latLngBounds(layout.pins.map((p) => [p.lat, p.lng] as LL));
-    layout.rings.forEach((zone) => zone[0].forEach((pt) => bounds.extend(pt)));
+    bounds.extend(layout.center);
+    layout.rings.forEach((zone) => zone.forEach((path) => path.forEach((pt) => bounds.extend(pt))));
+    for (const pt of layout.route || layout.observations || [])
+      bounds.extend(L.latLng(pt).toBounds((layout.width || 1) * 3218.688));
+    if (!layout.pins.length) bounds.extend(L.latLng(layout.center).toBounds(10000));
     if (ghosts) layout.outside.forEach((pt) => bounds.extend(pt));
     if (ring) bounds.extend(L.latLng(layout.center).toBounds(9656));
     m.invalidateSize().fitBounds(bounds, { padding: [42, 42], maxZoom: 15, animate: false });
@@ -79,6 +83,7 @@ export default function MapView({
     const { m, L } = engine,
       group = L.layerGroup().addTo(m);
     for (let i = layout.rings.length - 1; i >= 0; i--) {
+      if (!layout.rings[i].length) continue;
       const color = colors[drive ? i : 1];
       L.polygon(layout.rings[i], {
         color,
@@ -88,6 +93,36 @@ export default function MapView({
         interactive: false,
       }).addTo(group);
     }
+    let resize = () => {};
+    if (layout.route && layout.width) {
+      const path = L.polyline(layout.route, {
+        interactive: false,
+        color: '#62b9ff',
+        opacity: 0.24,
+        lineCap: 'round',
+        lineJoin: 'round',
+      }).addTo(group);
+      resize = () => {
+        const a = m.latLngToLayerPoint(layout.center),
+          b = m.latLngToLayerPoint([layout.center[0] + (layout.width! * 1609.344) / 111195, layout.center[1]]);
+        path.setStyle({ weight: 2 * Math.abs(b.y - a.y) });
+      };
+      resize();
+      m.on('zoomend', resize);
+      L.polyline(layout.route, { color: '#ffbd65', weight: 3, interactive: false }).addTo(group);
+    }
+    if (layout.observations)
+      for (const pt of layout.observations) {
+        L.circle(pt, {
+          color: '#e2acff',
+          weight: 1,
+          opacity: 0.48,
+          fillOpacity: 0.07,
+          interactive: false,
+          radius: (layout.width || 1) * 1609.344,
+        }).addTo(group);
+        L.circleMarker(pt, { color: '#efbbff', radius: 3, fillOpacity: 1, interactive: false }).addTo(group);
+      }
     if (ring)
       L.circle(layout.center, {
         radius: 4828.032,
@@ -117,7 +152,7 @@ export default function MapView({
         fillColor: color,
         fillOpacity: off ? 0.48 : 1,
       }).addTo(group);
-      const zone = drive ? p.band * 5 + '–' + (p.band + 1) * 5 + ' min · ' : '';
+      const zone = drive ? (p.band ? minutes[p.band - 1] : 0) + '–' + minutes[p.band] + ' min · ' : '';
       dot.bindTooltip(p.center ? 'Business origin' : zone + (off ? 'Tap to restore' : 'Tap to exclude'), {
         direction: 'top',
         offset: [0, -8],
@@ -125,6 +160,7 @@ export default function MapView({
       if (!p.center) dot.on('click', () => toggle(p.key));
     }
     return () => {
+      m.off('zoomend', resize);
       group.remove();
     };
   }, [layout, engine, ring, ghosts, skip, toggle, drive]);
@@ -150,12 +186,12 @@ export default function MapView({
       </div>
       {error && <small className={s.error}>Street tiles unavailable</small>}
       <div className={s.credit}>
-        {drive && (
+        {(drive || layout.route || layout.observations) && (
           <>
             <a href="https://www.geoapify.com/" target="_blank" rel="noopener">
               Powered by Geoapify
             </a>{' '}
-            ·{' '}
+            · © OpenAddresses ·{' '}
           </>
         )}
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">

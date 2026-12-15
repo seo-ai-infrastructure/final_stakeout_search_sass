@@ -35,6 +35,7 @@ export async function pilot() {
   ]);
   const snapshot: Snapshot = JSON.parse(gunzipSync(Buffer.from(config.snapshot, 'base64')).toString());
   return {
+    owner: user.id,
     sites,
     snapshot,
     siteId: config.site,
