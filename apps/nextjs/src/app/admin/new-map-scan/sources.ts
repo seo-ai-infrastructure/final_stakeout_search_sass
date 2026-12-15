@@ -48,6 +48,17 @@ function geo(path: string, params: Record<string, string>) {
   url.search = new URLSearchParams({ ...params, apiKey: key }).toString();
   return features(url, 'Geoapify');
 }
+export async function searchAddresses(text: string) {
+  const fs = await geo('geocode/search', { text, limit: '5', filter: 'countrycode:us' });
+  return fs
+    .map(({ properties: p }) => ({
+      lat: Number(p.lat),
+      lng: Number(p.lon),
+      label: String(p.formatted || ''),
+      kind: String(p.result_type || 'Location'),
+    }))
+    .filter((p) => p.label && Number.isFinite(p.lat) && Number.isFinite(p.lng));
+}
 function census(layer: string, fields: string, area: Box | LL) {
   const url = new URL(
     'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/' +

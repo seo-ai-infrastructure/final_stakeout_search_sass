@@ -1006,3 +1006,230 @@
     font-size: 10px;
   }
 }
+
+.addBusiness {
+  font-size: 12px;
+  color: var(--blue);
+}
+.addBusiness svg {
+  width: 14px;
+  height: 14px;
+}
+.unlock,
+.selectedAddress,
+.newDialog h2 span,
+.saveRow,
+.locate,
+.noAddress,
+.pinCredit {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.unlock {
+  margin: 12px 14px 0;
+  padding: 11px 13px;
+  background: #1a2333;
+  border: 1px solid #31405a;
+  border-radius: 10px;
+  font-size: 12px;
+  color: #c8d5e9;
+}
+.unlock svg {
+  color: #a0bdff;
+}
+.unlock button,
+.selectedAddress button {
+  margin-left: auto;
+  white-space: nowrap;
+  color: var(--blue);
+}
+.emptySetup {
+  margin: 10vh auto;
+  max-width: 400px;
+  display: grid;
+  justify-items: center;
+  padding: 38px;
+  background: #152030;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+}
+.root.modalHost {
+  min-height: 0;
+  padding: 0;
+}
+.dialog.newDialog {
+  width: min(94vw, 785px);
+  padding: 24px;
+  max-height: 92dvh;
+  overscroll-behavior: contain;
+}
+.newDialog h2 {
+  margin-bottom: 22px;
+}
+.newDialog h2 span svg {
+  width: 22px;
+  height: 22px;
+  color: #9ebdff;
+}
+.fields {
+  display: grid;
+  grid-template-columns: 1fr 1.08fr;
+  gap: 22px;
+}
+.fields fieldset {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+.fields label {
+  display: block;
+  font-weight: 550;
+  font-size: 13px;
+}
+.fields label + label {
+  margin-top: 15px;
+}
+.fields label small {
+  font-size: 11px;
+  margin-left: 3px;
+  color: var(--muted);
+}
+.fields input,
+.fields textarea {
+  outline-offset: 2px;
+  min-width: 0;
+  width: 100%;
+  display: block;
+  margin-top: 6px;
+  padding: 11px 12px;
+  background: #090f18;
+  border: 1px solid #303e52;
+  color: white;
+  border-radius: 9px;
+  font:
+    400 13px/1.5 Inter,
+    system-ui,
+    sans-serif;
+}
+.fields input::placeholder,
+.fields textarea::placeholder {
+  color: #8493ab;
+}
+.locate {
+  gap: 5px;
+  margin-top: 6px;
+}
+.locate input {
+  margin: 0;
+}
+.locate button {
+  background: #273959;
+  color: #dceaff;
+  padding: 14px;
+  border-radius: 9px;
+}
+.matches {
+  margin-top: 10px;
+}
+.matches button {
+  color: #dce7f7;
+  width: 100%;
+  padding: 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--edge);
+}
+.fields .matches button {
+  justify-content: flex-start;
+}
+.matches button:hover {
+  background: #213047;
+}
+.selectedAddress {
+  font-size: 12px;
+  margin: 12px 0;
+  color: #e2eafa;
+  overflow-wrap: anywhere;
+}
+.selectedAddress svg,
+.matches svg {
+  color: #9ec2ff;
+}
+.pinPicker,
+.noAddress {
+  height: 210px;
+  border-radius: 12px;
+  background: #0a121f;
+  border: 1px solid var(--edge);
+}
+.noAddress {
+  margin-top: 14px;
+  color: var(--muted);
+  flex-direction: column;
+  text-align: center;
+  justify-content: center;
+  padding: 18px 12%;
+}
+.fields .noAddress svg {
+  width: 26px;
+  height: 26px;
+  color: #71a6fc;
+}
+.pinCredit,
+.provider {
+  color: #9dacc6;
+  font-size: 10px;
+  margin-top: 6px;
+}
+.pinCredit {
+  justify-content: space-between;
+}
+.provider a {
+  display: inline;
+}
+.saveRow {
+  justify-content: space-between;
+  margin-top: 20px;
+  border-top: 1px solid var(--edge);
+  padding-top: 18px;
+}
+.newDialog .saveRow .cta {
+  width: auto;
+  margin-top: 0;
+  gap: 10px;
+}
+@media (max-width: 650px) {
+  .dialog.newDialog {
+    padding: 16px;
+  }
+  .fields {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .fields input,
+  .fields textarea {
+    font-size: 16px;
+  }
+  .saveRow {
+    flex-direction: column;
+  }
+  .newDialog .saveRow .cta {
+    width: 100%;
+  }
+  .pinPicker {
+    height: 200px;
+  }
+  .noAddress {
+    height: 100px;
+  }
+  .unlock {
+    margin: 8px;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .unlock span {
+    flex: 1;
+    min-width: 170px;
+  }
+}
