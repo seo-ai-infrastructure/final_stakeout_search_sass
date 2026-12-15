@@ -1,4 +1,6 @@
 import 'server-only';
+import { historyWhere, firstScanMessage, type Scope } from './businessRules';
+
 import { createHash } from 'node:crypto';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { db } from '@stakeout/db';
@@ -6,6 +8,9 @@ import { generate } from './sources';
 import { check, type Origin } from './geometry';
 import { launchable, type Selection, type Snapshot, type Site } from './plan';
 
+export async function hasHistory(data: Scope, site: Site) {
+  return Boolean(await db.gridScan.findFirst({ where: historyWhere(data, site), select: { id: true } }));
+}
 const hash = (v: string) => createHash('sha256').update(v).digest('hex');
 const ttl = 24 * 3600 * 1000;
 const text = (s: unknown) => (typeof s === 'string' ? s.trim().slice(0, 200) : '');
@@ -44,6 +49,8 @@ export async function resolveCoverage(
   expected?: string,
 ) {
   const choice = selection(input);
+  // Gate both fresh and cached coverage, including a manually entered address and launch.
+  if (choice.mode === 'competitors') check(await hasHistory(data, site), firstScanMessage);
   const source = data.snapshot;
   const origin: Origin =
     site.id === data.siteId

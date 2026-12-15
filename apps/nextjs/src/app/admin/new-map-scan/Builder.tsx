@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
+  Plus,
   ArrowRight,
   Building2,
   Car,
@@ -40,6 +41,8 @@ import {
   type Snapshot,
 } from './plan';
 import s from './builder.module.css';
+import { NewBusiness, businessRequest } from './NewBusiness';
+import { firstScanMessage } from './businessRules';
 
 const modes = [
   ['drive', 'Drive time', Car],
@@ -62,23 +65,84 @@ function words(raw: string) {
   return list.filter((t, i) => list.findIndex((v) => v.toLowerCase() === t.toLowerCase()) === i);
 }
 type Result = { scanId: string; creditsCharged: number };
-export default function Builder({
-  sites,
-  siteId,
-  origin,
-  balance,
-  price,
-}: {
+type Props = {
   sites: Site[];
   siteId: string;
   origin: Pick<Snapshot, 'lat' | 'lng' | 'label'>;
   balance: number;
   price: number;
-}) {
-  const first = sites.find((b) => b.id === siteId) || sites[0];
-  const [site, setSite] = useState(first);
-
-  const [terms, type] = useState(first.keywords[0] || '');
+};
+export default function Builder(props: Props) {
+  const [sites, setSites] = useState(props.sites);
+  const [selected, pickSite] = useState(props.siteId);
+  const [adding, add] = useState(false);
+  const site = sites.find((b) => b.id === selected) ?? sites[0];
+  return (
+    <>
+      {site ? (
+        <LocationBuilder
+          key={site.id}
+          {...props}
+          sites={sites}
+          site={site}
+          onSelect={pickSite}
+          onAdd={() => add(true)}
+        />
+      ) : (
+        <main className={s.root}>
+          <div className={s.shell}>
+            <div className={s.heading}>
+              <h1>New map scan</h1>
+            </div>
+            <section className={s.emptySetup}>
+              <h2>Add your first business</h2>
+              <button className={s.cta} onClick={() => add(true)}>
+                <Plus /> New business
+              </button>
+            </section>
+          </div>
+        </main>
+      )}
+      {adding && (
+        <div className={s.root + ' ' + s.modalHost}>
+          <NewBusiness
+            close={() => add(false)}
+            saved={(b) => {
+              setSites((list) => [b, ...list]);
+              pickSite(b.id);
+              add(false);
+            }}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+function LocationBuilder({
+  sites,
+  siteId,
+  origin,
+  balance,
+  price,
+  site,
+  onSelect,
+  onAdd,
+}: Props & { site: Site; onSelect: (id: string) => void; onAdd: () => void }) {
+  const [history, setHistory] = useState<'loading' | 'locked' | 'eligible' | 'failed'>('loading');
+  const [retry, recheck] = useState(0);
+  useEffect(() => {
+    const c = new AbortController();
+    businessRequest({ action: 'history', id: site.id }, c.signal)
+      .then((data) => {
+        if (!c.signal.aborted) setHistory(data.eligible ? 'eligible' : 'locked');
+      })
+      .catch(() => {
+        if (!c.signal.aborted) setHistory('failed');
+      });
+    return () => c.abort();
+  }, [site.id, retry]);
+  const eligible = history === 'eligible';
+  const [terms, type] = useState(site.keywords[0] || '');
   const keys = words(terms);
   const [mode, changeMode] = useState<Mode>('drive');
   const [band, zone] = useState(2),
@@ -353,7 +417,10 @@ export default function Builder({
           <aside className={s.card}>
             <section>
               <h2>
-                Business <small>Saved locations</small>
+                Business{' '}
+                <button className={s.addBusiness} onClick={onAdd}>
+                  <Plus /> New business
+                </button>
               </h2>
               <label className={s.select}>
                 <Building2 />
@@ -362,19 +429,7 @@ export default function Builder({
                   <small>{layout.label || layout.center.join(', ')}</small>
                 </span>
                 <ChevronDown />
-                <select
-                  aria-label="Business"
-                  value={site.id}
-                  onChange={(e) => {
-                    const b = sites.find((t) => t.id === e.target.value)!;
-                    setSite(b);
-                    type(b.keywords[0] || '');
-                    choose('drive');
-                    zone(2);
-                    municipality('');
-                    compare(false);
-                  }}
-                >
+                <select aria-label="Business" value={site.id} onChange={(e) => onSelect(e.target.value)}>
                   {sites.map((b) => (
                     <option key={b.id} value={b.id}>
                       {b.name} · {b.centerLabel}
@@ -528,11 +583,39 @@ export default function Builder({
             ) : (
               <div className={s.tabs}>
                 {modes.map(([m, title, Icon]) => (
-                  <button key={m} aria-pressed={m === mode} onClick={() => choose(m)}>
-                    <Icon />
+                  <button
+                    key={m}
+                    disabled={m === 'competitors' && !eligible}
+                    aria-describedby={m === 'competitors' && !eligible ? 'first-scan-note' : undefined}
+                    aria-pressed={m === mode}
+                    onClick={() => choose(m)}
+                  >
+                    {m === 'competitors' && !eligible ? <LockKeyhole /> : <Icon />}
                     {title}
                   </button>
                 ))}
+              </div>
+            )}
+            {!square && !eligible && (
+              <div className={s.unlock} role="status" id="first-scan-note">
+                <LockKeyhole />
+                <span>
+                  {history === 'loading'
+                    ? 'Checking scan history…'
+                    : history === 'locked'
+                      ? firstScanMessage
+                      : 'Could not verify scan history. Competitors is locked.'}
+                </span>
+                {history !== 'loading' && (
+                  <button
+                    onClick={() => {
+                      setHistory('loading');
+                      recheck((n) => n + 1);
+                    }}
+                  >
+                    Check again
+                  </button>
+                )}
               </div>
             )}
             {drive && (

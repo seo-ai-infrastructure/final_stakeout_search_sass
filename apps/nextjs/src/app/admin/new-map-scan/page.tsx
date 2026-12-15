@@ -7,12 +7,6 @@ export const metadata = { title: 'New map scan · Stakeout Search', robots: { in
 export default async function PrivateMapScan() {
   const data = await pilot();
   if (!data) notFound();
-  if (!data.sites.length)
-    return (
-      <p>
-        Save a business in <a href="/new-scan">New scan</a> first.
-      </p>
-    );
   return (
     <Builder
       sites={data.sites}
