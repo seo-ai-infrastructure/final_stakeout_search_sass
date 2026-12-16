@@ -42,6 +42,7 @@ import {
 } from './plan';
 import s from './builder.module.css';
 import { NewBusiness, businessRequest } from './NewBusiness';
+import { pendingSetup } from './routing';
 import { firstScanMessage } from './businessRules';
 
 const modes = [
@@ -68,11 +69,41 @@ type Result = { scanId: string; creditsCharged: number };
 type Props = {
   sites: Site[];
   siteId: string;
-  origin: Pick<Snapshot, 'lat' | 'lng' | 'label'>;
+  origin: Pick<Snapshot, 'lat' | 'lng' | 'label'> | null;
+  loopPath?: string;
+  workspaceKey: string;
   balance: number;
   price: number;
 };
+function Heading({ balance, loopPath }: Pick<Props, 'balance' | 'loopPath'>) {
+  return (
+    <div className={s.heading}>
+      <h1>New map scan</h1>
+      <span>
+        <Chrome /> Chrome Search
+      </span>
+      <div className={s.builderTools}>
+        {loopPath && <a href={loopPath}>AI Conversation Loop</a>}
+        <a href="/new-scan?builder=classic">
+          Classic builder <ArrowRight />
+        </a>
+        <b>
+          <Coins />
+          {num(balance)} sessions
+        </b>
+      </div>
+    </div>
+  );
+}
 export default function Builder(props: Props) {
+  useEffect(() => {
+    try {
+      if (pendingSetup(window.sessionStorage.getItem('stakeout.scanPrefill'), Date.now()))
+        window.location.replace('/new-scan?builder=classic');
+    } catch {
+      /* Storage can be disabled. */
+    }
+  }, []);
   const [sites, setSites] = useState(props.sites);
   const [selected, pickSite] = useState(props.siteId);
   const [adding, add] = useState(false);
@@ -89,23 +120,29 @@ export default function Builder(props: Props) {
           onAdd={() => add(true)}
         />
       ) : (
-        <main className={s.root}>
+        <div className={s.root}>
           <div className={s.shell}>
-            <div className={s.heading}>
-              <h1>New map scan</h1>
-            </div>
+            <Heading balance={props.balance} loopPath={props.loopPath} />
             <section className={s.emptySetup}>
+              <div className={s.newIcon}>
+                <Building2 />
+              </div>
               <h2>Add your first business</h2>
+              <p>
+                Save the location and keywords to this workspace. You’ll review the map and session cost before
+                launching.
+              </p>
               <button className={s.cta} onClick={() => add(true)}>
                 <Plus /> New business
               </button>
             </section>
           </div>
-        </main>
+        </div>
       )}
       {adding && (
         <div className={s.root + ' ' + s.modalHost}>
           <NewBusiness
+            workspaceKey={props.workspaceKey}
             close={() => add(false)}
             saved={(b) => {
               setSites((list) => [b, ...list]);
@@ -127,12 +164,14 @@ function LocationBuilder({
   site,
   onSelect,
   onAdd,
+  loopPath,
+  workspaceKey,
 }: Props & { site: Site; onSelect: (id: string) => void; onAdd: () => void }) {
   const [history, setHistory] = useState<'loading' | 'locked' | 'eligible' | 'failed'>('loading');
   const [retry, recheck] = useState(0);
   useEffect(() => {
     const c = new AbortController();
-    businessRequest({ action: 'history', id: site.id }, c.signal)
+    businessRequest(workspaceKey, { action: 'history', id: site.id }, c.signal)
       .then((data) => {
         if (!c.signal.aborted) setHistory(data.eligible ? 'eligible' : 'locked');
       })
@@ -140,7 +179,7 @@ function LocationBuilder({
         if (!c.signal.aborted) setHistory('failed');
       });
     return () => c.abort();
-  }, [site.id, retry]);
+  }, [site.id, retry, workspaceKey]);
   const eligible = history === 'eligible';
   const [terms, type] = useState(site.keywords[0] || '');
   const keys = words(terms);
@@ -203,9 +242,9 @@ function LocationBuilder({
         try {
           const payload = { ...JSON.parse(query), refresh: force.current };
           force.current = false;
-          const r = await fetch('/admin/new-map-scan/coverage', {
+          const r = await fetch('/api/map-builder/coverage', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'X-Scan-Workspace': workspaceKey, 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
             cache: 'no-store',
             redirect: 'error',
@@ -242,7 +281,7 @@ function LocationBuilder({
   }
   const unavailable = !square && !snap;
   const center =
-    site.id === siteId ? origin : { lat: site.centerLat, lng: site.centerLng, label: site.centerLabel };
+    origin && site.id === siteId ? origin : { lat: site.centerLat, lng: site.centerLng, label: site.centerLabel };
   const which = drive ? band : 0;
 
   const cost = price * Math.max(1, keys.length);
@@ -348,10 +387,14 @@ function LocationBuilder({
     try {
       const done = results.slice();
       for (let i = done.length; i < keys.length; i++) {
-        const response = await fetch('/admin/new-map-scan/launch', {
+        const response = await fetch('/api/map-builder/launch', {
           method: 'POST',
           redirect: 'error',
-          headers: { 'Content-Type': 'application/json', 'Idempotency-Key': token.current + '-' + i },
+          headers: {
+            'X-Scan-Workspace': workspaceKey,
+            'Content-Type': 'application/json',
+            'Idempotency-Key': token.current + '-' + i,
+          },
           body: JSON.stringify({
             id: site.id,
             name: site.name,
@@ -386,38 +429,16 @@ function LocationBuilder({
     }
   }
   return (
-    <main className={s.root}>
-      <header className={s.header}>
-        <div>
-          <a href="/scans">
-            <img src="/brand/stakeout-header-3d.svg" alt="Stakeout Search" width={132} height={36} />
-          </a>
-          <span className={s.private}>
-            <LockKeyhole />
-            Private admin
-          </span>
-          <span className={s.balance}>
-            <Coins />
-            {num(balance)} <i>sessions</i>
-          </span>
-        </div>
-      </header>
+    <div className={s.root}>
       <div className={s.shell}>
-        <div className={s.heading}>
-          <h1>New map scan</h1>
-          <span>
-            <Chrome />
-            Chrome Search
-          </span>
-          <a href="/new-scan">
-            Classic builder <ArrowRight />
-          </a>
-        </div>
+        <Heading balance={balance} loopPath={loopPath} />
         <div className={s.work}>
           <aside className={s.card}>
             <section>
               <h2>
-                Business{' '}
+                <span>
+                  Business <small>· {sites.length} saved</small>
+                </span>
                 <button className={s.addBusiness} onClick={onAdd}>
                   <Plus /> New business
                 </button>
@@ -429,7 +450,12 @@ function LocationBuilder({
                   <small>{layout.label || layout.center.join(', ')}</small>
                 </span>
                 <ChevronDown />
-                <select aria-label="Business" value={site.id} onChange={(e) => onSelect(e.target.value)}>
+                <select
+                  title="Saved businesses in this workspace"
+                  aria-label="Business"
+                  value={site.id}
+                  onChange={(e) => onSelect(e.target.value)}
+                >
                   {sites.map((b) => (
                     <option key={b.id} value={b.id}>
                       {b.name} · {b.centerLabel}
@@ -936,6 +962,6 @@ function LocationBuilder({
           </a>
         )}
       </dialog>
-    </main>
+    </div>
   );
 }
