@@ -86,14 +86,14 @@ async function seat(checkoutId: string, o: LabOption, by: 'PayPal' | 'Stripe', e
       `${o.name} was paid for: ${usd(o.cents)} via ${by}.`,
       'Buyer: ' + (name ?? 'no name') + ' · ' + (email ?? 'no email'),
       `To switch on by hand: the ${o.plan} plan for ${o.months} months, lab access, and their invite to the sessions.`,
-      `Included bonus: ${LAB_OFFICE_BETA.name}. Send the beta invitation for ${LAB_OFFICE_BETA.receiptTiming}. Use the buyer's existing Stakeout account and shared clients.`,
+      `Included bonus: ${LAB_OFFICE_BETA.name}. Send the beta invitation. Use the buyer's existing Stakeout account and shared clients.`,
       'Payment reference: ' + (paymentId ?? checkoutId),
     ]).catch((e) => console.error('[lab] sale alert not sent:', (e as Error).message));
     if (email)
       await sendNoticeEmail(email, 'You’re in: ' + LAB.name + ' (' + o.name + ')', [
         `Your payment of ${usd(o.cents)} went through. Welcome to the ${LAB.name}.`,
-        `Your ${o.plan} plan for ${o.months} months and your lab access are being set up now. You’ll get a second email from us with your account details and the date of the first session.`,
-        `Your prepayment also includes ${LAB_OFFICE_BETA.name}. The limited beta opens ${LAB_OFFICE_BETA.receiptTiming}; we’ll email your invitation details. You’ll use your Stakeout account and shared client setup.`,
+        `Your ${o.plan} plan for ${o.months} months and your lab access are being set up now. The first mastermind is ${LAB.firstMeetingLabel}. We’ll email your access and session details.`,
+        `Your prepayment also includes ${LAB_OFFICE_BETA.name}. We’ll email your beta invitation details. You’ll use your Stakeout account and shared client setup.`,
         'Questions in the meantime: reply to this email.',
       ]).catch((e) => console.error('[lab] welcome not sent:', (e as Error).message));
   }
