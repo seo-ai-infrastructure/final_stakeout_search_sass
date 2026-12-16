@@ -11,18 +11,17 @@ export const LAB = {
   /** Cohort 01's founding seats, and how many were spoken for before the page opened. */
   foundingSeats: 12,
   foundingTaken: 8,
-  /** New checkouts close at the start of Saturday in New York. */
-  closes: '2026-12-12T00:00:00-05:00',
-  closesLabel: 'Saturday, December 12 at 12:00 a.m. EST (Friday night)',
+  /** New checkouts close at the start of Friday in New York, before the first mastermind. */
+  closes: '2026-12-18T00:00:00-05:00',
+  closesLabel: 'Friday, December 18 at 12:00 a.m. EST (Thursday night)',
+  firstMeetingLabel: 'Friday, December 18',
 } as const;
 
 export const LAB_OFFICE_BETA = {
   name: 'Stakeout Office beta access',
   cohort: '2026-12-07',
-  opensLabel: 'this week, December 7–13',
-  receiptTiming: 'the week of December 7, 2026',
   description: 'Stakeout Office beta access includes seven specialist workflows for visibility, GBP, reporting, data science, conversion, AI visibility, and Map & OneBox analysis. Use your existing account, shared client setup and authorized sources to create saved briefs with evidence attached. Beta invitation details arrive by email.',
-  checkoutDescription: 'Test Lab bonuses and Stakeout Office beta access included. The limited beta opens the week of December 7, 2026; invitation details arrive by email.',
+  checkoutDescription: 'Test Lab bonuses and Stakeout Office beta access included. The limited beta invitation details arrive by email.',
 } as const;
 
 export type LabTier = 'scout' | 'agency' | 'scale' | 'max';
@@ -56,7 +55,7 @@ export const LAB_BENEFITS = [
     id: 'mastermind',
     kicker: 'THREE MONTHS · SIX LIVE SESSIONS',
     title: 'Three-month mastermind',
-    description: 'Meet every two weeks to break down experiments, review member campaigns, and work through what the results mean for your clients.',
+    description: 'Our first mastermind meets Friday, December 18. Meet every two weeks to break down experiments, review member campaigns, and work through what the results mean for your clients.',
   },
   {
     id: 'vault',
