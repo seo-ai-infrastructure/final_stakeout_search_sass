@@ -157,7 +157,7 @@ export function sample(c: Origin, mode: Mode, masks: Mask[]) {
     const box: Box = [Math.ceil(x1 * 2), Math.floor(x2 * 2), Math.ceil(-y2 * 2), Math.floor(-y1 * 2)];
     check(
       box.every((q) => Math.abs(q) <= 60),
-      'This area extends beyond the 30-mile test window. Select a smaller area.',
+      'This area extends beyond the 30-mile scan window. Select a smaller area.',
     );
     return { bounds: box, rings: m.polys.flatMap((p) => p.map(draw)) };
   });

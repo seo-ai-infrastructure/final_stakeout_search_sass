@@ -6,10 +6,14 @@ import type { Site } from './plan';
 import 'leaflet/dist/leaflet.css';
 import s from './builder.module.css';
 
-export async function businessRequest(payload: Record<string, unknown>, signal?: AbortSignal) {
-  const res = await fetch('/admin/new-map-scan/business', {
+export async function businessRequest(
+  workspaceKey: string,
+  payload: Record<string, unknown>,
+  signal?: AbortSignal,
+) {
+  const res = await fetch('/api/map-builder/business', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'X-Scan-Workspace': workspaceKey, 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
     redirect: 'error',
     signal,
@@ -89,7 +93,15 @@ function PinPicker({ place, change }: { place: Place; change: (p: Place) => void
   );
 }
 
-export function NewBusiness({ close, saved }: { close: () => void; saved: (site: Site) => void }) {
+export function NewBusiness({
+  workspaceKey,
+  close,
+  saved,
+}: {
+  workspaceKey: string;
+  close: () => void;
+  saved: (site: Site) => void;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState(''),
     [domain, setDomain] = useState(''),
@@ -119,7 +131,7 @@ export function NewBusiness({ close, saved }: { close: () => void; saved: (site:
     lock.current = true;
     setBusy('search');
     try {
-      const { places } = await businessRequest({ action: 'search', query });
+      const { places } = await businessRequest(workspaceKey, { action: 'search', query });
       if (!places?.length)
         report('No matches. Try a full street address with city and state, or enter coordinates.');
       else results(places);
@@ -149,7 +161,7 @@ export function NewBusiness({ close, saved }: { close: () => void; saved: (site:
     lock.current = true;
     setBusy('save');
     try {
-      const { business } = await businessRequest({
+      const { business } = await businessRequest(workspaceKey, {
         action: 'create',
         name: name.trim(),
         domain: domain.trim(),
@@ -318,7 +330,7 @@ export function NewBusiness({ close, saved }: { close: () => void; saved: (site:
           </p>
         )}
         <div className={s.saveRow}>
-          <small>Saving uses no phone sessions.</small>
+          <small>Save to this workspace without using phone sessions.</small>
           <button type="submit" className={s.cta} disabled={!!busy || !place}>
             <Check />
             {busy === 'save' ? 'Saving…' : 'Save and select'}

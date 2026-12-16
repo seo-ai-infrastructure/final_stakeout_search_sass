@@ -1,4 +1,5 @@
 import 'server-only';
+import { reserveLookup } from './lookupLimit';
 import { historyWhere, firstScanMessage, type Scope } from './businessRules';
 
 import { createHash } from 'node:crypto';
@@ -42,7 +43,7 @@ export function selection(input: Selection): Selection {
 // A reviewed grid is replayed from its owner-scoped cache entry, never from
 // arbitrary client coordinates. A refresh changing its revision invalidates review.
 export async function resolveCoverage(
-  data: { owner: string; siteId: string; snapshot: Snapshot },
+  data: { owner: string; siteId: string; snapshot: Origin | null },
   site: Site,
   input: Selection,
   action: 'read' | 'refresh' | 'launch',
@@ -53,7 +54,7 @@ export async function resolveCoverage(
   if (choice.mode === 'competitors') check(await hasHistory(data, site), firstScanMessage);
   const source = data.snapshot;
   const origin: Origin =
-    site.id === data.siteId
+    source && site.id === data.siteId
       ? { lat: source.lat, lng: source.lng, label: source.label }
       : { lat: site.centerLat, lng: site.centerLng, label: site.centerLabel };
   const scope = 'owner-map-v1-' + hash(data.owner);
@@ -74,6 +75,7 @@ export async function resolveCoverage(
     }
   }
   check(action !== 'launch', 'This coverage has expired. Refresh it before launching.');
+  await reserveLookup(data.owner);
   const snapshot = await generate(data.owner, site, origin, choice);
   const value = gzipSync(JSON.stringify(snapshot)).toString('base64');
   await db.kept.upsert({ where, update: { value, updatedAt: new Date() }, create: { scope, key, value } });

@@ -24,7 +24,7 @@ export function coordinatePair(value: string): Place | null {
   return { lat, lng, label: lat + ', ' + lng, kind: 'Coordinates' };
 }
 
-export type Scope = { owner: string; siteId: string; snapshot: Pick<Snapshot, 'lat' | 'lng'> };
+export type Scope = { owner: string; siteId: string; snapshot: Pick<Snapshot, 'lat' | 'lng'> | null };
 // A scan stores the business identity and origin rather than a SavedBusiness FK.
 // Prefer the listing ID. Legacy scans without IDs must also match a known pin.
 export function historyWhere(data: Scope, site: Site) {
@@ -33,7 +33,7 @@ export function historyWhere(data: Scope, site: Site) {
     centerLng: { gte: lng - 0.001, lte: lng + 0.001 },
   });
   const locations = [at(site.centerLat, site.centerLng)];
-  if (data.siteId === site.id) locations.push(at(data.snapshot.lat, data.snapshot.lng));
+  if (data.snapshot && data.siteId === site.id) locations.push(at(data.snapshot.lat, data.snapshot.lng));
   return {
     userId: data.owner,
     targetType: 'mobile_chrome',
