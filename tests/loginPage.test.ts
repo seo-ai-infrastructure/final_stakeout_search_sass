@@ -11,6 +11,7 @@ import * as brandHost from '../packages/core/brandHost';
 import * as loopPath from '../apps/nextjs/src/lib/conversationScanPath';
 import { InputError } from '../packages/core/grid';
 import { loginDestination } from '../apps/nextjs/src/lib/loginDestination';
+import { usesClassic } from '../apps/nextjs/src/app/admin/new-map-scan/routing';
 
 const root = join(__dirname, '..');
 const nativeRequire = createRequire(join(root, 'package.json'));
@@ -107,27 +108,35 @@ const redirect = (destination: string) => { throw new LoginRedirect(destination)
 test('New map scan exposes the loop to members and preselects it only on a loop link', async () => {
   let membership: boolean | Error = true;
   const NewScanWizard = () => null;
+  const Builder = () => null;
+  const workspaceProps = { sites: [], price: 1, balance: 10, workspaceKey: 'test-workspace', siteId: '', origin: null };
   const page = moduleWith('apps/nextjs/src/app/(dashboard)/new-scan/page.tsx', {
     'next/link': 'a', 'next/navigation': { redirect }, '@stakeout/core/grid': { InputError },
     '@/components/NewScanWizard': { NewScanWizard }, '@/lib/conversationScanPath': loopPath,
+    '@/app/admin/new-map-scan/Builder': { __esModule: true, default: Builder },
+    '@/app/admin/new-map-scan/workspace': { workspace: async () => ({ key: 'test-workspace' }), builderProps: async () => workspaceProps },
+    '@/app/admin/new-map-scan/routing': { usesClassic },
     '@/lib/intelligenceLab': { async intelligenceLabAccess() {
       if (membership instanceof Error) throw membership;
       return { member: membership };
     } },
   }).default;
-  const render = (surface?: string) => page({ searchParams: Promise.resolve({ surface }) });
+  const render = (surface?: string, builder?: string) => page({ searchParams: Promise.resolve({ surface, builder }) });
   for (const member of [true, false]) {
     membership = member;
     const normal = await render();
-    assert.equal(normal.type, NewScanWizard);
-    assert.deepEqual(normal.props, { loopAvailable: member, initialLoop: false });
+    assert.equal(normal.type, Builder);
+    assert.deepEqual(normal.props, { ...workspaceProps, loopPath: member ? loopLink : undefined });
+    const classic = await render(undefined, 'classic');
+    assert.equal(classic.type, NewScanWizard);
+    assert.deepEqual(classic.props, { loopAvailable: member, initialLoop: false });
   }
   membership = true;
   assert.deepEqual((await render('mobile_conversation')).props, { loopAvailable: true, initialLoop: true });
   membership = false;
   assert.match(renderToStaticMarkup(await render('mobile_conversation')), /active Intelligence Lab membership/);
   membership = new Error('Temporary database outage');
-  assert.equal((await render()).type, NewScanWizard);
+  assert.equal((await render()).type, Builder);
   assert.match(renderToStaticMarkup(await render('mobile_conversation')), /Try again/);
   membership = new Error('UNAUTHORIZED');
   await assert.rejects(render('mobile_conversation'), (error: unknown) =>
