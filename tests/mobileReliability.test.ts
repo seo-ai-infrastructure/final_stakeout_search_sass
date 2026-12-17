@@ -1,4 +1,5 @@
-import { searchLocationLine } from '../packages/core/serpEvidence';
+import { mobileChromeLocationLine, parseWebResults } from '../apps/worker/src/xmlParser';
+import { searchLocationLine, searchedQuery, sameQuery } from '../packages/core/serpEvidence';
 import { verifiedMobileFooterHunt } from '../packages/core/runLog';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -251,4 +252,71 @@ test('split Google location footer corroborates precise GPS even when refresh fl
   assert.equal(rejected.ok,false);
   if(!rejected.ok) assert.equal(rejected.reason,'LOCATION_FROM_IP');
   assert.equal(searchLocationLine(null,split('From your device',false)),null);
+});
+
+const keyword = 'emergency plumber';
+function locationPage(place: string, source = 'From your device', control = true, query = keyword) {
+  return '<hierarchy><node class="android.webkit.WebView" text="' + query + ' - Google Search">' +
+    '<node class="android.widget.TextView" text="' + place + '"/>' +
+    '<node class="android.widget.TextView" text="' + source + '"/>' +
+    (control ? '<node class="android.view.View" content-desc="Learn more about this location"/>' : '') +
+    '</node></hierarchy>';
+}
+
+// A late v3.46 keyword marker, 159-second-old search fix and a fresh completion fix.
+// The optional Chrome refresh flag is absent. No customer evidence in this fixture.
+const lateSearch = [
+  'rec_trigger=timeout', 'gps_search_marker_late=1',
+  'gps_capture_start_elapsed_ms=3400000', 'gps_search_started_elapsed_ms=3600000',
+  'gps_search_observed_elapsed_ms=3601000', startFix.replace('+1h1m1s250ms', '+57m22s'),
+  'gps_observed_elapsed_ms=3709000', fix, 'done_status=done',
+].join('\n');
+
+test('mobile Chrome joins a split footer even when the web parser returned a nonempty source fragment', () => {
+  assert.deepEqual(assessSearchTimeFix(point, lateSearch), {ok:false, reason:'LOCATION_GPS_STALE'});
+  for (const place of ['Lakeland, Florida', '33805, Florida', '33805, Lakeland, FL',
+      'North Lake Wire, Lakeland, FL', 'Washington, District of Columbia', 'New York, NY 10011']) {
+    const xml = locationPage(place);
+    const parsed = parseWebResults(xml, [], [], 'Example');
+    assert.equal(parsed.locationSource, 'From your device');
+    const query = searchedQuery(xml);
+    const line = mobileChromeLocationLine(parsed.locationSource, [xml, xml], keyword);
+    assert.equal(line, place + ' - From your device');
+    const result = mobileChromeLocationProof(point, line, lateSearch, null, query !== null && sameQuery(query, keyword));
+    assert.ok(result.ok);
+    assert.equal(result.proof.proofTiming, 'completion');
+    assert.equal(result.proof.chromeRefreshConfirmed, false);
+    assert.equal(result.proof.labelVerification, 'device_source_only');
+  }
+});
+
+test('mobile Chrome rejects fragments, invalid regions, wrong searches and cross-snapshot joins', () => {
+  const bare = 'From your device';
+  const valid = locationPage('Lakeland, Florida');
+  for (const pages of [
+    [locationPage('Lakeland, Florida', bare, false)], [locationPage('Random, ZZ')],
+    [locationPage('Lakeland, Florida', bare, true, 'warm up')],
+    [valid.split('From your device')[0], valid.slice(valid.indexOf('<node class="android.widget.TextView" text="From'))],
+    [valid.replace('android.widget.TextView','android.widget.Button')],
+  ]) {
+    const line = mobileChromeLocationLine(bare, pages, keyword);
+    assert.equal(mobileChromeLocationProof(point,line,lateSearch,null,true).ok,false);
+  }
+  const line = mobileChromeLocationLine(bare, [null, valid], keyword);
+  assert.equal(mobileChromeLocationProof(point,line,lateSearch,null,false).ok,false);
+  for (const invalid of [lateSearch.replace('3709000','3909000'), lateSearch.replace('hAcc=15.0 et=+1h','hAcc=500.0 et=+1h'),
+      lateSearch.replaceAll('40.744582','40.730109'), lateSearch + '\nblocked=1', lateSearch + '\nsurface_error=no_search']) {
+    assert.equal(mobileChromeLocationProof(point,line,invalid,null,true).ok,false);
+  }
+});
+
+test('mobile Chrome never hides IP evidence behind a complete device footer', () => {
+  const device = locationPage('Lakeland, Florida');
+  const ip = locationPage('Unknown', 'From your IP address');
+  const combined = '<node class="android.widget.TextView" text="Tampa, FL - From your IP address"/>';
+  for (const pages of [[device, ip], [ip, device], [device, combined], [device + combined]]) {
+    const line = mobileChromeLocationLine(footer, pages, keyword);
+    assert.deepEqual(mobileChromeLocationProof(point,line,searchMeta,null,true), {ok:false,reason:'LOCATION_FROM_IP'});
+  }
+  assert.equal(mobileChromeLocationLine('From your IP address', [device], keyword), 'From your IP address');
 });

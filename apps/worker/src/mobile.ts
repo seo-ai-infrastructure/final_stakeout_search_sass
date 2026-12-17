@@ -44,7 +44,7 @@ import { readBundle, readBundleFile } from './bundle';
 import { recoverAppleFailureBundle } from './appleFailureBundle';
 import { stateTimezone } from '@stakeout/core/fleetHealth';
 import { HUNT_FOOTER, SKIP_FOOTER_HUNT, locationKey, locationPathOf, nextLocationRuns, skipFooterHunt, verifiedMobileFooterHunt, withEvidence, type Evidence, type LocationRun, type Marks } from '@stakeout/core/runLog';
-import { parsePinXmlBundle, parseWebResults, screenDigest, verifiedMapsSearch, recoveryListCovered } from './xmlParser';
+import { parsePinXmlBundle, parseWebResults, mobileChromeLocationLine, screenDigest, verifiedMapsSearch, recoveryListCovered } from './xmlParser';
 import { shellQuote, RUN_PIN_SH_V2 } from '@stakeout/core/runner';
 import {
   cityMatches,
@@ -1739,8 +1739,11 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
     }
     // Google said it located this search by IP, so the pin's GPS was not used:
     // the result is not a measurement at this coordinate. Fail (and refund) it.
-    // The Local Finder snapshot can lack Google's location line; the results page of the same search has it.
-    if ((surface === 'chrome' || surface === 'google') && !result.locationSource) {
+    if (mobilePolicy && rpaMode && surface === 'chrome') {
+      const line = mobileChromeLocationLine(result.locationSource, [b.final, b.serp, ...b.scroll], scan.keyword);
+      if (line) Object.assign(result, { locationSource: line, locationFromIp: result.locationFromIp || /IP address/i.test(line) });
+    } else if ((surface === 'chrome' || surface === 'google') && !result.locationSource) {
+      // The Local Finder snapshot can lack Google's location line; the results page of the same search has it.
       // Then any other snapshot of the run: Google only adds the footer that holds the line once
       // the page is scrolled to its end, so it can be in a later snapshot than these two.
       const line = [b.serp, ...[...b.scroll].reverse()].map((x) => searchLocationLine(null, x)).find(Boolean);

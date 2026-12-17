@@ -144,6 +144,16 @@ type ResultsPage = {
   web: WebResult[];
 };
 
+/** Google's split footer is a place/source pair followed by a location control.
+ * Never join labels from different snapshots or infer a place from organic text. */
+export function splitGoogleFooter(labels: ReturnType<typeof uiLabels>, i: number) {
+  const current = labels[i], previous = labels[i - 1];
+  if (current?.cls !== 'TextView' || !/^(From your device|From your IP address)$/i.test(current.label) ||
+      previous?.cls !== 'TextView' ||
+      !labels.slice(i + 1, i + 4).some(n => n.label === 'Learn more about this location')) return null;
+  return { place: previous.label, source: current.label, line: previous.label + ' - ' + current.label };
+}
+
 /** The results page, in Google's order. Ads are detected by Google's own markers. */
 export function readResultsPage(xml: string): ResultsPage {
   const L = uiLabels(xml);
@@ -154,17 +164,10 @@ export function readResultsPage(xml: string): ResultsPage {
   for (let i = 0; i < L.length; i++) {
     const { cls, label } = L[i];
     if (/ - (From your device|Based on your|From your IP address)/i.test(label)) page.googleLocation ??= label;
-    // New Chrome footer: separate adjacent TextViews for the place and source,
-    // followed by Google's "Learn more about this location" footer control.
-    // Require this actual control and a plausible US place label: an organic
-    // snippet that happens to say "From your device" is not a location receipt.
-    if (cls === 'TextView' && /^(From your device|From your IP address)$/i.test(label) &&
-        L[i - 1]?.cls === 'TextView' && /(?:^|,\s*)[A-Za-z][^,]*,\s*[A-Z]{2}(?:\s+\d{5})?$/.test(L[i - 1].label) &&
-        L.slice(i + 1, i + 4).some(n => n.label === 'Learn more about this location')) {
-      const line = L[i - 1].label + ' - ' + label;
-      // Explicit IP-source evidence should not be hidden by an earlier label.
-      if (/IP address/i.test(label)) page.googleLocation = line;
-      else page.googleLocation ??= line;
+    const split = splitGoogleFooter(L, i);
+    if (split && /(?:^|,\s*)[A-Za-z][^,]*,\s*[A-Z]{2}(?:\s+\d{5})?$/.test(split.place)) {
+      if (/IP address/i.test(split.source)) page.googleLocation = split.line;
+      else page.googleLocation ??= split.line;
     }
     if (label === 'Choose area' && i > 0 && !page.location) page.location = L[i - 1].label;
     if (mode === 'end') continue;
