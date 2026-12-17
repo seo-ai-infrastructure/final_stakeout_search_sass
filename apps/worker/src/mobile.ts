@@ -5,7 +5,7 @@ import { CONVERSATION_SURFACE } from '@stakeout/core/conversationCapture';
 import { runConversationCapture } from './conversationRunner';
 import type { ResidentialComparisonReceipt } from '@stakeout/core/adminResidentialTest';
 import { buildPinInsights, isGoogleSource, type PinInsights } from '@stakeout/core/pinInsights';
-import { searchLocationLine, isLocalFinder, readLocalFinder, readResultsPage, rankWithoutFinder, otherSearch, aiNamesFirst, cardsBeforeExpansion, uiLabels } from '@stakeout/core/serpEvidence';
+import { searchLocationLine, isLocalFinder, readLocalFinder, readResultsPage, rankWithoutFinder, otherSearch, searchedQuery, sameQuery, aiNamesFirst, cardsBeforeExpansion, uiLabels } from '@stakeout/core/serpEvidence';
 import { randomBytes, createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { poolDigest, sampleEntries, summarizeAioSources } from '@stakeout/core/aioSources';
@@ -272,7 +272,7 @@ async function preflightExit(d: LeasedDevice, p: Pin, isp: string, stateCode = p
   // networks, and anything outside the US, are still refused.
   const evidence = { ipinfo, ipapi, google };
   const verdict = mobileChrome && !lane
-    ? judgeMobileCarrierExit(evidence, { stateCode, point: p, dcMetro, isp, extraAsns: extraAsns() }, cityCoords)
+    ? judgeMobileCarrierExit(evidence, { stateCode, point: p, dcMetro, isp, extraAsns: extraAsns(), anyState: true }, cityCoords)
     : dcMetro && !lane
     ? judgeDcMetroExit(evidence, { point: p, isp, policy: gatePolicy(), extraAsns: extraAsns() }, cityCoords)
     : judgeExit(evidence, { stateCode, isp, policy: lane && gatePolicy() !== 'off' ? 'deny' : gatePolicy(), extraAsns: extraAsns(), anyState: lane });
@@ -518,7 +518,7 @@ async function provisionGateway(
         country: g.ipinfo?.country || g.ipapi?.countryCode || '',
         timezone: '',
         proxySource: g0.source,
-        ...(mobileChrome ? { mobileChromePolicy: { stateCode: target.state ?? proxyState(p), dcMetro: usesDcMetro(p) } } : {}),
+        ...(mobileChrome ? { mobileChromePolicy: { stateCode: target.state ?? proxyState(p), dcMetro: usesDcMetro(p), anyState: true, isp: p.scan.ispMode === 'mix' ? '' : g0.isp } } : {}),
         network: g0.network,
         listId: null,
         rungUsed: target.rung,
@@ -528,7 +528,7 @@ async function provisionGateway(
         ispRuleApplied: false,
         ispObserved: v.network || null,
         ispMatched: g0.isp ? ispMatches(g0.isp, v.network) : null,
-        stateMatched: !v.nearbyMetro && (target.state ?? proxyState(p)).toUpperCase() === proxyState(p).toUpperCase(),
+        stateMatched: v.stateMatched ?? (!v.nearbyMetro && (target.state ?? proxyState(p)).toUpperCase() === proxyState(p).toUpperCase()),
         cityMatched: cityMatches(city, p.city),
         port: g0.port,
         portReused: false,
@@ -1275,6 +1275,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
   const rpaMode = !recoverMaps && (searchMode() === 'rpa' || Boolean(runner.execute)) && pullEvidence;
   const rpaSecs = Math.max(120, Number(process.env.RPA_TIMEOUT_SECONDS ?? 420));
   const surface = runner.surface;
+  const mobilePolicy = (proof as { mobileChromePolicy?: { stateCode: string; dcMetro: boolean; anyState?: boolean; isp?: string } }).mobileChromePolicy;
   const appleRpa = rpaMode && surface === 'apple' && !runner.execute;
   const tpl = rpaMode && !runner.execute ? await rpaTemplate(surface).catch(() => null) : null;
   // The AI Overview watch's result, kept for the capture built at the end of the point.
@@ -1302,7 +1303,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
     const waitRec = runner.execute || tpl?.vars.some((v) => v.key === 'record_start') ? 120 : 0;
     await shell(
       d,
-      `nohup sh ${RT_DIR}/observe.sh ${shellQuote(tagBase)} ${shellQuote(point)} ${rpaSecs + 60} ${shellQuote(tag)} ${waitRec} ${shellQuote(runner.execute ? runner.execute.provenance.kind : surface === 'apple' ? 'apple_rpa' : 'rpa')} >${RT_DIR}/last_run.log 2>&1 & echo $! > ${pidFile}`,
+      `nohup sh ${RT_DIR}/observe.sh ${shellQuote(tagBase)} ${shellQuote(point)} ${rpaSecs + 60} ${shellQuote(tag)} ${waitRec} ${shellQuote(runner.execute ? runner.execute.provenance.kind : surface === 'apple' ? 'apple_rpa' : 'rpa')} ${mobilePolicy && surface === 'chrome' ? '1' : '0'} >${RT_DIR}/last_run.log 2>&1 & echo $! > ${pidFile}`,
     );
   } else {
     if (recoverMaps) {
@@ -1401,6 +1402,10 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
     try {
       const sb = await readBundleFile(local, tag, dir);
       ev.locationPath = locationPathOf(sb.meta);
+      // The old path learned only from successful runs: a phone that repeatedly
+      // timed out hunting for the footer never learned to try the backup first.
+      if (mobilePolicy && knowsSkip && /^RPA_SURFACE_ERROR location_not_refreshed/.test(reason))
+        await noteLocationRun(d.imageId, { footer: /(^|,)footer(,|$)/.test(ev.locationPath ?? ''), skipped: /^hunt_skipped=1/m.test(sb.meta) });
       // What the phone showed when the template gave up (first and last snapshot), for the log.
       const shots = [sb.scroll[0], sb.final].filter((x): x is string => Boolean(x));
       shots.slice(0, 2).forEach((x, i) => console.log('[screen]', tag, i === 0 ? 'first:' : 'last:', screenDigest(x)));
@@ -1534,7 +1539,6 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
 
   let b: Awaited<ReturnType<typeof readBundleFile>>;
   let mobileExitRecheckError: Error | null = null;
-  const mobilePolicy = (proof as { mobileChromePolicy?: { stateCode: string; dcMetro: boolean } }).mobileChromePolicy;
   if (pullEvidence) {
     await waitForBundleOnPhone();
     run.marks.bundle = Date.now();
@@ -1657,6 +1661,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
   // The observer may have moved the on-phone failure marker into the archive
   // before the worker inspected it. Its verdict still owns this Apple attempt.
   const verdict = /^(?:surface_error|blocked)=(.*)$/m.exec(b.meta)?.[1]?.trim() || (/^done_status=failed/m.test(b.meta) ? 'template reported failure' : '');
+  let mobileLocationVerified = false;
   try {
     if (appleRpa && verdict) throw new Error('RPA_SURFACE_ERROR ' + verdict.slice(0, 160));
     if (
@@ -1728,12 +1733,17 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
       const top = !result.locationSource
         ? [b.serp, b.final, ...b.scroll].map(x => x ? readResultsPage(x).location : null).find(x => topLineVerified(x, p.stateCode, zips))
         : null;
-      const verified = mobileChromeLocationProof(p, result.locationSource, b.meta, top);
+      const queryConfirmed = [b.serp, b.final].some(x => {
+        const q = searchedQuery(x);
+        return q !== null && sameQuery(q, scan.keyword);
+      });
+      const verified = mobileChromeLocationProof(p, result.locationSource, b.meta, top, queryConfirmed);
       if (!result.locationSource && top && verified.ok) Object.assign(result, { locationSource: top + ' (top of the results)' });
       if (!verified.ok) {
         await keepRefusedEvidence();
         throw new Error(verified.reason);
       }
+      mobileLocationVerified = true;
       Object.assign(proof, { locationCheckedBy: 'device_coordinates', locationVerification: {
         ...verified.proof, expected: { lat: p.lat, lng: p.lng, zip: p.zip, city: p.city, state: p.stateCode },
         googleLocation: result.locationSource,
@@ -1793,7 +1803,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
     // The Google app shows the same results page as Chrome, so the same rules apply.
     if (surface === 'chrome' || surface === 'google') {
       const t = tpl ?? (await rpaTemplate(surface).catch(() => null));
-      if (t?.vars.some((v) => v.key === 'update_location_text') && !/location_refreshed=1/.test(b.meta)) {
+      if (!mobileLocationVerified && t?.vars.some((v) => v.key === 'update_location_text') && !/location_refreshed=1/.test(b.meta)) {
         await keepRefusedEvidence();
         throw new Error("RPA_SURFACE_ERROR location_not_refreshed: the template finished without refreshing Google's location");
       }
