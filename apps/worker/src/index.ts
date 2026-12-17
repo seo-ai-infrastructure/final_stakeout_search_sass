@@ -60,6 +60,7 @@ import { pinNetwork } from '@stakeout/core/network';
 import { proxyProviders } from '@stakeout/core/decodo';
 import { mobileProvider, voidmobUsage } from '@stakeout/core/voidmob';
 import { voidmobLogin, voidmobLoginNote } from './voidmobLogin';
+import { prepareMobileGrid } from './voidmobPlan';
 import { claimProxyProbe, clearProxyOutage, noteProxyOutage, proxyOutageSince } from './proxyOutage';
 import { startOfficeWorker } from './office';
 import { createScanForecastWorker } from './workers/scanForecastWorker';
@@ -663,6 +664,11 @@ async function dispatch() {
   const scans = (await Promise.all(admitted.map(async s =>
     s.targetType === 'mobile_chrome' && s.network === 'mobile' && await mobileCircuitWaiting(s.id, mobileProvider() === 'voidmob' && !s.laneOnly).catch(() => true) ? null : s
   ))).filter((s): s is NonNullable<typeof s> => s !== null);
+  if (mobileProvider() === 'voidmob') {
+    for (const s of scans) {
+      if (s.targetType === 'mobile_chrome' && s.network === 'mobile' && !s.laneOnly) void prepareMobileGrid(s.id);
+    }
+  }
   const accounts = new Set(scans.map(s => s.userId));
   for (const id of lastServed.keys()) if (!accounts.has(id)) lastServed.delete(id);
   if (!scans.length) return;

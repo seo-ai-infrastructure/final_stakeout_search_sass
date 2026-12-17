@@ -29,8 +29,10 @@ import { redis } from '@stakeout/core/redis';
 import { isProxyProblem, pinOutageKey, supplyDown } from '@stakeout/core/proxyWait';
 import { pinNetwork } from '@stakeout/core/network';
 import { decodoEndpoint, decodoLadder, decodoMobileLadder, decodoServes, decodoUser, proxyProviders } from '@stakeout/core/decodo';
-import { phoneProxyBindingStatus, closestMobileHubs, mobileHubs, mobileProvider, voidmobEndpoint, voidmobUser, voidmobRegionUser } from '@stakeout/core/voidmob';
-import { voidmobLogin, voidmobRegionForState } from './voidmobLogin';
+import { phoneProxyBindingStatus, mobileHubs, mobileProvider, voidmobEndpoint, voidmobUser } from '@stakeout/core/voidmob';
+import { voidmobLogin } from './voidmobLogin';
+import { chromeMobilePlan } from './voidmobPlan';
+import { flexUser, mobileAttempts, mobileRejections } from '@stakeout/core/mobileTargets';
 import { internalScan } from './internal';
 import { clearProxyOutage } from './proxyOutage';
 import { OBSERVE_SH } from '@stakeout/core/observer';
@@ -471,6 +473,7 @@ async function provisionGateway(
   },
 ) {
   const tried: string[] = [];
+  const chromeFlex = g0.source === 'voidmob' && p.scan.targetType === 'mobile_chrome' && !g0.sharedRecord;
   for (const target of g0.targets) {
     for (let t = 0; t < g0.tries; t++) {
       await device.assertOwned();
@@ -497,6 +500,12 @@ async function provisionGateway(
         // DuoPlus checks the proxy before saving it: a place with no IP online right now is
         // refused here, and the next target is tried.
         console.warn('[duoplus] proxy/update refused for', device.imageId, 'record', device.proxyId, '(' + g0.source + ' ' + target.rung + ') -', errText(err));
+        // DuoPlus already tested this exact login and could not connect. Adding
+        // the same unavailable endpoint as a new record just repeats the check.
+        if (chromeFlex && /proxy must detect availability/i.test(errText(err))) {
+          tried.push(target.rung + ':' + session + ':UPDATE_FAILED');
+          continue;
+        }
         try {
           superseded = await replaceProxyRecord(device, rec, null);
         } catch (e2) {
@@ -570,7 +579,8 @@ async function provisionGateway(
     }
   }
   const carrierUnverified = g0.source === 'voidmob' && usesMobileChromeProof(p, device) && tried.some(t => /MOBILE_CARRIER_UNVERIFIED/.test(t));
-  throw new Error((supplyDown(tried) ? 'PROXY_SUPPLY_DOWN ' : carrierUnverified ? 'PROXY_MOBILE_CARRIER_UNVERIFIED ' : 'PROXY_GATE_REJECTED ') + tried.join(',').slice(0, 300));
+  const details = chromeFlex ? mobileRejections(tried) : tried.join(',');
+  throw new Error((supplyDown(tried) ? 'PROXY_SUPPLY_DOWN ' : carrierUnverified ? 'PROXY_MOBILE_CARRIER_UNVERIFIED ' : 'PROXY_GATE_REJECTED ') + details.slice(0, 300));
 }
 
 /**
@@ -596,38 +606,31 @@ function provisionDecodo(device: LeasedDevice, p: Pin, network: 'residential' | 
   });
 }
 
-/**
- * VoidMob (mobile data): the nearest big city in the point's state, then the state's other hub
- * cities, then (MOBILE_CROSS_STATE, on unless "false") the nearest hubs over the state line.
- * Mobile IPs are only located in hub cities, which is also what a real phone on 5G shows.
- */
 async function provisionVoidmob(device: LeasedDevice, p: Pin) {
   const { protocol } = voidmobEndpoint();
   // The package's own Flex login (read from VoidMob with VOIDMOB_API_KEY + VOIDMOB_PROXY_ID), or the fixed one.
   const { host, port, username: base, password, from } = await voidmobLogin();
   const minutes = Number(process.env.VOIDMOB_SESSION_MINUTES ?? 30);
   const chrome = p.scan.targetType === 'mobile_chrome' && transportFor(device) === 'adb';
-  // Chrome now chooses nearby hubs across borders using each actual pin. Keep the
-  // original hub ladder and cross-state setting for other surfaces.
-  const hubs = chrome
-    ? closestMobileHubs({ lat: p.lat, lng: p.lng, stateCode: p.stateCode }, { crossState: true })
-    : usesDcMetro(p) && transportFor(device) === 'adb'
-    ? mobileHubs({ lat: p.lat, lng: p.lng, stateCode: 'DC' }, { crossState: true, maxOther: 3, maxKm: 80 })
-      .filter(h => ['DC', 'MD', 'VA'].includes(h.state)).sort((a,b) => (a.km ?? Infinity) - (b.km ?? Infinity))
-    : mobileHubs(proxyPlace(p), { crossState: process.env.MOBILE_CROSS_STATE !== 'false' });
-  const targets: GatewayTarget[] = hubs.map((h) => ({
-    rung: h.inState ? 'MOBILE_HUB' : 'MOBILE_HUB_NEARBY_STATE',
-    user: (session: string) => voidmobUser(base, h.city, session, minutes),
-    state: h.state,
-    place: h.city + ', ' + h.state,
-  }));
-  // Only a last resort after the nearby cities. Use a live numeric subdivision ID,
-  // not an invented state suffix or the pin ZIP.
-  const region = chrome ? await voidmobRegionForState(p.stateCode) : null;
-  if (region !== null) targets.push({
-    rung: 'MOBILE_STATE_FALLBACK', state: p.stateCode, place: p.stateCode,
-    user: (session) => voidmobRegionUser(base, region, session, minutes),
-  });
+  const tries = Math.max(1, Number(process.env.VOIDMOB_TRIES_PER_CITY ?? 2));
+  let targets: GatewayTarget[];
+  if (chrome) {
+    const plan = await chromeMobilePlan(p);
+    if (!plan.length) throw new Error('PROXY_SUPPLY_DOWN no available VoidMob targets near the grid');
+    targets = mobileAttempts(plan, tries).map(t => ({
+      rung: t.rung, state: t.state, place: t.place, user: session => flexUser(t, base, session, minutes),
+    }));
+  } else {
+    const hubs = usesDcMetro(p) && transportFor(device) === 'adb'
+      ? mobileHubs({ lat: p.lat, lng: p.lng, stateCode: 'DC' }, { crossState: true, maxOther: 3, maxKm: 80 })
+        .filter(h => ['DC', 'MD', 'VA'].includes(h.state)).sort((a,b) => (a.km ?? Infinity) - (b.km ?? Infinity))
+      : mobileHubs(proxyPlace(p), { crossState: process.env.MOBILE_CROSS_STATE !== 'false' });
+    targets = hubs.map(h => ({
+      rung: h.inState ? 'MOBILE_HUB' : 'MOBILE_HUB_NEARBY_STATE',
+      user: session => voidmobUser(base, h.city, session, minutes),
+      state: h.state, place: h.city + ', ' + h.state,
+    }));
+  }
   return provisionGateway(device, p, {
     source: 'voidmob',
     packageLogin: from.startsWith('package ') ? 'configured-package' : 'fixed-login',
@@ -636,7 +639,7 @@ async function provisionVoidmob(device: LeasedDevice, p: Pin) {
     port,
     protocol,
     password,
-    tries: Math.max(1, Number(process.env.VOIDMOB_TRIES_PER_CITY ?? 2)),
+    tries: chrome ? 1 : tries,
     minutes,
     isp: '',
     targets,

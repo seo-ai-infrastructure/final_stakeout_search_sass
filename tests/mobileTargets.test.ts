@@ -1,0 +1,128 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { flexUser, mobileAttempts, mobileRejections, mobileTargets, targetStates, type MobileArea } from '../packages/core/mobileTargets';
+import { closestMobileHubs, voidmobZipUser } from '../packages/core/voidmob';
+import { judgeMobileCarrierExit } from '../packages/core/proxyGate';
+import { geoReader } from '../apps/worker/src/voidmobGeo';
+
+const lakeland = { lat: 28.04, lng: -81.95, stateCode: 'FL', city: 'Lakeland', zip: '33801' };
+const winter = { ...lakeland, lng: -81.72, city: 'Winter Haven', zip: '33880' };
+const plant = { ...lakeland, lng: -82.12, city: 'Plant City', zip: '33564' };
+const grid = [plant, winter, lakeland, { ...winter, zip: '33881' }];
+const fl: MobileArea = { state: 'FL', sdId: 42, nodes: 20, cities: [
+  { name: 'Tampa', count: 15 }, { name: 'Plant City', count: 2 },
+  { name: 'Winter Haven', count: 3 }, { name: 'Lakeland', count: 0 },
+] };
+
+test('multi-city grids use actual points and skip empty cities, with a fresh session per try', () => {
+  const before = JSON.stringify(grid);
+  const plan = mobileTargets(lakeland, grid, [fl]);
+  assert.deepEqual(plan.map(t => t.place), ['Plant City, FL', 'Winter Haven, FL', 'Tampa, FL', 'FL']);
+  const next = mobileTargets(winter, grid, [fl]);
+  assert.equal(next[0].place, 'Winter Haven, FL');
+  assert.equal(flexUser(next[0], 'base', 'abc123', 30), 'base_c_US_city_Winter-Haven_s_abc123_ttl_30m');
+  assert.equal(flexUser(plan.at(-1)!, 'base', 'def456', 30), 'base_c_US_sd_42_s_def456_ttl_30m');
+  assert.deepEqual(mobileAttempts(plan, 2).map(t => t.place), [...plan, ...plan].map(t => t.place));
+  assert.equal(JSON.stringify(grid), before);
+});
+
+test('ZIP is bounded to one attempt, preserves leading zeros, and cannot inject Flex parameters', () => {
+  const pin = { lat: 40.74, lng: -74.03, stateCode: 'NJ', city: 'Hoboken', zip: '07030' };
+  const area = { state: 'NJ', sdId: null, nodes: 7, cities: [
+    { name: 'Jersey City', count: 7 }, { name: 'Hoboken_s_attack', count: 99 },
+  ] };
+  const plan = mobileTargets(pin, [pin], [area], []);
+  const tries = mobileAttempts(plan, 2);
+  assert.deepEqual(tries.map(t => t.place), ['Jersey City, NJ', '07030', 'Jersey City, NJ']);
+  assert.equal(flexUser(tries[1], 'base', 'abc123', 30), 'base_c_US_zip_07030_s_abc123_ttl_30m');
+  assert.throws(() => voidmobZipUser('base','07030_asn_1','abc123'));
+  assert.throws(() => voidmobZipUser('base','07030','abc_s_123'));
+  assert.deepEqual(mobileTargets(pin, [pin], [{...area, nodes: 0}], []), []);
+});
+
+test('border grid includes neighboring state, excludes distant grid members and deduplicates city aliases', () => {
+  const ks = { lat: 39.08, lng: -94.63, stateCode: 'KS', city: 'Kansas City', zip: '66101' };
+  const mo = { ...ks, lng: -94.57, stateCode: 'MO', zip: '64105' };
+  assert.deepEqual(targetStates(ks, [ks, mo, lakeland], []), ['KS','MO']);
+  const areas = ['KS','MO'].map(state => ({ state, sdId: null, nodes: 2, cities: [{ name: 'Kansas City', count: 2 }] }));
+  const plan = mobileTargets(ks, [mo, ks], areas, []);
+  assert.deepEqual(plan.map(t => t.place), ['Kansas City, KS']);
+});
+
+test('offline hubs remain available for unknown inventory, and region fallback survives failed city lookup', () => {
+  const offline = closestMobileHubs(lakeland);
+  assert.deepEqual(mobileTargets(lakeland, grid, []).map(t => t.place), offline.map(h => h.city + ', ' + h.state));
+  assert.equal(mobileTargets(lakeland, grid, [{ ...fl, cities: null }]).at(-1)?.place, 'FL');
+  assert.deepEqual(mobileTargets(lakeland, grid, [{ ...fl, nodes: 0 }], offline.filter(h => h.inState)), []);
+});
+
+test('concurrent phones share country and region reads, with nullable subdivision and key isolation', async () => {
+  const urls: string[] = [];
+  const read = geoReader(async (url, options) => {
+    const address = String(url);
+    urls.push(address);
+    assert.ok(options?.headers);
+    return Response.json({ success: true, data: address.includes('&region=') ?
+      { cities: [{name: 'New York City', available_nodes: 8}] } :
+      { regions: [{name: 'New York', available_nodes: 8, sd_id: null}] } });
+  });
+  const replies = await Promise.all(Array.from({length: 15}, () => read(['NY'], 'first')));
+  assert.equal(urls.length, 2);
+  assert.equal(urls[1], 'https://dashboard.voidmob.com/api/v1/geo?country=us&region=New+York');
+  assert.equal(replies[0][0].sdId, null);
+  assert.equal(replies[0][0].cities?.[0].count, 8);
+  await read(['NY'], 'second');
+  assert.equal(urls.length, 4);
+});
+
+test('bad provider responses are unknown, rate limits back off, and zero supply is explicit', async () => {
+  let calls = 0;
+  const read = geoReader(async () => {
+    calls++;
+    return Response.json({}, {status:429, headers:{'Retry-After':'60'}});
+  });
+  assert.deepEqual(await read(['FL'], 'key'), []);
+  assert.deepEqual(await read(['NY'], 'key'), []);
+  assert.equal(calls, 1);
+  const bad = geoReader(async () => Response.json({success:false,data:{regions:[]}}));
+  assert.deepEqual(await bad(['FL'], 'key'), []);
+  const empty = geoReader(async () => Response.json({ data: { regions: [{name:'Florida', sd_id:'42', available_nodes:0}] } }));
+  assert.deepEqual(await empty(['FL'], 'key'), [{state:'FL',nodes:0,sdId:42,cities:[]}]);
+});
+
+test('final rejection fits worker log lines without credentials or session IDs', () => {
+  const attempts = [...Array(8).fill('MOBILE_HUB:private:UPDATE_FAILED'), 'MOBILE_STATE_FALLBACK:private:EXIT_NOT_STICKY+ISP_MISMATCH'];
+  assert.equal(mobileRejections(attempts), 'EXIT_NOT_STICKY=1,ISP_MISMATCH=1,UPDATE_FAILED=8');
+});
+
+test('an available target must still pass independent mobile network verification', () => {
+  const opts = {stateCode: 'FL', point: lakeland, anyState: true};
+  const ipinfo = {ip:'192.0.2.1', country:'US', region:'Florida', city:'Tampa', org:'AS21928 T-Mobile USA'};
+  const check = (overrides: Partial<typeof ipinfo>) => judgeMobileCarrierExit(
+    {ipinfo:{...ipinfo, ...overrides}, ipapi:null, google:null}, opts, () => null);
+  assert.equal(check({}).ok, true);
+  assert.equal(check({country:'CA'}).ok, false);
+  assert.equal(check({org:'AS7922 Comcast'}).ok, false);
+  assert.equal(check({org:'AS16509 Amazon'}).ok, false);
+});
+
+test('a provider outage in the state cannot resurrect distant, unqueried cities', () => {
+  const boise = { lat: 43.615, lng: -116.20, city: 'Boise', zip: '83702', stateCode: 'ID' };
+  assert.deepEqual(mobileTargets(boise, [], [{state:'ID', sdId:70, nodes:0, cities:[]}]), []);
+});
+
+test('New York City retains the provider spelling and matches New York on a border grid', () => {
+  const ny = { lat: 40.74, lng: -74.0, city: 'New York', zip: '10001', stateCode: 'NY' };
+  const area = { state:'NY', nodes:3, sdId:null, cities:[{name:'New York City',count:3}] };
+  const target = mobileTargets(ny, [], [area])[0];
+  assert.equal(target.rung, 'MOBILE_GRID_CITY');
+  assert.match(flexUser(target, 'base', 'abc123', 30), /_city_New-York-City_s_/);
+});
+
+test('ZIP cannot displace state fallback or grow the attempt budget', () => {
+  const cities = ['Tampa','Orlando','Plant City','Winter Haven'].map(name => ({name, count:5}));
+  const plan = mobileTargets(lakeland, [], [{ ...fl, cities }]);
+  assert.equal(mobileAttempts(plan, 1).length, 5);
+  assert.equal(mobileAttempts(plan, 1).at(-1)?.rung, 'MOBILE_STATE_FALLBACK');
+  assert.ok(mobileAttempts(plan, 2).length <= 10);
+});
