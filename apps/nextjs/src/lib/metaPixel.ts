@@ -1,7 +1,7 @@
 /** Public browser tracking only, after an affirmative advertising measurement choice. */
 export const META_PIXEL_ID = (process.env.NEXT_PUBLIC_META_PIXEL_ID ?? '').trim();
 export const META_CONSENT = 'so_meta_measurement';
-export const META_PAGES = ['/', '/lab', '/serp-xray', '/pricing', '/pocket-test', '/demo', '/truth', '/vs-scraper-credits', '/privacy'];
+export const META_PAGES = ['/', '/lab', '/serp-xray', '/pricing', '/pocket-test', '/demo', '/truth', '/vs-scraper-credits', '/privacy', '/stakeout-office', '/webinars', '/webinars/green-grids-dead-phones'];
 type Pixel = ((...args: unknown[]) => void) & { callMethod?: (...args: unknown[]) => void; queue?: unknown[][]; push?: Pixel; loaded?: boolean; version?: string };
 const globals = () => window as unknown as { fbq?: Pixel; _fbq?: Pixel };
 export function metaPublicPath(path: string) { return META_PAGES.includes(path.replace(/\/$/, '') || '/'); }

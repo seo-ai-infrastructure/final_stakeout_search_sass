@@ -190,11 +190,11 @@ const subscriptionState = (order: { intake: unknown }) => orderIntake(order).sub
 type PreparedService = { id: string; svc: Service; client: { id: string; name: string; placeId?: string | null }; cents: number; terms: ServiceOrderTerms; name: string; intake: Record<string, unknown> };
 
 /** Reserve before provider IO. A retry reuses the saved request and idempotency key, never a second subscription. */
-async function startPartnerCheckout(u: { id: string; email: string }, item: PreparedService, origin: string): Promise<{ url: string }> {
+async function startPartnerCheckout(u: { id: string; email: string }, item: PreparedService, origin: string, metaContext: Record<string, string> = {}): Promise<{ url: string }> {
   const locationKey = item.client.placeId ? 'place:' + item.client.placeId : item.client.id;
   const customer = await knownCustomer(u.id);
   const monthly = item.terms.billing === 'monthly';
-  const metadata = { kind: 'service', orderId: item.id, service: item.svc.type, userId: u.id, billing: item.terms.billing, offerVersion: PARTNER_OFFER_VERSION };
+  const metadata = { kind: 'service', orderId: item.id, service: item.svc.type, userId: u.id, billing: item.terms.billing, offerVersion: PARTNER_OFFER_VERSION, ...metaContext };
   const request: Record<string, unknown> = {
     mode: monthly ? 'subscription' : 'payment', client_reference_id: u.id,
     ...(customer ? { customer } : { customer_email: u.email }), metadata,
@@ -230,7 +230,7 @@ async function startPartnerCheckout(u: { id: string; email: string }, item: Prep
   if (reserved.stripeRef.startsWith('sub_')) {
     await serviceSubEvent(reserved.stripeRef);
     const updated = await db.serviceOrder.findUniqueOrThrow({ where: { id: reserved.id } });
-    if (endedSubscription(subscriptionState(updated)?.status)) return startPartnerCheckout(u, item, origin);
+    if (endedSubscription(subscriptionState(updated)?.status)) return startPartnerCheckout(u, item, origin, metaContext);
     throw new InputError('This location already has monthly partner billing. Manage that order or contact support to change tiers.', 409);
   }
   const saved = checkoutState(reserved)!;
@@ -238,12 +238,12 @@ async function startPartnerCheckout(u: { id: string; email: string }, item: Prep
   const recovered = reserved.checkoutId.startsWith('cs_')
     ? { session: await stripe<Session>('/checkout/sessions/' + encodeURIComponent(reserved.checkoutId)), released: false }
     : reserved.id !== item.id ? await recoverReservedCheckout(reserved) : { session: null, released: false };
-  if (recovered.released) return startPartnerCheckout(u, item, origin);
+  if (recovered.released) return startPartnerCheckout(u, item, origin, metaContext);
   if (recovered.session) {
     const current = recovered.session;
     if (current.status === 'expired') {
       await serviceCheckoutExpired(current.id);
-      return startPartnerCheckout(u, item, origin);
+      return startPartnerCheckout(u, item, origin, metaContext);
     }
     if (current.status === 'complete') return { url: origin + '/services?service_paid=' + encodeURIComponent(current.id) };
     if (!sameChoice) throw new InputError('A checkout is already open for this location. Cancel that checkout before choosing a different tier or billing option.', 409);
@@ -272,7 +272,7 @@ async function knownCustomer(userId: string): Promise<string | null> {
  * covers one tier at one client location, either prepaid once or renewing monthly. Other services
  * remain one-time purchases, and existing paid bundles retain their original fulfillment path.
  */
-export async function startService(u: { id: string; email: string; role: string }, body: Buy & { client?: unknown; items?: unknown }, origin: string): Promise<{ url: string }> {
+export async function startService(u: { id: string; email: string; role: string }, body: Buy & { client?: unknown; items?: unknown }, origin: string, metaContext: Record<string, string> = {}): Promise<{ url: string }> {
   const asked: Buy[] = Array.isArray(body.items) ? (body.items as Buy[]).slice(0, Object.keys(SERVICES).length) : [body];
   if (!asked.length) throw new InputError('Pick at least one product.');
   // Only this explicit Apple intake can start without an existing account-owned client.
@@ -303,7 +303,7 @@ export async function startService(u: { id: string; email: string; role: string 
   });
   if (lines.some((item) => partnerType(item.svc.type))) {
     if (lines.length !== 1) throw new InputError('Choose one partner tier per business location. Tier 2 includes Tier 1; consultations are ordered separately.');
-    return startPartnerCheckout(u, lines[0], origin);
+    return startPartnerCheckout(u, lines[0], origin, metaContext);
   }
   const meta = { kind: 'service', orderId: lines[0].id, service: lines.map((l) => l.svc.type).join(','), userId: u.id };
   const about = lines.length > 1 ? `Stakeout services for ${lines[0].client.name}` : `Stakeout ${lines[0].name} for ${lines[0].client.name}`;

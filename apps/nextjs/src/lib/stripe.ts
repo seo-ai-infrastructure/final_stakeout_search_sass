@@ -33,6 +33,15 @@ export function stripeProblem(code: string, type = ''): string {
 
 export async function stripe<T = Record<string, unknown>>(path: string, method: 'GET' | 'POST' = 'GET', body?: Record<string, unknown>, idempotencyKey?: string): Promise<T> {
   if (!stripeConfigured()) throw new InputError('Checkout is being set up. Email sass@stakeoutsearch.com and we will sort it out.', 503);
+  // Capture the browser's choice for every hosted checkout. Partner reservations are already
+  // frozen with their original context before IO; modifying a saved request breaks Stripe idempotency.
+  if (method === 'POST' && body && path === '/checkout/sessions' && !idempotencyKey?.startsWith('partner-service-')) {
+    try {
+      const { metaRequestContext } = await import('./metaCapi');
+      const context = await metaRequestContext();
+      if (context.meta_measurement === 'yes') body = { ...body, metadata: { ...(body.metadata as Record<string, unknown> ?? {}), ...context } };
+    } catch { /* measurement must never prevent checkout */ }
+  }
   const r = await fetch('https://api.stripe.com/v1' + path, {
     method,
     headers: {
@@ -50,6 +59,21 @@ export async function stripe<T = Record<string, unknown>>(path: string, method: 
     // Stripe says exactly what it refused: keep it in the log, and tell the person in plain words.
     console.error('[stripe]', method, path.split('?')[0], r.status, e.type ?? '', e.code ?? '', e.message ?? '', 'request=' + (r.headers.get('request-id') ?? ''));
     throw new InputError(stripeProblem(String(e.code ?? ''), String(e.type ?? '')), 502);
+  }
+  // Existing-customer paid upgrades can invoice without a hosted checkout. Record only an
+  // invoice produced by a customer-requested proration, not background renewals or stale invoices.
+  if (method === 'POST' && /^\/subscriptions\/sub_[A-Za-z0-9]+$/.test(path) && body?.proration_behavior === 'always_invoice' && d?.livemode === true) {
+    try {
+      const { metaRequestContext, metaPurchasePage, sendMetaConversion } = await import('./metaCapi');
+      const context = await metaRequestContext();
+      const inv = d.latest_invoice;
+      if (context.meta_measurement === 'yes' && typeof inv?.id === 'string' && inv.billing_reason === 'subscription_update') {
+        const kind = typeof d.metadata?.kind === 'string' ? d.metadata.kind : 'gbp';
+        // Stripe metadata is attached to this explicit upgrade invoice only, never recurring invoices.
+        const invoice = await stripe<{ id: string; status?: string; amount_paid?: number; currency?: string; customer_email?: string; billing_reason?: string; status_transitions?: { paid_at?: number } }>('/invoices/' + encodeURIComponent(inv.id), 'POST', { metadata: { ...context, meta_upgrade_kind: kind } });
+        if (invoice.status === 'paid') await sendMetaConversion({ name: 'Purchase', id: invoice.id, page: metaPurchasePage(kind), email: invoice.customer_email ?? null, context, cents: invoice.amount_paid, currency: invoice.currency?.toUpperCase(), timestamp: invoice.status_transitions?.paid_at, product: kind });
+      }
+    } catch { console.warn('[meta-capi] upgrade measurement unavailable'); }
   }
   return d as T;
 }
