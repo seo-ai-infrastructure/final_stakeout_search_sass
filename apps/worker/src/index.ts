@@ -911,7 +911,7 @@ async function noteTrafficHour() {
   trafficHourAt = Date.now();
   const key = 'stakeout:traffic:hours';
   const hour = trafficHourKey(new Date());
-  const reading: TrafficReading = { res: traffic?.usedBytes ?? null, mob: mobileTraffic?.leftBytes ?? null };
+  const reading: TrafficReading = { res: traffic?.usedBytes ?? null, mob: mobileTrafficFresh() ? mobileTraffic?.leftBytes ?? null : null };
   await redis().hsetnx(key, hour, JSON.stringify(reading));
   const raw = (await redis().hgetall(key)) as Record<string, string>;
   const readings: Record<string, TrafficReading> = {};
@@ -945,7 +945,9 @@ let templatesReadAt = Date.now(),
   trafficAt = 0,
   traffic: { limitBytes: number | null; usedBytes: number | null; leftBytes: number | null; todayBytes: number | null; expires: string | null; at: string } | null = null,
   mobileTrafficAt = 0,
+  mobileTrafficError: string | null = null,
   mobileTraffic: { leftBytes: number | null; todayBytes: number | null; limitBytes: number | null; at: string } | null = null;
+const mobileTrafficFresh = () => Boolean(mobileTraffic && Date.now() - Date.parse(mobileTraffic.at) <= 15 * 60000);
 
 /**
  * Home internet can take an overflow point: the scan's town is set up on Proxy-Seller, its prepaid
@@ -1004,10 +1006,19 @@ async function reportHealth() {
   // Proxy traffic, every 10 minutes (the API is rate-limited): the day's first reading is kept, so
   // "used today" is the difference.
   // Mobile data left on the VoidMob package, every 10 minutes (VOIDMOB_API_KEY + VOIDMOB_PROXY_ID).
-  if (process.env.VOIDMOB_API_KEY && process.env.VOIDMOB_PROXY_ID && Date.now() - mobileTrafficAt > 10 * 60000) {
+  if (process.env.VOIDMOB_API_KEY && process.env.VOIDMOB_PROXY_ID && Date.now() - mobileTrafficAt > (mobileTrafficError ? 120000 : 10 * 60000)) {
     mobileTrafficAt = Date.now();
-    const u = await voidmobUsage().catch(() => null);
-    if (u) mobileTraffic = { ...u, at: new Date().toISOString() };
+    try {
+      const u = await voidmobUsage();
+      if (!u) throw new Error('VOIDMOB_USAGE_INVALID_RESPONSE');
+      mobileTraffic = { ...u, at: new Date().toISOString() };
+      mobileTrafficError = null;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : '';
+      // Do not log URLs, headers, credentials or arbitrary response bodies.
+      mobileTrafficError = /^VOIDMOB_USAGE_(?:HTTP_[0-9]{3}|INVALID_RESPONSE)$/.test(message) ? message : 'VOIDMOB_USAGE_REQUEST_FAILED';
+      console.warn('[traffic] VoidMob package usage not refreshed:', mobileTrafficError);
+    }
   }
   if (process.env.PROXY_SELLER_API_KEY && Date.now() - trafficAt > 10 * 60000) {
     trafficAt = Date.now();
@@ -1083,6 +1094,9 @@ async function reportHealth() {
     // Where the VoidMob login comes from: "package prx_..." (read from VoidMob) or "VOIDMOB_USERNAME".
     mobileLogin: mobileProvider() === 'voidmob' ? voidmobLoginNote() || null : null,
     mobileTraffic,
+    mobileTrafficStale: Boolean(process.env.VOIDMOB_API_KEY && process.env.VOIDMOB_PROXY_ID) && !mobileTrafficFresh(),
+    mobileTrafficCheckedAt: mobileTrafficAt ? new Date(mobileTrafficAt).toISOString() : null,
+    mobileTrafficError,
     // Under MOBILE_TRAFFIC_WARN_GB (2 GB unless set), or less than a day at today's pace.
     mobileTrafficLow: mobileLow,
     templates: { chrome: await template('chrome'), maps: await template('maps'), google: await template('google'), apple: appleTemplate },
