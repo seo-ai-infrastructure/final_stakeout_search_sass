@@ -7,7 +7,7 @@ import { db, Prisma } from '@stakeout/db';
 import { ispLabel } from './ispLabel';
 import { appleReportPoint } from './appleReportPoint';
 import { InputError, metrics } from '@stakeout/core/grid';
-import { aiPositionOf, isLocalPackSurface, localRankOf, noLocalResults, packMetricRank, packRankReading, type PackRankReading } from '@stakeout/core/localRank';
+import { aiPositionOf, finderTruncated, isLocalPackSurface, localRankOf, noLocalResults, packMetricRank, packRankReading, type PackRankReading } from '@stakeout/core/localRank';
 import { lookupCensus, type PinCensus } from '@stakeout/core/censusLookup';
 
 const CENSUS_VINTAGE = (process.env.CENSUS_VINTAGE || process.env.NEXT_PUBLIC_CENSUS_VINTAGE || '').trim();
@@ -165,7 +165,7 @@ async function prepareReport(found: Awaited<ReturnType<typeof loadReport>>, wher
   // if any, is its place in the AI Overview. The scan's rank numbers are worked out again here
   // without those points, so reports saved before this rule read the same way as new ones.
   const pins = s.pins.map(p => ({
-    ...p, ...(isLocalPackSurface(s.targetType) ? { packRank: packRankReading(p, s.targetBusiness) } : {}),
+    ...p, ...(isLocalPackSurface(s.targetType) ? { packRank: packRankReading(p, s.targetBusiness), ...(finderTruncated(p.proxyMeta) ? { finderTruncated: true } : {}) } : {}),
   }));
   const done = pins.filter((p) => p.status === 'COMPLETED');
   const totals = done.length ? metrics(done.map((p) => ({ ...localMetricFields(p), hasAiOverview: p.hasAiOverview, targetCitedInAi: p.targetCitedInAi, aiUnknown: pinAi(p).state === 'unparsed' }))) : null;

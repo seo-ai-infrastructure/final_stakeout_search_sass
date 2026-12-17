@@ -61,3 +61,12 @@ test('AI reference symbols keep placement and overlapping evidence distinct', ()
   assert.equal(reportAiStyle({ ...pin(true), insights: { ai: { presence: { ...parsed, named: true, websiteCited: 'verified' } } } }).text, 'TXT');
   assert.equal(reportAiStyle({ ...pin(true), insights: { ai: { presence: { ...parsed, status: 'unparsed' } } } }).text, '?');
 });
+
+test('on a partial Finder page only observed competitor positions are known', () => {
+  const partial = { status: 'COMPLETED', finderTruncated: true, topCompetitors: ['First', 'Second'] };
+  const absent = { ...partial, packRank: { kind: 'unknown' as const } };
+  assert.deepEqual(reportPackReading(absent), { kind: 'unknown' });
+  assert.deepEqual(reportPackReading(absent, 2), { kind: 'ranked', rank: 2 });
+  assert.deepEqual(reportPackReading({ ...partial, packRank: { kind: 'ranked', rank: 1 } }, null), { kind: 'unknown' });
+  assert.deepEqual(reportPackReading({ ...absent, status: 'FAILED' }, 2), { kind: 'unknown' });
+});

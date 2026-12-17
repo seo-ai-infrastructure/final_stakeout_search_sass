@@ -27,6 +27,7 @@ export function reportLocalStyle(status: string, rank: number | null | undefined
 
 type ReportPackPin = Parameters<typeof packRankReading>[0] & {
   packRank?: PackRankReading;
+  finderTruncated?: boolean;
   topCompetitors?: string[] | null;
   proxyMeta?: { rankFrom?: string | null; [key: string]: unknown } | null;
 };
@@ -41,12 +42,15 @@ export function reportPackReading(pin: ReportPackPin, projectedRank?: number | n
     case 'other_onebox':
       if (!pin.topCompetitors?.[0]) return { kind: 'unknown' };
       return { kind: projectedRank === 1 ? 'own_onebox' : 'other_onebox' };
+    case 'unknown':
     case 'ranked':
     case 'outside':
+      // A partial list can establish a competitor's position even when the target was absent.
+      if (reading.kind === 'unknown' && (!pin.finderTruncated || (pin.status && pin.status !== 'COMPLETED'))) return reading;
       // The Finder supplied the target's pack reading, but the saved names can come from another surface.
       if (pin.proxyMeta?.rankFrom === 'single_business' || pin.proxyMeta?.rankFrom === 'ai_overview_list' || pin.proxyMeta?.rankFrom === 'none') return { kind: 'unknown' };
       if (projectedRank !== null) return projectedRank <= 20 ? { kind: 'ranked', rank: projectedRank } : { kind: 'outside' };
-      return { kind: pin.topCompetitors?.length ? 'outside' : 'unknown' };
+      return { kind: !pin.finderTruncated && pin.topCompetitors?.length ? 'outside' : 'unknown' };
     default:
       return reading;
   }

@@ -3,7 +3,7 @@ import { db } from '@stakeout/db';
 import { r2, bucket } from '@stakeout/core/r2';
 import { aiNamesFirst, untarGz, rankWithoutFinder } from '@stakeout/core/serpEvidence';
 import { metrics } from '@stakeout/core/grid';
-import { noLocalResults } from '@stakeout/core/localRank';
+import { excludeLocalRank } from '@stakeout/core/localRank';
 import { buildPinInsights } from '@stakeout/core/pinInsights';
 
 /**
@@ -131,7 +131,7 @@ export async function backfillPackRanks(limit = 200) {
   }
   for (const scanId of scans) {
     const completed = await db.gridPin.findMany({ where: { scanId, status: 'COMPLETED' }, select: { rankFound: true, hasAiOverview: true, targetCitedInAi: true, proxyMeta: true } });
-    await db.gridScan.update({ where: { id: scanId }, data: metrics(completed.map((c) => ({ ...c, noLocal: noLocalResults(c.proxyMeta) }))) });
+    await db.gridScan.update({ where: { id: scanId }, data: metrics(completed.map((c) => ({ ...c, noLocal: excludeLocalRank(c.proxyMeta, c.rankFound) }))) });
   }
   console.log(`[rank] re-read ${pins.length} point(s) saved as "no local results": ${fixed} had a map pack or AI list and were corrected` + (scans.size ? ` · ${scans.size} scan(s) recomputed` : ''));
 }
@@ -177,7 +177,7 @@ export async function rerankScans() {
     }
     if (changed) {
       const completed = await db.gridPin.findMany({ where: { scanId, status: 'COMPLETED' }, select: { rankFound: true, hasAiOverview: true, targetCitedInAi: true, proxyMeta: true } });
-      await db.gridScan.update({ where: { id: scanId }, data: metrics(completed.map((c) => ({ ...c, noLocal: noLocalResults(c.proxyMeta) }))) });
+      await db.gridScan.update({ where: { id: scanId }, data: metrics(completed.map((c) => ({ ...c, noLocal: excludeLocalRank(c.proxyMeta, c.rankFound) }))) });
     }
     console.log('[rerank]', scanId, changed, 'of', pins.length, 'point(s) corrected');
   }
