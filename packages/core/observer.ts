@@ -9,8 +9,8 @@
  * (the template failed or timed out), only the screen as it is now is kept, without scrolling.
  */
 export const OBSERVE_SH = `#!/system/bin/sh
-# observe v18
-SCAN=$1; PIN=$2; MAXS=$3; RUN=$4; WAITREC=\${5:-0}; CAPTUREMODE=\${6:-rpa}
+# observe v19
+SCAN=$1; PIN=$2; MAXS=$3; RUN=$4; WAITREC=\${5:-0}; CAPTUREMODE=\${6:-rpa}; MOBILEGPS=\${7:-0}
 [ -n "$MAXS" ] || MAXS=420
 TS=$(date +%s)
 T=/sdcard/stakeout
@@ -62,6 +62,13 @@ if [ "$APPLE_MARKED" = 0 ] || [ "$TRIG" = marker ]; then
   REC=$!
   echo "rec_start=$T0" >> "$D/meta.txt"
 fi
+# Read Android's own location around the keyword marker while recording continues.
+# No UI automation, permissions, settings or configured coordinates are used.
+if [ "$MOBILEGPS" = 1 ] && [ "$TRIG" = marker ]; then
+  record_framework_elapsed gps_search_started_elapsed_ms
+  dumpsys -t 4 location 2>/dev/null | grep -E '^[[:space:]]*last location=Location\\[(gps|fused) ' | head -n 16 | cut -c 1-400 | sed 's/^[[:space:]]*/gps_search_fix=/' >> "$D/meta.txt"
+  record_framework_elapsed gps_search_observed_elapsed_ms
+fi
 # Hands off while the template runs (it ends by writing $T/$RUN.done).
 while [ ! -f "$D/stop" ] && [ ! -f "$T/$RUN.done" ]; do
   [ "$APPLE_MARKED" = 1 ] && [ -f "$D/abort" ] && break
@@ -71,7 +78,7 @@ done
 echo "rpa_end_t=$(( $(date +%s) - T0 ))" >> "$D/meta.txt"
 # Read only the current Android GPS/fused provider locations at completion, before
 # the worker releases the phone. No permission, GPS setting, or RPA UI changes.
-if [ "$CAPTUREMODE" = rpa ] && [ -e "$T/$RUN".location_refreshed ]; then
+if [ "$CAPTUREMODE" = rpa ] && { [ "$MOBILEGPS" = 1 ] || [ -e "$T/$RUN".location_refreshed ]; }; then
   dumpsys -t 4 location 2>/dev/null | grep -E '^[[:space:]]*last location=Location\\[(gps|fused) ' | head -n 16 | cut -c 1-400 | sed 's/^[[:space:]]*/gps_fix=/' >> "$D/meta.txt"
   record_framework_elapsed gps_observed_elapsed_ms
   echo "gps_observed_uptime=$(cut -d' ' -f1 /proc/uptime)" >> "$D/meta.txt"
