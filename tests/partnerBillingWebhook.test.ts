@@ -30,6 +30,7 @@ function webhookHarness(failServiceSync = false) {
     '@/lib/officeBilling': { confirmOfficeCheckout: record('confirmOfficeCheckout'), officeSubscriptionEvent: record('officeSubscriptionEvent') },
     '@/lib/stripe': { stripeSignatureValid },
     '@/lib/adClick': { adClickToStripe: record('adClickToStripe') },
+    '@/lib/metaCapi': { sendMetaConversion: record('sendMetaConversion') },
   };
   const filename = join(__dirname, '../apps/nextjs/src/app/api/webhooks/stripe/route.ts');
   const js = ts.transpileModule(readFileSync(filename, 'utf8'), { fileName: filename, compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
@@ -38,11 +39,11 @@ function webhookHarness(failServiceSync = false) {
     assert.ok(Object.prototype.hasOwnProperty.call(deps, name), 'Unstubbed dependency: ' + name);
     return deps[name];
   }, loaded, loaded.exports);
-  async function deliver(type: string, object: Record<string, unknown>, validSignature = true) {
+  async function deliver(type: string, object: Record<string, unknown>, validSignature = true, livemode = false) {
     const previous = process.env.STRIPE_WEBHOOK_SECRET;
     const secret = 'whsec_partner_billing_test_only';
     process.env.STRIPE_WEBHOOK_SECRET = secret;
-    const raw = JSON.stringify({ id: 'evt_partner_fixture', type, data: { object } });
+    const raw = JSON.stringify({ id: 'evt_partner_fixture', type, livemode, data: { object } });
     const timestamp = Math.floor(Date.now() / 1000);
     const signature = createHmac('sha256', validSignature ? secret : 'incorrect_test_secret').update(timestamp + '.' + raw).digest('hex');
     try {
@@ -109,4 +110,19 @@ test('partner billing webhook: forged events cannot mutate subscriptions and rec
   const failed = webhookHarness(true);
   assert.equal((await failed.deliver('invoice.payment_failed', { id: 'in_partner', subscription: 'sub_partner' })).status, 503);
   assert.deepEqual(failed.calls, [{ name: 'serviceSubEvent', args: ['sub_partner'] }]);
+});
+
+test('Meta purchase is sent only from a signed live, paid, opted-in Lab checkout', async () => {
+  const object = { id: 'cs_lab', payment_status: 'paid', amount_total: 14252, currency: 'usd', metadata: { kind: 'lab_seat', meta_measurement: 'yes' }, customer_details: { email: 'buyer@example.com' } };
+  const h = webhookHarness();
+  assert.equal((await h.deliver('checkout.session.completed', object, true, true)).status, 200);
+  const conversions = h.calls.filter(c => c.name === 'sendMetaConversion');
+  assert.equal(conversions.length, 1);
+  assert.equal((conversions[0].args[0] as { cents: number }).cents, 14252);
+  assert.equal((conversions[0].args[0] as { id: string }).id, 'cs_lab');
+  for (const [o, live] of [[object, false], [{ ...object, payment_status: 'unpaid' }, true], [{ ...object, metadata: { kind: 'lab_seat' } }, true]] as const) {
+    const excluded = webhookHarness();
+    await excluded.deliver('checkout.session.completed', o, true, live);
+    assert.equal(excluded.calls.some(c => c.name === 'sendMetaConversion'), false);
+  }
 });

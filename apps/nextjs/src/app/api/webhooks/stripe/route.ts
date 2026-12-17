@@ -82,7 +82,7 @@ export async function POST(req: Request) {
       // Only live, paid Lab sessions with prior opt-in are sent. Stripe session ID deduplicates webhook retries.
       if (lab && e.livemode === true && typeof id === 'string') {
         const paid = o as unknown as { payment_status?: string; amount_total?: number; currency?: string; metadata?: Record<string, string>; customer_details?: { email?: string | null } };
-        if (paid.payment_status === 'paid') await sendMetaConversion({ name: 'Purchase', id, page: '/lab', email: paid.customer_details?.email ?? null, context: paid.metadata ?? {}, timestamp: e.created, cents: paid.amount_total, currency: paid.currency?.toUpperCase() });
+        if (paid.payment_status === 'paid' && paid.metadata?.meta_measurement === 'yes') await sendMetaConversion({ name: 'Purchase', id, page: '/lab', email: paid.customer_details?.email ?? null, context: paid.metadata ?? {}, timestamp: e.created, cents: paid.amount_total, currency: paid.currency?.toUpperCase() });
       }
       // A Stakeout Office subscription checkout: unlock Office access immediately.
       const office = e.data?.object?.mode === 'subscription' && e.data?.object?.metadata?.kind === 'office';
