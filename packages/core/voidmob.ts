@@ -33,7 +33,9 @@ export type FlexLogin = { proxyId: string; host: string; port: number; username:
  * Null when the reply holds no usable login (gateway not set up, package not active, an error).
  */
 export function parseFlexLogin(body: unknown, proxyId: string): FlexLogin | null {
-  const proxy = (body as { data?: { proxy?: { gateway?: unknown } } } | null)?.data?.proxy;
+  const proxy = (body as { data?: { proxy?: { id?: unknown; gateway?: unknown } } } | null)?.data?.proxy;
+  // Never associate a different package's returned credentials with this package.
+  if (typeof proxy?.id === 'string' && proxy.id !== proxyId) return null;
   const g = proxy?.gateway as { host?: unknown; port?: unknown; username?: unknown; password?: unknown } | null | undefined;
   if (!g || typeof g.username !== 'string' || typeof g.password !== 'string') return null;
   const username = g.username.trim();
@@ -191,6 +193,41 @@ export function mobileHubs(
   return [...own, ...others];
 }
 
+/**
+ * VoidMob Chrome uses the actual grid point, not its scan centre or ZIP label.
+ * Prefer a same-state hub only if it is within 25 km of the closest candidate.
+ * A distant in-state city never outranks a substantially closer border metro.
+ * The existing other-surface/residential hub ladder is unchanged.
+ */
+export function closestMobileHubs(
+  pin: { lat: number; lng: number; stateCode: string },
+  opts: { crossState?: boolean; limit?: number } = {},
+): MobileHub[] {
+  const st = pin.stateCode.toUpperCase();
+  const hubs = Object.entries(MOBILE_HUBS)
+    .filter(([state]) => opts.crossState !== false || state === st)
+    .flatMap(([state, cities]) => cities.map((city) => {
+      // These border metros need stable city-centre coordinates: ZIP centroids
+      // can omit or displace the central business district (NYC boroughs, DC).
+      const anchor = state === 'NY' && city === 'New York' ? { lat: 40.7128, lng: -74.0060 }
+        : state === 'DC' && city === 'Washington' ? { lat: 38.9072, lng: -77.0369 } : null;
+      const c = anchor ?? cityCoords(city, state);
+      return { city, state, km: c ? Math.round(km(pin, c)) : null, inState: state === st };
+    }))
+    .filter((h): h is MobileHub & { km: number } => h.km !== null);
+  // Same-state is a modest preference, not a hard border. Stable distance ordering.
+  const score = (h: MobileHub & { km: number }) => h.km + (h.inState ? 0 : 25);
+  return hubs.sort((a, b) => score(a) - score(b) || Number(b.inState) - Number(a.inState) || a.km - b.km)
+    .slice(0, opts.limit ?? 4);
+}
+
+/** A documented subdivision selector, using only numeric IDs returned by VoidMob's geo API. */
+export function voidmobRegionUser(base: string, sdId: number, session: string, minutes = 30) {
+  if (!Number.isSafeInteger(sdId) || sdId <= 0) throw new Error('PROXY_REGION_ID_INVALID');
+  if (!/^[A-Za-z0-9]{6,32}$/.test(session)) throw new Error('PROXY_SESSION_ID_INVALID');
+  return base.trim() + '_c_US_sd_' + sdId + '_s_' + session + '_ttl_' + Math.min(1440, Math.max(1, Math.round(minutes))) + 'm';
+}
+
 /** Data left on the VoidMob package (VOIDMOB_API_KEY + VOIDMOB_PROXY_ID), for the admin page. */
 export async function voidmobUsage(env: Env = process.env) {
   const key = env.VOIDMOB_API_KEY?.trim(),
@@ -200,9 +237,19 @@ export async function voidmobUsage(env: Env = process.env) {
     headers: { Authorization: 'Bearer ' + key },
     signal: AbortSignal.timeout(15000),
   });
-  const u = ((await res.json().catch(() => null)) as { data?: { usage?: Record<string, number> } } | null)?.data?.usage;
-  if (!u) return null;
-  const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : null);
-  const total = num(u.total_gb_allocated);
-  return { leftBytes: num(u.remaining_bytes), todayBytes: num(u.daily_bytes), limitBytes: total === null ? null : total * 1073741824 };
+  if (!res.ok) throw new Error('VOIDMOB_USAGE_HTTP_' + res.status);
+  const usage = parseVoidmobUsage(await res.json().catch(() => null));
+  if (!usage) throw new Error('VOIDMOB_USAGE_INVALID_RESPONSE');
+  return usage;
+}
+
+/** A failed or incomplete reading is unknown, never an invented zero balance. */
+export function parseVoidmobUsage(body: unknown) {
+  const u = (body as { success?: boolean; data?: { usage?: Record<string, unknown> } } | null)?.data?.usage;
+  if (!u || (body as { success?: boolean } | null)?.success === false) return null;
+  const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v :
+    typeof v === 'string' && v.trim() && Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : null;
+  const total = num(u.total_gb_allocated), left = num(u.remaining_bytes);
+  if (left === null || total === null) return null;
+  return { leftBytes: left, todayBytes: num(u.daily_bytes), limitBytes: total * 1073741824 };
 }

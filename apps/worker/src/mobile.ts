@@ -29,8 +29,8 @@ import { redis } from '@stakeout/core/redis';
 import { isProxyProblem, pinOutageKey, supplyDown } from '@stakeout/core/proxyWait';
 import { pinNetwork } from '@stakeout/core/network';
 import { decodoEndpoint, decodoLadder, decodoMobileLadder, decodoServes, decodoUser, proxyProviders } from '@stakeout/core/decodo';
-import { mobileHubs, mobileProvider, voidmobEndpoint, voidmobUser } from '@stakeout/core/voidmob';
-import { voidmobLogin } from './voidmobLogin';
+import { closestMobileHubs, mobileHubs, mobileProvider, voidmobEndpoint, voidmobUser, voidmobRegionUser } from '@stakeout/core/voidmob';
+import { voidmobLogin, voidmobRegionForState } from './voidmobLogin';
 import { internalScan } from './internal';
 import { clearProxyOutage } from './proxyOutage';
 import { OBSERVE_SH } from '@stakeout/core/observer';
@@ -38,7 +38,7 @@ import type { RpaSurface } from '@stakeout/core/rpaRules';
 import { runRpaSearch, runWarmup } from './rpa';
 import { warmKey } from './power';
 import { put, uploadURL, uploaded } from '@stakeout/core/r2';
-import { captureEnded, captureStarted, duoplusPost, updatePhone, phonePowerStatus, type LeasedDevice } from './duoplus';
+import { captureEnded, captureStarted, duoplusPost, updatePhone, phonePowerStatus, readPhoneProxyBinding, type LeasedDevice } from './duoplus';
 import { pull, push, shell, transportFor } from './deviceShell';
 import { readBundle, readBundleFile } from './bundle';
 import { recoverAppleFailureBundle } from './appleFailureBundle';
@@ -126,7 +126,6 @@ const stillConfiguring = (e: unknown) => /being configured|cannot be operated|co
 const boundRecord = new Map<string, string>();
 
 async function applyNetworkAndGps(d: LeasedDevice, p: Pin, record: string = d.proxyId) {
-  boundRecord.set(d.imageId, record);
   const item = {
     image_id: d.imageId,
     proxy: { id: record, dns: 1 },
@@ -146,6 +145,7 @@ async function applyNetworkAndGps(d: LeasedDevice, p: Pin, record: string = d.pr
   }
   // Then let it finish applying these settings before anything is checked or searched.
   await waitUntilConfigured(d);
+  boundRecord.set(d.imageId, record);
 }
 
 /**
@@ -259,6 +259,23 @@ async function googleProbe(d: LeasedDevice): Promise<string> {
 async function preflightExit(d: LeasedDevice, p: Pin, isp: string, stateCode = proxyState(p), lane = false, record?: string, dcMetro = false, mobileChrome = false) {
   await applyNetworkAndGps(d, p, record);
   await sleep(6000);
+  if (mobileChrome) {
+    // A successful IP lookup from Android is not proof that DuoPlus switched
+    // the phone off its idle proxy. Read its assigned record back from DuoPlus.
+    const expected = record ?? d.proxyId;
+    await d.assertOwned();
+    let actual = await readPhoneProxyBinding(d.imageId);
+    if (actual && actual !== expected) {
+      await d.assertOwned();
+      await applyNetworkAndGps(d, p, expected);
+      await sleep(2000);
+      actual = await readPhoneProxyBinding(d.imageId);
+    } else if (!actual) {
+      await sleep(2000);
+      actual = await readPhoneProxyBinding(d.imageId);
+    }
+    if (actual !== expected) throw new Error('PROXY_BINDING_UNVERIFIED VoidMob record not confirmed on phone');
+  }
   const token = process.env.IPINFO_TOKEN ? '?token=' + encodeURIComponent(process.env.IPINFO_TOKEN) : '';
   const ipinfo = parseIpinfo(await deviceGet(d, (process.env.IP_CHECK_URL || 'https://ipinfo.io/json') + token));
   const ipapi =
@@ -433,6 +450,7 @@ async function provisionGateway(
   p: Pin,
   g0: {
     source: string;
+    packageLogin?: 'configured-package' | 'fixed-login';
     network: 'residential' | 'mobile';
     host: string;
     port: number;
@@ -518,6 +536,8 @@ async function provisionGateway(
         country: g.ipinfo?.country || g.ipapi?.countryCode || '',
         timezone: '',
         proxySource: g0.source,
+        ...(g0.packageLogin ? { packageLogin: g0.packageLogin } : {}),
+        ...(mobileChrome ? { phoneProxyBindingVerified: true } : {}),
         ...(mobileChrome ? { mobileChromePolicy: { stateCode: target.state ?? proxyState(p), dcMetro: usesDcMetro(p), anyState: true, isp: p.scan.ispMode === 'mix' ? '' : g0.isp } } : {}),
         network: g0.network,
         listId: null,
@@ -584,16 +604,33 @@ function provisionDecodo(device: LeasedDevice, p: Pin, network: 'residential' | 
 async function provisionVoidmob(device: LeasedDevice, p: Pin) {
   const { protocol } = voidmobEndpoint();
   // The package's own Flex login (read from VoidMob with VOIDMOB_API_KEY + VOIDMOB_PROXY_ID), or the fixed one.
-  const { host, port, username: base, password } = await voidmobLogin();
+  const { host, port, username: base, password, from } = await voidmobLogin();
   const minutes = Number(process.env.VOIDMOB_SESSION_MINUTES ?? 30);
-  // DC's approved narrow exception targets the nearest local hubs first; do not
-  // change the general cross-state setting or other markets.
-  const hubs = usesDcMetro(p) && transportFor(device) === 'adb'
+  const chrome = p.scan.targetType === 'mobile_chrome' && transportFor(device) === 'adb';
+  // Chrome now chooses nearby hubs across borders using each actual pin. Keep the
+  // original hub ladder and cross-state setting for other surfaces.
+  const hubs = chrome
+    ? closestMobileHubs({ lat: p.lat, lng: p.lng, stateCode: p.stateCode }, { crossState: true })
+    : usesDcMetro(p) && transportFor(device) === 'adb'
     ? mobileHubs({ lat: p.lat, lng: p.lng, stateCode: 'DC' }, { crossState: true, maxOther: 3, maxKm: 80 })
       .filter(h => ['DC', 'MD', 'VA'].includes(h.state)).sort((a,b) => (a.km ?? Infinity) - (b.km ?? Infinity))
     : mobileHubs(proxyPlace(p), { crossState: process.env.MOBILE_CROSS_STATE !== 'false' });
+  const targets: GatewayTarget[] = hubs.map((h) => ({
+    rung: h.inState ? 'MOBILE_HUB' : 'MOBILE_HUB_NEARBY_STATE',
+    user: (session: string) => voidmobUser(base, h.city, session, minutes),
+    state: h.state,
+    place: h.city + ', ' + h.state,
+  }));
+  // Only a last resort after the nearby cities. Use a live numeric subdivision ID,
+  // not an invented state suffix or the pin ZIP.
+  const region = chrome ? await voidmobRegionForState(p.stateCode) : null;
+  if (region !== null) targets.push({
+    rung: 'MOBILE_STATE_FALLBACK', state: p.stateCode, place: p.stateCode,
+    user: (session) => voidmobRegionUser(base, region, session, minutes),
+  });
   return provisionGateway(device, p, {
     source: 'voidmob',
+    packageLogin: from.startsWith('package ') ? 'configured-package' : 'fixed-login',
     network: 'mobile',
     host,
     port,
@@ -602,12 +639,7 @@ async function provisionVoidmob(device: LeasedDevice, p: Pin) {
     tries: Math.max(1, Number(process.env.VOIDMOB_TRIES_PER_CITY ?? 2)),
     minutes,
     isp: '',
-    targets: hubs.map((h) => ({
-      rung: h.inState ? 'MOBILE_HUB' : 'MOBILE_HUB_NEARBY_STATE',
-      user: (session: string) => voidmobUser(base, h.city, session, minutes),
-      state: h.state,
-      place: h.city + ', ' + h.state,
-    })),
+    targets,
   });
 }
 
