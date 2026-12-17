@@ -144,3 +144,27 @@ test('a missing state in the directory uses an explicit city query without inven
     [{city:'Winter Haven',available_nodes:'2'}] : { regions: [{name:'Nevada',sd_id:'10',available_nodes:5}] }}));
   assert.deepEqual(await read(['FL'],'key'), [{state:'FL',nodes:2,sdId:null,cities:[{name:'Winter Haven',count:2}]}]);
 });
+
+test('empty lower-case directory uses the matching subdivision and city query from the same catalog', async () => {
+  const urls: string[] = [];
+  const read = geoReader(async input => {
+    const url = new URL(String(input));
+    urls.push(url.search);
+    const data = !url.search ? {countries:[{code:'us', available_nodes:300}]} :
+      url.searchParams.get('country') === 'us' ? {regions:[]} :
+      url.searchParams.has('region') ? {cities:[{name:'Lakeland',available_nodes:5}]} :
+        {regions:[{name:'Florida',sd_id:99,available_nodes:16}]};
+    return Response.json({success:true,data});
+  });
+  const result = await Promise.all(Array.from({length:15}, () => read(['FL'],'test')));
+  assert.deepEqual(urls, ['?country=us','','?country=US','?country=US&region=Florida']);
+  assert.equal(result[0][0].sdId, 99);
+  assert.equal(result[0][0].cities?.[0].name, 'Lakeland');
+});
+
+test('zero US supply after a missing state prevents city guesses', async () => {
+  const read = geoReader(async input => Response.json({data:new URL(String(input)).search ?
+    {regions:[]} : {countries:[{code:'US',available_nodes:0}]}}));
+  const areas = await read(['FL'],'test');
+  assert.deepEqual(mobileTargets(lakeland, grid, areas, []), []);
+});

@@ -11,7 +11,7 @@ function integer(value: unknown) {
 
 /** Keep diagnostics independent of the response body. No auth headers or raw provider
  * values are logged. Accept the geo envelope, or an array of rows under data. */
-function parseGeo(body: unknown, kind: 'regions' | 'cities') {
+function parseGeo(body: unknown, kind: 'countries' | 'regions' | 'cities') {
   const envelope = body as { success?: boolean; data?: unknown } | null;
   const data = envelope?.data ?? body;
   const rows = Array.isArray(data) ? data : (data as Record<string, unknown> | null)?.[kind];
@@ -21,7 +21,7 @@ function parseGeo(body: unknown, kind: 'regions' | 'cities') {
   }
   const nodes: GeoNode[] = [];
   for (const row of rows) {
-    const name = row?.name ?? row?.[kind === 'cities' ? 'city' : 'region'];
+    const name = kind === 'countries' ? row?.code : row?.name ?? row?.[kind === 'cities' ? 'city' : 'region'];
     if (typeof name !== 'string' || !name.trim()) continue;
     const count = integer(row.available_nodes);
     // A region name or subdivision ID can still support a city lookup.
@@ -44,22 +44,23 @@ export function geoReader(request: typeof fetch) {
   let credential = '';
   let backoff = 0;
 
-  function read(key: string, region = ''): Promise<GeoNode[] | null> {
+  function read(key: string, country: 'us' | 'US' | '', region = ''): Promise<GeoNode[] | null> {
     if (key !== credential) {
       cache.clear();
       credential = key;
       backoff = 0;
     }
     const now = Date.now();
-    const hit = cache.get(region);
+    const lookup = country + ':' + region;
+    const hit = cache.get(lookup);
     if (hit && hit.expires > now) return hit.result;
     if (now < backoff) return Promise.resolve(null);
-    const params = new URLSearchParams({ country: 'us' });
+    const params = new URLSearchParams(country ? { country } : {});
     if (region) params.set('region', region);
-    const kind = region ? 'cities' : 'regions';
+    const kind = region ? 'cities' : country ? 'regions' : 'countries';
     const result = (async () => {
       try {
-        const res = await request('https://dashboard.voidmob.com/api/v1/geo?' + params, {
+        const res = await request('https://dashboard.voidmob.com/api/v1/geo' + (country ? '?' + params : ''), {
           headers: { Authorization: 'Bearer ' + key, Accept: 'application/json' }, signal: AbortSignal.timeout(5000), redirect: 'error',
         });
         if (res.status === 429 && key === credential) {
@@ -70,7 +71,13 @@ export function geoReader(request: typeof fetch) {
           console.warn('[voidmob-geo]', kind, 'HTTP', res.status);
           return null;
         }
-        return parseGeo(await res.json(), kind);
+        const rows = parseGeo(await res.json(), kind);
+        if (rows) {
+          const us = kind === 'countries' ? rows.find(r => r.name.toLowerCase() === 'us') : null;
+          console.info('[voidmob-geo]', kind, country || 'global', rows.length, 'rows',
+            kind === 'countries' ? 'US nodes=' + (us?.count ?? 'unknown') : 'with capacity=' + rows.filter(r => r.count).length);
+        }
+        return rows;
       } catch (e) {
         console.warn('[voidmob-geo]', kind, e instanceof SyntaxError ? 'invalid JSON' :
           e instanceof Error && e.name === 'TimeoutError' ? 'timeout' : 'request failed');
@@ -78,23 +85,44 @@ export function geoReader(request: typeof fetch) {
       }
     })();
     const entry = { expires: now + 300_000, result };
-    cache.set(region, entry);
+    cache.set(lookup, entry);
     void result.then(rows => { if (!rows) entry.expires = Date.now() + 30_000; });
     return result;
   }
 
   return async (states: string[], key = process.env.VOIDMOB_API_KEY?.trim()): Promise<MobileArea[]> => {
     if (!key || !states.length) return [];
-    const regions = await read(key);
+    const regions = await read(key, 'us');
     if (!regions) return [];
     const areas: MobileArea[] = [];
     await Promise.all([...new Set(states)].map(async state => {
-      const region = regions.find(r => regionMatchesState(r.name, state));
+      const matches = (r: GeoNode) => regionMatchesState(r.name, state) || r.name.toUpperCase() === 'US-' + state;
+      let region = regions.find(matches);
+      let country: 'us' | 'US' = 'us';
+      if (!region) {
+        // Check country-wide supply before retrying an empty state directory.
+        // Use the documented lowercase lookup first. Accept an alternate spelling
+        // only when it yields a matching state, never override reported zeroes.
+        const countries = await read(key, '');
+        const us = countries?.find(r => r.name.toLowerCase() === 'us');
+        if (us?.count === 0) {
+          areas.push({state, nodes:0, sdId:null, cities:[]});
+          return;
+        }
+        const alternate = (await read(key, 'US'))?.find(matches);
+        if (alternate) {
+          country = 'US';
+          region = alternate;
+        }
+      }
       // Some region directories omit a state. Ask for its cities by the canonical
       // name before falling back. Never guess a numeric subdivision.
       const name = region?.name ?? US_STATE_NAMES[state];
       if (!name) return;
-      const rows = region?.count === 0 ? [] : await read(key, name);
+      let rows = region?.count === 0 ? [] : await read(key, country, name);
+      if (rows?.length === 0 && region?.count !== 0 && country === 'us') {
+        rows = await read(key, 'US', name);
+      }
       const cities = rows?.map(c => ({ name: c.name, count: c.count! })) ?? null;
       const nodes = region?.count ?? cities?.reduce((n, c) => n + c.count, 0);
       if (nodes == null || (!region && !cities?.length)) return;
