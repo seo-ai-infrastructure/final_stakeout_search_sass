@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { flexUser, mobileAttempts, mobileRejections, mobileTargets, targetStates, type MobileArea } from '../packages/core/mobileTargets';
+import { flexUser, nearestAdvertised, planMarket, mobileAttempts, mobileRejections, mobileTargets, targetStates, type MobileArea } from '../packages/core/mobileTargets';
 import { closestMobileHubs, voidmobZipUser } from '../packages/core/voidmob';
 import { judgeMobileCarrierExit } from '../packages/core/proxyGate';
 import { geoReader } from '../apps/worker/src/voidmobGeo';
@@ -167,4 +167,52 @@ test('zero US supply after a missing state prevents city guesses', async () => {
     {regions:[]} : {countries:[{code:'US',available_nodes:0}]}}));
   const areas = await read(['FL'],'test');
   assert.deepEqual(mobileTargets(lakeland, grid, areas, []), []);
+});
+
+test('a missing state and empty city feed select the closest live US market with distance', async () => {
+  const urls: string[] = [];
+  const read = geoReader(async input => {
+    const url = new URL(String(input));
+    urls.push(url.search);
+    const state = url.searchParams.get('region');
+    const data = !url.search ? {countries:[{code:'us',available_nodes:60}]} :
+      !state ? {regions:[{name:'New York',available_nodes:55},{name:'Georgia',available_nodes:5},{name:'Alabama',available_nodes:0}]} :
+      state === 'Georgia' ? {cities:[{name:'Atlanta',available_nodes:5},{name:'Valdosta',available_nodes:0}]} :
+      state === 'New York' ? {cities:[{name:'New York City',available_nodes:55}]} : {cities:[]};
+    return Response.json({success:true,data});
+  });
+  const inventory = Object.assign((states: string[]) => read(states,'test'), {advertised: () => read.advertised('test')});
+  const plans = await Promise.all(Array.from({length:15}, () => planMarket(lakeland, grid, inventory)));
+  assert.deepEqual(await inventory(['FL']), [{state:'FL',sdId:null,nodes:0,cities:[]}]);
+  assert.equal(urls.length, 7);
+  assert.ok(!urls.some(u => /Alabama/.test(u)));
+  assert.equal(new Set(urls).size, urls.length);
+  for (const plan of plans) {
+    assert.deepEqual(plan.map(t => t.place), ['Atlanta, GA','New York City, NY']);
+    assert.equal(plan[0].rung, 'MOBILE_NEAREST_US_CITY');
+    assert.ok(plan[0].targetDistanceKm! > 600 && plan[0].targetDistanceKm! < 700);
+    assert.equal(flexUser(plan[0], 'mobile', 'abc123', 30), 'mobile_c_US_city_Atlanta_s_abc123_ttl_30m');
+  }
+});
+
+test('a local candidate prevents US expansion, a dead US pool has no route, and an API outage retains local fallback', async () => {
+  const inventory = (areas: MobileArea[]) => Object.assign(async () => areas,
+    {advertised: async (): Promise<MobileArea[]> => { throw new Error('unnecessary expansion'); }});
+  assert.equal((await planMarket(lakeland, grid, inventory([fl])))[0].place,'Plant City, FL');
+  assert.equal((await planMarket(lakeland, grid, inventory([])))[0].rung,'MOBILE_GRID_FALLBACK');
+  const zero = Object.assign(async () => [{...fl,nodes:0,cities:[]}], {advertised: async () => []});
+  assert.deepEqual(await planMarket(lakeland, grid, zero), []);
+});
+
+test('the closest live market changes with each pin and ignores unmapped or unsafe cities', () => {
+  const markets = [
+    {state:'NY',sdId:1,nodes:100,cities:[{name:'New York City',count:100}]},
+    {state:'GA',sdId:2,nodes:7,cities:[{name:'Atlanta',count:4},{name:'Unknown City',count:1},{name:'City_s_XYZ',count:2}]},
+    {...fl,nodes:0},
+  ];
+  const nj = {lat:40.735,lng:-74.03,city:'Hoboken',stateCode:'NJ',zip:'07030'};
+  assert.deepEqual(nearestAdvertised(lakeland,markets).map(t=>t.place), ['Atlanta, GA','New York City, NY']);
+  const first = nearestAdvertised(nj,markets)[0];
+  assert.equal(first.place,'New York City, NY');
+  assert.ok(first.targetDistanceKm! < 5);
 });

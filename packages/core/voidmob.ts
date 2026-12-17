@@ -152,7 +152,7 @@ export function voidmobUser(base: string, city: string, session: string, minutes
   return base.trim() + '_c_US_city_' + voidmobCity(city) + '_s_' + session + '_ttl_' + Math.min(1440, Math.max(1, Math.round(minutes))) + 'm';
 }
 
-const km = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
+export const mobileDistanceKm = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
   const rad = Math.PI / 180,
     dLat = (b.lat - a.lat) * rad,
     dLng = (b.lng - a.lng) * rad;
@@ -175,7 +175,7 @@ export function mobileHubs(
   const at = typeof pin.lat === 'number' && typeof pin.lng === 'number' ? { lat: pin.lat, lng: pin.lng } : null;
   const place = (city: string, state: string): MobileHub => {
     const c = cityCoords(city, state);
-    return { city, state, km: at && c ? Math.round(km(at, c)) : null, inState: state === st };
+    return { city, state, km: at && c ? Math.round(mobileDistanceKm(at, c)) : null, inState: state === st };
   };
   // Unknown distances keep their list order (biggest first) after the known ones.
   const order = (a: MobileHub, b: MobileHub) => (a.km ?? Infinity) - (b.km ?? Infinity);
@@ -210,7 +210,7 @@ export function closestMobileHubs(
       const anchor = state === 'NY' && city === 'New York' ? { lat: 40.7128, lng: -74.0060 }
         : state === 'DC' && city === 'Washington' ? { lat: 38.9072, lng: -77.0369 } : null;
       const c = anchor ?? cityCoords(city, state);
-      return { city, state, km: c ? Math.round(km(pin, c)) : null, inState: state === st };
+      return { city, state, km: c ? Math.round(mobileDistanceKm(pin, c)) : null, inState: state === st };
     }))
     .filter((h): h is MobileHub & { km: number } => h.km !== null);
   // Same-state is a modest preference, not a hard border. Stable distance ordering.

@@ -1,7 +1,7 @@
 import zipcodes from 'zipcodes';
 import { cityCoords } from './grid';
 import { normPlace } from './proxyGeo';
-import { closestMobileHubs, voidmobCity, voidmobRegionUser, voidmobUser, voidmobZipUser } from './voidmob';
+import { closestMobileHubs, mobileDistanceKm, voidmobCity, voidmobRegionUser, voidmobUser, voidmobZipUser } from './voidmob';
 
 export type MobilePoint = { lat: number; lng: number; stateCode: string; city: string; zip: string };
 export type MobileArea = {
@@ -9,8 +9,8 @@ export type MobileArea = {
   cities: { name: string; count: number }[] | null;
 };
 type Hub = ReturnType<typeof closestMobileHubs>[number];
-type Choice = { state: string; place: string } & (
-  | { rung: 'MOBILE_GRID_CITY' | 'MOBILE_GRID_FALLBACK' | 'MOBILE_NEARBY_CITY' | 'MOBILE_HUB' | 'MOBILE_HUB_NEARBY_STATE'; city: string }
+type Choice = { state: string; place: string; targetDistanceKm?: number } & (
+  | { rung: 'MOBILE_GRID_CITY' | 'MOBILE_GRID_FALLBACK' | 'MOBILE_NEARBY_CITY' | 'MOBILE_HUB' | 'MOBILE_HUB_NEARBY_STATE' | 'MOBILE_NEAREST_US_CITY'; city: string }
   | { rung: 'MOBILE_ZIP'; zip: string }
   | { rung: 'MOBILE_STATE_FALLBACK'; sdId: number }
 );
@@ -18,6 +18,41 @@ type Choice = { state: string; place: string } & (
 const distance = (a: MobilePoint, b: { lat: number; lng: number }) =>
   Math.hypot(111.2 * (a.lat - b.lat), 111.2 * (a.lng - b.lng) * Math.cos(a.lat * Math.PI / 180));
 const cityKey = (city: string) => normPlace(city).replace(/\s/g, '').replace(/^newyorkcity$/, 'newyork');
+const safeCity = (name: string) => /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/.test(voidmobCity(name));
+
+/** Estimate distance to the requested city centre, independently of the observed exit IP. */
+function targetKm(pin: MobilePoint, city: string, state: string) {
+  const key = cityKey(city);
+  const center = state === 'NY' && key === 'newyork' ? { lat: 40.7128, lng: -74.006 }
+    : state === 'DC' && key === 'washington' ? { lat: 38.9072, lng: -77.0369 }
+    : cityCoords(city, state);
+  return center ? mobileDistanceKm(pin, center) : undefined;
+}
+
+/** Only expand after exhausting local inventory. Flex city names are country-wide.
+ * Skip unmappable or empty cities and keep the closest occurrence of each name. */
+export function nearestAdvertised(pin: MobilePoint, areas: MobileArea[]): Choice[] {
+  const choices: { city: string; state: string; km: number; count: number }[] = [];
+  for (const area of areas) {
+    if (area.nodes <= 0) continue;
+    for (const city of area.cities ?? []) {
+      if (city.count <= 0 || !safeCity(city.name)) continue;
+      const km = targetKm(pin, city.name, area.state);
+      if (km !== undefined && Number.isFinite(km)) choices.push({city:city.name, state:area.state, km, count:city.count});
+    }
+  }
+  choices.sort((a,b) => a.km - b.km || b.count - a.count || a.city.localeCompare(b.city) || a.state.localeCompare(b.state));
+  const seen = new Set<string>();
+  const targets: Choice[] = [];
+  for (const {city,state,km} of choices) {
+    const key = cityKey(city);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    targets.push({rung:'MOBILE_NEAREST_US_CITY', state, city, place:city + ', ' + state, targetDistanceKm:Math.round(km)});
+    if (targets.length === 4) break;
+  }
+  return targets;
+}
 
 /** Include border cities. The nearest grid points work for clipped and irregular scans too. */
 export function targetStates(pin: MobilePoint, grid: MobilePoint[], hubs: Hub[]) {
@@ -40,7 +75,7 @@ export function mobileTargets(pin: MobilePoint, grid: MobilePoint[], areas: Mobi
   for (const area of areas) {
     if (!area.nodes || !area.cities) continue;
     for (const city of area.cities) {
-      if (city.count <= 0 || !/^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/.test(voidmobCity(city.name))) continue;
+      if (city.count <= 0 || !safeCity(city.name)) continue;
       const key = cityKey(city.name);
       const local = anchors.get(area.state + ':' + key);
       const hub = hubs.find(h => h.state === area.state && cityKey(h.city) === key);
@@ -66,7 +101,7 @@ export function mobileTargets(pin: MobilePoint, grid: MobilePoint[], areas: Mobi
       if (!/^\d{5}$/.test(point.zip)) continue;
       const z = zipcodes.lookup(point.zip);
       if (!z || z.state !== pin.stateCode || z.country !== 'US' ||
-          !/^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/.test(voidmobCity(z.city)) || names.has(cityKey(z.city))) continue;
+          !safeCity(z.city) || names.has(cityKey(z.city))) continue;
       names.add(cityKey(z.city));
       candidates.push({
         choice: { state: z.state, place: z.city + ', ' + z.state, city: z.city, rung: 'MOBILE_GRID_FALLBACK' },
@@ -95,7 +130,8 @@ export function mobileTargets(pin: MobilePoint, grid: MobilePoint[], areas: Mobi
     const key = cityKey(choice.city);
     if (seen.has(key)) continue;
     seen.add(key);
-    targets.push(choice);
+    const km = targetKm(pin, choice.city, choice.state);
+    targets.push(km === undefined ? choice : { ...choice, targetDistanceKm: Math.round(km) });
     if (targets.length === 4) break;
   }
   // One speculative postal lookup only when no grid city has advertised availability.
@@ -109,6 +145,22 @@ export function mobileTargets(pin: MobilePoint, grid: MobilePoint[], areas: Mobi
     targets.push({ rung: 'MOBILE_STATE_FALLBACK', state: home.state, place: home.state, sdId: home.sdId });
   }
   return targets;
+}
+
+/** Prefer a known live city to an unverified ZIP or a whole state. If the
+ * service is unreachable, retain the existing offline plan. */
+export async function planMarket(pin: MobilePoint, grid: MobilePoint[], inventory:
+  ((states: string[]) => Promise<MobileArea[]>) & { advertised: () => Promise<MobileArea[]> }) {
+  const hubs = closestMobileHubs(pin);
+  const areas = await inventory(targetStates(pin, grid, hubs));
+  const local = mobileTargets(pin, grid, areas, hubs);
+  const home = areas.find(a => a.state === pin.stateCode);
+  if (!home || home.cities === null || local.some(t => t.rung === 'MOBILE_GRID_CITY' || t.rung === 'MOBILE_NEARBY_CITY')) {
+    return local;
+  }
+  const nearest = nearestAdvertised(pin, await inventory.advertised());
+  if (!nearest.length) return local;
+  return [...nearest, ...local.filter(t => t.rung === 'MOBILE_STATE_FALLBACK')];
 }
 
 export function flexUser(target: Choice, base: string, session: string, minutes: number) {
