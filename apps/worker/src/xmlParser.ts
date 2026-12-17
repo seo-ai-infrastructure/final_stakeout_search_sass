@@ -1,5 +1,8 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { businessKey, sameBusinessName as sameName } from '@stakeout/core/locations';
+import { US_STATE_NAMES } from '@stakeout/core/proxySeller';
+import { otherSearch, splitGoogleFooter, uiLabels } from '@stakeout/core/serpEvidence';
+
 type Node = { node?: Node[]; [attribute: string]: unknown };
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -303,6 +306,44 @@ export function parseWebResults(
     locationFromIp: /IP address/i.test(locationSource ?? ''),
     ...parseAiPanels(ai, target),
   };
+}
+
+const regionLabels = new Set([...Object.keys(US_STATE_NAMES), ...Object.values(US_STATE_NAMES)].map(s => s.toLowerCase()));
+
+function isFooterPlace(place: string) {
+  const fields = place.split(/\s*,\s*/);
+  const region = fields.pop()?.replace(/\s+\d{5}(?:-\d{4})?$/, '').toLowerCase();
+  return !!region && regionLabels.has(region) && fields.length >= 1 && fields.length <= 3 &&
+    fields.every(s => /^(?:\d{5}|[\p{L}\d][\p{L}\p{M}\d.'’ -]{0,79})$/u.test(s) &&
+      (/^\d{5}$/.test(s) || /\p{L}/u.test(s)));
+}
+
+/** Only for verified mobile Chrome. parseWebResults may have returned just
+ * "From your device". Look for a full receipt even when that field is nonempty.
+ * Search all snapshots for contradictory IP evidence before returning a match. */
+export function mobileChromeLocationLine(
+  fromFinal: string | null | undefined,
+  snapshots: (string | null | undefined)[],
+  keyword: string,
+): string | null {
+  if (fromFinal && /IP address/i.test(fromFinal)) return fromFinal;
+  let device: string | null = null;
+  let fallback = fromFinal ?? null;
+  for (const xml of new Set(snapshots)) {
+    if (!xml || !/(?:from|based on)\s+your/i.test(xml)) continue;
+    const labels = uiLabels(xml);
+    let candidate: string | null = null;
+    for (let i = 0; i < labels.length; i++) {
+      const { label } = labels[i];
+      if (/(?:^|\s+[-–—]\s+)From your IP address$/i.test(label)) return label;
+      if (/ - Based on your/i.test(label)) fallback ??= label;
+      const split = splitGoogleFooter(labels, i);
+      if (split && isFooterPlace(split.place)) candidate ??= split.line;
+      else if (/^.{1,130}\s+[-–—]\s+From your device$/i.test(label)) candidate ??= label;
+    }
+    if (!device && candidate && !otherSearch(xml, keyword)) device = candidate;
+  }
+  return device ?? fallback;
 }
 
 /** Every label of one snapshot, in screen order, one list per window. For readers kept in their own files. */
