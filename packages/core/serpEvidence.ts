@@ -154,6 +154,18 @@ export function readResultsPage(xml: string): ResultsPage {
   for (let i = 0; i < L.length; i++) {
     const { cls, label } = L[i];
     if (/ - (From your device|Based on your|From your IP address)/i.test(label)) page.googleLocation ??= label;
+    // New Chrome footer: separate adjacent TextViews for the place and source,
+    // followed by Google's "Learn more about this location" footer control.
+    // Require this actual control and a plausible US place label: an organic
+    // snippet that happens to say "From your device" is not a location receipt.
+    if (cls === 'TextView' && /^(From your device|From your IP address)$/i.test(label) &&
+        L[i - 1]?.cls === 'TextView' && /(?:^|,\s*)[A-Za-z][^,]*,\s*[A-Z]{2}(?:\s+\d{5})?$/.test(L[i - 1].label) &&
+        L.slice(i + 1, i + 4).some(n => n.label === 'Learn more about this location')) {
+      const line = L[i - 1].label + ' - ' + label;
+      // Explicit IP-source evidence should not be hidden by an earlier label.
+      if (/IP address/i.test(label)) page.googleLocation = line;
+      else page.googleLocation ??= line;
+    }
     if (label === 'Choose area' && i > 0 && !page.location) page.location = L[i - 1].label;
     if (mode === 'end') continue;
     if (/^Sponsored (?!Result)(.+?)(?: Why this ad\?)?$/.test(label) && mode !== 'pack' && mode !== 'web') {

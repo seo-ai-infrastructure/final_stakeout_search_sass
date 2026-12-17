@@ -1,3 +1,4 @@
+import { searchLocationLine } from '../packages/core/serpEvidence';
 import { verifiedMobileFooterHunt } from '../packages/core/runLog';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -234,4 +235,20 @@ test('mobile Chrome never repeats an unverified skipped footer fallback', () => 
   assert.equal(verifiedMobileFooterHunt([...misses,{footer:false,skipped:true}]).skip,false);
   assert.equal(verifiedMobileFooterHunt([...misses,{footer:false,skipped:true,verifiedFallback:true}]).skip,true);
   assert.equal(verifiedMobileFooterHunt([...misses,{footer:false,skipped:true,verifiedFallback:true},{footer:false,skipped:true,verifiedFallback:false}]).skip,false);
+});
+
+test('split Google location footer corroborates precise GPS even when refresh flag and start marker are absent', () => {
+  const node=(cls: string,text: string,desc='')=>'<node class="android.widget.'+cls+'" text="'+text+'" content-desc="'+desc+'" />';
+  const split=(source: string, footerControl=true) => '<hierarchy>'+
+    node('WebView','electrician near me - Google Search')+node('TextView','10011, New York, NY')+
+    node('TextView',source)+node('TextView',' - ')+(footerControl?node('View','','Learn more about this location'):'')+'</hierarchy>';
+  const captured = searchLocationLine(null,split('From your device'));
+  assert.equal(captured,footer);
+  assert.equal(mobileChromeLocationProof(point,captured,meta.replace('location_refreshed=1','location_refreshed=0'),null,true).ok,true);
+  const ip=searchLocationLine(null,split('From your IP address'));
+  assert.equal(ip,'10011, New York, NY - From your IP address');
+  const rejected=mobileChromeLocationProof(point,ip,searchMeta,null,true);
+  assert.equal(rejected.ok,false);
+  if(!rejected.ok) assert.equal(rejected.reason,'LOCATION_FROM_IP');
+  assert.equal(searchLocationLine(null,split('From your device',false)),null);
 });
