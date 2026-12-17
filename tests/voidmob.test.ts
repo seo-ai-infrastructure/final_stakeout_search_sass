@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MOBILE_HUBS, closestMobileHubs, mobileHubs, mobileProvider, voidmobCity, voidmobUser, voidmobRegionUser, parseVoidmobUsage, parseFlexLogin, voidmobConfigured } from '../packages/core/voidmob';
+import { phoneProxyBindingStatus, MOBILE_HUBS, closestMobileHubs, mobileHubs, mobileProvider, voidmobCity, voidmobUser, voidmobRegionUser, parseVoidmobUsage, parseFlexLogin, voidmobConfigured } from '../packages/core/voidmob';
 import { US_STATE_NAMES } from '../packages/core/proxySeller';
 
 test('every state has hub cities', () => {
@@ -80,4 +80,18 @@ test('VoidMob usage: valid zero is supported but a missing or invalid balance is
     { leftBytes: 0, todayBytes: 22, limitBytes: 10 * 1073741824 });
   assert.equal(parseVoidmobUsage({ data: { usage: { remaining_bytes: null, total_gb_allocated: 10 } } }), null);
   assert.equal(parseVoidmobUsage({ success: false, data: { usage: { remaining_bytes: 0, total_gb_allocated: 10 } } }), null);
+});
+
+
+test('VoidMob phone proxy binding: absent readback never claims verification or blocks a valid exit', () => {
+  assert.equal(phoneProxyBindingStatus('expected', null), 'unavailable');
+  assert.equal(phoneProxyBindingStatus('expected', ''), 'unavailable');
+  assert.equal(phoneProxyBindingStatus('expected', 'expected'), 'verified');
+  assert.equal(phoneProxyBindingStatus('expected', 'other'), 'mismatch');
+});
+
+test('VoidMob phone proxy binding: an observed mismatch requires positive confirmation after rebind', () => {
+  assert.equal(phoneProxyBindingStatus('expected', null, true), 'mismatch');
+  assert.equal(phoneProxyBindingStatus('expected', 'other', true), 'mismatch');
+  assert.equal(phoneProxyBindingStatus('expected', 'expected', true), 'verified');
 });

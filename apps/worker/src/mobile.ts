@@ -29,7 +29,7 @@ import { redis } from '@stakeout/core/redis';
 import { isProxyProblem, pinOutageKey, supplyDown } from '@stakeout/core/proxyWait';
 import { pinNetwork } from '@stakeout/core/network';
 import { decodoEndpoint, decodoLadder, decodoMobileLadder, decodoServes, decodoUser, proxyProviders } from '@stakeout/core/decodo';
-import { closestMobileHubs, mobileHubs, mobileProvider, voidmobEndpoint, voidmobUser, voidmobRegionUser } from '@stakeout/core/voidmob';
+import { phoneProxyBindingStatus, closestMobileHubs, mobileHubs, mobileProvider, voidmobEndpoint, voidmobUser, voidmobRegionUser } from '@stakeout/core/voidmob';
 import { voidmobLogin, voidmobRegionForState } from './voidmobLogin';
 import { internalScan } from './internal';
 import { clearProxyOutage } from './proxyOutage';
@@ -259,22 +259,22 @@ async function googleProbe(d: LeasedDevice): Promise<string> {
 async function preflightExit(d: LeasedDevice, p: Pin, isp: string, stateCode = proxyState(p), lane = false, record?: string, dcMetro = false, mobileChrome = false) {
   await applyNetworkAndGps(d, p, record);
   await sleep(6000);
+  let bindingStatus: ReturnType<typeof phoneProxyBindingStatus> | undefined;
   if (mobileChrome) {
-    // A successful IP lookup from Android is not proof that DuoPlus switched
-    // the phone off its idle proxy. Read its assigned record back from DuoPlus.
+    // The API documents proxy_id as a request filter, not a guaranteed list-row field.
+    // Never turn an unavailable readback into a false rejection. The live Android
+    // carrier and network checks below still have to pass before a search can run.
     const expected = record ?? d.proxyId;
     await d.assertOwned();
-    let actual = await readPhoneProxyBinding(d.imageId);
-    if (actual && actual !== expected) {
+    bindingStatus = phoneProxyBindingStatus(expected, await readPhoneProxyBinding(d.imageId));
+    if (bindingStatus === 'mismatch') {
       await d.assertOwned();
       await applyNetworkAndGps(d, p, expected);
       await sleep(2000);
-      actual = await readPhoneProxyBinding(d.imageId);
-    } else if (!actual) {
-      await sleep(2000);
-      actual = await readPhoneProxyBinding(d.imageId);
+      bindingStatus = phoneProxyBindingStatus(expected, await readPhoneProxyBinding(d.imageId), true);
+      if (bindingStatus !== 'verified') throw new Error('PROXY_BINDING_MISMATCH VoidMob record mismatch after rebind');
     }
-    if (actual !== expected) throw new Error('PROXY_BINDING_UNVERIFIED VoidMob record not confirmed on phone');
+    if (bindingStatus === 'unavailable') console.warn('[voidmob] phone proxy readback unavailable; evaluating independent exit checks');
   }
   const token = process.env.IPINFO_TOKEN ? '?token=' + encodeURIComponent(process.env.IPINFO_TOKEN) : '';
   const ipinfo = parseIpinfo(await deviceGet(d, (process.env.IP_CHECK_URL || 'https://ipinfo.io/json') + token));
@@ -293,7 +293,7 @@ async function preflightExit(d: LeasedDevice, p: Pin, isp: string, stateCode = p
     : dcMetro && !lane
     ? judgeDcMetroExit(evidence, { point: p, isp, policy: gatePolicy(), extraAsns: extraAsns() }, cityCoords)
     : judgeExit(evidence, { stateCode, isp, policy: lane && gatePolicy() !== 'off' ? 'deny' : gatePolicy(), extraAsns: extraAsns(), anyState: lane });
-  return { verdict, ipinfo, ipapi, google };
+  return { verdict, ipinfo, ipapi, google, bindingStatus };
 }
 
 /**
@@ -537,7 +537,7 @@ async function provisionGateway(
         timezone: '',
         proxySource: g0.source,
         ...(g0.packageLogin ? { packageLogin: g0.packageLogin } : {}),
-        ...(mobileChrome ? { phoneProxyBindingVerified: true } : {}),
+        ...(mobileChrome ? { phoneProxyBindingVerified: g.bindingStatus === 'verified', phoneProxyBindingStatus: g.bindingStatus ?? 'unavailable' } : {}),
         ...(mobileChrome ? { mobileChromePolicy: { stateCode: target.state ?? proxyState(p), dcMetro: usesDcMetro(p), anyState: true, isp: p.scan.ispMode === 'mix' ? '' : g0.isp } } : {}),
         network: g0.network,
         listId: null,
