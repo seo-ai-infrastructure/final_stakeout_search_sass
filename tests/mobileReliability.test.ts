@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mobileChromeLocationProof, coordinateBackedLocation } from '../packages/core/locationProof';
+import { mobileChromeLocationProof, coordinateBackedLocation, assessSearchTimeFix } from '../packages/core/locationProof';
 import { judgeMobileCarrierExit, judgeExit, parseIpapi } from '../packages/core/proxyGate';
 import { kindLabel } from '../packages/core/runLog';
+import { nextMobileRefreshHistory, preferHealthyMobilePhones, MOBILE_REFRESH_REST_MS, type MobileRefreshHistory } from '../packages/core/mobilePhoneRecovery';
 import { emptyCircuit, finishCircuit, claimCircuit, circuitBlocked, circuitReason, CIRCUIT_COOLDOWN_MS, CIRCUIT_WINDOW_MS } from '../apps/worker/src/mobileCircuitState';
 
 const point = { lat: 40.744582, lng: -74.015976 };
@@ -102,4 +103,80 @@ test('circuit admits one recovery probe, not older in-flight results; a failed p
   assert.equal(closed.transition,'closed');
   assert.equal(closed.state.hold,undefined);
   assert.equal(finishCircuit(closed.state,event('old',reason,0),later+2).state.attempts.length,0);
+});
+
+const startFix = fix.replace(/^gps_fix=/,'gps_search_fix=');
+const searchMeta = ['rec_trigger=marker', 'gps_capture_start_elapsed_ms=3650000',
+  'gps_search_started_elapsed_ms=3661000', 'gps_search_observed_elapsed_ms=3663000', startFix].join('\n');
+
+test('mobile Chrome: matching keyword-start fix no longer requires refresh or footer', () => {
+  const result = mobileChromeLocationProof(point, null, searchMeta, null, true);
+  assert.equal(result.ok,true);
+  if (result.ok) {
+    assert.equal(result.proof.proofTiming,'keyword_start');
+    assert.equal(result.proof.chromeRefreshConfirmed,false);
+    assert.equal(result.proof.labelVerification,'search_time_gps');
+  }
+  assert.equal(mobileChromeLocationProof(point, 'Different city', searchMeta, null, true).ok,true);
+  assert.equal(mobileChromeLocationProof(point, null, searchMeta, null, false).ok,false);
+  assert.equal(mobileChromeLocationProof(point, footer.replace('From your device','From your IP address'), searchMeta, null,true).ok,false);
+  assert.equal(mobileChromeLocationProof(point, null, searchMeta+'\nsurface_error=location_not_refreshed',null,true).ok,false);
+  assert.equal(mobileChromeLocationProof(point, null, searchMeta+'\ndone_status=failed',null,true).ok,false);
+  assert.equal(mobileChromeLocationProof(point, null, searchMeta.replace('rec_trigger=marker','rec_trigger=timeout'),null,true).ok,false);
+});
+test('mobile Chrome: hAcc is diagnostic for a very close independent search-time fix; wrong and stale fixes still fail', () => {
+  const coarse = searchMeta.replace('hAcc=15.0','hAcc=500.0');
+  const result = mobileChromeLocationProof(point,null,coarse,null,true);
+  assert.equal(result.ok,true);
+  if(result.ok) {
+    assert.equal(result.proof.deviceFix.accuracyM,500);
+    assert.equal(result.proof.accuracyVerification,'coarse_reported_accuracy_coordinate_match');
+  }
+  assert.equal(mobileChromeLocationProof(point,null,coarse.replace('40.744582','40.730109'),null,true).ok,false);
+  assert.equal(assessSearchTimeFix({lat:Infinity,lng:0},searchMeta).ok,false);
+  assert.equal(assessSearchTimeFix(point,searchMeta.replace('3663000','3683000')).ok,false);
+  assert.equal(assessSearchTimeFix(point,searchMeta.replace('+1h1m1s250ms','+1h0m1s250ms')).ok,false);
+  const conflict = meta+'\n'+searchMeta.split('\n').filter(l=>!l.startsWith('gps_capture_start_elapsed_ms=')).join('\n').replace('40.744582','40.730109');
+  assert.deepEqual(mobileChromeLocationProof(point,footer,conflict,null,true),{ok:false,reason:'LOCATION_GPS_OUTSIDE_TOLERANCE'});
+});
+test('mobile Chrome: verified device footer and correct keyword can corroborate completion fix without refresh', () => {
+  const noRefresh = meta.replace('location_refreshed=1','location_refreshed=0');
+  assert.equal(mobileChromeLocationProof(point,footer,noRefresh,null,true).ok,true);
+  assert.equal(mobileChromeLocationProof(point,null,noRefresh,null,true).ok,false);
+  assert.equal(mobileChromeLocationProof(point,footer,noRefresh,null,false).ok,false);
+});
+test('VoidMob Chrome IP location is diagnostic without weakening US carrier, ISP or hosting rules', () => {
+  const mobile = (a=info,b=api,isp?: string) => judgeMobileCarrierExit({ipinfo:a,ipapi:b,google:null},{stateCode:'NJ',point,anyState:true,isp},()=>null);
+  const outside = mobile({...info,region:'Texas'},{...api,region:'NY',regionName:'New York'});
+  assert.equal(outside.ok,true);
+  assert.equal(outside.stateMatched,false);
+  assert.equal(mobile({...info,country:'CA'},api).ok,false);
+  assert.equal(mobile(info,{...api,hosting:true}).ok,false);
+  assert.equal(mobile(info,{...api,ip:'192.0.2.2'}).ok,false);
+  assert.equal(mobile(info,api,'Verizon').ok,false);
+  assert.equal(mobile({...info,org:'AS7922 Comcast'},{...api,as:'AS7922 Comcast',isp:'Comcast'}).ok,false);
+  const dc = judgeMobileCarrierExit({ipinfo:info,ipapi:api,google:null},{stateCode:'DC',point:{lat:38.9072,lng:-77.0369},dcMetro:true,anyState:true},()=>null);
+  assert.equal(dc.ok,true);
+  assert.equal(dc.stateMatched,false);
+});
+test('mobile refresh recovery avoids 3-failure phone for five minutes without modifying device status', () => {
+  let h: MobileRefreshHistory | null = null;
+  for(let i=1;i<=3;i++) h=nextMobileRefreshHistory(h,'LOCATION_REFRESH_UNSUCCESSFUL',i,i*1000);
+  assert.equal(h?.streak,3);
+  assert.equal(h?.until,3000+MOBILE_REFRESH_REST_MS);
+  assert.equal(nextMobileRefreshHistory(h,null,2,5000),null);
+  assert.equal(nextMobileRefreshHistory(h,'CANCELLED',4,5000),null);
+  assert.equal(nextMobileRefreshHistory(h,null,4,5000)?.until,0);
+  const phones=[{imageId:'a',cooldownUntil:new Date(0)},{imageId:'b',cooldownUntil:new Date(0)}];
+  assert.deepEqual(preferHealthyMobilePhones(phones,[JSON.stringify(h),null],4000),[phones[1]]);
+  assert.deepEqual(preferHealthyMobilePhones(phones,[JSON.stringify(h),JSON.stringify(h)],4000),phones);
+  assert.deepEqual(preferHealthyMobilePhones(phones,[JSON.stringify(h),null],303001),phones);
+});
+test('phone-specific refresh failures do not hold a scan when peers are succeeding', () => {
+  let state=emptyCircuit();
+  for (const [phone,why] of [['a','LOCATION_REFRESH_UNSUCCESSFUL'],['b','LOCATION_REFRESH_UNSUCCESSFUL'],['c',null],['d',null],['e','LOCATION_REFRESH_UNSUCCESSFUL']] as const)
+    state=finishCircuit(state,event(phone,why),100).state;
+  assert.equal(state.hold,undefined);
+  for(let i=0;i<5;i++) state=finishCircuit(state,event('phone'+i,'LOCATION_REFRESH_UNSUCCESSFUL'),101+i).state;
+  assert.equal(state.hold?.reason,'LOCATION_REFRESH_UNSUCCESSFUL');
 });
