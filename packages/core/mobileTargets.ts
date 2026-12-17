@@ -1,3 +1,4 @@
+import zipcodes from 'zipcodes';
 import { cityCoords } from './grid';
 import { normPlace } from './proxyGeo';
 import { closestMobileHubs, voidmobCity, voidmobRegionUser, voidmobUser, voidmobZipUser } from './voidmob';
@@ -9,7 +10,7 @@ export type MobileArea = {
 };
 type Hub = ReturnType<typeof closestMobileHubs>[number];
 type Choice = { state: string; place: string } & (
-  | { rung: 'MOBILE_GRID_CITY' | 'MOBILE_NEARBY_CITY' | 'MOBILE_HUB' | 'MOBILE_HUB_NEARBY_STATE'; city: string }
+  | { rung: 'MOBILE_GRID_CITY' | 'MOBILE_GRID_FALLBACK' | 'MOBILE_NEARBY_CITY' | 'MOBILE_HUB' | 'MOBILE_HUB_NEARBY_STATE'; city: string }
   | { rung: 'MOBILE_ZIP'; zip: string }
   | { rung: 'MOBILE_STATE_FALLBACK'; sdId: number }
 );
@@ -54,6 +55,26 @@ export function mobileTargets(pin: MobilePoint, grid: MobilePoint[], areas: Mobi
       });
     }
   }
+  // The city feed can be missing even when Flex works. Try up to two distinct
+  // cities from actual ZIPs on this grid, with the nearest hubs still in reserve.
+  const unknown = !home || (home.nodes > 0 && home.cities === null);
+  if (unknown) {
+    const names = new Set<string>();
+    const local = grid.filter(p => p.stateCode === pin.stateCode && distance(pin, p) <= 100)
+      .sort((a, b) => distance(pin, a) - distance(pin, b) || a.zip.localeCompare(b.zip));
+    for (const point of local) {
+      if (!/^\d{5}$/.test(point.zip)) continue;
+      const z = zipcodes.lookup(point.zip);
+      if (!z || z.state !== pin.stateCode || z.country !== 'US' ||
+          !/^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/.test(voidmobCity(z.city)) || names.has(cityKey(z.city))) continue;
+      names.add(cityKey(z.city));
+      candidates.push({
+        choice: { state: z.state, place: z.city + ', ' + z.state, city: z.city, rung: 'MOBILE_GRID_FALLBACK' },
+        inGrid: false, score: distance(pin, point), count: 0,
+      });
+      if (names.size === 2) break;
+    }
+  }
   // Preserve the offline hub plan for unknown inventory. Never add a known empty target back.
   for (const h of hubs) {
     const area = areas.find(a => a.state === h.state);
@@ -78,9 +99,9 @@ export function mobileTargets(pin: MobilePoint, grid: MobilePoint[], areas: Mobi
     if (targets.length === 4) break;
   }
   // One speculative postal lookup only when no grid city has advertised availability.
-  if (home?.nodes && home.cities && !candidates.some(c => c.inGrid) && /^\d{5}$/.test(pin.zip) &&
-      !home.cities.some(c => !c.count && cityKey(c.name) === cityKey(pin.city))) {
-    targets.splice(1, 0, { rung: 'MOBILE_ZIP', state: home.state, place: pin.zip, zip: pin.zip });
+  if ((unknown || home?.nodes) && !candidates.some(c => c.inGrid) && /^\d{5}$/.test(pin.zip) &&
+      !home?.cities?.some(c => !c.count && cityKey(c.name) === cityKey(pin.city))) {
+    targets.splice(1, 0, { rung: 'MOBILE_ZIP', state: pin.stateCode, place: pin.zip, zip: pin.zip });
   }
   if (home?.nodes && home.sdId) {
     // Preserve a region attempt even for a single pass through the five targets.
@@ -102,7 +123,7 @@ export function mobileAttempts(plan: Choice[], tries: number) {
   const attempts: Choice[] = [];
   for (let i = 0; i < rounds && plan.length; i++) {
     for (const t of plan) {
-      if (i && t.rung === 'MOBILE_ZIP') continue;
+      if (i && (t.rung === 'MOBILE_ZIP' || t.rung === 'MOBILE_GRID_FALLBACK')) continue;
       attempts.push(t);
       if (attempts.length >= 5 * rounds) return attempts;
     }

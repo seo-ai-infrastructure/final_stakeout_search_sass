@@ -51,7 +51,10 @@ test('border grid includes neighboring state, excludes distant grid members and 
 
 test('offline hubs remain available for unknown inventory, and region fallback survives failed city lookup', () => {
   const offline = closestMobileHubs(lakeland);
-  assert.deepEqual(mobileTargets(lakeland, grid, []).map(t => t.place), offline.map(h => h.city + ', ' + h.state));
+  const plan = mobileTargets(lakeland, grid, []);
+  assert.deepEqual(plan.map(t => t.place), ['Lakeland, FL', '33801', 'Plant City, FL', 'Tampa, FL', 'Orlando, FL']);
+  assert.equal(mobileAttempts(plan, 2).filter(t => t.rung === 'MOBILE_GRID_FALLBACK').length, 2);
+  assert.ok(offline.every(h => h.inState));
   assert.equal(mobileTargets(lakeland, grid, [{ ...fl, cities: null }]).at(-1)?.place, 'FL');
   assert.deepEqual(mobileTargets(lakeland, grid, [{ ...fl, nodes: 0 }], offline.filter(h => h.inState)), []);
 });
@@ -125,4 +128,19 @@ test('ZIP cannot displace state fallback or grow the attempt budget', () => {
   assert.equal(mobileAttempts(plan, 1).length, 5);
   assert.equal(mobileAttempts(plan, 1).at(-1)?.rung, 'MOBILE_STATE_FALLBACK');
   assert.ok(mobileAttempts(plan, 2).length <= 10);
+});
+
+test('numeric strings, unknown totals and missing subdivision IDs still permit city targeting', async () => {
+  const read = geoReader(async url => Response.json({success:true, data: String(url).includes('&region=') ?
+    { cities: [{name:'Lakeland',available_nodes:'6'}, {name:'Tampa',available_nodes:'0'}, {name:'Unknown',available_nodes:null}] } :
+    { regions: [{name:'Florida',sd_id:null}] }}));
+  const areas = await read(['FL'],'key');
+  assert.deepEqual(areas, [{state:'FL',nodes:6,sdId:null,cities:[{name:'Lakeland',count:6},{name:'Tampa',count:0}]}]);
+  assert.deepEqual(mobileTargets(lakeland,grid,areas).map(t=>t.place), ['Lakeland, FL']);
+});
+
+test('a missing state in the directory uses an explicit city query without inventing a region ID', async () => {
+  const read = geoReader(async url => Response.json({data: String(url).includes('&region=Florida') ?
+    [{city:'Winter Haven',available_nodes:'2'}] : { regions: [{name:'Nevada',sd_id:'10',available_nodes:5}] }}));
+  assert.deepEqual(await read(['FL'],'key'), [{state:'FL',nodes:2,sdId:null,cities:[{name:'Winter Haven',count:2}]}]);
 });
