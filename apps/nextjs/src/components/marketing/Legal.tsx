@@ -74,7 +74,7 @@ function ContactCard({ heading, text, rows }: { heading: string; text: string; r
 export function PrivacyPolicy() {
   return (
     <Page
-      updated="December 3, 2026"
+      updated="December 16, 2026"
       badge="Legal & data governance"
       title="Privacy Policy"
       lead="How Stakeout Search collects, encrypts, processes and protects account information, search telemetry, white-label reports and authorized Google API integrations."
@@ -228,7 +228,7 @@ export function PrivacyPolicy() {
                 <li><b>Right to access & portability:</b> request a copy of the personal data we hold about you in a structured, machine-readable format.</li>
                 <li><b>Right to correction:</b> request correction of inaccurate account or contact details.</li>
                 <li><b>Right to deletion:</b> request erasure of your personal data and connected API tokens.</li>
-                <li><b>Right to opt out of sale / targeted sharing:</b> Stakeout Search does <b>not</b> sell personal information or share personal data for cross-context behavioral advertising.</li>
+                <li><b>Right to opt out of sale / targeted sharing:</b> Stakeout Search does not sell personal information for money. Optional Meta ad measurement is controlled through Ad privacy choices and is off without your affirmative choice. You can decline or withdraw without affecting the Services, and we honor Global Privacy Control for Meta measurement.</li>
                 <li><b>Non-discrimination:</b> we will never penalize or degrade service quality for exercising your privacy rights.</li>
               </ul>
               <p className="text-sm text-[#9aa7b8]">To submit a verifiable privacy request, email {privacyMail} from the email address associated with your Stakeout Search account. We respond to verified requests within 30 days.</p>
