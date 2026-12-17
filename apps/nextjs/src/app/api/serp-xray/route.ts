@@ -2,6 +2,7 @@ import { InputError } from '@stakeout/core/grid';
 import { errorResponse } from '@/lib/api';
 import { clientKey, emailQuotaKey, limit, limitIp } from '@/lib/limits';
 import { requireHuman } from '@/lib/turnstile';
+import { metaCheckoutContext, sendMetaConversion } from '@/lib/metaCapi';
 import { createXrayToken, readXrayZip, validXrayEmail, xrayEmail, xrayLinkOnly, xraySecret, XRAY_FILENAME } from '@/lib/serpXrayDelivery';
 
 export const runtime = 'nodejs';
@@ -45,6 +46,9 @@ export async function POST(req: Request) {
       console.error('[serp-xray] Resend refused request:', response.status);
       throw new InputError('We could not send your email. Try again, or choose the download-link-only option.', 502);
     }
-    return Response.json({ ok: true, linkOnly });
+    const sent = await response.json().catch(() => ({})) as { id?: string };
+    const eventId = typeof sent.id === 'string' ? 'xray-' + sent.id : undefined;
+    if (eventId) await sendMetaConversion({ name: 'Lead', id: eventId, page: '/serp-xray', email, context: metaCheckoutContext(req) });
+    return Response.json({ ok: true, linkOnly, eventId });
   } catch (e) { return errorResponse(e); }
 }

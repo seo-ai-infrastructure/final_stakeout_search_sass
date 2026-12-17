@@ -1,5 +1,6 @@
 import { errorResponse } from '@/lib/api';
 import { labCheckout, labState } from '@/lib/lab';
+import { metaCheckoutContext } from '@/lib/metaCapi';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +17,7 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-    return Response.json(await labCheckout(b.tier, 'stripe', new URL(req.url).origin));
+    return Response.json(await labCheckout(b.tier, 'stripe', new URL(req.url).origin, metaCheckoutContext(req)));
   } catch (e) {
     return errorResponse(e);
   }

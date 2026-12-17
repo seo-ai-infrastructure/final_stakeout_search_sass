@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { ArrowRight, CheckCircle2, LoaderCircle, Mail } from 'lucide-react';
 import { TurnstileWidget } from '@/components/TurnstileWidget';
 import styles from './xray.module.css';
+import { metaTrack } from '@/lib/metaPixel';
 
 export default function XrayForm() {
   const [email, setEmail] = useState('');
@@ -22,6 +23,7 @@ export default function XrayForm() {
       const result = await fetch('/api/serp-xray', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, website, linkOnly, turnstileToken: token }) });
       const data = await result.json();
       if (!result.ok || !data.ok) throw new Error(data.error || 'Could not send the email. Please try again.');
+      if (typeof data.eventId === 'string') metaTrack('Lead', { content_name: 'SERP X-Ray' }, data.eventId);
       setSentTo(email.trim()); setStatus('sent');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not send the email. Please try again.');

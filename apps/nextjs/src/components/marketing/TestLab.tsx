@@ -6,6 +6,7 @@ import { ArrowRight, Check, CheckCircle2, ChevronDown, Clock3, FlaskConical, Lib
 import { SiteHeader, SiteFooter } from './SiteChrome';
 import { LAB, LAB_BENEFITS, LAB_OFFICE_BETA, LAB_OPTIONS, LAB_TRY_FIRST, usd, type LabOption, type LabTier } from '@/lib/labOffer';
 import type { LabReceipt, LabState } from '@/lib/lab';
+import { metaTrack } from '@/lib/metaPixel';
 import './marketing.css';
 import './test-lab.css';
 
@@ -105,6 +106,8 @@ export default function TestLab({ state, receipt, problem }: { state: LabState; 
       const response = await fetch('/api/lab', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tier, provider }) });
       const data = (await response.json().catch(() => ({}))) as { url?: string; error?: string };
       if (!response.ok || !data.url) throw new Error(data.error || 'Checkout could not open. Please try again.');
+      const selected = LAB_OPTIONS.find(o => o.key === tier);
+      metaTrack('InitiateCheckout', { currency: 'USD', ...(selected ? { value: selected.cents / 100 } : {}) });
       window.location.href = data.url;
     } catch (e) {
       const alternative = provider === 'paypal' && state.stripe ? ' You can also choose card checkout.' : '';

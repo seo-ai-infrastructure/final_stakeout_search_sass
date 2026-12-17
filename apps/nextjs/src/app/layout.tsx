@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 import '@/lib/fonts';
 import './globals.css';
 import GoogleTag from '@/components/GoogleTag';
+import MetaPixel from '@/components/MetaPixel';
 import { gtmInline } from '@/lib/googleTagManager';
 import { NavigationProvider } from '@/components/NavigationProvider';
 export const metadata: Metadata = {
@@ -25,6 +26,7 @@ export default function RootLayout({
       <body className="min-h-screen bg-slate-950 text-slate-100 antialiased">
         <NavigationProvider>{children}</NavigationProvider>
         <GoogleTag />
+        <MetaPixel />
       </body>
     </html>
   );

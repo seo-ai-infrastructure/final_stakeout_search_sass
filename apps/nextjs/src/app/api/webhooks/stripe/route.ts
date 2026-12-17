@@ -12,6 +12,7 @@ import { confirmService, serviceSubEvent, serviceCheckoutExpired } from '@/lib/s
 import { confirmOfficeCheckout, officeSubscriptionEvent } from '@/lib/officeBilling';
 import { stripeSignatureValid } from '@/lib/stripe';
 import { adClickToStripe } from '@/lib/adClick';
+import { sendMetaConversion } from '@/lib/metaCapi';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,7 +26,7 @@ export async function POST(req: Request) {
     if (!secret) throw new InputError('Webhook is awaiting configuration.', 503);
     const raw = await req.text();
     if (!stripeSignatureValid(raw, req.headers.get('stripe-signature'), secret)) throw new InputError('Invalid webhook signature.', 401);
-    const e = JSON.parse(raw) as { type?: string; data?: { object?: { id?: string; mode?: string; subscription?: unknown; parent?: { subscription_details?: { subscription?: unknown } }; metadata?: Record<string, string> } } };
+    const e = JSON.parse(raw) as { created?: number; livemode?: boolean; type?: string; data?: { object?: { id?: string; mode?: string; subscription?: unknown; parent?: { subscription_details?: { subscription?: unknown } }; metadata?: Record<string, string> } } };
     // A monthly credit plan: its checkout, a renewal paid, a change or an ending. Each brings the plan in line with Stripe.
     const o = e.data?.object;
     const planSub =
@@ -78,6 +79,11 @@ export async function POST(req: Request) {
         await fulfilLab(id).catch((err) => {
           if (!(err instanceof InputError && (err.status === 409 || err.status === 404))) throw err;
         });
+      // Only live, paid Lab sessions with prior opt-in are sent. Stripe session ID deduplicates webhook retries.
+      if (lab && e.livemode === true && typeof id === 'string') {
+        const paid = o as unknown as { payment_status?: string; amount_total?: number; currency?: string; metadata?: Record<string, string>; customer_details?: { email?: string | null } };
+        if (paid.payment_status === 'paid' && paid.metadata?.meta_measurement === 'yes') await sendMetaConversion({ name: 'Purchase', id, page: '/lab', email: paid.customer_details?.email ?? null, context: paid.metadata ?? {}, timestamp: e.created, cents: paid.amount_total, currency: paid.currency?.toUpperCase() });
+      }
       // A Stakeout Office subscription checkout: unlock Office access immediately.
       const office = e.data?.object?.mode === 'subscription' && e.data?.object?.metadata?.kind === 'office';
       if (typeof id === 'string' && office)

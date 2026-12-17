@@ -42,14 +42,14 @@ export async function labState(): Promise<LabState> {
 const describe = (o: LabOption) => `${LAB.name}: ${o.name} (${o.plan} plan, ${o.months} months)`;
 
 /** Opens the payment page for one option. The price comes from here, never the browser. */
-export async function labCheckout(tier: unknown, provider: unknown, origin: string): Promise<{ url: string }> {
+export async function labCheckout(tier: unknown, provider: unknown, origin: string, metaContext: Record<string, string> = {}): Promise<{ url: string }> {
   const o = labOption(tier);
   if (!o) throw new InputError('Choose one of the options on the page.');
   if (!labOpen()) throw new InputError('The doors closed on ' + LAB.closesLabel + '.', 409);
   if (o.cap && ((await labState()).left[o.key] ?? 0) <= 0) throw new InputError(`All ${o.cap} ${o.name} seats are taken or at checkout right now. Try again in a few minutes, or choose another option.`, 409);
   if (provider === 'stripe') {
     if (!stripeConfigured()) throw new InputError('Card checkout is not switched on yet.', 503);
-    const meta = { kind: 'lab_seat', tier: o.key, office_beta: 'included', office_beta_cohort: LAB_OFFICE_BETA.cohort };
+    const meta = { kind: 'lab_seat', tier: o.key, office_beta: 'included', office_beta_cohort: LAB_OFFICE_BETA.cohort, ...metaContext };
     const s = await stripe<StripeSession>('/checkout/sessions', 'POST', {
       mode: 'payment',
       metadata: meta,
