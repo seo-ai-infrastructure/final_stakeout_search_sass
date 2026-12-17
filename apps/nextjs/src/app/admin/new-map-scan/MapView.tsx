@@ -14,6 +14,7 @@ export default function MapView({
   ring,
   ghosts,
   drive,
+  loop,
 }: {
   layout: Layout;
   skip: string[];
@@ -21,6 +22,7 @@ export default function MapView({
   ring: boolean;
   ghosts: boolean;
   drive: boolean;
+  loop?: {outline?:LL[];turn:number;pair:boolean;results:{key:string;turns:string}[];select:(key:string)=>void;selected:string};
 }) {
   const el = useRef<HTMLDivElement>(null);
   const [engine, ready] = useState<Engine | null>(null);
@@ -76,7 +78,7 @@ export default function MapView({
     if (!layout.pins.length) bounds.extend(L.latLng(layout.center).toBounds(10000));
     if (ghosts) layout.outside.forEach((pt) => bounds.extend(pt));
     if (ring) bounds.extend(L.latLng(layout.center).toBounds(9656));
-    m.invalidateSize().fitBounds(bounds, { padding: [42, 42], maxZoom: 15, animate: false });
+    m.invalidateSize().fitBounds(bounds, { padding: [42, 42], ...(loop?{paddingTopLeft:[34,40] as LL,paddingBottomRight:[70,46] as LL}:{}), maxZoom: 15, animate: false });
   }, [engine, layout, full, reset, ghosts, ring]);
   useEffect(() => {
     if (!engine) return;
@@ -141,12 +143,37 @@ export default function MapView({
           color: '#8295b0',
           interactive: false,
         }).addTo(group);
+    if(loop && loop.turn<0){
+      if(loop.outline)L.polygon(loop.outline,{color:'#87caff',dashArray:'4 6',weight:1.4,fillOpacity:0.09,interactive:false}).addTo(group);
+      if(!layout.pins.some(p=>p.center)) L.circleMarker(layout.center,{radius:7,color:'#ff556b',weight:3,fillColor:'#180611',fillOpacity:0.6}).addTo(group).bindTooltip('Business center · No session');
+    }
     for (const p of [...layout.pins].sort((a, b) => +a.center - +b.center)) {
       const off = skip.includes(p.key),
         dense = layout.pins.length > 130;
       const color = p.center ? '#f5283e' : off ? '#455268' : colors[p.band];
+      if(loop && loop.turn>=0){
+        const sample=loop.results.find(r=>r.key===p.key);
+        if(!sample)continue;
+        const values=loop.pair?[sample.turns[0],sample.turns[3]]:[sample.turns[loop.turn]];
+        const node=document.createElement('div');
+        node.className=s.samplePin;
+        if(loop.selected===p.key) node.style.outline='2px solid white';
+        for(const code of values){
+          const b=document.createElement('b');
+          b.textContent=code==='0'?'–':code;
+          b.style.color=code==='0'?'#a9b8c9':code==='R'?'#ffcf69':'#61e8cf';
+          b.style.background=code==='0'?'#182433':code==='R'?'#392910':'#082b2b';
+          node.append(b);
+        }
+        const size=loop.pair?36:28;
+        const marker=L.marker([p.lat,p.lng],{icon:L.divIcon({html:node,className:s.demoMarker,iconSize:[size,28]}),riseOnHover:true}).addTo(group);
+        marker.getElement()?.setAttribute('aria-label','Sample point '+(layout.pins.indexOf(p)+1)+' · '+values.join(' / '));
+        marker.on('click',()=>loop.select(p.key));
+        continue;
+      }
+      if(loop&&!off)L.circleMarker([p.lat,p.lng],{interactive:false,radius:p.center?15:11,fillColor:color,fillOpacity:.24,color,opacity:.35,weight:1}).addTo(group);
       const dot = L.circleMarker([p.lat, p.lng], {
-        radius: p.center ? 9 : dense ? 3 : 6,
+        radius: p.center ? 9 : loop ? 7 : dense ? 3 : 6,
         color: off ? '#96a2b9' : '#fbfbff',
         weight: p.center ? 2 : dense ? 0.7 : 1.5,
         fillColor: color,
@@ -163,7 +190,7 @@ export default function MapView({
       m.off('zoomend', resize);
       group.remove();
     };
-  }, [layout, engine, ring, ghosts, skip, toggle, drive]);
+  }, [layout, engine, ring, ghosts, skip, toggle, drive, loop]);
   return (
     <div className={s.scene + ' ' + (full ? s.full : '') + ' ' + (light ? s.light : '')}>
       <div ref={el} className={s.canvas} aria-label="Scan points. Select a pin to exclude or restore it." />

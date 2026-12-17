@@ -1,12 +1,13 @@
 import 'server-only';
-
 import { InputError } from '@stakeout/core/grid';
-import { intelligenceLabAccess } from './intelligenceLab';
+import { isAgent } from './acting';
 import { getAuthenticatedUser } from './auth';
 
-/** The Lab seat belongs to the individual. Ownership, credits and concurrent work belong to their workspace. */
+// Conversation scans and reports belong to the active signed-in workspace.
+// Lab content and admin evidence retain their own, separate access checks.
 export async function requireLabConversationWorkspace() {
-  const access = await intelligenceLabAccess();
-  if (!access.member) throw new InputError('Active Intelligence Lab membership is required.', 403);
-  return getAuthenticatedUser();
+  if (isAgent()) throw new InputError('Sign in to use Conversation Loop.', 403);
+  const owner = await getAuthenticatedUser();
+  if (owner.role === 'BLOCKED') throw new InputError('Account unavailable.', 403);
+  return owner;
 }

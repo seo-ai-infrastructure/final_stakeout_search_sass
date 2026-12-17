@@ -8,6 +8,11 @@ import { createScan, findLabConversationReplay } from '@stakeout/core/scans';
 import { wakeWorker } from '@stakeout/core/wake';
 import { conversationWorkerReadiness, withConversationLaunchLock } from './conversationLaunch';
 
+// Supplied only by the server after rebuilding from a saved site and verified snapshot.
+export type StudioPlan = {
+  siteId: string; domain: string | null; kgmid: string | null;
+  shape: string; miles: number; coordinates: [number, number][];
+};
 type LaunchMode = 'admin' | 'lab';
 
 export function memberWorkerState(worker: Awaited<ReturnType<typeof conversationWorkerReadiness>>) {
@@ -40,7 +45,7 @@ async function checkAdminPilot(userId: string, version: string | null) {
   if (!proven) throw new InputError('A receipt-backed single-point test is required before starting a multi-point pilot.', 409);
 }
 
-export async function launchConversationScan(userId: string, requestKey: string, input: unknown, mode: LaunchMode) {
+export async function launchConversationScan(userId: string, requestKey: string, input: unknown, mode: LaunchMode, studio?: StudioPlan) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new InputError('Provide a conversation scan setup.');
   const body = input as Record<string, unknown>;
   let prompts: ReturnType<typeof exactPrompts>;
@@ -49,21 +54,35 @@ export async function launchConversationScan(userId: string, requestKey: string,
   if (mode === 'lab' && new Set(prompts.map(p => p.normalize('NFC').replace(/\s+/gu, ' ').toLowerCase())).size !== 4)
     throw new InputError('Enter four distinct prompts so each conversation turn can be verified.');
   const specInput = parseSpec({
+    targetDomain: studio?.domain, targetKgmid: studio?.kgmid,
     targetType: 'mobile_google', keyword: prompts[0], targetBusiness: body.targetBusiness,
     centerLat: body.centerLat, centerLng: body.centerLng, gridSize: 3, spacingKm: 1.60934,
     ispMode: 'any', isps: [], trackAiOverviews: false, scheduleType: 'once', network: 'mobile',
   });
   // The server generates every pin. Member requests must explicitly choose a supported count.
   if (mode === 'lab' && body.pointCount == null) throw new InputError('Choose one point, nine points, or sixteen points.');
-  const plan = conversationPilotPlan(specInput, body);
+  if (studio && (mode !== 'lab' || studio.coordinates.length < 1 || studio.coordinates.length > 16 ||
+      body.pointCount !== studio.coordinates.length || body.credits !== body.pointCount))
+    throw new InputError('Review the selected locations and phone sessions again.', 409);
+  const plan = studio ? {
+    pointCount: studio.coordinates.length, shape: studio.shape, radiusMiles: null,
+    gridSize: studio.coordinates.length <= 9 ? 3 : 5,
+    pins: studio.coordinates.map(([lat,lng],i) => {
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) >= 85 || Math.abs(lng) > 180)
+        throw new InputError('Choose a location within the supported area.');
+      const side = studio.coordinates.length <= 9 ? 3 : 5;
+      return {lat,lng,rowIdx:Math.floor(i/side),colIdx:i%side,...market(lat,lng)};
+    }),
+  } : conversationPilotPlan(specInput, body);
   if (plan.pins.length !== plan.pointCount || plan.pins.length > 16) throw new InputError('A Conversation Loop scan supports up to 16 points.');
   if (plan.pins.some(p => Math.abs(p.lat) >= 85 || Math.abs(p.lng) > 180))
     throw new InputError('Move the map center so all requested points are within supported map bounds.');
-  const spec = {...specInput, gridSize: plan.gridSize, targetType: CONVERSATION_SURFACE, trackAiOverviews: false};
+  const spec = {...specInput, ...(studio ? {spacingKm:studio.miles*1.609344} : {}), gridSize: plan.gridSize, targetType: CONVERSATION_SURFACE, trackAiOverviews: false};
   const labCredits = mode === 'lab' ? body.credits : undefined;
   if (mode === 'lab' && !(typeof labCredits === 'number' && Number.isSafeInteger(labCredits) && labCredits > 0))
     throw new InputError('Confirm the current credit total before starting a scan.');
   const digest = createHash('sha256').update(JSON.stringify([
+    ...(studio ? [studio] : []),
     prompts, spec.targetBusiness, spec.centerLat, spec.centerLng, plan.pointCount,
     ...(plan.pointCount === 16 ? [plan.shape, plan.radiusMiles] : []),
     ...(mode === 'lab' ? [labCredits] : []),
@@ -99,7 +118,7 @@ export async function launchConversationScan(userId: string, requestKey: string,
       spec.proxyRegion = selected.region; spec.proxyCity = selected.city;
     }
     const scan = await createScan(userId, spec, key, undefined, pins,
-      typeof labCredits === 'number' ? {labConversation: {credits: labCredits, requestPrefix: prefix}} : {free: true});
+      typeof labCredits === 'number' ? {labConversation: {credits: labCredits, requestPrefix: prefix, ...(studio ? {studio:true as const} : {})}} : {free: true});
     // A committed scan is also picked up by the regular dispatcher if the wake signal fails.
     await wakeWorker(mode === 'lab' ? 'Lab Conversation Loop scan' : 'conversation evidence pilot').catch(() => undefined);
     return scan.id;

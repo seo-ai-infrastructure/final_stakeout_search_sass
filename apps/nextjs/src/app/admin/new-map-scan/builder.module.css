@@ -1273,3 +1273,7 @@
     padding: 25px;
   }
 }
+.demoMarker { background: transparent; }
+.samplePin { display:flex;overflow:hidden;border-radius:22px;border:1px solid #edf5ff;box-shadow:0 2px 6px #0009;outline-offset:3px; }
+.samplePin b { display:grid;place-items:center;flex:1;font:700 13px/26px Inter,sans-serif; }
+.samplePin b+b { border-left:1px solid #a3b6c8; }

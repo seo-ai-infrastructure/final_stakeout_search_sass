@@ -36,7 +36,7 @@ const api = '/api/intelligence-lab/conversations';
 export const labConversationReportHref = (id: string) => '/intelligence-lab/ai-conversations/' + encodeURIComponent(id);
 export const isActiveLabConversation = (status: string) => ['SCHEDULED', 'QUEUED', 'RUNNING'].includes(status);
 
-export function useLabConversationLaunch(enabled: boolean, pointCount: number) {
+export function useLabConversationLaunch(enabled: boolean, pointCount: number, workspaceKey?: string) {
   const router = useRouter();
   const [list, setList] = useState<ScanList | null>(null);
   const [listError, setListError] = useState('');
@@ -71,11 +71,19 @@ export function useLabConversationLaunch(enabled: boolean, pointCount: number) {
     let timer: ReturnType<typeof setTimeout>;
     async function update() {
       try {
-        const response = await fetch(api, { cache: 'no-store', signal: controller.signal });
+        const response = await fetch(api, {
+          cache: 'no-store', signal: controller.signal,
+          headers: workspaceKey ? { 'X-Scan-Workspace': workspaceKey } : undefined,
+        });
         if (controller.signal.aborted) return;
+        if (response.status === 409) {
+          setList(null);
+          setListError('Workspace changed. Reload before scanning.');
+          return;
+        }
         if (response.status === 401 || response.status === 403) {
           setList(null);
-          setListError('Sign in with an active Intelligence Lab membership to run this scan.');
+          setListError('Sign in to your workspace to run this scan.');
           return;
         }
         if (!response.ok) throw new Error();
@@ -91,7 +99,7 @@ export function useLabConversationLaunch(enabled: boolean, pointCount: number) {
     }
     void update();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [enabled, revision]);
+  }, [enabled, revision, workspaceKey]);
 
   function refresh() {
     setList(null);

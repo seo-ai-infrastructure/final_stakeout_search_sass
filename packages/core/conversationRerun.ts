@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { db, Prisma } from '@stakeout/db';
 import { CONVERSATION_SURFACE, conversationRetryKey, exactPrompts, supportedConversationVersion } from './conversationCapture';
 import { conversationHold } from './conversationRerunBilling';
-import { CONVERSATION_PILOT_COUNTS } from './conversationPilot';
+import { PAID_CONVERSATION_COUNTS } from './conversationPilot';
 import { InputError } from './grid';
 import { CONVERSATION_RERUN_MARKER, CONVERSATION_RERUN_PENDING } from './rerun';
 import { requestKeyValid } from './requestKey';
@@ -40,7 +40,7 @@ export function conversationRerunQuote(scan:Scan,perPin:number,selectedPinId?:st
   const terminal = ['PARTIAL','FAILED'].includes(scan.status) || (selectedPinId !== undefined && scan.status==='COMPLETED');
   const ready = terminal &&
     Number.isSafeInteger(perPin) && perPin>=1 && supportedConversationVersion(version) &&
-    CONVERSATION_PILOT_COUNTS.some(n=>n===scan.totalPins) && scan.pins.length===scan.totalPins &&
+    PAID_CONVERSATION_COUNTS.some(n=>n===scan.totalPins) && scan.pins.length===scan.totalPins &&
     scan.completedPins+scan.failedPins===scan.totalPins && scan.failedPins===failed.length &&
     scan.pins.filter(p=>p.status==='COMPLETED').length===scan.completedPins && candidates.length>0 &&
     candidates.every(p=>{

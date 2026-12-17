@@ -50,7 +50,7 @@ export type Layout = {
   originOnly?: boolean;
 };
 export const km = (mi: number) =>
-  mi === 0.5 ? 0.80467 : mi === 1 ? 1.60934 : mi === 2 ? 3.21868 : mi === 3 ? 4.82802 : 8.04672;
+  mi === 0.5 ? 0.80467 : mi === 1 ? 1.60934 : mi === 2 ? 3.21868 : mi === 3 ? 4.82802 : mi === 4 ? 6.43736 : 8.04672;
 export const launchable = (mode: Mode) =>
   ['drive', 'grid', 'density', 'boundaries', 'corridor', 'competitors'].includes(mode);
 export function recommend(counts: number[], budget: number, perPin: number) {
