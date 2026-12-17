@@ -31,6 +31,7 @@ import { pinNetwork } from '@stakeout/core/network';
 import { decodoEndpoint, decodoLadder, decodoMobileLadder, decodoServes, decodoUser, proxyProviders } from '@stakeout/core/decodo';
 import { phoneProxyBindingStatus, mobileDistanceKm, mobileHubs, mobileProvider, voidmobEndpoint, voidmobUser } from '@stakeout/core/voidmob';
 import { voidmobLogin } from './voidmobLogin';
+import { findTransport, type Transport } from './voidmobTransport';
 import { chromeMobilePlan } from './voidmobPlan';
 import { flexUser, mobileAttempts, mobileRejections } from '@stakeout/core/mobileTargets';
 import { internalScan } from './internal';
@@ -475,6 +476,9 @@ async function provisionGateway(
 ) {
   const tried: string[] = [];
   const chromeFlex = g0.source === 'voidmob' && p.scan.targetType === 'mobile_chrome' && !g0.sharedRecord;
+  let transport: Transport = {protocol: g0.protocol, ip_scan_channel: 'ip2location'};
+  let checkedAlternatives = false;
+  let availabilityRefusals = 0;
   for (const target of g0.targets) {
     for (let t = 0; t < g0.tries; t++) {
       await device.assertOwned();
@@ -482,7 +486,7 @@ async function provisionGateway(
       if (chromeFlex && target.targetDistanceKm != null) {
         console.info('[voidmob-target]', p.id, target.rung, target.place, target.targetDistanceKm, 'km from pin');
       }
-      const rec: ProxyRecord = { host: g0.host, port: g0.port, user: target.user(session), password: g0.password, protocol: g0.protocol };
+      const rec: ProxyRecord = { host: g0.host, port: g0.port, user: target.user(session), password: g0.password, protocol: transport.protocol };
       let superseded: string | null = null;
       let shared: string | undefined;
       if (g0.sharedRecord) {
@@ -495,18 +499,34 @@ async function provisionGateway(
         }
       } else
       try {
-        await duoplusPost('/api/v1/proxy/update', { id: device.proxyId, ...rec, ip_scan_channel: 'ip2location' });
+        const update = () => duoplusPost('/api/v1/proxy/update', { id: device.proxyId, ...rec, ...transport });
+        try {
+          await update();
+        } catch (err) {
+          if (!chromeFlex || checkedAlternatives || !/proxy must detect availability/i.test(errText(err))) throw err;
+          checkedAlternatives = true;
+          const verifyLease = () => device.assertOwned().catch(() => { throw new Error('DEVICE_LEASE_LOST'); });
+          const alternate = await findTransport(duoplusPost, rec, g0.protocol, verifyLease,
+            Boolean(process.env.VOIDMOB_PROTOCOL?.trim()));
+          if (!alternate) throw err;
+          await verifyLease();
+          transport = alternate;
+          rec.protocol = alternate.protocol;
+          await update();
+        }
         if (device.proxyListId) {
           await db.devicePool.update({ where: { imageId: device.imageId }, data: { proxyListId: null } });
           device.proxyListId = null;
         }
       } catch (err) {
+        if (errText(err).startsWith('DEVICE_LEASE')) throw err;
         // DuoPlus checks the proxy before saving it: a place with no IP online right now is
         // refused here, and the next target is tried.
         console.warn('[duoplus] proxy/update refused for', device.imageId, 'record', device.proxyId, '(' + g0.source + ' ' + target.rung + ') -', errText(err));
         // DuoPlus already tested this exact login and could not connect. Adding
         // the same unavailable endpoint as a new record just repeats the check.
         if (chromeFlex && /proxy must detect availability/i.test(errText(err))) {
+          availabilityRefusals++;
           tried.push(target.rung + ':' + session + ':UPDATE_FAILED');
           continue;
         }
@@ -558,6 +578,8 @@ async function provisionGateway(
         rungUsed: target.rung,
         placeAsked: target.place ?? null,
         ...(chromeFlex ? {
+          proxyProtocol: transport.protocol,
+          proxyCheckChannel: transport.ip_scan_channel,
           targetDistanceKm: target.targetDistanceKm ?? null,
           observedIpDistanceKm: observed ? Math.round(mobileDistanceKm(p, observed)) : null,
         } : {}),
@@ -588,7 +610,8 @@ async function provisionGateway(
     }
   }
   const carrierUnverified = g0.source === 'voidmob' && usesMobileChromeProof(p, device) && tried.some(t => /MOBILE_CARRIER_UNVERIFIED/.test(t));
-  const details = chromeFlex ? mobileRejections(tried) : tried.join(',');
+  const details = chromeFlex ? (availabilityRefusals ? 'DUOPLUS_AVAILABILITY=' + availabilityRefusals + ' ' : '') +
+    mobileRejections(tried) : tried.join(',');
   throw new Error((supplyDown(tried) ? 'PROXY_SUPPLY_DOWN ' : carrierUnverified ? 'PROXY_MOBILE_CARRIER_UNVERIFIED ' : 'PROXY_GATE_REJECTED ') + details.slice(0, 300));
 }
 

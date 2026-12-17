@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { request } from 'node:http';
 import { connect, type TLSSocket } from 'node:tls';
 import { voidmobCity, voidmobRegionUser, voidmobUser, type FlexLogin } from '@stakeout/core/voidmob';
+import { checkTransport, duoTransports, type CheckPost } from './voidmobTransport';
 import { voidmobGeo } from './voidmobGeo';
 import { voidmobLogin } from './voidmobLogin';
 
@@ -45,9 +46,10 @@ export function checkTunnel(login: FlexLogin, username: string): Promise<string>
 }
 
 export async function checkVoidmob(
-  input: string, geo = voidmobGeo, login = voidmobLogin, tunnel = checkTunnel,
+  input: string, duoPost?: CheckPost, geo = voidmobGeo, login = voidmobLogin, tunnel = checkTunnel,
 ) {
-  const match = /^([A-Z]{2}):([a-zA-Z0-9 .'-]{1,60})$/.exec(input);
+  const duo = input.startsWith('duo:');
+  const match = /^([A-Z]{2}):([a-zA-Z0-9 .'-]{1,60})$/.exec(duo ? input.slice(4) : input);
   if (!match) return 'INVALID_MARKET';
   const [, state, name] = match;
   const area = (await geo([state])).find(a => a.state === state && a.nodes > 0);
@@ -64,6 +66,20 @@ export async function checkVoidmob(
   ];
   if (area?.sdId) checks.push(['stateSticky', voidmobRegionUser(base, area.sdId, session())]);
   const statuses = [];
+  if (duo) {
+    if (!duoPost || auth.host !== 'proxy.voidmob.com' || auth.port !== 10092) return 'UNSUPPORTED_GATEWAY';
+    const options = duoTransports('http');
+    const record = {host:auth.host,port:auth.port,user:checks[0][1],password:auth.password};
+    for (const route of options) {
+      const status = await checkTransport(duoPost, record, route);
+      statuses.push(route.protocol + '/' + route.ip_scan_channel + '=' + status);
+    }
+    // Country-only and state controls never become phone settings.
+    for (const [selector,user] of checks.filter(([mode]) => mode === 'usSticky' || mode === 'stateSticky')) {
+      statuses.push(selector + '=' + await checkTransport(duoPost,{...record,user},options[0]));
+    }
+    return statuses.join(' ');
+  }
   for (const [selector, username] of checks) {
     const status = await tunnel(auth, username);
     statuses.push(selector + '=' + status);
