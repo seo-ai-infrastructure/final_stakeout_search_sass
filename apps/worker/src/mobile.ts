@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { db, type GridPin, type GridScan } from '@stakeout/db';
 import { listsForPin, normPlace, locationVerified, topLineVerified, proxyPlace, proxyState } from '@stakeout/core/proxyLists';
-import { coordinateBackedLocation, dcMetroLocationProof, mobileChromeLocationProof } from '@stakeout/core/locationProof';
+import { coordinateBackedLocation, dcMetroLocationProof, mobileChromeLocationProof, isChromeRefreshFailure } from '@stakeout/core/locationProof';
 import { cityCoords } from '@stakeout/core/grid';
 import { dataLine, dataUsed, parseIfaceBytes, parseUidBytes, parseUidPackages, type DataUse } from '@stakeout/core/dataUse';
 import { IDLE_MAP_KEY, paidExitKey, pocketIdleKey } from '@stakeout/core/idleProxy';
@@ -1404,7 +1404,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
       ev.locationPath = locationPathOf(sb.meta);
       // The old path learned only from successful runs: a phone that repeatedly
       // timed out hunting for the footer never learned to try the backup first.
-      if (mobilePolicy && knowsSkip && /^RPA_SURFACE_ERROR location_not_refreshed/.test(reason))
+      if (mobilePolicy && knowsSkip && (isChromeRefreshFailure(reason) || /^surface_error=location_not_refreshed\b/m.test(sb.meta)))
         await noteLocationRun(d.imageId, { footer: /(^|,)footer(,|$)/.test(ev.locationPath ?? ''), skipped: /^hunt_skipped=1/m.test(sb.meta) });
       // What the phone showed when the template gave up (first and last snapshot), for the log.
       const shots = [sb.scroll[0], sb.final].filter((x): x is string => Boolean(x));
@@ -1530,7 +1530,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
     if (rpaError) {
       if (!/^(CANCELLED|DEVICE_LEASE)/.test(errMsg(rpaError)))
         await salvageEvidence(errMsg(rpaError)).catch((e) => console.warn('[evidence]', tag, 'not kept after a failed template:', errMsg(e).slice(0, 140)));
-      if ((proof as { mobileChromePolicy?: unknown }).mobileChromePolicy && /^RPA_SURFACE_ERROR location_not_refreshed/.test(errMsg(rpaError))) {
+      if ((proof as { mobileChromePolicy?: unknown }).mobileChromePolicy && isChromeRefreshFailure(errMsg(rpaError))) {
         throw new Error('LOCATION_REFRESH_UNSUCCESSFUL');
       }
       throw rpaError;
