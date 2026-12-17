@@ -133,7 +133,7 @@ async function execute(job: Job, token?: string) {
   const circuitScoped = pin.scan.targetType === 'mobile_chrome' && pin.scan.network === 'mobile' && !residentialComparison;
   const voidMobChrome = circuitScoped && mobileProvider() === 'voidmob' && !pin.scan.laneOnly;
   // Delay only this scan; never consume another attempt or acquire a phone while held.
-  if (circuitScoped && await mobileCircuitWaiting(pin.scanId).catch(() => true)) {
+  if (circuitScoped && await mobileCircuitWaiting(pin.scanId, voidMobChrome).catch(() => true)) {
     await job.moveToDelayed(Date.now() + 60000 + Math.floor(Math.random() * 15000), token);
     throw new DelayedError();
   }
@@ -334,7 +334,7 @@ async function execute(job: Job, token?: string) {
         if (lanePoint) await leaveLane(pin.id).catch(() => {});
         return;
       }
-      const permission = await beginMobileAttempt(pin.scanId, circuitToken).catch(() => null);
+      const permission = await beginMobileAttempt(pin.scanId, circuitToken, voidMobChrome).catch(() => null);
       if (!permission?.allowed) {
         held.delete(d.imageId);
         await d.release();
@@ -488,7 +488,7 @@ async function execute(job: Job, token?: string) {
           const cancelled = !current || (current.status === 'FAILED' && /^(CANCELLED|ADMIN_STOP|AUTO_PAUSED)/i.test(current.lastError ?? ''));
           const reason = cancelled || (!pinError && current?.status !== 'COMPLETED') ? undefined :
             circuitReason(pinError ? failureKind(pinError) : null, pinError instanceof Error ? pinError.message : '');
-          await endMobileAttempt(pin.scanId, circuitToken, d.imageId, attemptStart, reason);
+          await endMobileAttempt(pin.scanId, circuitToken, d.imageId, attemptStart, reason, voidMobChrome);
         } catch (err) { console.warn('[mobile-circuit] outcome not saved:', formatErr(err).name ?? 'runtime'); }
       }
       await noteTiming(pin, d.imageId, attemptStart, marks, pinError).catch(() => {});
@@ -661,7 +661,7 @@ async function dispatch() {
   // Don't fill the waiting wave with held scans. Already delayed jobs can probe after
   // the cooldown; the execute fence permits exactly one probe across workers.
   const scans = (await Promise.all(admitted.map(async s =>
-    s.targetType === 'mobile_chrome' && s.network === 'mobile' && await mobileCircuitWaiting(s.id).catch(() => true) ? null : s
+    s.targetType === 'mobile_chrome' && s.network === 'mobile' && await mobileCircuitWaiting(s.id, mobileProvider() === 'voidmob' && !s.laneOnly).catch(() => true) ? null : s
   ))).filter((s): s is NonNullable<typeof s> => s !== null);
   const accounts = new Set(scans.map(s => s.userId));
   for (const id of lastServed.keys()) if (!accounts.has(id)) lastServed.delete(id);

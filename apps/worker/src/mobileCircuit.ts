@@ -24,15 +24,15 @@ async function mutate<T extends { state: CircuitState }>(scanId: string, update:
   }
   throw new Error('MOBILE_CIRCUIT_CONTENTION');
 }
-export async function mobileCircuitWaiting(scanId: string) {
-  return circuitBlocked(parse(await redis().get(key(scanId))), Date.now());
+export async function mobileCircuitWaiting(scanId: string, refreshPerPin = false) {
+  return circuitBlocked(parse(await redis().get(key(scanId))), Date.now(), refreshPerPin);
 }
-export async function beginMobileAttempt(scanId: string, token: string) {
-  return mutate(scanId, state => claimCircuit(state, token, Date.now()));
+export async function beginMobileAttempt(scanId: string, token: string, refreshPerPin = false) {
+  return mutate(scanId, state => claimCircuit(state, token, Date.now(), refreshPerPin));
 }
-export async function endMobileAttempt(scanId: string, token: string, imageId: string, started: number, reason: string | null | undefined) {
+export async function endMobileAttempt(scanId: string, token: string, imageId: string, started: number, reason: string | null | undefined, refreshPerPin = false) {
   const phone = createHash('sha256').update(imageId).digest('hex').slice(0, 20);
-  const result = await mutate(scanId, state => finishCircuit(state, { token, phone, started, reason }, Date.now()));
+  const result = await mutate(scanId, state => finishCircuit(state, { token, phone, started, reason }, Date.now(), refreshPerPin));
   if (result.transition === 'opened' || result.transition === 'reopened') {
     const why = result.state.hold?.reason ?? 'Technical failure';
     console.warn('[mobile-circuit]', result.transition, 'scan', scanId, why);

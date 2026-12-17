@@ -43,7 +43,7 @@ import { pull, push, shell, transportFor } from './deviceShell';
 import { readBundle, readBundleFile } from './bundle';
 import { recoverAppleFailureBundle } from './appleFailureBundle';
 import { stateTimezone } from '@stakeout/core/fleetHealth';
-import { HUNT_FOOTER, SKIP_FOOTER_HUNT, locationKey, locationPathOf, nextLocationRuns, skipFooterHunt, withEvidence, type Evidence, type LocationRun, type Marks } from '@stakeout/core/runLog';
+import { HUNT_FOOTER, SKIP_FOOTER_HUNT, locationKey, locationPathOf, nextLocationRuns, skipFooterHunt, verifiedMobileFooterHunt, withEvidence, type Evidence, type LocationRun, type Marks } from '@stakeout/core/runLog';
 import { parsePinXmlBundle, parseWebResults, screenDigest, verifiedMapsSearch, recoveryListCovered } from './xmlParser';
 import { shellQuote, RUN_PIN_SH_V2 } from '@stakeout/core/runner';
 import {
@@ -1284,7 +1284,8 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
   ev.template = runner.execute ? `${runner.execute.provenance.kind}@${runner.execute.provenance.version}` : tplVersion == null || tplVersion === '' ? null : String(tplVersion);
   // Template v3.42+: phones whose Chrome never shows the results' footer skip the warm-up's hunt for it.
   const knowsSkip = Boolean(tpl?.vars.some((v) => v.key === 'location_skip_class'));
-  const hunt = knowsSkip ? skipFooterHunt(await locationRuns(d.imageId)) : { skip: false, probe: false };
+  const history = knowsSkip ? await locationRuns(d.imageId) : [];
+  const hunt = knowsSkip ? (mobilePolicy && surface === 'chrome' ? verifiedMobileFooterHunt(history) : skipFooterHunt(history)) : { skip: false, probe: false };
   if (knowsSkip) Object.assign(proof, { locationSkip: hunt.skip, ...(hunt.probe ? { locationProbe: true } : {}) });
   // A surface with steps of its own takes them here, before anything runs on the phone.
   const prep = runner.prepare ? await runner.prepare({ p, d, rpaMode, templateVars: tpl?.vars.map((v) => v.key) ?? [], capAt: run.capAt }) : {};
@@ -1405,7 +1406,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
       // The old path learned only from successful runs: a phone that repeatedly
       // timed out hunting for the footer never learned to try the backup first.
       if (mobilePolicy && knowsSkip && (isChromeRefreshFailure(reason) || /^surface_error=location_not_refreshed\b/m.test(sb.meta)))
-        await noteLocationRun(d.imageId, { footer: /(^|,)footer(,|$)/.test(ev.locationPath ?? ''), skipped: /^hunt_skipped=1/m.test(sb.meta) });
+        await noteLocationRun(d.imageId, { footer: /(^|,)footer(,|$)/.test(ev.locationPath ?? ''), skipped: /^hunt_skipped=1/m.test(sb.meta), verifiedFallback: false });
       // What the phone showed when the template gave up (first and last snapshot), for the log.
       const shots = [sb.scroll[0], sb.final].filter((x): x is string => Boolean(x));
       shots.slice(0, 2).forEach((x, i) => console.log('[screen]', tag, i === 0 ? 'first:' : 'last:', screenDigest(x)));
@@ -1640,7 +1641,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
   if (knowsSkip) {
     const skipped = hunt.skip && /^hunt_skipped=1/m.test(b.meta);
     Object.assign(proof, { locationSkip: skipped });
-    if (/^evidence=template$/m.test(b.meta)) await noteLocationRun(d.imageId, { footer: /(^|,)footer(,|$)/.test(ev.locationPath ?? ''), skipped });
+    if (/^evidence=template$/m.test(b.meta)) await noteLocationRun(d.imageId, { footer: /(^|,)footer(,|$)/.test(ev.locationPath ?? ''), skipped, verifiedFallback: /^location_refreshed=1$/m.test(b.meta) && /^(?:rec_trigger=marker|gps_search_marker_late=1)$/m.test(b.meta) && !/^(?:surface_error|blocked)=.+$|^done_status=failed$/m.test(b.meta) });
   }
 
   // A refused search keeps its video (for the admin page's list of rejected searches).

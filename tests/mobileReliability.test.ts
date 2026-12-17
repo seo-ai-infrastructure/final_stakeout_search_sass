@@ -1,3 +1,4 @@
+import { verifiedMobileFooterHunt } from '../packages/core/runLog';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mobileChromeLocationProof, coordinateBackedLocation, assessSearchTimeFix, isChromeRefreshFailure } from '../packages/core/locationProof';
@@ -186,4 +187,51 @@ test('detect the actual RPA surface_error refresh marker and leave other failure
   assert.equal(isChromeRefreshFailure('RPA_SURFACE_ERROR location_not_refreshed'),true);
   assert.equal(isChromeRefreshFailure('RPA_SURFACE_ERROR blocked: verify you are human'),false);
   assert.equal(isChromeRefreshFailure('RPA_SURFACE_ERROR surface_error: finder_not_opened'),false);
+});
+
+test('late real keyword marker may establish the independent search-time fix; timeout alone cannot', () => {
+  const timeout = searchMeta.replace('rec_trigger=marker','rec_trigger=timeout');
+  const late = timeout + '\n' + 'gps_search_marker_late=1';
+  assert.equal(assessSearchTimeFix(point, timeout).ok,false);
+  assert.equal(assessSearchTimeFix(point, late).ok,true);
+  assert.equal(mobileChromeLocationProof(point,null,late,null,true).ok,true);
+  assert.equal(mobileChromeLocationProof(point,null,late,null,false).ok,false);
+  assert.equal(mobileChromeLocationProof(point,'Somewhere - From your IP address',late,null,true).ok,false);
+  assert.equal(mobileChromeLocationProof(point,null,late+'\nsurface_error=finder_not_opened',null,true).ok,false);
+});
+test('VoidMob Chrome refresh-only circuit no longer blocks all points; unrelated circuits stay intact', () => {
+  const refresh = 'LOCATION_REFRESH_UNSUCCESSFUL';
+  let state=emptyCircuit();
+  for(let i=0;i<5;i++) state=finishCircuit(state,event('phone'+i,refresh),100+i,true).state;
+  assert.equal(state.hold,undefined);
+  for(let i=0;i<5;i++) state=finishCircuit(state,event('phone'+i,refresh,110+i),110+i).state;
+  assert.equal(state.hold?.reason,refresh);
+  assert.equal(circuitBlocked(state,120),true);
+  assert.equal(circuitBlocked(state,120,true),false);
+  const released=claimCircuit(state,'retry',120,true);
+  assert.equal(released.allowed,true);
+  assert.equal(released.probe,false);
+  assert.equal(released.state.hold,undefined);
+  let ip=emptyCircuit();
+  for(let i=0;i<5;i++) ip=finishCircuit(ip,event('phone'+i,'LOCATION_FROM_IP'),200+i,true).state;
+  assert.equal(circuitBlocked(ip,210,true),true);
+  assert.equal(claimCircuit(ip,'retry',210,true).allowed,false);
+});
+test('a failed refresh probe cannot reopen an obsolete VoidMob refresh-only hold', () => {
+  const refresh='LOCATION_REFRESH_UNSUCCESSFUL';
+  let state=emptyCircuit();
+  for(let i=0;i<5;i++) state=finishCircuit(state,event('phone'+i,refresh),100+i).state;
+  const ready=104+CIRCUIT_COOLDOWN_MS;
+  const probe=claimCircuit(state,'probe',ready);
+  assert.equal(probe.probe,true);
+  const result=finishCircuit(probe.state,event('phone',refresh,ready,'probe'),ready+1,true);
+  assert.equal(result.state.hold,undefined);
+});
+
+test('mobile Chrome never repeats an unverified skipped footer fallback', () => {
+  const misses=[{footer:false,skipped:false},{footer:false,skipped:false}];
+  assert.equal(verifiedMobileFooterHunt(misses).skip,false);
+  assert.equal(verifiedMobileFooterHunt([...misses,{footer:false,skipped:true}]).skip,false);
+  assert.equal(verifiedMobileFooterHunt([...misses,{footer:false,skipped:true,verifiedFallback:true}]).skip,true);
+  assert.equal(verifiedMobileFooterHunt([...misses,{footer:false,skipped:true,verifiedFallback:true},{footer:false,skipped:true,verifiedFallback:false}]).skip,false);
 });

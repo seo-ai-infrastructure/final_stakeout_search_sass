@@ -145,7 +145,9 @@ export function deviceCoordinateFix(point: Coordinate, meta: string) {
  * A missing/timeout marker never proves that a search took place.
  */
 export function assessSearchTimeFix(point: Coordinate, meta: string) {
-  if (!/^rec_trigger=marker$/m.test(meta)) return { ok: false, reason: 'LOCATION_GPS_MISSING' } as const;
+  const realMarker = /^rec_trigger=marker$/m.test(meta) ||
+    (/^rec_trigger=timeout$/m.test(meta) && /^gps_search_marker_late=1$/m.test(meta));
+  if (!realMarker) return { ok: false, reason: 'LOCATION_GPS_MISSING' } as const;
   const start = readElapsedMs(meta, 'gps_capture_start_elapsed_ms');
   const marker = readElapsedMs(meta, 'gps_search_started_elapsed_ms');
   const end = readElapsedMs(meta, 'gps_search_observed_elapsed_ms');
