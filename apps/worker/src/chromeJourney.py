@@ -53,7 +53,7 @@ def identify(text, settings):
     tabs='images' in head and re.search(r'\b(maps|shopping|videos|all|news)\b',head)
     ad=bool(re.search(r'\bsponsored\b',text))
     ai=bool(settings['ai'] and re.search(r'\b(?:ai|al|a1) overview\b',text))
-    local=bool(re.search(r'\bbusinesses\b|more businesses|show more places',text))
+    local=bool(re.search(r'\bbusinesses\b|more businesses|\bmore places\b',text))
     hours=listing(lines,settings['business'])
     web=bool(re.search(r'\bhttps?[:/]|www\.',text))
     # Only a sufficiently readable result header can establish an opening observation.
@@ -69,8 +69,11 @@ def analyze(folder,settings):
         'stream=duration,width,height,start_time:packet=pts_time','-of','json',source]))
     stream=data['streams'][0]
     duration=float(stream['duration'])
-    if not (0.5<duration<=180 and 0<stream['width']*stream['height']<=4200000):
+    if not (0.5<duration<=180.25 and 0<stream['width']*stream['height']<=4200000):
         raise ValueError('unsupported recording')
+    # Android can finish the last frame just past the three-minute cutoff.
+    # Keep the original video intact and index only the first 180 seconds.
+    duration=min(duration,180.0)
     pts=sorted(set(round(float(x['pts_time'])*1000000) for x in data['packets'] if 'pts_time' in x and 0<=float(x['pts_time'])<duration))
     if not pts or len(pts)>12500:
         raise ValueError('invalid timestamp count')
