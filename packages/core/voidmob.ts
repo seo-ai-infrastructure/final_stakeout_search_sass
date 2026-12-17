@@ -8,10 +8,8 @@ import { decodoMobileConfigured } from './decodo';
  *   <base>_c_US_city_Tampa_s_a1b2c3d4e5f6_ttl_30m
  * Docs: https://voidmob.com/docs/proxies (Flex username syntax).
  *
- * Mobile carriers route phones through big-city hubs, so a mobile IP is only ever located in a
- * major city: tested Nov 17, ZIP codes and towns like Lakeland gave nothing while Tampa, Orlando,
- * Miami, Jacksonville, Pittsburgh, Philadelphia and Harrisburg all gave in-state carrier IPs
- * (T-Mobile, Verizon, AT&T). So a mobile point asks for the nearest hub city in its own state.
+ * Chrome checks live city inventory for the grid first. The curated hubs still serve
+ * other surfaces and provide coverage when the geo service is unavailable.
  */
 
 type Env = Record<string, string | undefined>;
@@ -219,6 +217,13 @@ export function closestMobileHubs(
   const score = (h: MobileHub & { km: number }) => h.km + (h.inState ? 0 : 25);
   return hubs.sort((a, b) => score(a) - score(b) || Number(b.inState) - Number(a.inState) || a.km - b.km)
     .slice(0, opts.limit ?? 4);
+}
+
+/** ZIP inventory is not returned by /geo. Use only a point's own five-digit ZIP. */
+export function voidmobZipUser(base: string, zip: string, session: string, minutes = 30) {
+  if (!/^\d{5}$/.test(zip)) throw new Error('PROXY_ZIP_INVALID');
+  if (!/^[A-Za-z0-9]{6,32}$/.test(session)) throw new Error('PROXY_SESSION_ID_INVALID');
+  return base.trim() + '_c_US_zip_' + zip + '_s_' + session + '_ttl_' + Math.min(1440, Math.max(1, Math.round(minutes))) + 'm';
 }
 
 /** A documented subdivision selector, using only numeric IDs returned by VoidMob's geo API. */

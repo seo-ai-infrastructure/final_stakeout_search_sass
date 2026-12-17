@@ -1,0 +1,124 @@
+import { cityCoords } from './grid';
+import { normPlace } from './proxyGeo';
+import { closestMobileHubs, voidmobCity, voidmobRegionUser, voidmobUser, voidmobZipUser } from './voidmob';
+
+export type MobilePoint = { lat: number; lng: number; stateCode: string; city: string; zip: string };
+export type MobileArea = {
+  state: string; nodes: number; sdId: number | null;
+  cities: { name: string; count: number }[] | null;
+};
+type Hub = ReturnType<typeof closestMobileHubs>[number];
+type Choice = { state: string; place: string } & (
+  | { rung: 'MOBILE_GRID_CITY' | 'MOBILE_NEARBY_CITY' | 'MOBILE_HUB' | 'MOBILE_HUB_NEARBY_STATE'; city: string }
+  | { rung: 'MOBILE_ZIP'; zip: string }
+  | { rung: 'MOBILE_STATE_FALLBACK'; sdId: number }
+);
+
+const distance = (a: MobilePoint, b: { lat: number; lng: number }) =>
+  Math.hypot(111.2 * (a.lat - b.lat), 111.2 * (a.lng - b.lng) * Math.cos(a.lat * Math.PI / 180));
+const cityKey = (city: string) => normPlace(city).replace(/\s/g, '').replace(/^newyorkcity$/, 'newyork');
+
+/** Include border cities. The nearest grid points work for clipped and irregular scans too. */
+export function targetStates(pin: MobilePoint, grid: MobilePoint[], hubs: Hub[]) {
+  const nearby = [
+    ...grid.map(p => ({ state: p.stateCode, km: distance(pin, p) })),
+    ...hubs.map(h => ({ state: h.state, km: h.km ?? Infinity })),
+  ].filter(p => p.km <= 100).sort((a,b) => a.km - b.km || a.state.localeCompare(b.state));
+  return [...new Set([pin.stateCode, ...nearby.map(p => p.state)])].slice(0, 3);
+}
+
+/** Select proxy targets only. Never change the query, GPS, or expected city/ZIP of the pin. */
+export function mobileTargets(pin: MobilePoint, grid: MobilePoint[], areas: MobileArea[], hubs = closestMobileHubs(pin)): Choice[] {
+  const home = areas.find(a => a.state === pin.stateCode);
+  const candidates: { choice: Extract<Choice, { city: string }>; inGrid: boolean; score: number; count: number }[] = [];
+  const anchors = new Map<string, number>();
+  for (const p of [pin, ...grid]) {
+    const key = p.stateCode + ':' + cityKey(p.city);
+    anchors.set(key, Math.min(anchors.get(key) ?? Infinity, distance(pin, p)));
+  }
+  for (const area of areas) {
+    if (!area.nodes || !area.cities) continue;
+    for (const city of area.cities) {
+      if (city.count <= 0 || !/^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/.test(voidmobCity(city.name))) continue;
+      const key = cityKey(city.name);
+      const local = anchors.get(area.state + ':' + key);
+      const hub = hubs.find(h => h.state === area.state && cityKey(h.city) === key);
+      const center = local == null && hub?.km == null ? cityCoords(city.name, area.state) : null;
+      const km = local ?? hub?.km ?? (center ? distance(pin, center) : Infinity);
+      if (km > (area.state === pin.stateCode ? 150 : 100)) continue;
+      const inGrid = local != null;
+      candidates.push({
+        choice: { state: area.state, place: city.name + ', ' + area.state, city: city.name,
+          rung: inGrid ? 'MOBILE_GRID_CITY' : 'MOBILE_NEARBY_CITY' },
+        inGrid, score: km + (area.state === pin.stateCode ? 0 : 25), count: city.count,
+      });
+    }
+  }
+  // Preserve the offline hub plan for unknown inventory. Never add a known empty target back.
+  for (const h of hubs) {
+    const area = areas.find(a => a.state === h.state);
+    if (area && (!area.nodes || area.cities !== null)) continue;
+    if (areas.length && !h.inState && (!area || h.km == null || h.km > 100)) continue;
+    candidates.push({
+      choice: { state: h.state, place: h.city + ', ' + h.state, city: h.city,
+        rung: h.inState ? 'MOBILE_HUB' : 'MOBILE_HUB_NEARBY_STATE' },
+      inGrid: false, score: (h.km ?? Infinity) + (h.inState ? 0 : 25), count: 0,
+    });
+  }
+  candidates.sort((a, b) => Number(b.inGrid) - Number(a.inGrid) || a.score - b.score ||
+    b.count - a.count || a.choice.place.localeCompare(b.choice.place));
+  const targets: Choice[] = [];
+  const seen = new Set<string>();
+  for (const { choice } of candidates) {
+    // City-only Flex requests with the same name generate the same username in either state.
+    const key = cityKey(choice.city);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    targets.push(choice);
+    if (targets.length === 4) break;
+  }
+  // One speculative postal lookup only when no grid city has advertised availability.
+  if (home?.nodes && home.cities && !candidates.some(c => c.inGrid) && /^\d{5}$/.test(pin.zip) &&
+      !home.cities.some(c => !c.count && cityKey(c.name) === cityKey(pin.city))) {
+    targets.splice(1, 0, { rung: 'MOBILE_ZIP', state: home.state, place: pin.zip, zip: pin.zip });
+  }
+  if (home?.nodes && home.sdId) {
+    // Preserve a region attempt even for a single pass through the five targets.
+    if (targets.length === 5) targets.pop();
+    targets.push({ rung: 'MOBILE_STATE_FALLBACK', state: home.state, place: home.state, sdId: home.sdId });
+  }
+  return targets;
+}
+
+export function flexUser(target: Choice, base: string, session: string, minutes: number) {
+  if ('zip' in target) return voidmobZipUser(base, target.zip, session, minutes);
+  if ('sdId' in target) return voidmobRegionUser(base, target.sdId, session, minutes);
+  return voidmobUser(base, target.city, session, minutes);
+}
+
+/** Prefer another area before reusing a target. Keep the previous five-target attempt budget. */
+export function mobileAttempts(plan: Choice[], tries: number) {
+  const rounds = Number.isFinite(tries) ? Math.min(10, Math.max(1, Math.floor(tries))) : 2;
+  const attempts: Choice[] = [];
+  for (let i = 0; i < rounds && plan.length; i++) {
+    for (const t of plan) {
+      if (i && t.rung === 'MOBILE_ZIP') continue;
+      attempts.push(t);
+      if (attempts.length >= 5 * rounds) return attempts;
+    }
+  }
+  return attempts;
+}
+
+/** Include the final gate verdict even when the caller retains only 140 characters. */
+export function mobileRejections(tried: string[]) {
+  const counts = new Map<string, number>();
+  for (const attempt of tried.slice().reverse()) {
+    const reasons = attempt.split(':').slice(2).join(':');
+    for (const code of reasons.split('+')) {
+      const key = /^[A-Z][A-Z0-9_]{0,49}$/.test(code) ? code : 'OTHER';
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  }
+  return Array.from(counts, ([key, n]) => key + '=' + n).join(',');
+}
