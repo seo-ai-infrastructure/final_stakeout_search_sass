@@ -98,6 +98,11 @@ export function assessDeviceCoordinateFix(point: Coordinate, meta: string) {
   if (!coordinateValid(point)) return { ok: false, reason: 'LOCATION_GPS_OUTSIDE_TOLERANCE' } as const;
   if (!/^location_refreshed=1$/m.test(meta)) return { ok: false, reason: 'LOCATION_REFRESH_UNSUCCESSFUL' } as const;
   if (/^(?:surface_error|blocked)=.+$|^done_status=failed$/m.test(meta)) return { ok: false, reason: 'LOCATION_CAPTURE_FAILED' } as const;
+  return assessFixSample(point, meta);
+}
+
+function assessFixSample(point: Coordinate, meta: string, accuracyDiagnostic = false) {
+  if (!coordinateValid(point)) return { ok: false, reason: 'LOCATION_GPS_OUTSIDE_TOLERANCE' } as const;
   // Both ends must use the same Android framework clock; never mix partial receipts.
   const framework = /^(?:gps_capture_start_elapsed_ms|gps_observed_elapsed_ms)=/m.test(meta);
   const startMs = framework ? readElapsedMs(meta, 'gps_capture_start_elapsed_ms') : readUptime(meta, 'gps_capture_start_uptime');
@@ -108,13 +113,20 @@ export function assessDeviceCoordinateFix(point: Coordinate, meta: string) {
   const fixes = observed.filter(f => f.elapsedMs >= startMs && f.elapsedMs <= endMs && endMs - f.elapsedMs <= MAX_FIX_AGE_MS);
   if (!fixes.length) return { ok: false, reason: observed.some(f => f.elapsedMs > endMs) ? 'LOCATION_GPS_CLOCK_MISMATCH' : 'LOCATION_GPS_STALE' } as const;
   const precise = fixes.filter(f => f.accuracyM <= MAX_FIX_ACCURACY_M);
-  if (!precise.length) return { ok: false, reason: 'LOCATION_GPS_INACCURATE' } as const;
   if (precise.some(f => metres(point, f) > MAX_FIX_DISTANCE_M)) return { ok: false, reason: 'LOCATION_GPS_OUTSIDE_TOLERANCE' } as const;
-  const best = precise.sort((a,b) => b.elapsedMs - a.elapsedMs)[0];
+  // On the keyword-start sample the provider's measured coordinates are compared
+  // with the requested pin; a large reported uncertainty alone is diagnostic.
+  // Only a very close matching fix (25m) can use this path, and the receipt retains
+  // the original hAcc. Do not let a coarse location far away establish a result.
+  const near = accuracyDiagnostic ? fixes.filter(f => metres(point, f) <= 25) : [];
+  const candidates = precise.length ? precise : near;
+  if (!candidates.length) return { ok: false, reason: 'LOCATION_GPS_INACCURATE' } as const;
+  const best = candidates.sort((a,b) => b.elapsedMs - a.elapsedMs)[0];
   return { ok: true, proof: {
     deviceFix: best, fixAgeMs: Math.round(endMs - best.elapsedMs),
     fixDistanceM: Math.round(metres(point, best)), source: 'android_last_location' as const,
     clockSource: framework ? 'android_framework_elapsed' as const : 'legacy_kernel_uptime' as const,
+    accuracyVerification: best.accuracyM <= MAX_FIX_ACCURACY_M ? 'precise' as const : 'coarse_reported_accuracy_coordinate_match' as const,
   } } as const;
 }
 export function deviceCoordinateFix(point: Coordinate, meta: string) {
@@ -122,23 +134,60 @@ export function deviceCoordinateFix(point: Coordinate, meta: string) {
   return assessment.ok ? assessment.proof : null;
 }
 
+/**
+ * The observer samples Android at the RPA's real keyword-start marker, not after
+ * recording and scrolling. The elapsed clocks and fix still come from Android.
+ * A missing/timeout marker never proves that a search took place.
+ */
+export function assessSearchTimeFix(point: Coordinate, meta: string) {
+  if (!/^rec_trigger=marker$/m.test(meta)) return { ok: false, reason: 'LOCATION_GPS_MISSING' } as const;
+  const start = readElapsedMs(meta, 'gps_capture_start_elapsed_ms');
+  const marker = readElapsedMs(meta, 'gps_search_started_elapsed_ms');
+  const end = readElapsedMs(meta, 'gps_search_observed_elapsed_ms');
+  if (start === null || marker === null || end === null || marker < start ||
+      end < marker || end - marker > 15000)
+    return { ok: false, reason: 'LOCATION_GPS_CLOCK_MISMATCH' } as const;
+  const fixes = meta.split(/\r?\n/).filter(l => l.startsWith('gps_search_fix='))
+    .map(l => l.replace(/^gps_search_fix=/, 'gps_fix='));
+  return assessFixSample(point, [
+    'gps_capture_start_elapsed_ms=' + start,
+    'gps_observed_elapsed_ms=' + end, ...fixes,
+  ].join('\n'), true);
+}
+
 /** Only for verified VoidMob Chrome RPA captures. Google's display label is not a coordinate. */
-export function mobileChromeLocationProof(point: Coordinate, footer: string | null | undefined, meta: string, verifiedTop?: string | null) {
+export function mobileChromeLocationProof(point: Coordinate, footer: string | null | undefined, meta: string, verifiedTop?: string | null, queryConfirmed = false) {
   const line = (footer ?? '').trim();
   if (/IP address/i.test(line)) return { ok: false, reason: 'LOCATION_FROM_IP' } as const;
-  const assessed = assessDeviceCoordinateFix(point, meta);
-  if (!assessed.ok) return assessed;
-  // For this path a successful Chrome refresh and a same-run device fix are required.
-  // Preserve an affirmative device source; do not turn a missing/ambiguous source into a pass.
+  if (/^(?:surface_error|blocked)=.+$|^done_status=failed$/m.test(meta))
+    return { ok: false, reason: 'LOCATION_CAPTURE_FAILED' } as const;
   const source = /^(.+?)\s+[-–—]\s+From your device$/i.exec(line);
-  if (!source && (line || !verifiedTop)) return { ok: false, reason: 'LOCATION_SOURCE_UNVERIFIED' } as const;
-  const label = source?.[1] ?? verifiedTop!;
-  const zips = [...label.matchAll(/\b\d{5}\b/g)];
-  const state = /,\s*([A-Z]{2})(?:\s+\d{5})?\s*$/.exec(label)?.[1] ?? null;
+  const top = !line ? verifiedTop : null;
+  const refreshed = /^location_refreshed=1$/m.test(meta);
+  const atSearch = assessSearchTimeFix(point, meta);
+  // A precise fix at the wrong coordinate cannot be rescued by a later fix.
+  if (!atSearch.ok && atSearch.reason === 'LOCATION_GPS_OUTSIDE_TOLERANCE') return atSearch;
+  // DuoPlus established the location; the independent Android fix at the
+  // actual keyword-start marker and affirmative keyword match verify the run.
+  // Chrome's optional refresh marker and footer are diagnostic, not extra gates.
+  const useSearch = atSearch.ok && queryConfirmed;
+  // For older/missing marker samples, still require actual Chrome evidence when
+  // using the completion-only fix. A device-sourced result can corroborate it
+  // even without a refresh action. Never accept an explicit IP-derived search.
+  const useCompletionSource = !useSearch && queryConfirmed && Boolean(source || top);
+  const assessed = useSearch ? atSearch : useCompletionSource ? assessFixSample(point, meta) : assessDeviceCoordinateFix(point, meta);
+  if (!assessed.ok) return assessed;
+  // Legacy or completion-only receipts still need both original checks.
+  if (!useSearch && !source && !top) return { ok: false, reason: 'LOCATION_SOURCE_UNVERIFIED' } as const;
+  const label = source?.[1] ?? top ?? (line || null);
+  const zips = [...(label ?? '').matchAll(/\b\d{5}\b/g)];
+  const state = /,\s*([A-Z]{2})(?:\s+\d{5})?\s*$/.exec(label ?? '')?.[1] ?? null;
   return { ok: true, proof: {
     ...assessed.proof, observedZip: zips.length === 1 ? zips[0][0] : null,
     googleLabel: label, observedState: state, observedCity: null, labelDistanceM: null,
-    labelVerification: source ? 'device_source_only' as const : 'verified_top_line' as const,
+    labelVerification: source ? 'device_source_only' as const : top ? 'verified_top_line' as const : 'search_time_gps' as const,
+    proofTiming: useSearch ? 'keyword_start' as const : 'completion' as const,
+    chromeRefreshConfirmed: refreshed,
   } } as const;
 }
 
