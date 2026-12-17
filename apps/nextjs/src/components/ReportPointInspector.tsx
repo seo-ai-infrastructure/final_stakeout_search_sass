@@ -80,7 +80,7 @@ export function ReportPointInspector({ scan, pin, onSelect, onOpenEvidence, shar
   const triggered = complete && pin.hasAiOverview === true;
   const ai = triggered && pin ? pinAi(pin) : null;
   const canLoad = triggered && Boolean(pin?.hasBundle ?? pin?.dumpsTarUrl);
-  const evidence = usePinEvidence(pin?.id, canLoad && (tab === 'sources' || detailPin === pin?.id), shareToken);
+  const evidence = usePinEvidence(pin?.id, canLoad && (tab === 'sources' || detailPin === pin?.id), shareToken, pin);
   const local = pin ? localObservation(pin, scan.targetType, localComparison) : null;
   const legacyPlace = triggered && ai?.state === 'legacy' && pin?.insights?.v === 1 ? aiPosition(pin.insights.ai.named, scan.targetBusiness) : null;
   const recordedPosition = ai?.state === 'parsed' ? (ai.featured?.kind === 'card' ? ai.featured.card_position : null)

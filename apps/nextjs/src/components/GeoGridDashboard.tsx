@@ -172,6 +172,8 @@ export type GridPinData = AppleSessionFields & {
   status: string;
   rankFound: number | null;
   packRank?: PackRankReading;
+  finderTruncated?: boolean;
+  startedAt?: string | Date | null;
   topCompetitors: string[] | null;
   hasAiOverview: boolean;
   targetCitedInAi: boolean;
@@ -512,7 +514,7 @@ export function GeoGridDashboard({
     for (const feature of fc.features) {
       const point = byId.get(feature.properties.id);
       if (!point || feature.properties.color === '#1e293b') continue;
-      feature.properties.color = packMap ? reportPackStyle(point.status, packReading(point)).fill
+      feature.properties.color = packMap || point.finderTruncated ? reportPackStyle(point.status, packReading(point)).fill
         : point.proxyMeta?.noLocal ? REPORT_MAP_COLORS.neutral : reportLocalStyle(point.status, rankOf(point)).fill;
     }
     (m.getSource('grid-columns') as maplibregl.GeoJSONSource).setData(fc as never);
@@ -571,6 +573,7 @@ export function GeoGridDashboard({
     return combinedReading({
       rank: (projected ? (projected.pinRanks as Record<string, number | null | undefined>)[p.id] : p.rankFound) ?? null,
       rankFrom: !triggered && rankFrom === 'ai_overview_list' ? 'none' : rankFrom,
+      localUnknown: p.finderTruncated && packReading(p).kind === 'unknown',
       hasAiOverview: triggered,
       aiUnknown: triggered && (a?.state === 'unparsed' || a?.state === 'none'),
       cited: triggered && (projected ? Boolean(projected.aiCitedPinIds[p.id]) || Boolean(place) : a!.visible === true),
@@ -587,7 +590,7 @@ export function GeoGridDashboard({
       el.type = 'button';
       el.className = 'report-map-pin';
       el.setAttribute('aria-pressed', String(selected === p.id));
-      const localVisual = reportLocalStyle(p.status, rank);
+      const localVisual = p.finderTruncated ? reportPackStyle(p.status, packReading(p)) : reportLocalStyle(p.status, rank);
       el.style.border = `1.5px solid ${localVisual.border}`;
       el.style.borderRadius = mapMode === 'ai' ? '7px' : '50%';
       el.style.width = el.style.height = '34px';
@@ -652,7 +655,7 @@ export function GeoGridDashboard({
       const solo = pack ? pack.kind === 'own_onebox' || pack.kind === 'other_onebox' : p.proxyMeta?.rankFrom === 'single_business' && mapMode === 'rank';
       el.style.outline = selected === p.id ? '2px solid #DE2529' : solo ? '2px solid #fde047' : '';
       el.style.outlineOffset = selected === p.id ? '6px' : solo ? '3px' : '';
-      el.style.opacity = (mapFocus || pinPasses(p, rank, { bpFilters, rankBand, legendBand }, pack)) && !(mapMode === 'combined' && recommendedOnly && combined?.kind !== 'ai') ? '1' : '0.25';
+      el.style.opacity = (mapFocus || pinPasses(p, rank, { bpFilters, rankBand, legendBand }, pack)) && !(mapMode === 'combined' && recommendedOnly && (combined?.kind !== 'ai' || combined.localUnknown)) ? '1' : '0.25';
       // What the page showed, in words (rank view): why a point is N/A or 1-Box rather than a rank.
       const shown =
         p.status !== 'COMPLETED' || projected
@@ -1077,7 +1080,7 @@ export function GeoGridDashboard({
                   })}
                 {mapMode === 'combined' && (
                   <>
-                    {pinStyle === 'split' && <span className="px-1.5 py-1"><span className="font-bold text-violet-300">Top half</span> AI Overview · <span className="font-bold text-emerald-300">bottom half</span> local results · <span className="font-bold">20+</span> not in the local results · <span className="font-bold">–</span> none on the page</span>}
+                    {pinStyle === 'split' && <span className="px-1.5 py-1"><span className="font-bold text-violet-300">Top half</span> AI Overview · <span className="font-bold text-emerald-300">bottom half</span> local results · <span className="font-bold">?</span> unknown rank · <span className="font-bold">20+</span> not in the local results · <span className="font-bold">–</span> none on the page</span>}
                     {pinStyle === 'best' && COMBINED_LEGEND.map((l) => (
                       <span key={l.label} className="inline-flex items-center gap-1 px-1.5 py-1">
                         <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: l.swatch }} />

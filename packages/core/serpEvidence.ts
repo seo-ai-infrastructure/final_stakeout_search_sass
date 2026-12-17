@@ -288,10 +288,11 @@ export function compactLocalFinder(xml: string): { listings: Listing[]; hasNextP
   if (map === -1 || labels.some(x => /^(More places|More businesses|See more on Google|AI Overview|Web results|Businesses|People also ask)$/i.test(x.label))) return null;
 
   const items: Omit<Listing, 'pos'>[] = [];
-  let sponsored = false, hasNextPage = false;
-  for (const { cls, label } of labels.slice(map + 1)) {
-    if (/^Next page$/i.test(label)) { hasNextPage = true; break; }
-    if (/^(Footer Links|Page Navigation)$/.test(label)) break;
+  const body = labels.slice(map + 1);
+  const hasNextPage = body.some(({ label }) => /^Next page$/i.test(label));
+  let sponsored = false;
+  for (const { cls, label } of body) {
+    if (/^(Footer Links|Page Navigation|Next page)$/i.test(label)) break;
     if (/^(Sponsored(?: Result)?|Ad|Ads|Why this ad\??)$/i.test(label)) { sponsored = true; continue; }
     if (!isCardContainer(cls)) continue;
     const inline = /^(Sponsored(?: Result)?|Ad)\s+(?:[·:]\s*)?/i.exec(label);

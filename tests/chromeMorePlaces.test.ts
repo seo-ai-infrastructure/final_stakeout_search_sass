@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { compactLocalFinder, isLocalFinder, readLocalFinder, readResultsPage } from '../packages/core/serpEvidence';
 import { parseWebResults } from '../apps/worker/src/xmlParser';
 import { buildPinInsights } from '../packages/core/pinInsights';
-import { packRankReading } from '../packages/core/localRank';
+import { excludeLocalRank, finderTruncated, noLocalResults, packRankReading } from '../packages/core/localRank';
 
 // Sanitized shape of the 17 Dec mobile Chrome capture. The local-results URL
 // is Chrome's own address bar, after the WebView, not a link on the page.
@@ -68,4 +68,19 @@ test('selected Places keeps the original ad rule even with a local search URL', 
   assert.deepEqual(r.orderedBusinesses, ['Organic']);
   assert.equal(r.targetRank, 1);
   assert.equal(r.ads[0]?.name, 'Paid');
+});
+
+test('a navigation heading before the next link still leaves unobserved ranks unknown', () => {
+  const result = parseWebResults(page(card('First') + label('Page Navigation') + card('Ignore')), [], [], 'Absent');
+  assert.deepEqual(result.orderedBusinesses, ['First']);
+  assert.deepEqual(result.finderPage, { organicCount: 1, hasNextPage: true });
+  const proxyMeta = { localPack: { opened: true, page: result.finderPage } };
+  assert.equal(finderTruncated(proxyMeta), true);
+  assert.equal(noLocalResults(proxyMeta), false);
+  assert.equal(excludeLocalRank(proxyMeta, null), true);
+  assert.equal(excludeLocalRank(proxyMeta, 1), false);
+  assert.equal(excludeLocalRank({localPack: {page: {organicCount: 20, hasNextPage: true}}}, null), false);
+  assert.equal(excludeLocalRank({localPack: {page: {organicCount: 7, hasNextPage: false}}}, null), false);
+  assert.equal(excludeLocalRank({finderShown: false, rankFrom: 'none'}, null), true);
+  assert.equal(excludeLocalRank({finderShown: false, rankFrom: 'single_business'}, null), false);
 });

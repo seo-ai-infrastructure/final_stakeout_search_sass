@@ -2,7 +2,7 @@
 import { pinAi } from '@stakeout/core/aiFlags';
 import { rankColor, rankTextColor, RANK_SCALE, NA_COLOR } from '../lib/gridColumns';
 import { useEffect, useMemo, useState } from 'react';
-import type { GridScanData } from './GeoGridDashboard';
+import type { GridPinData, GridScanData } from './GeoGridDashboard';
 import { describeArea, LEVEL_LABEL } from '../lib/censusLayer';
 import { opportunityOrder, pointShares } from '../lib/buyingPower';
 
@@ -46,39 +46,28 @@ type MapsCard = { name: string; ad: boolean; adKind: 'local_services' | 'sponsor
 
 const norm = (s: string) =>
   s.toLowerCase().replace(/&/g, ' and ').replace(/\b(llc|inc|co|corp|company|ltd)\b\.?/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
-const cache = new Map<string, Evidence>();
 
-/**
- * One point's evidence, loaded when `enabled` and shared with the Evidence tab's own cache, so
- * opening the same point in both places fetches it once.
- */
-export function usePinEvidence(pinId: string | undefined, enabled: boolean, shareToken?: string) {
-  const [state, setState] = useState<{ id: string; ev: Evidence | null; loading: boolean } | null>(null);
+/** Use the API's bundle-aware cache. A retry can replace evidence under the same point ID. */
+export function usePinEvidence(pinId: string | undefined, enabled: boolean, shareToken?: string, attempt?: Pick<GridPinData, 'startedAt' | 'status'> | null) {
+  const key = JSON.stringify([pinId, shareToken, attempt?.startedAt, attempt?.status]);
+  const [state, setState] = useState<{ key: string; ev: Evidence | null } | null>(null);
   useEffect(() => {
     if (!pinId || !enabled) return;
-    const hit = cache.get(pinId);
-    if (hit) {
-      setState({ id: pinId, ev: hit, loading: false });
-      return;
-    }
-    let live = true;
-    setState({ id: pinId, ev: null, loading: true });
-    fetch('/api/evidence/' + pinId + (shareToken ? '?share=' + encodeURIComponent(shareToken) : ''), { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('unavailable'))))
-      .then((d: Evidence) => {
-        cache.set(pinId, d);
-        if (live) setState({ id: pinId, ev: d, loading: false });
+    const controller = new AbortController();
+    setState(null);
+    fetch('/api/evidence/' + pinId + (shareToken ? '?share=' + encodeURIComponent(shareToken) : ''), { cache: 'no-store', signal: controller.signal })
+      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+      .then((ev: Evidence) => {
+        if (!controller.signal.aborted) setState({ key, ev });
       })
       .catch(() => {
-        if (live) setState({ id: pinId, ev: null, loading: false });
+        if (!controller.signal.aborted) setState({ key, ev: null });
       });
-    return () => {
-      live = false;
-    };
-  }, [pinId, enabled, shareToken]);
-  return state && state.id === pinId ? state : { id: pinId ?? '', ev: null, loading: false };
+    return () => controller.abort();
+  }, [pinId, enabled, shareToken, key]);
+  const current = state?.key === key ? state : null;
+  return { id: pinId ?? '', ev: enabled ? current?.ev ?? null : null, loading: Boolean(pinId && enabled && !current) };
 }
-
 
 export function EvidencePanel({
   scan,
@@ -94,34 +83,15 @@ export function EvidencePanel({
   const pins = useMemo(() => [...scan.pins].sort((a, b) => a.rowIdx - b.rowIdx || a.colIdx - b.colIdx), [scan.pins]);
   const pin = pins.find((p) => p.id === selected) ?? pins.find((p) => p.status === 'COMPLETED') ?? pins[0];
   const [view, setView] = useState<View>('video');
-  const [ev, setEv] = useState<Evidence | null>(null);
-  const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle');
-
-  useEffect(() => {
-    // Refused points can keep their evidence (worker v39): open them too, so the reason is visible.
-    if (!pin || !(pin.status === 'COMPLETED' || (pin.status === 'FAILED' && (pin.hasBundle ?? Boolean(pin.dumpsTarUrl))))) return setEv(null);
-    const hit = cache.get(pin.id);
-    if (hit) return setEv(hit), setState('idle');
-    let live = true;
-    setState('loading');
-    fetch('/api/evidence/' + pin.id + (shareToken ? '?share=' + encodeURIComponent(shareToken) : ''), { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
-      .then((d: Evidence) => {
-        cache.set(pin.id, d);
-        if (live) setEv(d), setState('idle');
-      })
-      .catch(() => live && (setEv(null), setState('error')));
-    return () => {
-      live = false;
-    };
-  }, [pin?.id, pin?.status, shareToken]);
+  // A refused point may retain a bundle for inspection.
+  const readable = pin?.status === 'COMPLETED' || (pin?.status === 'FAILED' && (pin.hasBundle ?? Boolean(pin.dumpsTarUrl)));
+  const { ev, loading } = usePinEvidence(pin?.id, readable, shareToken, pin);
+  const shares = useMemo(() => pointShares(scan.pins), [scan.pins]);
+  const opportunities = useMemo(() => opportunityOrder(scan.pins), [scan.pins]);
 
   if (!pin) return <p className="text-slate-400">No points in this scan yet.</p>;
   const target = norm(scan.targetBusiness);
   const isTarget = (n: string) => norm(n) === target;
-  // The point dossier: who is ahead here, and what this point is worth.
-  const shares = useMemo(() => pointShares(scan.pins), [scan.pins]);
-  const opportunities = useMemo(() => opportunityOrder(scan.pins), [scan.pins]);
   const share = pin ? shares.get(pin.id) : undefined;
   const oppRank = pin ? opportunities.indexOf(pin.id) : -1;
   const census = pin?.census;
@@ -172,6 +142,8 @@ export function EvidencePanel({
           {pins.map((p) => {
             const on = p.id === pin.id;
             const rank = p.status === 'COMPLETED' ? p.rankFound : null;
+            const unknown = p.status === 'COMPLETED' && p.packRank?.kind === 'unknown';
+            const fill = unknown || (p.status === 'COMPLETED' && !rank && p.proxyMeta?.noLocal) ? NA_COLOR : rankColor(p.status, rank);
             return (
               <button
                 key={p.id}
@@ -179,20 +151,20 @@ export function EvidencePanel({
                 onClick={() => onSelect(p.id)}
                 aria-pressed={on}
                 style={{ gridColumn: p.colIdx + 1, gridRow: p.rowIdx + 1 }}
-                aria-label={`Row ${p.rowIdx + 1}, column ${p.colIdx + 1}: ${p.status === 'COMPLETED' ? (rank ? 'rank ' + rank : 'not in the list') : p.status.toLowerCase()}`}
+                aria-label={`Row ${p.rowIdx + 1}, column ${p.colIdx + 1}: ${p.status === 'COMPLETED' ? (unknown ? 'local rank unknown' : rank ? 'rank ' + rank : p.proxyMeta?.noLocal ? 'no local results' : 'not in the list') : p.status.toLowerCase()}`}
                 className={`flex min-h-[56px] flex-col items-center justify-center gap-1 rounded-xl border-2 transition-colors ${on ? 'border-emerald-400 bg-slate-800' : 'border-slate-800 bg-slate-950 hover:border-slate-600'}`}
               >
                 {/* The same colour scale as the map pins. */}
                 <span
                   className="min-w-[36px] rounded-full px-2 py-0.5 text-center text-xs font-extrabold"
                   style={{
-                    backgroundColor: p.status === 'COMPLETED' && !rank && p.proxyMeta?.noLocal ? NA_COLOR : rankColor(p.status, rank),
-                    color: rankTextColor(p.status === 'COMPLETED' && !rank && p.proxyMeta?.noLocal ? NA_COLOR : rankColor(p.status, rank)),
+                    backgroundColor: fill,
+                    color: rankTextColor(fill),
                     // The same ring as on the map: the business is named in this point's AI Overview.
                     boxShadow: p.status === 'COMPLETED' && pinAi(p).visible === true ? '0 0 0 3px #c084fc' : undefined,
                   }}
                 >
-                  {p.status !== 'COMPLETED' ? (p.status === 'FAILED' ? '×' : '…') : rank ? '#' + rank : p.proxyMeta?.noLocal ? 'N/A' : '20+'}
+                  {p.status !== 'COMPLETED' ? (p.status === 'FAILED' ? '×' : '…') : unknown ? '?' : rank ? '#' + rank : p.proxyMeta?.noLocal ? 'N/A' : '20+'}
                 </span>
                 {scan.gridSize <= 7 && <span className="text-[10px] text-slate-500">R{p.rowIdx + 1}·C{p.colIdx + 1}</span>}
               </button>
@@ -242,7 +214,7 @@ export function EvidencePanel({
               )
             ) : pin.status !== 'COMPLETED' && !(pin.status === 'FAILED' && (pin.hasBundle ?? Boolean(pin.dumpsTarUrl))) ? (
               <Empty text={`This point is ${pin.status.toLowerCase()}.`} />
-            ) : state === 'loading' ? (
+            ) : loading ? (
               <Empty text="Rebuilding the page from this point’s snapshot…" />
             ) : !ev ? (
               <Empty text="The snapshot for this point isn’t available." />
@@ -301,7 +273,9 @@ export function EvidencePanel({
             ) : (
               <>
                         <Stat label="3-pack" value={ev?.ranks.pack} note={ev?.resultsPage ? adsAbove(ev.resultsPage.pack) + ' ad(s) above' : '—'} />
-            <Stat label="Local Finder" value={ev ? ev.ranks.finder : pin.rankFound} note={ev ? adsAbove(ev.localFinder) + ' ad(s) above' : 'organic rank'} />
+            <Stat label="Local Finder" value={ev ? ev.ranks.finder : pin.rankFound}
+              text={pin.finderTruncated && pin.packRank?.kind === 'unknown' ? '?' : undefined}
+              note={pin.finderTruncated ? 'Only the first page was captured' : ev ? adsAbove(ev.localFinder) + ' ad(s) above' : 'organic rank'} />
             <Stat
               label="AI Overview"
               value={ev?.ranks.ai}

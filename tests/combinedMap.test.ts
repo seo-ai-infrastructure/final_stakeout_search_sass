@@ -88,3 +88,18 @@ test('combined map, 50/50 split: AI Overview on top, the local results below in 
   const e = half({});
   assert.deepEqual([e.top.text, e.bottom.text, e.bottom.fill, e.bottom.ink], ['No', '20+', RANK_COLORS.none, '#ffffff']);
 });
+
+test('a partial first page preserves unknown local rank and known AI visibility', async () => {
+  const { combinedReading, combinedPin, combinedHalves, combinedTotals } = await import('../apps/nextjs/src/lib/combinedMap');
+  const partial = { rank: null, rankFrom: null, localUnknown: true, hasAiOverview: false, cited: false, aiPos: null };
+  const unknown = combinedReading(partial);
+  const ai = combinedReading({ ...partial, hasAiOverview: true, cited: true, aiPos: 2 });
+  assert.equal(unknown.kind, 'unknown');
+  assert.equal(combinedPin(unknown, false).text, '?');
+  assert.equal(combinedHalves(unknown).bottom.text, '?');
+  assert.equal(ai.kind, 'ai');
+  assert.equal(combinedHalves(ai).bottom.text, '?');
+  const totals = combinedTotals([unknown, ai]);
+  assert.deepEqual([totals.miss, totals.notInLocal, totals.recommended, totals.visible], [0, 0, 0, 1]);
+  assert.equal(combinedReading({ ...partial, rank: 2 }).kind, 'local');
+});

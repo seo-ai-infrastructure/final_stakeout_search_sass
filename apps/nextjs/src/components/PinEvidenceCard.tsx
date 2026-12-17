@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import type { GridPinData, GridScanData } from './GeoGridDashboard';
-import { rankColor } from '@/lib/gridColumns';
+import { NA_COLOR, rankColor } from '@/lib/gridColumns';
 import { aiPosition } from '@/lib/marketInsights';
 import { tidyAiText } from '@/lib/aiText';
 import { AiView, usePinEvidence } from './EvidencePanel';
@@ -23,6 +23,7 @@ function gridSide(rowIdx: number, colIdx: number, size: number): string {
 /** What the rank is, said plainly, including when the full list was not opened at this point. */
 function rankLine(pin: GridPinData): string {
   if (pin.status !== 'COMPLETED') return pin.status === 'FAILED' ? 'This point failed' : 'Still running';
+  if (pin.finderTruncated && pin.packRank?.kind === 'unknown') return 'Local rank unknown. Only the first page was captured.';
   const r = pin.rankFound;
   if (pin.proxyMeta?.finderShown === false) {
     if (pin.proxyMeta.rankFrom === 'map_pack') return r != null ? `#${r} in the map pack (the full list was not opened)` : 'Not in the map pack (the full list was not opened)';
@@ -64,7 +65,7 @@ export function PinEvidenceCard({
   const [tab, setTab] = useState<'results' | 'ai'>('results');
   // The AI Overview as rebuilt from the point's evidence (the same as the Evidence tab shows),
   // loaded only when the AI tab is opened on a point that had one.
-  const evidence = usePinEvidence(pin?.id, tab === 'ai' && pin?.status === 'COMPLETED' && Boolean(pin?.hasAiOverview), shareToken);
+  const evidence = usePinEvidence(pin?.id, tab === 'ai' && pin?.status === 'COMPLETED' && Boolean(pin?.hasAiOverview), shareToken, pin);
   const rebuilt = evidence.ev && (evidence.ev.aiCopy?.businesses.length || evidence.ev.aiLayout || evidence.ev.aiOverview) ? evidence.ev : null;
   const size = scan.gridSize;
   const ordered = [...scan.pins].sort((a, b) => a.rowIdx - b.rowIdx || a.colIdx - b.colIdx);
@@ -97,6 +98,7 @@ export function PinEvidenceCard({
     else if (from === 'single_business')
       stack.push({ tone: green, label: 'Single-business result', text: pin.rankFound === 1 ? 'You hold it' : `Held by ${pin.topCompetitors?.[0] ?? 'another business'}` });
     else if (from === 'map_pack') stack.push({ tone: green, label: 'Map pack', text: pin.rankFound != null ? `You are #${pin.rankFound}` : 'You are not in it' });
+    else if (pin.finderTruncated && pin.packRank?.kind === 'unknown') stack.push({ tone: 'text-slate-400', label: 'Local results', text: rankLine(pin) });
     else stack.push({ tone: green, label: 'Local results', text: pin.rankFound != null ? `You are #${pin.rankFound}` : 'You are not in the top 10' });
   }
   // What the numbered list on the left is, by where it was read from.
@@ -124,7 +126,7 @@ export function PinEvidenceCard({
                 aria-pressed={pin?.id === p.id}
                 className={'h-3.5 w-3.5 rounded-[3px] ' + (pin?.id === p.id ? 'ring-2 ring-white ring-offset-1 ring-offset-slate-900' : 'hover:ring-1 hover:ring-slate-300')}
                 // Placed by its own row and column, so a grid with skipped points keeps its shape.
-                style={{ backgroundColor: rankColor(p.status, p.rankFound), gridColumn: p.colIdx + 1, gridRow: p.rowIdx + 1 }}
+                style={{ backgroundColor: p.status === 'COMPLETED' && p.packRank?.kind === 'unknown' ? NA_COLOR : rankColor(p.status, p.rankFound), gridColumn: p.colIdx + 1, gridRow: p.rowIdx + 1 }}
               />
             ))}
           </div>

@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { CONVERSATION_SURFACE, conversationRetryKey } from './conversationCapture';
 import { conversationRetryAmount, conversationRetryRefundReason, labConversationScanHold } from './conversationRerunBilling';
 import { conversationPilotCount, paidConversationCount } from './conversationPilot';
-import { noLocalResults } from './localRank';
+import { excludeLocalRank } from './localRank';
 import { db, Prisma } from '@stakeout/db';
 import {
   buildGrid,
@@ -261,7 +261,7 @@ export async function settlePin(
         const finalizedScan = await tx.gridScan.update({
           where: { id: scan.id },
           data: {
-            ...metrics(completed.map((c) => ({ ...c, noLocal: noLocalResults(c.proxyMeta) }))),
+            ...metrics(completed.map((c) => ({ ...c, noLocal: excludeLocalRank(c.proxyMeta, c.rankFound) }))),
             completedAt: new Date(),
             status: !completed.length
               ? 'FAILED'
