@@ -1,5 +1,10 @@
 import zipcodes from 'zipcodes';
 
+/** The RPA's marker may be surfaced verbatim or with the worker's filename prefix. */
+export function isChromeRefreshFailure(reason: string) {
+  return /^RPA_SURFACE_ERROR (?:surface_error:\s*)?location_not_refreshed\b/i.test(reason);
+}
+
 type Coordinate = { lat: number; lng: number };
 type Fix = Coordinate & { provider: 'gps' | 'fused'; accuracyM: number; elapsedMs: number; mock: boolean };
 type ZipPlace = { latitude: number; longitude: number; country: string; state: string; city: string };
