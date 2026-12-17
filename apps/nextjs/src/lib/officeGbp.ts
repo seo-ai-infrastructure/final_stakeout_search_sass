@@ -17,8 +17,13 @@ type Placement = { id: string; name?: string; metadata?: { place_id?: string; pl
 const clean = (v: unknown, length = 1000) => typeof v === 'string' ? v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, length) : '';
 const place = (value: unknown) => /^[A-Za-z0-9_-]{3,300}$/.test(String(value ?? '')) ? String(value) : null;
 const date = (value: unknown) => value && Number.isFinite(Date.parse(String(value))) ? new Date(String(value)).toISOString() : null;
-const validProfile = (profile: Profile) => /^[A-Za-z0-9_-]{3,80}$/.test(profile.id) && profile.platform === 'google_business';
+const validProfile = (profile: Profile) => /^[A-Za-z0-9_-]{3,80}$/.test(String(profile.id ?? '')) && profile.platform === 'google_business';
 const validLocation = (value: string) => /^accounts\/[0-9]+\/locations\/[0-9]+$/.test(value);
+const DISCONNECTED_PROFILE_STATUSES = new Set(['disconnected', 'expired', 'revoked', 'error', 'failed', 'inactive', 'unauthorized', 'invalid']);
+const isProfileConnected = (status?: string) => {
+  const normalized = (status ?? '').trim().toLowerCase();
+  return !normalized || !DISCONNECTED_PROFILE_STATUSES.has(normalized);
+};
 
 /** Read-only inventory. It deliberately does not run the connection cleanup used by the profiles page. */
 export async function listOfficeGbpSources(user: OfficeGbpUser): Promise<{ listings: OfficeGbpSourceOption[]; note?: string }> {
@@ -39,9 +44,9 @@ export async function listOfficeGbpSources(user: OfficeGbpUser): Promise<{ listi
     try {
       const placements = await postproxy<{ data?: Placement[] }>('/api/profiles/' + encodeURIComponent(profile.id) + '/placements');
       return (placements.data ?? []).filter(item => validLocation(item.id)).slice(0, 300).map(item => {
-        const connected = !profile.status || profile.status === 'active';
+        const connected = isProfileConnected(profile.status);
         const eligible = connected && (admin || (planProfiles.get(item.id) === profile.id && allows(paid?.get(item.id) ?? null, 'manage')));
-        return { profileId: profile.id, locationId: item.id, name: clean(item.name, 240) || 'Connected Google listing', placeId: place(item.metadata?.place_id ?? item.metadata?.placeId), eligible, ...(!eligible ? { note: connected ? 'Put this listing on a paid plan in Google profiles to use listing workflows.' : 'Reconnect this Google account before assigning work.' } : {}) };
+        return { profileId: String(profile.id), locationId: item.id, name: clean(item.name, 240) || 'Connected Google listing', placeId: place(item.metadata?.place_id ?? item.metadata?.placeId), eligible, ...(!eligible ? { note: connected ? 'Put this listing on a paid plan in Google profiles to use listing workflows.' : `Reconnect this Google account (${clean(profile.status, 40) || 'disconnected'}) before assigning work.` } : {}) };
       });
     } catch { failed++; return []; }
   }))).flat();

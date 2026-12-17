@@ -512,7 +512,7 @@ export default function StakeoutOffice() {
         <button type="submit" className={`${styles.button} ${styles.primary}`} disabled={!canAnalyze || !actualScanId || submitting || (addAi && !canUseAi)}>{submitting ? <Loader2 size={14} className={styles.spin} /> : !canAnalyze ? <LockKeyhole size={13} /> : <ArrowRight size={14} />}{submitting ? 'Saving assignment…' : !canAnalyze ? 'Unlock Office to assign' : addAi ? 'Assign with AI interpretation' : 'Assign to Visibility Analyst'}</button>
         <p className={styles.assignmentOutcome}>Your brief and pin receipts appear in saved work below.</p>
       </form> : <>
-        <OfficeSpecialistWorkspace key={`${assignmentRole}:${selectedClient}`} specialist={assignmentRole} scans={scans} listings={listings} sources={specialistSources} loading={sourcesLoading} error={sourcesError} actionError={actionError} canAnalyze={canAnalyze} workerReady={!['offline', 'loading', 'locked'].includes(deskPresentations[assignmentRole].analystState)} submitting={submitting} onRefresh={() => void loadSpecialistSources(true)} onAssign={assignSpecialist} />
+        <OfficeSpecialistWorkspace key={`${assignmentRole}:${selectedClient}`} specialist={assignmentRole} scans={scans} listings={listings} allListings={specialistSources?.listings ?? []} sources={specialistSources} loading={sourcesLoading} error={sourcesError} actionError={actionError} canAnalyze={canAnalyze} workerReady={!['offline', 'loading', 'locked'].includes(deskPresentations[assignmentRole].analystState)} submitting={submitting} onRefresh={() => void loadSpecialistSources(true)} onAssign={assignSpecialist} />
       </>}
     </section>
   );
