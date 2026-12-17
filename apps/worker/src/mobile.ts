@@ -1941,7 +1941,8 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
         locationText: result.locationSource ?? null,
         locationTop: pages.map((x) => x.location).find(Boolean) ?? null,
         rankSource: !aiList ? 'local_pack_full' : from === 'map_pack' ? 'local_pack_top3' : from === 'ai_overview_list' ? 'ai_answer_list' : 'none',
-        localPack: { onPage: pages.some((x) => x.pack.length > 0), moreButton: pages.some((x) => Boolean(x.packMore)), opened: !aiList },
+        localPack: { onPage: pages.some((x) => x.pack.length > 0), moreButton: pages.some((x) => Boolean(x.packMore)), opened: !aiList,
+          ...('finderPage' in result && result.finderPage ? { page: result.finderPage } : {}) },
       });
       // "Position zero": named in the answer's opening sentences, ahead of any list.
       if (b.aiCopy) Object.assign(proof, { aiLead: aiNamesFirst(b.aiCopy, scan.targetBusiness, scan.targetKgmid) });

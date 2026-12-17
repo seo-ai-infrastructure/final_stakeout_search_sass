@@ -34,7 +34,9 @@ export async function GET(req: Request, c: { params: Promise<{ pinId: string }> 
     if (key.startsWith('https://')) key = decodeURIComponent(new URL(key).pathname.slice(1));
     if (!key.startsWith('scans/' + pin.scanId + '/')) throw new InputError('Evidence unavailable for this point.', 404);
 
-    const hit = cache.get(pin.id);
+    // A retry can replace both snapshots under the same pin ID.
+    const cacheKey = JSON.stringify([pin.id, key, pin.scan.targetBusiness]);
+    const hit = cache.get(cacheKey);
     if (hit && Date.now() - hit.at < TTL) return reply(hit.body);
 
     const obj = await r2().send(new GetObjectCommand({ Bucket: bucket, Key: key }));
@@ -105,7 +107,7 @@ export async function GET(req: Request, c: { params: Promise<{ pinId: string }> 
       },
     });
     if (cache.size > 300) cache.delete(cache.keys().next().value!);
-    cache.set(pin.id, { at: Date.now(), body });
+    cache.set(cacheKey, { at: Date.now(), body });
     return reply(body);
   } catch (e) {
     return errorResponse(e);
@@ -113,4 +115,4 @@ export async function GET(req: Request, c: { params: Promise<{ pinId: string }> 
 }
 
 const respond = (body: string) =>
-  new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, max-age=600' } });
+  new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-cache' } });

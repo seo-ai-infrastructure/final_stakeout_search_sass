@@ -67,7 +67,7 @@ export function packRankReading(pin: {
   if (pin.status && pin.status !== 'COMPLETED') return { kind: 'unknown' };
   const meta = pin.proxyMeta as {
     finderShown?: boolean; rankFrom?: string; rankSource?: string; noLocal?: boolean;
-    localPack?: { opened?: boolean; onPage?: boolean; moreButton?: boolean };
+    localPack?: { opened?: boolean; onPage?: boolean; moreButton?: boolean; page?: { hasNextPage?: boolean; organicCount?: number } };
   } | null;
   const insights = pin.insights as { finder?: unknown; you?: { pos?: unknown } } | null;
   const rank = pin.rankFound;
@@ -84,6 +84,8 @@ export function packRankReading(pin: {
     // A panel's #1 or an AI position is never a rank in a pack seen on the same page.
     if (!solo && !ai && validRank(rank)) return packPosition(rank);
     if (validRank(finderRank)) return packPosition(finderRank);
+    // A paginated list can stop at ten. Absence from page one does not establish 20+.
+    if (local?.page?.hasNextPage && (local.page.organicCount ?? 0) < 20) return { kind: 'unknown' };
     if ((solo || ai) && !finderRead) return { kind: 'unknown' };
     if (rank !== null && !(finderRead && insights?.you?.pos === null)) return { kind: 'unknown' };
     return { kind: 'outside' };
