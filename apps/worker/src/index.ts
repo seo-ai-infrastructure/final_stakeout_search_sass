@@ -60,6 +60,7 @@ import { pinNetwork } from '@stakeout/core/network';
 import { proxyProviders } from '@stakeout/core/decodo';
 import { mobileProvider, voidmobUsage } from '@stakeout/core/voidmob';
 import { voidmobLogin, voidmobLoginNote } from './voidmobLogin';
+import { checkVoidmob } from './voidmobCheck';
 import { chromeMobilePlan, prepareMobileGrid } from './voidmobPlan';
 import { claimProxyProbe, clearProxyOutage, noteProxyOutage, proxyOutageSince } from './proxyOutage';
 import { startOfficeWorker } from './office';
@@ -1008,6 +1009,14 @@ async function openProxyOutages() {
 }
 
 async function reportHealth() {
+  // Consume one short-lived operator request across the fleet. Keep normal
+  // health reports independent of slow or unavailable proxy gateways.
+  if (mobileProvider() === 'voidmob') {
+    const market = await redis().getdel('stakeout:voidmob:check-city').catch(() => null);
+    if (market) void checkVoidmob(market)
+      .then(result => console.info('[voidmob-check]', result))
+      .catch(() => console.warn('[voidmob-check] unavailable'));
+  }
   // Templates are re-read when an admin asks (stakeout:templates:reload) and every 10 minutes
   // anyway, so importing a template into DuoPlus never needs a worker restart.
   const asked = Number((await redis().get('stakeout:templates:reload').catch(() => null)) ?? 0);
