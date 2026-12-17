@@ -1,6 +1,5 @@
 import { db } from '@stakeout/db';
-import { closestMobileHubs } from '@stakeout/core/voidmob';
-import { mobileTargets, targetStates, type MobilePoint } from '@stakeout/core/mobileTargets';
+import { planMarket, type MobilePoint } from '@stakeout/core/mobileTargets';
 import { voidmobGeo } from './voidmobGeo';
 
 // The grid is immutable. Share one read across concurrent phone leases and discard old grids.
@@ -26,27 +25,20 @@ export function prepareMobileGrid(scanId: string) {
   });
   grids.set(scanId, { points, until: now + 300_000 });
   void points.then(async grid => {
-    const states = [...new Set(grid.map(p => p.stateCode))].sort().slice(0, 3);
-    if (!states.length) return;
-    const areas = await voidmobGeo(states);
+    if (!grid.length) return;
+    const plans = await Promise.all(grid.map(pin => planMarket(pin, grid, voidmobGeo)));
     const priority = new Map<string, number>();
-    for (const pin of grid) {
-      const hubs = closestMobileHubs(pin);
-      const relevant = targetStates(pin, grid, hubs);
-      const first = mobileTargets(pin, grid, areas.filter(a => relevant.includes(a.state)), hubs)[0];
-      const key = first?.place ?? 'unavailable';
+    for (const [first] of plans) {
+      const key = first ? first.rung + ' ' + first.place : 'unavailable';
       priority.set(key, (priority.get(key) ?? 0) + 1);
     }
-    console.info('[voidmob-geo]', scanId, 'inventory', areas.map(a =>
-      a.state + '=' + (a.cities?.filter(c => c.count > 0).length ?? 'unknown') + ' cities/' + a.nodes + ' nodes').join(',') || 'unknown',
-      'grid preview', JSON.stringify(Object.fromEntries([...priority].slice(0, 12))));
+    const km = plans.flatMap(([t]) => t?.targetDistanceKm == null ? [] : [t.targetDistanceKm]);
+    console.info('[voidmob-geo]', scanId, 'grid preview', km.length ? Math.min(...km) + '-' + Math.max(...km) + ' km' : '',
+      JSON.stringify(Object.fromEntries([...priority].slice(0, 12))));
   }).catch(() => console.warn('[voidmob-geo]', scanId, 'inventory preview unavailable'));
   return points;
 }
 
 export async function chromeMobilePlan(pin: MobilePoint & { scanId: string }) {
-  const grid = await prepareMobileGrid(pin.scanId);
-  const hubs = closestMobileHubs(pin, { crossState: true });
-  const areas = await voidmobGeo(targetStates(pin, grid, hubs));
-  return mobileTargets(pin, grid, areas, hubs);
+  return planMarket(pin, await prepareMobileGrid(pin.scanId), voidmobGeo);
 }

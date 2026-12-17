@@ -60,7 +60,7 @@ import { pinNetwork } from '@stakeout/core/network';
 import { proxyProviders } from '@stakeout/core/decodo';
 import { mobileProvider, voidmobUsage } from '@stakeout/core/voidmob';
 import { voidmobLogin, voidmobLoginNote } from './voidmobLogin';
-import { prepareMobileGrid } from './voidmobPlan';
+import { chromeMobilePlan, prepareMobileGrid } from './voidmobPlan';
 import { claimProxyProbe, clearProxyOutage, noteProxyOutage, proxyOutageSince } from './proxyOutage';
 import { startOfficeWorker } from './office';
 import { createScanForecastWorker } from './workers/scanForecastWorker';
@@ -248,6 +248,11 @@ async function execute(job: Job, token?: string) {
         await job.moveToDelayed(Date.now() + 60000 + Math.floor(Math.random() * 20000), token);
         throw new DelayedError();
       }
+    }
+    // Consult the same cached plan as provisioning before taking a metered phone.
+    // Empty inventory is local to this point. Do not block a whole state's lanes.
+    if (voidMobChrome && onMetered && !(await chromeMobilePlan(pin)).length) {
+      throw new Error('PROXY_MARKET_UNAVAILABLE no usable VoidMob city or region');
     }
     // Out of the wait (a place on a line, or a spill-over): a later try of this point waits afresh.
     if (job.data.laneWaitSince) await job.updateData({ ...job.data, laneWaitSince: undefined });
@@ -518,7 +523,8 @@ async function execute(job: Job, token?: string) {
       if (Date.now() - since < PROXY_WAIT_MS) {
         const waits = (Number(job.data.proxyWaits) || 0) + 1;
         const outage = msg.startsWith('PROXY_SUPPLY_DOWN');
-        const key = pinOutageKey(pin);
+        const noMarket = msg.startsWith('PROXY_MARKET_UNAVAILABLE');
+        const key = noMarket ? null : pinOutageKey(pin);
         if (outage && key) {
           const down = await noteProxyOutage(key);
           console.warn('[proxy] every proxy in', key, 'is refused or dead since', down, '- points wait for them (out of traffic?)');
@@ -528,7 +534,8 @@ async function execute(job: Job, token?: string) {
         }
         await job.updateData({ ...job.data, proxyWaitSince: since, proxyWaits: waits });
         console.warn('[proxy] point', pin.id, 'waits for a working proxy, try', waits + ':', msg.slice(0, 140));
-        await job.moveToDelayed(Date.now() + proxyRetryDelay(waits, outage), token);
+        const delay = noMarket ? 300000 + Math.floor(Math.random() * 15000) : proxyRetryDelay(waits, outage);
+        await job.moveToDelayed(Date.now() + delay, token);
         throw new DelayedError();
       }
       await settlePin(pin.id, { error: 'PROXY_UNAVAILABLE ' + msg.slice(0, 160) });

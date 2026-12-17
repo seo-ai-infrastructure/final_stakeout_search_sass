@@ -29,7 +29,7 @@ import { redis } from '@stakeout/core/redis';
 import { isProxyProblem, pinOutageKey, supplyDown } from '@stakeout/core/proxyWait';
 import { pinNetwork } from '@stakeout/core/network';
 import { decodoEndpoint, decodoLadder, decodoMobileLadder, decodoServes, decodoUser, proxyProviders } from '@stakeout/core/decodo';
-import { phoneProxyBindingStatus, mobileHubs, mobileProvider, voidmobEndpoint, voidmobUser } from '@stakeout/core/voidmob';
+import { phoneProxyBindingStatus, mobileDistanceKm, mobileHubs, mobileProvider, voidmobEndpoint, voidmobUser } from '@stakeout/core/voidmob';
 import { voidmobLogin } from './voidmobLogin';
 import { chromeMobilePlan } from './voidmobPlan';
 import { flexUser, mobileAttempts, mobileRejections } from '@stakeout/core/mobileTargets';
@@ -430,6 +430,7 @@ type GatewayTarget = {
   state?: string;
   /** For the receipt: the place asked for, e.g. "Tampa, FL". */
   place?: string;
+  targetDistanceKm?: number;
   /** A shared mobile lane: judged without the state rule. */
   lane?: boolean;
 };
@@ -478,6 +479,9 @@ async function provisionGateway(
     for (let t = 0; t < g0.tries; t++) {
       await device.assertOwned();
       const session = randomBytes(6).toString('hex');
+      if (chromeFlex && target.targetDistanceKm != null) {
+        console.info('[voidmob-target]', p.id, target.rung, target.place, target.targetDistanceKm, 'km from pin');
+      }
       const rec: ProxyRecord = { host: g0.host, port: g0.port, user: target.user(session), password: g0.password, protocol: g0.protocol };
       let superseded: string | null = null;
       let shared: string | undefined;
@@ -537,6 +541,7 @@ async function provisionGateway(
       }
       await clearProxyOutage(pinOutageKey(p));
       const city = g.ipinfo?.city || g.ipapi?.city || '';
+      const observed = g.ipinfo?.coordinates ?? g.ipapi?.coordinates;
       return {
         ip: v.ip ?? '',
         org: g.ipinfo?.org || g.ipapi?.as || '',
@@ -552,6 +557,10 @@ async function provisionGateway(
         listId: null,
         rungUsed: target.rung,
         placeAsked: target.place ?? null,
+        ...(chromeFlex ? {
+          targetDistanceKm: target.targetDistanceKm ?? null,
+          observedIpDistanceKm: observed ? Math.round(mobileDistanceKm(p, observed)) : null,
+        } : {}),
         rotation: 'sticky ' + g0.minutes + 'm',
         ispRequested: g0.isp || 'ANY',
         ispRuleApplied: false,
@@ -616,9 +625,10 @@ async function provisionVoidmob(device: LeasedDevice, p: Pin) {
   let targets: GatewayTarget[];
   if (chrome) {
     const plan = await chromeMobilePlan(p);
-    if (!plan.length) throw new Error('PROXY_SUPPLY_DOWN no available VoidMob targets near the grid');
+    if (!plan.length) throw new Error('PROXY_MARKET_UNAVAILABLE no usable VoidMob city or region');
     targets = mobileAttempts(plan, tries).map(t => ({
-      rung: t.rung, state: t.state, place: t.place, user: session => flexUser(t, base, session, minutes),
+      rung: t.rung, state: t.state, place: t.place, targetDistanceKm: t.targetDistanceKm,
+      user: session => flexUser(t, base, session, minutes),
     }));
   } else {
     const hubs = usesDcMetro(p) && transportFor(device) === 'adb'

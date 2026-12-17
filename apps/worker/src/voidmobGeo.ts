@@ -4,6 +4,11 @@ import type { MobileArea } from '@stakeout/core/mobileTargets';
 type GeoNode = { name: string; count: number | null; id: number | null };
 type Entry = { expires: number; result: Promise<GeoNode[] | null> };
 
+const matchesState = (region: GeoNode, state: string) =>
+  regionMatchesState(region.name, state) || region.name.toUpperCase() === 'US-' + state;
+const liveStates = (regions: GeoNode[]) => Object.keys(US_STATE_NAMES)
+  .filter(state => regions.some(r => r.count && matchesState(r, state)));
+
 function integer(value: unknown) {
   const n = typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value;
   return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : null;
@@ -90,13 +95,13 @@ export function geoReader(request: typeof fetch) {
     return result;
   }
 
-  return async (states: string[], key = process.env.VOIDMOB_API_KEY?.trim()): Promise<MobileArea[]> => {
+  const forStates = async (states: string[], key = process.env.VOIDMOB_API_KEY?.trim()): Promise<MobileArea[]> => {
     if (!key || !states.length) return [];
     const regions = await read(key, 'us');
     if (!regions) return [];
     const areas: MobileArea[] = [];
     await Promise.all([...new Set(states)].map(async state => {
-      const matches = (r: GeoNode) => regionMatchesState(r.name, state) || r.name.toUpperCase() === 'US-' + state;
+      const matches = (r: GeoNode) => matchesState(r, state);
       let region = regions.find(matches);
       let country: 'us' | 'US' = 'us';
       if (!region) {
@@ -125,11 +130,40 @@ export function geoReader(request: typeof fetch) {
       }
       const cities = rows?.map(c => ({ name: c.name, count: c.count! })) ?? null;
       const nodes = region?.count ?? cities?.reduce((n, c) => n + c.count, 0);
-      if (nodes == null || (!region && !cities?.length)) return;
+      // A populated US directory which omits this state plus an empty direct
+      // lookup means no advertised supply. A failed read is still unknown.
+      if (nodes == null || (!region && !cities?.length && !liveStates(regions).length)) return;
       areas.push({ state, nodes, sdId: region?.id ?? null, cities });
     }));
     return areas;
   };
+
+  // Only look beyond the grid when its local plan is empty. Query states with
+  // advertised supply, sharing cached results across concurrent planning calls.
+  const loadMarkets = async (key: string): Promise<MobileArea[]> => {
+    const regions = await read(key, 'us');
+    if (!regions?.length || key !== credential) return [];
+    const countries = await read(key, '');
+    if (countries?.some(r => r.name.toLowerCase() === 'us' && r.count === 0)) return [];
+    const states = liveStates(regions);
+    const covered: MobileArea[] = [];
+    for (let i = 0; i < states.length && key === credential; i += 4) {
+      const areas = await forStates(states.slice(i, i + 4), key);
+      covered.push(...areas.filter(a => a.nodes > 0 && a.cities?.some(c => c.count > 0)));
+    }
+    return covered;
+  };
+  let loading: { key: string; result: Promise<MobileArea[]> } | null = null;
+  const advertised = (key = process.env.VOIDMOB_API_KEY?.trim()): Promise<MobileArea[]> => {
+    if (!key) return Promise.resolve([]);
+    if (loading?.key === key) return loading.result;
+    const result = loadMarkets(key).finally(() => {
+      if (loading?.result === result) loading = null;
+    });
+    loading = {key, result};
+    return result;
+  };
+  return Object.assign(forStates, { advertised });
 }
 
 export const voidmobGeo = geoReader((url, init) => fetch(url, init));
