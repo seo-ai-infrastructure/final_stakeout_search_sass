@@ -1,5 +1,5 @@
 import { db } from '@stakeout/db';
-import { aiPositionOf, localRankOf, noLocalResults } from '@stakeout/core/localRank';
+import { aiPositionOf, finderTruncated, localRankOf, noLocalResults } from '@stakeout/core/localRank';
 import { InputError } from '@stakeout/core/grid';
 import { topRivals } from '@stakeout/core/gbpGaps';
 import { PREVIEWS, callSummary, toolCall, type Call } from '@stakeout/core/agentTools';
@@ -78,12 +78,17 @@ const ROUTES: Record<string, Handler> = {
   'scan-create POST': scanCreate,
 };
 
+// A first page can establish positions for the listed businesses only.
+const partialMiss = (p: { status: string; rankFound: number | null; proxyMeta: unknown }) =>
+  p.status === 'COMPLETED' && p.rankFound === null && !noLocalResults(p.proxyMeta) && finderTruncated(p.proxyMeta);
+const partialNote = 'Only the first local results page was captured. The business was absent from that page and its rank is unknown.';
+
 /** A scan as the comparison takes it: its grid and, at each point, the rank and the first three businesses. */
 async function gridOf(user: ActingUser, id: string): Promise<ComparedScan> {
   const scan = await db.gridScan.findFirst({ where: { id, ...(user.role === 'ADMIN' ? {} : { userId: user.id }) }, select: { id: true, keyword: true, targetBusiness: true, gridSize: true, spacingKm: true, centerLat: true, centerLng: true, targetType: true, createdAt: true } });
   if (!scan) throw new InputError('Unknown scan: ' + id + '.', 404);
   const pins = await db.gridPin.findMany({ where: { scanId: id }, orderBy: [{ rowIdx: 'asc' }, { colIdx: 'asc' }], select: { rowIdx: true, colIdx: true, status: true, rankFound: true, topCompetitors: true, proxyMeta: true } });
-  return { id: scan.id, keyword: scan.keyword, business: scan.targetBusiness, gridSize: scan.gridSize, spacingKm: scan.spacingKm, centerLat: scan.centerLat, centerLng: scan.centerLng, targetType: scan.targetType, createdAt: scan.createdAt, pins: pins.map((p) => ({ row: p.rowIdx, col: p.colIdx, status: p.status, rank: localRankOf(p.proxyMeta, p.rankFound), top3: (Array.isArray(p.topCompetitors) ? (p.topCompetitors as unknown[]) : []).filter((x): x is string => typeof x === 'string').slice(0, 3) })) };
+  return { id: scan.id, keyword: scan.keyword, business: scan.targetBusiness, gridSize: scan.gridSize, spacingKm: scan.spacingKm, centerLat: scan.centerLat, centerLng: scan.centerLng, targetType: scan.targetType, createdAt: scan.createdAt, pins: pins.map((p) => ({ row: p.rowIdx, col: p.colIdx, status: p.status, rank: localRankOf(p.proxyMeta, p.rankFound), rankUnknown: partialMiss(p), top3: (Array.isArray(p.topCompetitors) ? (p.topCompetitors as unknown[]) : []).filter((x): x is string => typeof x === 'string').slice(0, 3) })) };
 }
 
 /** Two scans of the same grid, point by point. */
@@ -108,6 +113,7 @@ async function scanSummary(user: ActingUser, id: string) {
   const pins = rawPins.map((p) => ({ ...p, rankFound: localRankOf(p.proxyMeta, p.rankFound), noLocal: noLocalResults(p.proxyMeta), aiPosition: aiPositionOf(p.proxyMeta, p.rankFound) }));
   const done = pins.filter((p) => p.status === 'COMPLETED');
   const withLocal = done.filter((p) => !p.noLocal);
+  const unknown = withLocal.filter(partialMiss).length;
   const ranked = withLocal.filter((p) => p.rankFound !== null);
   // Rivals are counted in local results only: an AI answer's list is not a map pack.
   const rivals = topRivals(withLocal.map((p) => ({ status: p.status, topCompetitors: p.topCompetitors as string[] | null })), scan.targetBusiness, 8);
@@ -121,7 +127,7 @@ async function scanSummary(user: ActingUser, id: string) {
   const website = scan.targetDomain ?? (await siteFromScans(scan.userId, scan.targetBusiness).catch(() => null));
   const cited = getListed(done, website);
   // Where it is strong and weak, by direction and distance, and who is first where it is not.
-  const diagnosis = scanDiagnosis({ lat: scan.centerLat, lng: scan.centerLng }, pins.map((p) => ({ lat: p.lat, lng: p.lng, status: p.status, rank: p.rankFound, noLocal: p.noLocal, first: p.topCompetitors as string[] | null })), scan.targetBusiness);
+  const diagnosis = scanDiagnosis({ lat: scan.centerLat, lng: scan.centerLng }, pins.filter((p) => !partialMiss(p)).map((p) => ({ lat: p.lat, lng: p.lng, status: p.status, rank: p.rankFound, noLocal: p.noLocal, first: p.topCompetitors as string[] | null })), scan.targetBusiness);
   const left = pins.filter((p) => !['COMPLETED', 'FAILED'].includes(p.status)).length;
   return {
     ...shown,
@@ -130,9 +136,10 @@ async function scanSummary(user: ActingUser, id: string) {
     ...(diagnosis ? { diagnosis } : {}),
     searchedIn: maps ? 'Google Maps app' : 'Google search in Chrome',
     ...(repeats ? { repeats } : {}),
-    points: pins.map((p) => ({ row: p.rowIdx, col: p.colIdx, lat: p.lat, lng: p.lng, city: p.city, status: p.status, rank: p.rankFound, ...(p.noLocal ? { localResults: 'none on the page (no map pack): local rank not applicable', ...(p.aiPosition != null ? { aiAnswerPosition: p.aiPosition } : {}) } : {}), ...(scan.trackAiOverviews ? { aiAnswer: p.hasAiOverview, citedInAi: p.targetCitedInAi } : {}) })),
+    points: pins.map((p) => ({ row: p.rowIdx, col: p.colIdx, lat: p.lat, lng: p.lng, city: p.city, status: p.status, rank: p.rankFound, ...(partialMiss(p) ? { localResults: partialNote, rankUnknown: true } : p.noLocal ? { localResults: 'none on the page (no map pack): local rank not applicable', ...(p.aiPosition != null ? { aiAnswerPosition: p.aiPosition } : {}) } : {}), ...(scan.trackAiOverviews ? { aiAnswer: p.hasAiOverview, citedInAi: p.targetCitedInAi } : {}) })),
     averageRank: ranked.length ? Math.round((ranked.reduce((n, p) => n + (p.rankFound ?? 0), 0) / ranked.length) * 10) / 10 : null,
-    notFoundAt: withLocal.length - ranked.length,
+    notFoundAt: withLocal.length - ranked.length - unknown,
+    ...(unknown ? { unknownRankAt: unknown } : {}),
     noMapPackAt: done.length - withLocal.length,
     topRivals: rivals.map((r, i) => ({ name: r.name, inTopThreeAtPoints: r.points, ...(i < 3 ? known[r.name] ?? { details: 'Not looked up yet: a person can open this scan’s rival comparison on the site to fetch them.' } : {}) })),
     ...(maps ? { aiAnswers: 'Not applicable: this scan searched the Google Maps app, which shows no AI Overview. A scan in Google search (the default) always records them.' } : {}),
@@ -278,7 +285,7 @@ async function scanPoint(user: ActingUser, q: { scanId: string; row: string; col
     searchedIn: scan.targetType === 'mobile_maps' ? 'Google Maps app' : 'Google search in Chrome',
     status: p.status, searchedAt: p.status === 'COMPLETED' ? p.updatedAt : null,
     rank: localRankOf(p.proxyMeta, p.rankFound),
-    ...(noLocal ? { localResults: 'none on the page (no map pack)' } : {}),
+    ...(partialMiss(p) ? { localResults: partialNote, rankUnknown: true } : noLocal ? { localResults: 'none on the page (no map pack)' } : {}),
     businessesInOrder: Array.isArray(p.topCompetitors) ? p.topCompetitors : [],
     aiOverview: p.hasAiOverview ? { namesTheBusiness: p.targetCitedInAi, text: aiText(p.aiOverviewText), cites: p.aiCitations ?? [] } : scan.targetType === 'mobile_maps' ? 'Not applicable in the Maps app.' : 'None on this page.',
     evidence: {
@@ -307,11 +314,12 @@ async function explainPoint(user: ActingUser, a: Record<string, unknown>) {
   const pins = await db.gridPin.findMany({ where: { scanId: scan.id }, select: { rowIdx: true, colIdx: true, lat: true, lng: true, city: true, stateCode: true, status: true, rankFound: true, topCompetitors: true, hasAiOverview: true, targetCitedInAi: true, aiCitations: true, proxyMeta: true, insights: true } });
   const done = pins.filter((p) => p.status === 'COMPLETED');
   if (!done.length) throw new InputError('This scan has no finished points yet. wait_for_scan waits for it.');
+  const measured = done.filter((p) => !partialMiss(p));
   const rankOf = (p: (typeof pins)[number]) => localRankOf(p.proxyMeta, p.rankFound);
   const given = a.row !== undefined && a.row !== null && a.col !== undefined && a.col !== null;
   const p = given
     ? pins.find((x) => x.rowIdx === Number(a.row) && x.colIdx === Number(a.col))
-    : [...done].sort((x, y) => (rankOf(y) ?? 99) - (rankOf(x) ?? 99) || miles({ lat: scan.centerLat, lng: scan.centerLng }, y) - miles({ lat: scan.centerLat, lng: scan.centerLng }, x))[0];
+    : [...measured].sort((x, y) => (rankOf(y) ?? 99) - (rankOf(x) ?? 99) || miles({ lat: scan.centerLat, lng: scan.centerLng }, y) - miles({ lat: scan.centerLat, lng: scan.centerLng }, x))[0] ?? done[0];
   if (!p) throw new InputError('This scan has no point at that row and col. get_scan lists its points.', 404);
   if (p.status !== 'COMPLETED') throw new InputError('That point has no reading (' + p.status.toLowerCase() + '). Pick another, or leave row and col out.');
   const ins = (p.insights ?? {}) as PointInsights;
@@ -325,13 +333,14 @@ async function explainPoint(user: ActingUser, a: Record<string, unknown>) {
   const firstRow = organic.find((f) => f.name === first);
   const better = done.filter((x) => { const r = rankOf(x); return r !== null && r <= 3; }).length;
   const reasons: string[] = [];
-  if (noLocal) reasons.push('Google showed no map pack on this page, so there was no local list to be in.');
+  if (partialMiss(p)) reasons.push(partialNote);
+  else if (noLocal) reasons.push('Google showed no map pack on this page, so there was no local list to be in.');
   else if (rank === null) reasons.push(`The business was not among the local results the phone saw here${order.length ? ` (${order.length} businesses were listed)` : ''}.`);
   else if (rank === 1) reasons.push('The business was first in the local results here.');
   else reasons.push(`The business was ${rank}${rank === 2 ? 'nd' : rank === 3 ? 'rd' : 'th'} in the local results here${first ? `, behind ${first}` : ''}.`);
-  if (order.length === 1 && first) reasons.push(`One business took the whole screen: Google showed a single-business panel for ${first} and no list of three.`);
+  if (order.length === 1 && first && !finderTruncated(p.proxyMeta)) reasons.push(`One business took the whole screen: Google showed a single-business panel for ${first} and no list of three.`);
   if (rank !== 1 && firstRow?.miles != null && ins.you?.miles != null && firstRow.miles + 0.3 < ins.you.miles) reasons.push(`${first} is closer to this point (${firstRow.miles} mi) than the business is (${ins.you.miles} mi), and distance weighs heavily in local results.`);
-  else if (rank !== 1 && away >= 3) reasons.push(`This point is ${away} miles from the centre of the scan; rankings usually fall with distance from the business.`);
+  else if (!partialMiss(p) && rank !== 1 && away >= 3) reasons.push(`This point is ${away} miles from the centre of the scan; rankings usually fall with distance from the business.`);
   if (rank !== 1 && firstRow?.reviews != null) reasons.push(`${first} shows ${firstRow.rating ?? '?'} stars from ${firstRow.reviews} reviews.`);
   if (adsAbove.length) reasons.push(`${adsAbove.length} ad${adsAbove.length === 1 ? '' : 's'} ran above the results (${[...new Set(adsAbove.map((x) => x.name))].slice(0, 4).join(', ')}), pushing every unpaid result down the screen.`);
   // Paid places inside the local list itself that sat above the business.
@@ -344,13 +353,13 @@ async function explainPoint(user: ActingUser, a: Record<string, unknown>) {
     else reasons.push('Google gave an AI answer here and it did not name the business' + (ins.ai?.presence?.citedSites?.length ? `; it drew on ${ins.ai.presence.citedSites.slice(0, 5).join(', ')}.` : '.'));
   }
   return {
-    scanId: scan.id, keyword: scan.keyword, business: scan.targetBusiness, row: p.rowIdx, col: p.colIdx, pickedBecause: given ? 'asked for' : 'the point where the business did worst',
+    scanId: scan.id, keyword: scan.keyword, business: scan.targetBusiness, row: p.rowIdx, col: p.colIdx, pickedBecause: given ? 'asked for' : !measured.length ? 'only partial lists were captured' : 'the point where the business did worst',
     searchedFrom: { town: [p.city, p.stateCode].filter(Boolean).join(', '), milesFromScanCentre: away },
-    rank, businessesInOrder: order.slice(0, 10),
+    rank, ...(partialMiss(p) ? { rankUnknown: true } : {}), businessesInOrder: order.slice(0, 10),
     localResults: organic.slice(0, 10).map((f) => ({ position: f.pos, name: f.name, miles: f.miles, rating: f.rating, reviews: f.reviews })),
     ads: ads.map((x) => ({ name: x.name, kind: x.where === 'local_services' ? 'Local Services Ad' : x.where === 'finder' ? 'ad in the local list' : 'search ad' })),
     aiAnswer: scan.targetType === 'mobile_maps' ? 'Not applicable in the Maps app.' : p.hasAiOverview ? { namedTheBusiness: Boolean(p.targetCitedInAi || ins.ai?.presence?.named), ownWebsiteCited: Boolean(ins.ai?.presence?.websiteCited), citedSites: ins.ai?.presence?.citedSites ?? [] } : 'None on this page.',
-    acrossTheScan: `In the top three at ${better} of ${done.length} points.`,
+    acrossTheScan: !measured.length ? 'No local ranks could be established.' : `In the top three at ${better} of ${measured.length} points.`,
     reasons,
     more: 'get_scan_point gives the AI answer’s full text and the screen recording for this point. These reasons are read from one search on one phone at one moment; a repeat scan shows whether they hold.',
   };

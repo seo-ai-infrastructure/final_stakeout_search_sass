@@ -5,7 +5,7 @@
  */
 export type ComparedScan = {
   id: string; keyword: string; business: string; gridSize: number; spacingKm: number; centerLat: number; centerLng: number; targetType: string; createdAt: Date;
-  pins: { row: number; col: number; status: string; rank: number | null; top3: string[] }[];
+  pins: { row: number; col: number; status: string; rank: number | null; rankUnknown?: boolean; top3: string[] }[];
 };
 
 const norm = (s: string) => s.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -23,8 +23,10 @@ export function compareProblem(a: ComparedScan, b: ComparedScan): string | null 
   return null;
 }
 
+const rankRead = (p?: ComparedScan['pins'][number]) => p?.status === 'COMPLETED' && !p.rankUnknown;
+
 function summary(s: ComparedScan) {
-  const done = s.pins.filter((p) => p.status === 'COMPLETED'), found = done.filter((p) => p.rank !== null);
+  const done = s.pins.filter(rankRead), found = done.filter((p) => p.rank !== null);
   return {
     pointsRead: done.length, inTop3: found.filter((p) => (p.rank as number) <= 3).length, first: found.filter((p) => p.rank === 1).length, notFound: done.length - found.length,
     averageRankWhereFound: found.length ? round1(found.reduce((n, p) => n + (p.rank as number), 0) / found.length) : null,
@@ -54,11 +56,11 @@ export function compareScans(x: ComparedScan, y: ComparedScan, timeZone = 'UTC')
   const at = new Map(before.pins.map((p) => [p.row + '_' + p.col, p]));
   const points = after.pins.map((p) => {
     const was = at.get(p.row + '_' + p.col);
-    const read = p.status === 'COMPLETED' && was?.status === 'COMPLETED';
+    const read = rankRead(p) && rankRead(was);
     const b = was?.rank ?? null, a = p.rank;
     // A lower number is a better rank. "Not found" is worse than any rank.
     const move = !read ? 'not read in both' : a === b ? 'same' : a === null ? 'lost' : b === null ? 'gained' : a < b ? 'better' : 'worse';
-    return { row: p.row, col: p.col, before: read || was?.status === 'COMPLETED' ? b : undefined, after: p.status === 'COMPLETED' ? a : undefined, move, ...(read && a !== null && b !== null && a !== b ? { places: b - a } : {}) };
+    return { row: p.row, col: p.col, before: rankRead(was) ? b : undefined, after: rankRead(p) ? a : undefined, move, ...(read && a !== null && b !== null && a !== b ? { places: b - a } : {}) };
   });
   const count = (m: string) => points.filter((p) => p.move === m).length;
   const pb = presence(before), pa = presence(after);
