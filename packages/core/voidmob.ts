@@ -253,3 +253,11 @@ export function parseVoidmobUsage(body: unknown) {
   if (left === null || total === null) return null;
   return { leftBytes: left, todayBytes: num(u.daily_bytes), limitBytes: total * 1073741824 };
 }
+
+/** A missing DuoPlus list field is not a proven record mismatch. Never discard an
+ * explicitly observed mismatch unless the subsequent read confirms the intended record. */
+export function phoneProxyBindingStatus(expected: string, actual: string | null, previousMismatch = false): 'verified' | 'mismatch' | 'unavailable' {
+  if (actual && actual === expected) return 'verified';
+  if (actual || previousMismatch) return 'mismatch';
+  return 'unavailable';
+}
