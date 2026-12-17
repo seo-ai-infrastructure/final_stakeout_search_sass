@@ -10,14 +10,15 @@ export default function MetaPixel() {
   const [settings, setSettings] = useState(false);
   useEffect(() => {
     const safe = /^\d{8,20}$/.test(META_PIXEL_ID) && metaSafePage() && !metaGpc();
-    setVisible(safe);
+    const billingPage = /^(www\.)?stakeoutsearch\.com$/.test(location.hostname) && ['/scans','/profiles','/office','/services','/prospects','/learn','/intelligence-lab'].includes(path) && !metaGpc();
+    setVisible(Boolean(META_PIXEL_ID) && (safe || billingPage));
     setChoice(metaChoice());
     if (!safe) metaRevoke();
   }, [path]);
   useEffect(() => {
     if (choice !== 'yes' || !visible || !metaSafePage()) return;
     metaTrack('PageView');
-    if (['/lab', '/serp-xray', '/pricing', '/pocket-test'].includes(path)) metaTrack('ViewContent', { content_name: path.slice(1) });
+    if (['/lab', '/serp-xray', '/pricing', '/pocket-test', '/stakeout-office', '/webinars', '/webinars/green-grids-dead-phones'].includes(path)) metaTrack('ViewContent', { content_name: path.slice(1) });
   }, [path, visible, choice]);
   function choose(value: 'yes' | 'no') {
     document.cookie = META_CONSENT + '=' + value + '; Path=/; Max-Age=15552000; SameSite=Lax; Secure';

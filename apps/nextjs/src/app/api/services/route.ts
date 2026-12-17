@@ -3,6 +3,7 @@ import { stripeConfigured } from '@/lib/stripe';
 import { clientsFor, ordersFor, startService } from '@/lib/services';
 import { CONSULT_BOOKING_URL, availableServices } from '@/lib/serviceCatalog';
 import { assertAccountOwner, teamSession } from '@/lib/auth';
+import { metaCheckoutContext } from '@/lib/metaCapi';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
@@ -25,7 +26,7 @@ export async function POST(req: Request) {
     const u = await requireServiceAccount();
     const body = await req.json();
     if (body?.billing === 'monthly' || Array.isArray(body?.items) && body.items.some((item: { billing?: unknown } | null) => item?.billing === 'monthly')) await assertAccountOwner();
-    return serviceResponse(await startService(u, body, new URL(req.url).origin));
+    return serviceResponse(await startService(u, body, new URL(req.url).origin, metaCheckoutContext(req)));
   } catch (e) {
     return serviceErrorResponse(e);
   }

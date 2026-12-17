@@ -75,6 +75,7 @@ function routeHarness(user: typeof account | null = account, authError?: Error, 
       async assertAccountOwner() { ownerChecks++; if (team === 'active') throw new InputError('Only the account owner can do that. Ask them to make the change.', 403); },
     },
     '@/lib/stripe': { stripeConfigured: () => true },
+    '@/lib/metaCapi': { metaCheckoutContext: () => ({}) },
     '@stakeout/core/grid': { InputError },
   };
   return {

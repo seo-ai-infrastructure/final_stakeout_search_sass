@@ -30,7 +30,7 @@ function webhookHarness(failServiceSync = false) {
     '@/lib/officeBilling': { confirmOfficeCheckout: record('confirmOfficeCheckout'), officeSubscriptionEvent: record('officeSubscriptionEvent') },
     '@/lib/stripe': { stripeSignatureValid },
     '@/lib/adClick': { adClickToStripe: record('adClickToStripe') },
-    '@/lib/metaCapi': { sendMetaConversion: record('sendMetaConversion') },
+    '@/lib/metaCapi': { sendMetaConversion: record('sendMetaConversion'), metaPurchasePage: (kind: string) => kind === 'lab_seat' ? '/lab' : '/pricing' },
   };
   const filename = join(__dirname, '../apps/nextjs/src/app/api/webhooks/stripe/route.ts');
   const js = ts.transpileModule(readFileSync(filename, 'utf8'), { fileName: filename, compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
@@ -125,4 +125,23 @@ test('Meta purchase is sent only from a signed live, paid, opted-in Lab checkout
     await excluded.deliver('checkout.session.completed', o, true, live);
     assert.equal(excluded.calls.some(c => c.name === 'sendMetaConversion'), false);
   }
+});
+
+test('Meta paid checkout coverage across all product families, with payment and consent gates', async () => {
+  for (const kind of ['lab_seat','pocket','webinar_replay','course','office','service','gbp','credits','one_time']) {
+    const h = webhookHarness();
+    const object = { id: 'cs_' + kind, mode: ['office','gbp','credits'].includes(kind) ? 'subscription' : 'payment', payment_status: 'paid', amount_total: 19900, currency: 'usd', metadata: { kind, meta_measurement: 'yes' }, customer_details: { email: 'example@example.com' } };
+    assert.equal((await h.deliver('checkout.session.completed', object, true, true)).status, 200);
+    assert.equal(h.calls.filter(c => c.name === 'sendMetaConversion').length, 1, kind);
+    const zero = webhookHarness();
+    await zero.deliver('checkout.session.completed', { ...object, amount_total: 0 }, true, true);
+    assert.equal(zero.calls.some(c => c.name === 'sendMetaConversion'), false);
+  }
+});
+test('Meta explicit paid upgrade invoices count once by invoice ID; initial and recurring invoices are excluded', async () => {
+  const obj = { id: 'in_upgrade', status: 'paid', billing_reason: 'subscription_update', amount_paid: 9000, currency: 'usd', metadata: { meta_measurement: 'yes', meta_upgrade_kind: 'gbp' }, customer_email: 'example@example.com' };
+  const h = webhookHarness();
+  await h.deliver('invoice.paid', obj, true, true);
+  assert.equal((h.calls.find(c => c.name === 'sendMetaConversion')?.args[0] as { id: string }).id, 'in_upgrade');
+  for (const reason of ['subscription_create','subscription_cycle']) { const x = webhookHarness(); await x.deliver('invoice.paid',{...obj,billing_reason:reason},true,true); assert.equal(x.calls.some(c => c.name === 'sendMetaConversion'),false); }
 });
