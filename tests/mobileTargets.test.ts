@@ -216,3 +216,33 @@ test('the closest live market changes with each pin and ignores unmapped or unsa
   assert.equal(first.place,'New York City, NY');
   assert.ok(first.targetDistanceKm! < 5);
 });
+
+test('live city names alone cannot establish mobile service; unknown results still require phone checks', async () => {
+  const requests: string[] = [];
+  const read = geoReader(async input => {
+    const url = new URL(String(input));
+    requests.push(url.pathname + url.search);
+    const city = url.searchParams.get('city');
+    const data = url.pathname.endsWith('/carriers') ? {carriers:[
+      {name:'Cable',asn:7922,available_nodes:10},{name:'Wireless',asn:'6167',available_nodes:2},
+      {name:'Mixed',asn:7018,available_nodes:1},
+    ]} : {isps:[{name:city === 'Gulfport' ? 'Cable' : city === 'Jackson' ? 'Wireless' :
+      city === 'Orlando' ? 'Mixed' : 'Unknown',available_nodes:1}]};
+    return Response.json({data});
+  });
+  const supportsCity = (state:string, city:string) => read.supportsCity(state,city,'key');
+  const both = {state:'MS',nodes:12,sdId:22,cities:[{name:'Gulfport',count:10},{name:'Jackson',count:2}]};
+  const inventory = Object.assign(async () => [{...fl,nodes:0,cities:[]}], {advertised:async () => [both],supportsCity});
+  const plans = await Promise.all(Array.from({length:15}, () => planMarket(lakeland,grid,inventory)));
+  assert.equal(requests.length,3);
+  assert.ok(requests.includes('/api/v1/geo/carriers?country=us'));
+  assert.ok(requests.includes('/api/v1/geo?country=us&region=Mississippi&city=Gulfport'));
+  for (const plan of plans) assert.deepEqual(plan.map(t=>t.place),['Jackson, MS']);
+  assert.equal(await supportsCity('FL','Orlando'),true);
+  assert.equal(await supportsCity('FL','Tampa'),true);
+});
+
+test('carrier lookup failure preserves the existing route, with phone verification still required',async () => {
+  const read = geoReader(async () => Response.json({}, {status:503}));
+  assert.equal(await read.supportsCity('NY','New York','test'),true);
+});

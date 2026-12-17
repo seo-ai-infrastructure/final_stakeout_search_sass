@@ -1,4 +1,5 @@
 import { regionMatchesState, US_STATE_NAMES } from '@stakeout/core/proxySeller';
+import { possibleMobileAsn } from '@stakeout/core/proxyGate';
 import type { MobileArea } from '@stakeout/core/mobileTargets';
 
 type GeoNode = { name: string; count: number | null; id: number | null };
@@ -16,7 +17,7 @@ function integer(value: unknown) {
 
 /** Keep diagnostics independent of the response body. No auth headers or raw provider
  * values are logged. Accept the geo envelope, or an array of rows under data. */
-function parseGeo(body: unknown, kind: 'countries' | 'regions' | 'cities') {
+function parseGeo(body: unknown, kind: 'countries' | 'regions' | 'cities' | 'isps' | 'carriers') {
   const envelope = body as { success?: boolean; data?: unknown } | null;
   const data = envelope?.data ?? body;
   const rows = Array.isArray(data) ? data : (data as Record<string, unknown> | null)?.[kind];
@@ -32,7 +33,7 @@ function parseGeo(body: unknown, kind: 'countries' | 'regions' | 'cities') {
     // A region name or subdivision ID can still support a city lookup.
     // Only explicit positive counts qualify a city for routing.
     if (kind === 'cities' && count === null) continue;
-    nodes.push({ name: name.trim(), count, id: integer(row.sd_id) || null });
+    nodes.push({ name: name.trim(), count, id: integer(kind === 'carriers' ? row.asn : row.sd_id) || null });
   }
   if (rows.length && !nodes.length) {
     console.warn('[voidmob-geo]', kind, 'no readable rows', rows.length,
@@ -48,24 +49,32 @@ export function geoReader(request: typeof fetch) {
   const cache = new Map<string, Entry>();
   let credential = '';
   let backoff = 0;
+  let ispReads: number[] = [];
 
-  function read(key: string, country: 'us' | 'US' | '', region = ''): Promise<GeoNode[] | null> {
+  function read(key: string, country: 'us' | 'US' | '', region = '', city = '', carriers = false): Promise<GeoNode[] | null> {
     if (key !== credential) {
       cache.clear();
       credential = key;
       backoff = 0;
     }
     const now = Date.now();
-    const lookup = country + ':' + region;
+    const lookup = JSON.stringify([country, region, city, carriers]);
     const hit = cache.get(lookup);
     if (hit && hit.expires > now) return hit.result;
     if (now < backoff) return Promise.resolve(null);
     const params = new URLSearchParams(country ? { country } : {});
     if (region) params.set('region', region);
-    const kind = region ? 'cities' : country ? 'regions' : 'countries';
+    if (city) {
+      // Leave room for country, region and package reads under the shared quota.
+      ispReads = ispReads.filter(t => t > now - 60000);
+      if (ispReads.length >= 16) return Promise.resolve(null);
+      ispReads.push(now);
+      params.set('city',city);
+    }
+    const kind = carriers ? 'carriers' : city ? 'isps' : region ? 'cities' : country ? 'regions' : 'countries';
     const result = (async () => {
       try {
-        const res = await request('https://dashboard.voidmob.com/api/v1/geo' + (country ? '?' + params : ''), {
+        const res = await request('https://dashboard.voidmob.com/api/v1/geo' + (carriers ? '/carriers' : '') + (country ? '?' + params : ''), {
           headers: { Authorization: 'Bearer ' + key, Accept: 'application/json' }, signal: AbortSignal.timeout(5000), redirect: 'error',
         });
         if (res.status === 429 && key === credential) {
@@ -78,6 +87,13 @@ export function geoReader(request: typeof fetch) {
         }
         const rows = parseGeo(await res.json(), kind);
         if (rows) {
+          if (kind === 'carriers') {
+            const live = rows.filter(r => r.count && r.id);
+            const candidates = live.filter(r => possibleMobileAsn(r.id!));
+            console.info('[voidmob-carriers] US', live.length, 'live entries, candidate ASNs',
+              candidates.map(c => c.id + '=' + c.count).join(',') || 'none',
+              'unknown entries', rows.filter(r => !r.id || r.count === null).length);
+          }
           const us = kind === 'countries' ? rows.find(r => r.name.toLowerCase() === 'us') : null;
           console.info('[voidmob-geo]', kind, country || 'global', rows.length, 'rows',
             kind === 'countries' ? 'US nodes=' + (us?.count ?? 'unknown') : 'with capacity=' + rows.filter(r => r.count).length);
@@ -163,7 +179,23 @@ export function geoReader(request: typeof fetch) {
     loading = {key, result};
     return result;
   };
-  return Object.assign(forStates, { advertised });
+  // Suppress a city only if every live ISP maps to known incompatible
+  // networks. Missing or partial catalog data cannot overrule phone proof.
+  const supportsCity = async (state: string, city: string, key = process.env.VOIDMOB_API_KEY?.trim()) => {
+    const region = US_STATE_NAMES[state];
+    if (!key || !region) return true;
+    const carriers = await read(key,'us','','',true);
+    if (!carriers?.length || key !== credential) return true;
+    const isps = await read(key,'us',region,city);
+    if (!isps?.length || isps.some(r => r.count === null)) return true;
+    const live = isps.filter(r => r.count);
+    if (!live.length) return true;
+    return live.some(isp => {
+      const matches = carriers.filter(c => c.name.toLowerCase() === isp.name.toLowerCase());
+      return !matches.length || matches.some(c => !c.id || possibleMobileAsn(c.id));
+    });
+  };
+  return Object.assign(forStates, { advertised, supportsCity });
 }
 
 export const voidmobGeo = geoReader((url, init) => fetch(url, init));

@@ -184,6 +184,12 @@ const DC_EXIT_MAX_KM = 80;
 const DC_METRO_STATES = ['DC', 'MD', 'VA'];
 const MOBILE_CARRIER_ASNS = new Set([20057, 21928, 6167, 22394]);
 
+/** Inventory hint only. Mixed AT&T networks still require positive mobile
+ * classification on the actual exit in judgeMobileCarrierExit. */
+export function possibleMobileAsn(asn: number) {
+  return MOBILE_CARRIER_ASNS.has(asn) || asn === 7018;
+}
+
 /** A mobile-only exit has positive carrier evidence, not just a generic residential ISP name.
  * A mixed-use ASN (e.g. AT&T 7018) requires the provider's positive cellular classification. */
 export function judgeMobileCarrierExit(

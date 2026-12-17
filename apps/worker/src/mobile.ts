@@ -547,6 +547,10 @@ async function provisionGateway(
         g0.network === 'mobile' && !target.lane && transportFor(device) === 'adb' && usesDcMetro(p), mobileChrome);
       if (superseded) await duoplusPost('/api/v1/proxy/delete', { ids: [superseded] }).catch((e) => console.warn('[duoplus] old proxy record', superseded, 'not deleted -', errText(e)));
       if (!g.verdict.ok) {
+        if (chromeFlex && g.verdict.reasons.includes('MOBILE_CARRIER_UNVERIFIED')) {
+          console.info('[voidmob-carriers] unverified', p.id, 'ASN', g.verdict.asn ?? 'unknown',
+            'mobile signal', g.ipapi?.mobile ?? 'unknown');
+        }
         tried.push(target.rung + ':' + session + ':' + g.verdict.reasons.join('+'));
         // A shared mobile port can be dark for a minute while its modem takes a new address:
         // the point waits here and asks again, staying in its wave, instead of giving up.

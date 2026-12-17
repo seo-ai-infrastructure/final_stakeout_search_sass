@@ -31,7 +31,7 @@ function targetKm(pin: MobilePoint, city: string, state: string) {
 
 /** Only expand after exhausting local inventory. Flex city names are country-wide.
  * Skip unmappable or empty cities and keep the closest occurrence of each name. */
-export function nearestAdvertised(pin: MobilePoint, areas: MobileArea[]): Choice[] {
+export function nearestAdvertised(pin: MobilePoint, areas: MobileArea[], limit = 4): Choice[] {
   const choices: { city: string; state: string; km: number; count: number }[] = [];
   for (const area of areas) {
     if (area.nodes <= 0) continue;
@@ -49,7 +49,7 @@ export function nearestAdvertised(pin: MobilePoint, areas: MobileArea[]): Choice
     if (seen.has(key)) continue;
     seen.add(key);
     targets.push({rung:'MOBILE_NEAREST_US_CITY', state, city, place:city + ', ' + state, targetDistanceKm:Math.round(km)});
-    if (targets.length === 4) break;
+    if (targets.length === limit) break;
   }
   return targets;
 }
@@ -150,15 +150,30 @@ export function mobileTargets(pin: MobilePoint, grid: MobilePoint[], areas: Mobi
 /** Prefer a known live city to an unverified ZIP or a whole state. If the
  * service is unreachable, retain the existing offline plan. */
 export async function planMarket(pin: MobilePoint, grid: MobilePoint[], inventory:
-  ((states: string[]) => Promise<MobileArea[]>) & { advertised: () => Promise<MobileArea[]> }) {
+  ((states: string[]) => Promise<MobileArea[]>) & {
+    advertised: () => Promise<MobileArea[]>;
+    supportsCity?: (state: string, city: string) => Promise<boolean>;
+  }) {
+  async function compatible(options: Choice[]) {
+    if (!inventory.supportsCity) return options;
+    const keep = await Promise.all(options.map(t => 'city' in t &&
+      ['MOBILE_GRID_CITY','MOBILE_NEARBY_CITY','MOBILE_NEAREST_US_CITY'].includes(t.rung)
+      ? inventory.supportsCity!(t.state,t.city) : true));
+    return options.filter((_,index) => keep[index]);
+  }
   const hubs = closestMobileHubs(pin);
   const areas = await inventory(targetStates(pin, grid, hubs));
-  const local = mobileTargets(pin, grid, areas, hubs);
+  const local = await compatible(mobileTargets(pin, grid, areas, hubs));
   const home = areas.find(a => a.state === pin.stateCode);
   if (!home || home.cities === null || local.some(t => t.rung === 'MOBILE_GRID_CITY' || t.rung === 'MOBILE_NEARBY_CITY')) {
     return local;
   }
-  const nearest = nearestAdvertised(pin, await inventory.advertised());
+  const ranked = nearestAdvertised(pin, await inventory.advertised(), 16);
+  const nearest: Choice[] = [];
+  for (let start = 0; start < ranked.length && nearest.length < 4; start += 4) {
+    const batch = await compatible(ranked.slice(start, start + 4));
+    nearest.push(...batch.slice(0,4 - nearest.length));
+  }
   if (!nearest.length) return local;
   return [...nearest, ...local.filter(t => t.rung === 'MOBILE_STATE_FALLBACK')];
 }

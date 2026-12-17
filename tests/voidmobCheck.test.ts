@@ -8,7 +8,7 @@ const login = async () => ({username:'base',password:'secret',host:'proxy.voidmo
 const read = geoReader(async url => Response.json({data: String(url).includes('region=') ?
   {cities:[{name:'Gulfport',available_nodes:5},{name:'Jackson',available_nodes:0}]} :
   {regions:[{name:'Mississippi',sd_id:55,available_nodes:5}]}}));
-const geo = Object.assign((states: string[]) => read(states,'test'), { advertised: read.advertised });
+const geo = Object.assign((states: string[]) => read(states,'test'), { advertised: read.advertised, supportsCity: read.supportsCity });
 
 test('connection checks separate city, region, session and country with no credentials in the results', async () => {
   const users: string[] = [];
