@@ -6,6 +6,7 @@ import {bucket,r2} from '@stakeout/core/r2';
 import {PutObjectCommand,GetObjectCommand,DeleteObjectCommand} from '@aws-sdk/client-s3';
 import {intelligenceLabAccess} from './intelligenceLab';
 import {getSignedInUser} from './auth';
+import {announceLabPublication} from './intelligenceLabAnnouncements';
 import {labId,labText,type LabAttachment,type LabEntry} from './intelligenceLabRules';
 import {vaultFileType,MAX_VAULT_FILE_BYTES,attachmentDisposition} from './intelligenceLabFileRules';
 
@@ -36,6 +37,7 @@ export async function uploadVaultFile(form:FormData){
    db.$executeRaw`INSERT INTO "Kept"(scope,key,value,"updatedAt") VALUES(${scope},${id},${JSON.stringify(entry)},now())`
   ]);
  }catch(e){await r2().send(new DeleteObjectCommand({Bucket:storageBucket,Key:objectKey})).catch(()=>undefined);throw e;}
+ await announceLabPublication('resource',entry);
  return {id,title,file:attachment};
 }
 export async function readVaultFile(id:string){
