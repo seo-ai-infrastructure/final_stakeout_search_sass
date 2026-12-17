@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { db } from '@stakeout/db';
 import { CONVERSATION_SURFACE } from '@stakeout/core/conversationCapture';
 import { InputError } from '@stakeout/core/grid';
@@ -13,9 +14,12 @@ export const maxDuration = 300;
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'private, no-store', Vary: 'Cookie, Authorization' };
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
     const owner = await requireLabConversationWorkspace();
+    const key = req.headers.get('x-scan-workspace');
+    if (key !== null && key !== createHash('sha256').update('map-workspace:' + owner.id).digest('hex'))
+      throw new InputError('Workspace changed. Reload before scanning.', 409);
     const [worker, settings, scans] = await Promise.all([
       conversationWorkerReadiness(), getSettings(true),
       db.gridScan.findMany({
@@ -30,7 +34,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    if (!sameOfficeOrigin(req)) throw new InputError('Start the scan from your signed-in Lab.', 403);
+    if (!sameOfficeOrigin(req)) throw new InputError('Start the scan from your signed-in workspace.', 403);
     const owner = await requireLabConversationWorkspace();
     if (req.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json')
       throw new InputError('Send JSON scan settings.', 415);

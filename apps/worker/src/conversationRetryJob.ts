@@ -1,5 +1,5 @@
 import type { JobsOptions } from 'bullmq';
-import { CONVERSATION_PILOT_COUNTS } from '@stakeout/core/conversationPilot';
+import { CONVERSATION_PILOT_COUNTS, PAID_CONVERSATION_COUNTS } from '@stakeout/core/conversationPilot';
 
 /** Queue identity for one authorized execution of a Conversation Loop point. */
 export function conversationMeasureJob(pinId: string, retryKey: string | null) {
@@ -39,7 +39,8 @@ export async function mayRunConversationPin(pin: PilotPin, role: string | undefi
   paid: (scanId:string, pinId:string, userId:string, retryKey:string) => Promise<boolean>,
   initialPaid: (scanId:string, userId:string, credits:number) => Promise<boolean>,
 ) {
-  if (!role || !CONVERSATION_PILOT_COUNTS.some(n => n === pin.scan.totalPins)) return false;
+  if (!role || role === 'BLOCKED' || !PAID_CONVERSATION_COUNTS.includes(pin.scan.totalPins)) return false;
+  if (!pin.scan.creditsCharged && !CONVERSATION_PILOT_COUNTS.some(n => n === pin.scan.totalPins)) return false;
   if (retryKey) return role === 'ADMIN' && paid(pin.scanId, pin.id, pin.scan.userId, retryKey);
   const credits = pin.scan.creditsCharged;
   if (credits === 0) return role === 'ADMIN';

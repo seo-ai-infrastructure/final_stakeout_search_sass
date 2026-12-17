@@ -52,7 +52,7 @@ test('initial member jobs must match their dedicated scan debit before a phone i
   assert.equal(await run({...pin,scan:{...pin.scan,userId:'other'}}),false);
   assert.equal(await run({...pin,scan:{...pin.scan,creditsCharged:16}}),false);
   assert.equal(lookups,5);
-  for (const totalPins of [0,2,17,32]) assert.equal(await run({...pin,scan:{...pin.scan,totalPins}}),false);
+  for (const totalPins of [0,1.5,17,32]) assert.equal(await run({...pin,scan:{...pin.scan,totalPins}}),false);
   for (const creditsCharged of [0,-1,1,17,NaN]) assert.equal(await run({...pin,scan:{...pin.scan,creditsCharged}}),false);
   assert.equal(await mayRunConversationPin(pin,undefined,null,retry,initial),false);
   assert.equal(await mayRunConversationPin(pin,'AGENCY','different-generation',retry,initial),false);
@@ -87,4 +87,13 @@ test('a rolling deployment or replay delivers each unclaimed paid point to a cap
   }
   assert.equal(adds,2);
   assert.equal(states.get('pin'),'failed');
+});
+
+test('paid grids support one through sixteen locations with the matching session hold',async()=>{
+  for(let totalPins=1;totalPins<=16;totalPins++){
+    const pin={id:'pin',scanId:'scan',scan:{totalPins,userId:'workspace',creditsCharged:totalPins}};
+    for(const valid of [false,true]){
+      assert.equal(await mayRunConversationPin(pin,'AGENCY',null,async()=>false,async(s,u,n)=>valid && s==='scan' && u==='workspace' && n===totalPins),valid);
+    }
+  }
 });

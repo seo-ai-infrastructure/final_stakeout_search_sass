@@ -10,7 +10,7 @@ import LabConversationProgress from './LabConversationProgress';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 90;
 export const metadata: Metadata = {
-  title: 'AI Conversation Loop Report | Intelligence Lab',
+  title: 'AI Conversation Loop Report | Stakeout Search',
   robots: { index: false, follow: false, noarchive: true },
   referrer: 'no-referrer',
 };

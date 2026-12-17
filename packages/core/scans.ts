@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { CONVERSATION_SURFACE, conversationRetryKey } from './conversationCapture';
 import { conversationRetryAmount, conversationRetryRefundReason, labConversationScanHold } from './conversationRerunBilling';
-import { conversationPilotCount } from './conversationPilot';
+import { conversationPilotCount, paidConversationCount } from './conversationPilot';
 import { noLocalResults } from './localRank';
 import { db, Prisma } from '@stakeout/db';
 import {
@@ -43,7 +43,7 @@ export async function createScan(
   opts?: {
     free?: boolean;
     /** Only the member Conversation Loop launcher may issue this paid, capped dispatch. */
-    labConversation?: {credits: number; requestPrefix: string};
+    labConversation?: {credits: number; requestPrefix: string; studio?: true};
     /** A repeating scan's own schedule (see fixedCron and schedulePlan), in place of the usual hour. */
     cron?: string;
     /** Scan Now (first in line) or scheduled (behind Scan Now), one phone session a grid point either way. Scan Now when not given. */
@@ -77,9 +77,10 @@ export async function createScan(
   if (lab) {
     if (s.targetType !== CONVERSATION_SURFACE || s.network !== 'mobile' || s.scheduleType !== 'once' || !templatePins || opts?.free || lead)
       throw new InputError('Invalid Lab conversation scan.');
-    conversationPilotCount(pins.length);
+    if (lab.studio) paidConversationCount(pins.length);
+    else conversationPilotCount(pins.length);
   }
-  const base = s.network === 'residential' ? pins.length : scanCost(s.network, pins, creditsPerPoint('mobile', await getSettings(Boolean(lab))));
+  const base = lab?.studio || s.network === 'residential' ? pins.length : scanCost(s.network, pins, creditsPerPoint('mobile', await getSettings(Boolean(lab))));
   const cost = lead || opts?.free ? 0 : base * speedFactor(speed);
   if (lab && (cost <= 0 || cost !== lab.credits))
     throw new InputError('The scan price changed. Refresh the credit total before starting.', 409);

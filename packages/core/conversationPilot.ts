@@ -4,6 +4,11 @@ import { adminTestPins } from './adminTest';
 import { buildGrid, InputError, market, type ScanSpec } from './grid';
 
 export const CONVERSATION_PILOT_COUNTS = [1, 9, 16] as const;
+// Paid grids can have exclusions. Keep the free canary and classic preset inputs strict.
+export const PAID_CONVERSATION_COUNTS = Array.from({length:16}, (_,i) => i+1);
+export function paidConversationCount(n: number) {
+  if (!PAID_CONVERSATION_COUNTS.includes(n)) throw new InputError('Choose 1–16 locations.');
+}
 export type ConversationPilotCount = typeof CONVERSATION_PILOT_COUNTS[number];
 export function conversationPilotCount(value: unknown): ConversationPilotCount {
   if (!(CONVERSATION_PILOT_COUNTS as readonly unknown[]).includes(value))
@@ -51,7 +56,7 @@ export function conversationPilotReadiness(health: ConversationHealth | null, no
   const ready = reason === null;
   const advertised = health?.conversation?.supportedPointCounts;
   // The previous single-point worker can still serve one point during a rolling deploy.
-  const supportedPointCounts = ready ? CONVERSATION_PILOT_COUNTS.filter(count =>
+  const supportedPointCounts = ready ? PAID_CONVERSATION_COUNTS.filter(count =>
     Array.isArray(advertised) ? advertised.includes(count) : count === 1) : [];
   const version = health?.conversation?.version ?? null;
   const labMemberScans = ready && version === FINAL_XML_VERSION && health?.conversation?.labMemberScans === true;

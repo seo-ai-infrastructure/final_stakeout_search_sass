@@ -18,15 +18,15 @@ function withDependencies<T>(path: string, dependencies: Record<string, unknown>
 }
 
 function setup() {
-  const flags = { member: true, signedIn: true, workspaceId: 'workspace-a', status: 'RUNNING', completed: 0, failures: 0, reopened: false };
+  const flags = { agent:false,blocked:false, signedIn: true, workspaceId: 'workspace-a', status: 'RUNNING', completed: 0, failures: 0, reopened: false };
   const calls = {workspace: 0, progress: 0, manifests: 0, evidence: 0};
   const access = withDependencies<typeof import('../apps/nextjs/src/lib/labConversationAccess')>('lib/labConversationAccess.ts', {
     'server-only':{}, '@stakeout/core/grid':{InputError},
-    './intelligenceLab':{intelligenceLabAccess:async () => {
-      if (!flags.signedIn) throw new Error('UNAUTHORIZED');
-      return {member:flags.member};
+    './acting':{isAgent:()=>flags.agent},
+    './auth':{getAuthenticatedUser:async () => {
+      if(!flags.signedIn)throw new Error('UNAUTHORIZED');
+      calls.workspace++; return {id:flags.workspaceId,role:flags.blocked?'BLOCKED':'CUSTOMER'};
     }},
-    './auth':{getAuthenticatedUser:async () => {calls.workspace++; return {id:flags.workspaceId};}},
   });
   const report = withDependencies<typeof import('../apps/nextjs/src/lib/labConversationReport')>('lib/labConversationReport.ts', {
     'server-only':{}, '@stakeout/core/grid':{InputError}, '@stakeout/core/conversationCapture':{CONVERSATION_SURFACE,SAFE_ID},
@@ -49,14 +49,16 @@ function setup() {
   return { flags, calls, ...report };
 }
 
-test('Lab access is checked on the individual before selecting the shared workspace', async () => {
+test('Conversation reports reject agents, blocked and unsigned users before data access', async () => {
   const app=setup();
-  app.flags.member=false;
+  app.flags.agent=true;
   await assert.rejects(app.labConversationStatus('scan-a'),{status:403});
+  await assert.rejects(app.labConversationReport('scan-a'),{status:403});
+  app.flags.agent=false;app.flags.blocked=true;
   await assert.rejects(app.labConversationReport('scan-a'),{status:403});
   app.flags.signedIn=false;
   await assert.rejects(app.labConversationReport('scan-a'),{message:'UNAUTHORIZED'});
-  assert.deepEqual(app.calls,{workspace:0,progress:0,manifests:0,evidence:0});
+  assert.deepEqual(app.calls,{workspace:1,progress:0,manifests:0,evidence:0});
 });
 
 test('member scan reads reject other workspaces and invalid identifiers', async () => {

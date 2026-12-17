@@ -1005,16 +1005,15 @@ export function NewScanWizard({ loopAvailable = false, initialLoop = false }: { 
   function chooseSurface(id: string) {
     if (isSubmitting || loop.launching) return;
     const selectLoop = id === CONVERSATION_SURFACE;
-    if (selectLoop && !loopAvailable) return;
-    if (selectLoop && !isLoop && runKeywords.length === 1 && !loopPrompts[0]) {
-      setLoopPrompts(prompts => [runKeywords[0], ...prompts.slice(1)]);
+    if (selectLoop) {
+      if (loopAvailable) window.location.assign('/new-scan?surface=mobile_conversation');
+      return;
     }
-    setIsLoop(selectLoop);
-    if (!selectLoop) setTargetType(id as TargetType);
+    setIsLoop(false);
+    setTargetType(id as TargetType);
     setErrorMsg(null);
     const url = new URL(window.location.href);
-    if (selectLoop) url.searchParams.set('surface', CONVERSATION_SURFACE);
-    else if (url.searchParams.get('surface') === CONVERSATION_SURFACE) {
+    if (url.searchParams.get('surface') === CONVERSATION_SURFACE) {
       url.searchParams.delete('surface');
       if (url.hash === '#lab-conversation-history') url.hash = '';
     }

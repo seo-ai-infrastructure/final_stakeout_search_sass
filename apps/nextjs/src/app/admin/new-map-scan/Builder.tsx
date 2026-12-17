@@ -83,7 +83,7 @@ function Heading({ balance, loopPath }: Pick<Props, 'balance' | 'loopPath'>) {
         <Chrome /> Chrome Search
       </span>
       <div className={s.builderTools}>
-        {loopPath && <a href={loopPath}>AI Conversation Loop</a>}
+        {loopPath && <a href={loopPath}><img src="/conversation-sparkle.svg" width={19} height={19} alt="" />AI Conversation Loop</a>}
         <a href="/new-scan?builder=classic">
           Classic builder <ArrowRight />
         </a>
