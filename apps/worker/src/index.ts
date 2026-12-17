@@ -19,6 +19,7 @@ import {
   createRedisClient,
   redactRedisUrl,
   duoplusSlotStats,
+  duoplusPost,
 } from '@stakeout/core/redis';
 import { rescanAt } from './rescan';
 import { WAKE_CHANNEL, mayRest } from '@stakeout/core/wake';
@@ -1013,7 +1014,7 @@ async function reportHealth() {
   // health reports independent of slow or unavailable proxy gateways.
   if (mobileProvider() === 'voidmob') {
     const market = await redis().getdel('stakeout:voidmob:check-city').catch(() => null);
-    if (market) void checkVoidmob(market)
+    if (market) void checkVoidmob(market, duoplusPost)
       .then(result => console.info('[voidmob-check]', result))
       .catch(() => console.warn('[voidmob-check] unavailable'));
   }
