@@ -237,9 +237,19 @@ export async function voidmobUsage(env: Env = process.env) {
     headers: { Authorization: 'Bearer ' + key },
     signal: AbortSignal.timeout(15000),
   });
-  const u = ((await res.json().catch(() => null)) as { data?: { usage?: Record<string, number> } } | null)?.data?.usage;
-  if (!u) return null;
-  const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : null);
-  const total = num(u.total_gb_allocated);
-  return { leftBytes: num(u.remaining_bytes), todayBytes: num(u.daily_bytes), limitBytes: total === null ? null : total * 1073741824 };
+  if (!res.ok) throw new Error('VOIDMOB_USAGE_HTTP_' + res.status);
+  const usage = parseVoidmobUsage(await res.json().catch(() => null));
+  if (!usage) throw new Error('VOIDMOB_USAGE_INVALID_RESPONSE');
+  return usage;
+}
+
+/** A failed or incomplete reading is unknown, never an invented zero balance. */
+export function parseVoidmobUsage(body: unknown) {
+  const u = (body as { success?: boolean; data?: { usage?: Record<string, unknown> } } | null)?.data?.usage;
+  if (!u || (body as { success?: boolean } | null)?.success === false) return null;
+  const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v :
+    typeof v === 'string' && v.trim() && Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : null;
+  const total = num(u.total_gb_allocated), left = num(u.remaining_bytes);
+  if (left === null || total === null) return null;
+  return { leftBytes: left, todayBytes: num(u.daily_bytes), limitBytes: total * 1073741824 };
 }
