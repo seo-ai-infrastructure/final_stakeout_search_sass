@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MOBILE_HUBS, mobileHubs, mobileProvider, voidmobCity, voidmobUser, parseFlexLogin, voidmobConfigured } from '../packages/core/voidmob';
+import { MOBILE_HUBS, closestMobileHubs, mobileHubs, mobileProvider, voidmobCity, voidmobUser, voidmobRegionUser, parseFlexLogin, voidmobConfigured } from '../packages/core/voidmob';
 import { US_STATE_NAMES } from '../packages/core/proxySeller';
 
 test('every state has hub cities', () => {
@@ -57,4 +57,20 @@ test("VoidMob: the package's own Flex login, read from VoidMob's reply (a new pa
   assert.equal(mobileProvider({ VOIDMOB_API_KEY: 'k', VOIDMOB_PROXY_ID: 'prx_1' }), 'voidmob');
   assert.equal(voidmobConfigured({ VOIDMOB_API_KEY: 'k' }), false);
   assert.equal(voidmobConfigured({ VOIDMOB_PROXY_ID: 'prx_1' }), false);
+});
+
+test('VoidMob Chrome selects closest hubs from the pin, not the scan centre or state border', () => {
+  const fl = closestMobileHubs({ lat: 28.0395, lng: -81.9498, stateCode: 'FL' });
+  assert.equal(fl[0].city, 'Tampa');
+  const hoboken = closestMobileHubs({ lat: 40.744, lng: -74.033, stateCode: 'NJ' });
+  assert.ok(hoboken.some(h => h.city === 'New York' && h.state === 'NY'));
+  const arlington = closestMobileHubs({ lat: 38.8816, lng: -77.091, stateCode: 'VA' });
+  assert.ok(arlington.some(h => h.city === 'Washington' && h.state === 'DC'));
+  const border = closestMobileHubs({ lat: 39.05, lng: -94.58, stateCode: 'KS' }, { crossState: false });
+  assert.ok(border.every(h => h.state === 'KS'));
+});
+test('VoidMob state fallback uses only the documented numeric subdivision selector', () => {
+  assert.equal(voidmobRegionUser('vm_base', 123, 'a1b2c3d4', 30), 'vm_base_c_US_sd_123_s_a1b2c3d4_ttl_30m');
+  assert.throws(() => voidmobRegionUser('vm_base', 0, 'a1b2c3d4'), /PROXY_REGION_ID_INVALID/);
+  assert.equal(parseFlexLogin({ data: { proxy: { id: 'prx_old', gateway: { username: 'u', password: 'p' } } } }, 'prx_new'), null);
 });
