@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mobileChromeLocationProof, coordinateBackedLocation, assessSearchTimeFix } from '../packages/core/locationProof';
+import { mobileChromeLocationProof, coordinateBackedLocation, assessSearchTimeFix, isChromeRefreshFailure } from '../packages/core/locationProof';
 import { judgeMobileCarrierExit, judgeExit, parseIpapi } from '../packages/core/proxyGate';
 import { kindLabel } from '../packages/core/runLog';
 import { nextMobileRefreshHistory, preferHealthyMobilePhones, MOBILE_REFRESH_REST_MS, type MobileRefreshHistory } from '../packages/core/mobilePhoneRecovery';
@@ -179,4 +179,11 @@ test('phone-specific refresh failures do not hold a scan when peers are succeedi
   assert.equal(state.hold,undefined);
   for(let i=0;i<5;i++) state=finishCircuit(state,event('phone'+i,'LOCATION_REFRESH_UNSUCCESSFUL'),101+i).state;
   assert.equal(state.hold?.reason,'LOCATION_REFRESH_UNSUCCESSFUL');
+});
+
+test('detect the actual RPA surface_error refresh marker and leave other failures distinct', () => {
+  assert.equal(isChromeRefreshFailure('RPA_SURFACE_ERROR surface_error: location_not_refreshed: no footer'),true);
+  assert.equal(isChromeRefreshFailure('RPA_SURFACE_ERROR location_not_refreshed'),true);
+  assert.equal(isChromeRefreshFailure('RPA_SURFACE_ERROR blocked: verify you are human'),false);
+  assert.equal(isChromeRefreshFailure('RPA_SURFACE_ERROR surface_error: finder_not_opened'),false);
 });
