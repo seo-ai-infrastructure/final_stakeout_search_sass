@@ -207,7 +207,11 @@ export function closestMobileHubs(
   const hubs = Object.entries(MOBILE_HUBS)
     .filter(([state]) => opts.crossState !== false || state === st)
     .flatMap(([state, cities]) => cities.map((city) => {
-      const c = cityCoords(city, state);
+      // These border metros need stable city-centre coordinates: ZIP centroids
+      // can omit or displace the central business district (NYC boroughs, DC).
+      const anchor = state === 'NY' && city === 'New York' ? { lat: 40.7128, lng: -74.0060 }
+        : state === 'DC' && city === 'Washington' ? { lat: 38.9072, lng: -77.0369 } : null;
+      const c = anchor ?? cityCoords(city, state);
       return { city, state, km: c ? Math.round(km(pin, c)) : null, inState: state === st };
     }))
     .filter((h): h is MobileHub & { km: number } => h.km !== null);
