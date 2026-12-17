@@ -539,6 +539,39 @@ export async function acquireDeviceLease(
 
 
 /**
+ * Read the actual assigned proxy record from DuoPlus, not the local DevicePool
+ * desired record or an IP database. Concurrent point setups share this list read.
+ * No persistent cache: a previous lease may have returned the phone to idle.
+ */
+let proxyBindingBatch: { ids: Set<string>; done: Promise<Map<string, string | null>> } | null = null;
+export async function readPhoneProxyBinding(imageId: string): Promise<string | null> {
+  if (!proxyBindingBatch) {
+    const ids = new Set<string>();
+    const done = (async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      proxyBindingBatch = null;
+      const found = new Map<string, string | null>();
+      const group = fleetGroup();
+      for (let page = 1; page <= 20; page++) {
+        const res = await duoplusPost('/api/v1/cloudPhone/list', { page, pagesize: PAGE_SIZE, ...(group ? { group_id: group } : {}) }).catch(() => null);
+        const list = res?.data?.list;
+        if (!Array.isArray(list)) break;
+        for (const row of list) {
+          const id = String(row?.id ?? '');
+          if (ids.has(id)) found.set(id, row?.proxy_id ? String(row.proxy_id) : null);
+        }
+        if (found.size === ids.size || list.length < PAGE_SIZE) break;
+      }
+      return found;
+    })();
+    proxyBindingBatch = { ids, done };
+  }
+  const batch = proxyBindingBatch;
+  batch.ids.add(imageId);
+  return (await batch.done).get(imageId) ?? null;
+}
+
+/**
  * Live check just before a point runs: is this phone still powered on?
  * Returns null when DuoPlus can't be asked (so a busy API never halts the fleet);
  * the ADB connection would fail on its own if the phone really were off.
