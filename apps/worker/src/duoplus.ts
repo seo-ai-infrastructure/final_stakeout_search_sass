@@ -1,3 +1,4 @@
+import { mobileRefreshKey, nextMobileRefreshHistory, parseMobileRefreshHistory, preferHealthyMobilePhones, MOBILE_REFRESH_HISTORY_MS } from '@stakeout/core/mobilePhoneRecovery';
 import { phoneUsable, phoneInScope, expiresWithin, adbWhitelist, readPhoneStatus, ADB_RESTART, adbFleetWide, refusedAddresses, stuckOnAdb, easternDayHour, nightlyRestartDue } from '@stakeout/core/fleetHealth';
 import { nudgeAlerts, pushAlert } from '@stakeout/core/alerts';
 import { randomUUID, createHash } from 'node:crypto';
@@ -453,12 +454,30 @@ type LeaseResult =
  * Leases a phone whose Android model matches the requested profile.
  * There is deliberately no fallback to other hardware.
  */
+/** CAS preserves later results when evidence tails overlap leases. */
+export async function noteMobileRefreshOutcome(imageId: string, kind: string | null, started: number) {
+  const store = redis(), key = mobileRefreshKey(imageId);
+  for (let retry = 0; retry < 3; retry++) {
+    const raw = await store.get(key);
+    const next = nextMobileRefreshHistory(parseMobileRefreshHistory(raw), kind, started, Date.now());
+    if (!next) return;
+    const updated = await store.eval(
+      "if (redis.call('get',KEYS[1]) or '')==ARGV[1] then redis.call('psetex',KEYS[1],ARGV[2],ARGV[3]); return 1 end return 0",
+      1, key, raw ?? '', MOBILE_REFRESH_HISTORY_MS, JSON.stringify(next));
+    if (updated) {
+      if (next.until) console.warn('[fleet] mobile Chrome refresh recovery: short phone rest after', next.streak, 'failures');
+      return;
+    }
+  }
+}
+
 export async function acquireDeviceLease(
   pinId: string,
   phoneModel: string,
   preferredListId?: string | null,
   /** The phone this point last failed on: tried last, so a retry usually runs on another phone. */
   avoidImageId?: string | null,
+  mobileRefreshRecovery = false,
 ): Promise<LeaseResult> {
   let candidates = await leaseCandidates(phoneModel);
   if (!candidates.length && Date.now() - lastAutoSyncAt > 60000) {
@@ -470,6 +489,10 @@ export async function acquireDeviceLease(
 
   const store = redis();
   const now = new Date();
+  if (mobileRefreshRecovery) {
+    const histories = await store.mget(candidates.map(d => mobileRefreshKey(d.imageId))).catch(() => null);
+    if (histories) candidates = preferHealthyMobilePhones(candidates, histories, now.getTime());
+  }
   // Phones already on this pin's proxy list first: no DuoPlus proxy update needed.
   if (preferredListId)
     candidates = [...candidates].sort(
