@@ -108,6 +108,7 @@ type GateVerdict = {
   hosting: boolean | null;
   googleLang: string | null;
   sourcesAgree: boolean | null;
+  stateMatched?: boolean;
   nearbyMetro?: { rule: 'dc_mobile_metro'; maxKm: number; sources: { source: 'ipinfo' | 'ipapi'; state: string; city: string; distanceKm: number; locationBasis: 'provider' | 'city_centroid' }[] };
 };
 
@@ -187,12 +188,19 @@ const MOBILE_CARRIER_ASNS = new Set([20057, 21928, 6167, 22394]);
  * A mixed-use ASN (e.g. AT&T 7018) requires the provider's positive cellular classification. */
 export function judgeMobileCarrierExit(
   ev: ExitEvidence,
-  opts: { stateCode: string; point: Coordinate; dcMetro?: boolean; isp?: string | null; extraAsns?: number[] },
+  opts: { stateCode: string; point: Coordinate; dcMetro?: boolean; isp?: string | null; extraAsns?: number[]; anyState?: boolean },
   cityCoords: (city: string, state: string) => Coordinate | null,
 ): GateVerdict {
-  const verdict = opts.dcMetro
-    ? judgeDcMetroExit(ev, { ...opts, policy: 'strict' }, cityCoords)
-    : judgeExit(ev, { ...opts, policy: 'strict' });
+  // VoidMob Chrome selects the closest carrier hub when provisioning. IP geo
+  // databases may label a mobile carrier exit in a different state; retain that
+  // as evidence, not a second location gate. Country/network/ISP checks remain.
+  const verdict = opts.anyState
+    ? { ...judgeExit(ev, { ...opts, policy: 'strict', anyState: true }),
+        stateMatched: (!ev.ipinfo || stateMatches(ev.ipinfo.region, null, opts.stateCode)) &&
+          (!ev.ipapi || stateMatches(ev.ipapi.regionName, ev.ipapi.region, opts.stateCode)) }
+    : opts.dcMetro
+      ? judgeDcMetroExit(ev, { ...opts, policy: 'strict' }, cityCoords)
+      : judgeExit(ev, { ...opts, policy: 'strict' });
   if (!verdict.ok) return verdict;
   const asns = [...(ev.ipinfo ? [asnOf(ev.ipinfo.org)] : []), ...(ev.ipapi ? [asnOf(ev.ipapi.as)] : [])];
   const mobile = asns.length > 0 && asns.every(a => a !== null) && new Set(asns).size === 1 &&
