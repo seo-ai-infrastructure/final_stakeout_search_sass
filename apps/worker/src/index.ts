@@ -36,7 +36,7 @@ import { CONVERSATION_RERUN_MARKER, CONVERSATION_RERUN_PENDING } from '@stakeout
 import { conversationJobMatches, conversationMeasureJob, mayRunConversationPin, queueUnclaimedConversationRetry } from './conversationRetryJob';
 import { conversationRetryPaid, labConversationScanPaid } from '@stakeout/core/conversationRerunBilling';
 import { CONVERSATION_PILOT_COUNTS } from '@stakeout/core/conversationPilot';
-import { acquireDeviceLease, phoneFree, autoResumePhones, autoResumeSettings, recordDeviceOutcome, syncDuoPlusDevicePool, phonePowerStatus, ensureAdbWhitelist, readyPhoneCount, nightlyRestartTick, reopenAdb, restartStuckAtStart, restartStuckPhone, type LeasedDevice } from './duoplus';
+import { acquireDeviceLease, phoneFree, autoResumePhones, autoResumeSettings, recordDeviceOutcome, noteMobileRefreshOutcome, syncDuoPlusDevicePool, phonePowerStatus, ensureAdbWhitelist, readyPhoneCount, nightlyRestartTick, reopenAdb, restartStuckAtStart, restartStuckPhone, type LeasedDevice } from './duoplus';
 import { targetConcurrency } from '@stakeout/core/concurrency';
 import { measureDesktop } from './desktop';
 import { measureMobile } from './mobile';
@@ -131,6 +131,7 @@ async function execute(job: Job, token?: string) {
   }
   const residentialComparison = isAdminResidentialTest(pin.scan);
   const circuitScoped = pin.scan.targetType === 'mobile_chrome' && pin.scan.network === 'mobile' && !residentialComparison;
+  const voidMobChrome = circuitScoped && mobileProvider() === 'voidmob' && !pin.scan.laneOnly;
   // Delay only this scan; never consume another attempt or acquire a phone while held.
   if (circuitScoped && await mobileCircuitWaiting(pin.scanId).catch(() => true)) {
     await job.moveToDelayed(Date.now() + 60000 + Math.floor(Math.random() * 15000), token);
@@ -200,7 +201,7 @@ async function execute(job: Job, token?: string) {
       const to = spillTo({
         homeReady: !laneOnly && (await homeOverflowReady(pin.scan)),
         internal: laneOnly || (await internalScan(pin.scan.userId)),
-        meteredReady: overflowReady() && !(await meteredRefused(pin.scan.stateCode)),
+        meteredReady: overflowReady() && (voidMobChrome || !(await meteredRefused(pin.scan.stateCode))),
         waitedMs,
         waitMs: METERED_WAIT_MS,
       });
@@ -232,7 +233,7 @@ async function execute(job: Job, token?: string) {
     // out on metered mobile data too while the lines are off, so a buyer is not left waiting; it
     // never falls back to home internet, and waits if metered data has no exit for its state.
     if (!lanesOn() && !closing && pinNetwork(pin.scan.network, pin.rowIdx, pin.colIdx) === 'mobile') {
-      if (overflowReady() && (recovery || !(await meteredRefused(pin.scan.stateCode)))) {
+      if (overflowReady() && (voidMobChrome || recovery || !(await meteredRefused(pin.scan.stateCode)))) {
         onMetered = true;
         console.log('[lane] lines off: point', pin.id, 'goes out on metered mobile data');
       } else if (!pin.scan.laneOnly && (await homeOverflowReady(pin.scan))) {
@@ -252,7 +253,7 @@ async function execute(job: Job, token?: string) {
     // A phone already on this point's Proxy-Seller list is preferred (home internet only).
     const preferred = pin.scan.proxyRegion && pinNetwork(pin.scan.network, pin.rowIdx, pin.colIdx) === 'residential' ? (await listsForPin(pin.scan, proxyPlace(pin)))[0]?.id : null;
     // A retry goes to another phone when one is free (the phone it failed on is tried last).
-    const lease = await acquireDeviceLease(pin.id, pin.scan.phoneModel, preferred, typeof job.data.lastPhone === 'string' ? job.data.lastPhone : null);
+    const lease = await acquireDeviceLease(pin.id, pin.scan.phoneModel, preferred, typeof job.data.lastPhone === 'string' ? job.data.lastPhone : null, voidMobChrome && onMetered);
     if (!('device' in lease)) {
       const waited = Date.now() - job.timestamp;
       // No phone of the requested model exists: wait briefly in case one is
@@ -416,8 +417,10 @@ async function execute(job: Job, token?: string) {
       await settlePin(pin.id, { data: result }, fence);
       if(pin.scan.targetType==='mobile_chrome') void indexChromeVideo(pin.id).catch(()=>console.warn('[chrome-index] enqueue failed'));
       await recordDeviceOutcome(d.imageId, null).catch(() => {});
+      if (voidMobChrome && onMetered) await noteMobileRefreshOutcome(d.imageId, null, attemptStart).catch(() => {});
     } catch (e) {
       pinError = e;
+      if (voidMobChrome && onMetered) await noteMobileRefreshOutcome(d.imageId, failureCode(e), attemptStart).catch(() => {});
       if (pin.scan.targetType !== CONVERSATION_SURFACE && !/^ADMIN_RESIDENTIAL_/.test(failureCode(e)) && !appleStillFitting(pin.scan.targetType, failureCode(e)))
         await recordDeviceOutcome(d.imageId, failureCode(e), failureKind(e)).catch(() => {});
       // Every search that ran and was rejected is listed for the admin page, with its video.
@@ -509,7 +512,7 @@ async function execute(job: Job, token?: string) {
       // Metered mobile data has no usable exit for this state (wrong state, refused): for 20
       // minutes its points wait for a 5G line instead of taking phones for tries that cannot work.
       // (A pocket test moves on after any metered failure, so its next try takes a line or the idle proxy.)
-      if (onMetered && !recovery && (msg.startsWith('PROXY_GATE_REJECTED') || pin.scan.laneOnly)) await noteMeteredRefused(pin.scan.stateCode);
+      if (onMetered && !voidMobChrome && !recovery && (msg.startsWith('PROXY_GATE_REJECTED') || pin.scan.laneOnly)) await noteMeteredRefused(pin.scan.stateCode);
       const since = Number(job.data.proxyWaitSince) || Date.now();
       if (Date.now() - since < PROXY_WAIT_MS) {
         const waits = (Number(job.data.proxyWaits) || 0) + 1;
