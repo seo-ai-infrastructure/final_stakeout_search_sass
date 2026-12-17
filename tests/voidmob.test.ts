@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MOBILE_HUBS, closestMobileHubs, mobileHubs, mobileProvider, voidmobCity, voidmobUser, voidmobRegionUser, parseFlexLogin, voidmobConfigured } from '../packages/core/voidmob';
+import { MOBILE_HUBS, closestMobileHubs, mobileHubs, mobileProvider, voidmobCity, voidmobUser, voidmobRegionUser, parseVoidmobUsage, parseFlexLogin, voidmobConfigured } from '../packages/core/voidmob';
 import { US_STATE_NAMES } from '../packages/core/proxySeller';
 
 test('every state has hub cities', () => {
@@ -73,4 +73,11 @@ test('VoidMob state fallback uses only the documented numeric subdivision select
   assert.equal(voidmobRegionUser('vm_base', 123, 'a1b2c3d4', 30), 'vm_base_c_US_sd_123_s_a1b2c3d4_ttl_30m');
   assert.throws(() => voidmobRegionUser('vm_base', 0, 'a1b2c3d4'), /PROXY_REGION_ID_INVALID/);
   assert.equal(parseFlexLogin({ data: { proxy: { id: 'prx_old', gateway: { username: 'u', password: 'p' } } } }, 'prx_new'), null);
+});
+
+test('VoidMob usage: valid zero is supported but a missing or invalid balance is not a fresh meter reading', () => {
+  assert.deepEqual(parseVoidmobUsage({ data: { usage: { remaining_bytes: 0, total_gb_allocated: 10, daily_bytes: 22 } } }),
+    { leftBytes: 0, todayBytes: 22, limitBytes: 10 * 1073741824 });
+  assert.equal(parseVoidmobUsage({ data: { usage: { remaining_bytes: null, total_gb_allocated: 10 } } }), null);
+  assert.equal(parseVoidmobUsage({ success: false, data: { usage: { remaining_bytes: 0, total_gb_allocated: 10 } } }), null);
 });
