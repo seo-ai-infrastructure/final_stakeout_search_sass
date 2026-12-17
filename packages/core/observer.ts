@@ -64,15 +64,29 @@ if [ "$APPLE_MARKED" = 0 ] || [ "$TRIG" = marker ]; then
 fi
 # Read Android's own location around the keyword marker while recording continues.
 # No UI automation, permissions, settings or configured coordinates are used.
-if [ "$MOBILEGPS" = 1 ] && [ "$TRIG" = marker ]; then
+record_search_fix() {
   record_framework_elapsed gps_search_started_elapsed_ms
   dumpsys -t 4 location 2>/dev/null | grep -E '^[[:space:]]*last location=Location\\[(gps|fused) ' | head -n 16 | cut -c 1-400 | sed 's/^[[:space:]]*/gps_search_fix=/' >> "$D/meta.txt"
   record_framework_elapsed gps_search_observed_elapsed_ms
+}
+GPS_SEARCH_SAMPLED=0
+if [ "$MOBILEGPS" = 1 ] && [ "$TRIG" = marker ]; then
+  GPS_SEARCH_SAMPLED=1
+  record_search_fix
 fi
+# Keep watching for a late real keyword marker after fallback video begins.
+# Never invent a marker, and only sample while that video is still recording.
 # Hands off while the template runs (it ends by writing $T/$RUN.done).
 while [ ! -f "$D/stop" ] && [ ! -f "$T/$RUN.done" ]; do
   [ "$APPLE_MARKED" = 1 ] && [ -f "$D/abort" ] && break
   [ $(( $(date +%s) - TS )) -ge "$MAXS" ] && break
+  if [ "$MOBILEGPS" = 1 ] && [ "$TRIG" = timeout ] && [ "$GPS_SEARCH_SAMPLED" = 0 ] &&
+     [ -n "$RUN" ] && [ -e "$T/$RUN.rec" ] && [ -n "$REC" ] &&
+     [ $(( $(date +%s) - T0 )) -lt 175 ] && kill -0 "$REC" 2>/dev/null; then
+    GPS_SEARCH_SAMPLED=1
+    echo "gps_search_marker_late=1" >> "$D/meta.txt"
+    record_search_fix
+  fi
   sleep 1
 done
 echo "rpa_end_t=$(( $(date +%s) - T0 ))" >> "$D/meta.txt"

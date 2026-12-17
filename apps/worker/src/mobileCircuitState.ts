@@ -22,31 +22,42 @@ export function circuitReason(kind: string | null, message = ''): string | null 
   return 'OTHER';
 }
 
-export function circuitBlocked(state: CircuitState, now: number) {
+const refreshOnly = (reason: string | null | undefined) => reason === 'LOCATION_REFRESH_UNSUCCESSFUL';
+
+export function circuitBlocked(state: CircuitState, now: number, refreshPerPin = false) {
+  if (refreshPerPin && refreshOnly(state.hold?.reason)) return false;
   return !!state.hold && (state.hold.retryAt > now || (state.hold.probe?.expiresAt ?? 0) > now);
 }
 
-export function claimCircuit(state: CircuitState, token: string, now: number) {
+export function claimCircuit(state: CircuitState, token: string, now: number, refreshPerPin = false) {
+  // Expire only our obsolete refresh-only circuit; independent GPS, IP-source,
+  // proxy and other circuit holds retain their original behavior.
+  if (refreshPerPin && refreshOnly(state.hold?.reason)) {
+    return { allowed: true, state: { attempts: [], ignoreBefore: now } as CircuitState, probe: false };
+  }
   if (!state.hold) return { allowed: true, state, probe: false };
   if (circuitBlocked(state, now)) return { allowed: false, state, probe: false };
   return { allowed: true, probe: true, state: { ...state,
     hold: { ...state.hold, probe: { token, expiresAt: now + CIRCUIT_PROBE_MS } } } };
 }
 
-export function finishCircuit(state: CircuitState, event: { token: string; phone: string; started: number; reason: string | null | undefined }, now: number): { state: CircuitState; transition: 'opened' | 'reopened' | 'closed' | null } {
+export function finishCircuit(state: CircuitState, event: { token: string; phone: string; started: number; reason: string | null | undefined }, now: number, refreshPerPin = false): { state: CircuitState; transition: 'opened' | 'reopened' | 'closed' | null } {
+  if (refreshPerPin && refreshOnly(state.hold?.reason)) {
+    return { state: { attempts: [], ignoreBefore: now }, transition: 'closed' };
+  }
   if (state.hold) {
     // Only the half-open probe resolves or extends a hold. Outstanding searches
     // finish normally; they don't reopen/close the circuit behind the probe.
     if (state.hold.probe?.token !== event.token) return { state, transition: null };
     if (event.reason === null) return { state: { attempts: [], ignoreBefore: now }, transition: 'closed' as const };
-    return { state: { ...state, hold: { reason: event.reason && event.reason !== 'OTHER' ? event.reason : state.hold.reason,
+    return { state: { ...state, hold: { reason: event.reason && event.reason !== 'OTHER' && !(refreshPerPin && refreshOnly(event.reason)) ? event.reason : state.hold.reason,
       retryAt: now + CIRCUIT_COOLDOWN_MS } }, transition: event.reason === undefined ? null : 'reopened' as const };
   }
   if (event.reason === undefined || event.started < (state.ignoreBefore ?? 0)) return { state, transition: null };
   const attempts = [...state.attempts.filter(a => now - a.at <= CIRCUIT_WINDOW_MS), { phone: event.phone, reason: event.reason, at: now }].slice(-5);
   // Three matching failures in the most recent five, across at least two phones.
   const reason = [...new Set(attempts.map(a => a.reason))].find(r => {
-    if (!r || r === 'OTHER') return false;
+    if (!r || r === 'OTHER' || (refreshPerPin && refreshOnly(r))) return false;
     const matching = attempts.filter(a => a.reason === r);
     // Refresh/IP-source errors often follow a small group of phones. Do not
     // block an otherwise succeeding scan after only three such failures.

@@ -226,7 +226,7 @@ export function locationPathOf(meta: string): string | null {
 export const locationKey = (imageId: string) => 'stakeout:locpath:' + imageId;
 
 /** One finished run on a phone: did the warm-up find Google's footer "Update location", and was the hunt skipped. */
-export type LocationRun = { footer: boolean; skipped: boolean };
+export type LocationRun = { footer: boolean; skipped: boolean; verifiedFallback?: boolean };
 export const LOCATION_RUNS_KEPT = 12;
 /** The variable value that makes template v3.42 skip the footer hunt (a class every Android screen has), and one that never matches. */
 export const SKIP_FOOTER_HUNT = 'android.widget.FrameLayout';
@@ -254,6 +254,20 @@ export function skipFooterHunt(runs: LocationRun[], probeEvery = 6): { skip: boo
   if (misses < 2) return { skip: false, probe: false };
   if (skippedSince >= probeEvery) return { skip: false, probe: true };
   return { skip: true, probe: false };
+}
+
+/**
+ * The v3.46 skipped-footer branch has produced done receipts with no keyword
+ * marker, refresh marker or finder capture. Do not send verified carrier scans
+ * down that path unless a prior skipped run actually marked both refresh and
+ * search start, and immediately return to the normal path after a missed one.
+ * Older histories without that evidence cannot certify the fallback.
+ */
+export function verifiedMobileFooterHunt(runs: LocationRun[]) {
+  const hunt = skipFooterHunt(runs);
+  if (!hunt.skip) return hunt;
+  const lastSkipped = [...runs].reverse().find(r => r.skipped);
+  return lastSkipped?.verifiedFallback === true ? hunt : { skip: false, probe: true };
 }
 
 export function nextLocationRuns(previous: LocationRun[], run: LocationRun) {
