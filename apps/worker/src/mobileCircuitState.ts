@@ -45,8 +45,15 @@ export function finishCircuit(state: CircuitState, event: { token: string; phone
   if (event.reason === undefined || event.started < (state.ignoreBefore ?? 0)) return { state, transition: null };
   const attempts = [...state.attempts.filter(a => now - a.at <= CIRCUIT_WINDOW_MS), { phone: event.phone, reason: event.reason, at: now }].slice(-5);
   // Three matching failures in the most recent five, across at least two phones.
-  const reason = [...new Set(attempts.map(a => a.reason))].find(r => r && r !== 'OTHER' &&
-    attempts.filter(a => a.reason === r).length >= 3 && new Set(attempts.filter(a => a.reason === r).map(a => a.phone)).size >= 2);
+  const reason = [...new Set(attempts.map(a => a.reason))].find(r => {
+    if (!r || r === 'OTHER') return false;
+    const matching = attempts.filter(a => a.reason === r);
+    // Refresh/IP-source errors often follow a small group of phones. Do not
+    // block an otherwise succeeding scan after only three such failures.
+    if (/^LOCATION_(REFRESH_UNSUCCESSFUL|FROM_IP)$/.test(r))
+      return matching.length === 5 && new Set(matching.map(a => a.phone)).size >= 3;
+    return matching.length >= 3 && new Set(matching.map(a => a.phone)).size >= 2;
+  });
   const next = { ...state, attempts };
   return reason ? { state: { ...next, hold: { reason, retryAt: now + CIRCUIT_COOLDOWN_MS } }, transition: 'opened' as const }
     : { state: next, transition: null };
