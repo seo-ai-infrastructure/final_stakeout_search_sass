@@ -1,7 +1,7 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { businessKey, sameBusinessName as sameName } from '@stakeout/core/locations';
 import { US_STATE_NAMES } from '@stakeout/core/proxySeller';
-import { otherSearch, splitGoogleFooter, uiLabels } from '@stakeout/core/serpEvidence';
+import { compactLocalFinder, otherSearch, splitGoogleFooter, uiLabels } from '@stakeout/core/serpEvidence';
 
 type Node = { node?: Node[]; [attribute: string]: unknown };
 const parser = new XMLParser({
@@ -228,8 +228,8 @@ type WebAd = { name: string; kind: 'local_services' | 'sponsored'; position: num
 /**
  * Parses Chrome / Google-app results. Chrome's UI dump holds the entire loaded
  * page (off-screen nodes report bounds [0,0][0,0]), so ranks come from ONE final
- * dump. Only cards carrying "About this result" are organic; every other card is
- * an ad and is reported separately, never ranked. The page footer states how
+ * dump. The paged layout uses the same card ordering as reports. The original
+ * layout identifies organic cards by "About this result". The footer states how
  * Google located the searcher; an IP-based location means GPS was not used.
  */
 export function parseWebResults(
@@ -248,6 +248,7 @@ export function parseWebResults(
     otherLine: string | null = null,
     noResults = false,
     cards = 0;
+  const compact = compactLocalFinder(finalXml);
   for (const root of trees(finalXml))
     for (const node of walk(root)) {
       const text = label(node).replace(/\u00a0/g, ' ');
@@ -261,7 +262,7 @@ export function parseWebResults(
         if (/from your device/i.test(text)) deviceLine ??= text;
         else otherLine ??= text;
       }
-      if (!/View$/.test(String(node.class ?? ''))) continue;
+      if (compact || !/View$/.test(String(node.class ?? ''))) continue;
       const m = webCard.exec(text);
       if (!m || !(/reviews for/i.test(text) || text.includes('·'))) continue;
       const name = m[1].trim(),
@@ -276,6 +277,12 @@ export function parseWebResults(
         ads.push({ name, kind: m[4] === ',' ? 'local_services' : 'sponsored', position: cards });
       }
     }
+  if (compact) {
+    compact.listings.forEach((entry, i) => {
+      if (entry.ad) ads.push({ name: entry.name, kind: 'sponsored', position: i + 1 });
+      else if (organic.length < 20) organic.push(entry.name);
+    });
+  }
   locationSource = deviceLine ?? otherLine;
   // A real Google results page (it carries Google's location line) can legitimately hold no
   // local listings at all, e.g. an informational "... costs near me" search: that is a result
@@ -299,6 +306,7 @@ export function parseWebResults(
     });
   return {
     orderedBusinesses: organic,
+    ...(compact ? { finderPage: { organicCount: organic.length, hasNextPage: compact.hasNextPage } } : {}),
     ads,
     targetRank: rank < 0 ? null : rank + 1,
     matchedDumpIndex,

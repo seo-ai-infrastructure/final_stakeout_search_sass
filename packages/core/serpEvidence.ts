@@ -258,25 +258,66 @@ export function otherSearch(xml: string | null | undefined, keyword: string): st
   return kept ? null : q;
 }
 
-/** The Local Finder list, in Google's order: ads (labelled, unranked) and organic listings. */
-/**
- * True only for the Local Finder: its "Places" tab is the selected one (enabled="false"),
- * as in the real snapshots. A results page (even one listing businesses in its AI Overview)
- * is never a Local Finder.
- */
-export function isLocalFinder(xml: string): boolean {
+/** The older Finder selects the Places tab. Keep its ad rules independent. */
+function selectedPlacesTab(xml: string): boolean {
   for (const m of xml.matchAll(/<node\b[^>]*>/g))
     if (/content-desc="Places"/.test(m[0]) && /enabled="false"/.test(m[0])) return true;
   return false;
 }
 
+/**
+ * Mobile Chrome can open a paged list under All instead of the Places tab.
+ * Scope this to the browser's local-results URL AND the matching page, never
+ * to a link in the body, the disappearance of a button, or a card count.
+ * In this layout ordinary cards do not carry "About this result".
+ */
+export function compactLocalFinder(xml: string): { listings: Listing[]; hasNextPage: boolean } | null {
+  if (!xml.includes('rlst=') || selectedPlacesTab(xml)) return null;
+  const bar = /<node\b[^>]*\sresource-id="com\.android\.chrome:id\/url_bar"[^>]*>/.exec(xml)?.[0];
+  const address = bar && /\stext="([^"]*)"/.exec(bar)?.[1];
+  if (!address) return null;
+  const query = /^(?:https:\/\/)?(?:www\.)?google\.com\/search\?([^#]+)/i.exec(decode(address))?.[1];
+  if (!query) return null;
+  const args = new URLSearchParams(query);
+  const term = args.get('q'), title = searchedQuery(xml);
+  if (args.get('rlst') !== 'f' || args.get('rflfq') !== '1' || !term || !title || !sameQuery(term, title)) return null;
+  // Later pages have an offset. Never report their first result as #1.
+  if ((args.get('start') ?? '0') !== '0') return null;
+  const labels = uiLabels(xml);
+  const map = labels.findIndex(x => x.label === 'Map image');
+  if (map === -1 || labels.some(x => /^(More places|More businesses|See more on Google|AI Overview|Web results|Businesses|People also ask)$/i.test(x.label))) return null;
+
+  const items: Omit<Listing, 'pos'>[] = [];
+  let sponsored = false, hasNextPage = false;
+  for (const { cls, label } of labels.slice(map + 1)) {
+    if (/^Next page$/i.test(label)) { hasNextPage = true; break; }
+    if (/^(Footer Links|Page Navigation)$/.test(label)) break;
+    if (/^(Sponsored(?: Result)?|Ad|Ads|Why this ad\??)$/i.test(label)) { sponsored = true; continue; }
+    if (!isCardContainer(cls)) continue;
+    const inline = /^(Sponsored(?: Result)?|Ad)\s+(?:[·:]\s*)?/i.exec(label);
+    const c = parseCard(inline ? label.slice(inline[0].length) : label);
+    if (!c) continue;
+    // Do not silently reinterpret a mixed, classic or ambiguous ad layout.
+    if (c.organicMarker || /(?:\bWhy this ad\b|\bSponsored\b)/i.test(c.meta)) return null;
+    items.push({ name: c.name, rating: c.rating, reviews: c.reviews, meta: c.meta, quote: c.quote,
+      ad: sponsored || !!inline, distance: c.distance });
+    sponsored = false;
+  }
+  return items.length ? { listings: finish(items), hasNextPage } : null;
+}
+
+export function isLocalFinder(xml: string): boolean {
+  return selectedPlacesTab(xml) || compactLocalFinder(xml) !== null;
+}
+
+/** The Local Finder list, in Google's order: ads (labelled, unranked) and organic listings. */
 export function readLocalFinder(xml: string): Listing[] {
-  if (!isLocalFinder(xml)) return [];
+  if (!selectedPlacesTab(xml)) return compactLocalFinder(xml)?.listings ?? [];
   const items: Omit<Listing, 'pos'>[] = [];
   for (const { cls, label } of uiLabels(xml)) {
     if (!isCardContainer(cls)) continue;
     const c = parseCard(label);
-    // In the Local Finder every organic card carries "About this result"; ads never do.
+    // In the selected-tab layout every organic card carries "About this result"; ads never do.
     if (c) items.push({ name: c.name, rating: c.rating, reviews: c.reviews, meta: c.meta, quote: c.quote, ad: !c.organicMarker, distance: c.distance });
   }
   return finish(items);
