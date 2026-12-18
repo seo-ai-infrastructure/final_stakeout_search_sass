@@ -1,5 +1,5 @@
 import { db } from '@stakeout/db';
-import { carrierFallbackMode, planChromeMarket, withCarrierFallback, type MobilePoint } from '@stakeout/core/mobileTargets';
+import { carrierFallbackMode, hubCooldownKey, planChromeMarket, skipUnavailableHubs, withCarrierFallback, type MobilePoint } from '@stakeout/core/mobileTargets';
 import { redis } from '@stakeout/core/redis';
 import { voidmobGeo } from './voidmobGeo';
 
@@ -57,10 +57,18 @@ export async function carrierAccess(pin: Pick<MobilePoint, 'stateCode'> & { scan
   }
 }
 
+/** Only called after DuoPlus refuses a hub update and its transport checks.
+ * NX prevents competing phones from extending the five-minute window. */
+export async function noteHubRefusal(target: {rung:string; place?:string}) {
+  const key = hubCooldownKey(target);
+  if (key) await redis().set(key, 'unavailable', 'EX', 300, 'NX').catch(() => null);
+}
+
 export async function chromeMobilePlan(pin: MobilePoint & { scanId: string }, allowCarrier = true) {
   const plan = await planForPin(pin, () => prepareMobileGrid(pin.scanId));
   if (!allowCarrier) return plan;
   const mode = await carrierAccess(pin);
   if (mode === 'off') return plan;
-  return withCarrierFallback(plan, pin.stateCode, await voidmobGeo.mobileAsns(), mode);
+  const choices = withCarrierFallback(plan, pin.stateCode, await voidmobGeo.mobileAsns(), mode);
+  return skipUnavailableHubs(choices, keys => redis().mget(...keys));
 }

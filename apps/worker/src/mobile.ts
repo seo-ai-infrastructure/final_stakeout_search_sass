@@ -32,7 +32,7 @@ import { decodoEndpoint, decodoLadder, decodoMobileLadder, decodoServes, decodoU
 import { phoneProxyBindingStatus, mobileDistanceKm, mobileHubs, mobileProvider, voidmobEndpoint, voidmobUser } from '@stakeout/core/voidmob';
 import { voidmobLogin } from './voidmobLogin';
 import { targetTransportFinder, type Transport } from './voidmobTransport';
-import { carrierAccess, chromeMobilePlan } from './voidmobPlan';
+import { carrierAccess, chromeMobilePlan, noteHubRefusal } from './voidmobPlan';
 import { flexUser, mobileAttempts, mobileRejections } from '@stakeout/core/mobileTargets';
 import { internalScan } from './internal';
 import { clearProxyOutage } from './proxyOutage';
@@ -531,6 +531,7 @@ async function provisionGateway(
         // the same unavailable endpoint as a new record just repeats the check.
         if (chromeFlex && /proxy must detect availability/i.test(errText(err))) {
           availabilityRefusals++;
+          if (g0.network === 'mobile' && !p.scan.laneOnly && usesMobileChromeProof(p, device)) await noteHubRefusal(target);
           tried.push(target.rung + ':' + session + ':UPDATE_FAILED');
           continue;
         }

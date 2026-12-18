@@ -238,6 +238,23 @@ export function withCarrierFallback(plan: Choice[], state: string, live: number[
   }))];
 }
 
+/** Unlike a real hub, ZIPs, fixed lanes, and carrier requests must never be
+ * skipped based on an availability refusal for a city. */
+export function hubCooldownKey(target: {rung: string; place?: string}) {
+  if (!target.place || (target.rung !== 'MOBILE_HUB' && target.rung !== 'MOBILE_HUB_NEARBY_STATE')) return null;
+  return 'stakeout:voidmob:hub-cooldown:' + target.place;
+}
+
+export async function skipUnavailableHubs(plan: Choice[], read: (keys:string[]) => Promise<(string|null)[]>) {
+  if (!plan.some(t => t.rung === 'MOBILE_CARRIER_FALLBACK')) return plan;
+  const keys = plan.map(hubCooldownKey).filter((k): k is string => k !== null);
+  if (!keys.length) return plan;
+  const states = await read(keys).catch(() => null);
+  if (!states || states.length !== keys.length) return plan;
+  const cooled = new Set(keys.filter((_, i) => states[i] === 'unavailable'));
+  return plan.filter(t => !cooled.has(hubCooldownKey(t) ?? ''));
+}
+
 export function flexUser(target: Choice, base: string, session: string, minutes: number) {
   if (target.rung === 'MOBILE_CARRIER_FALLBACK') return voidmobCarrierUser(base, target.requiredAsn, session, minutes);
   const asn = target.asns?.[0];

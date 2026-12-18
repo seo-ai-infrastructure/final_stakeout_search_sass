@@ -4,6 +4,7 @@ import { flexUser, nearestAdvertised, planMarket, mobileAttempts, mobileRejectio
 import { closestMobileHubs, voidmobCarrierUser, voidmobZipUser } from '../packages/core/voidmob';
 import { judgeMobileCarrierExit } from '../packages/core/proxyGate';
 import { geoReader } from '../apps/worker/src/voidmobGeo';
+import { hubCooldownKey, skipUnavailableHubs } from '../packages/core/mobileTargets';
 
 const lakeland = { lat: 28.04, lng: -81.95, stateCode: 'FL', city: 'Lakeland', zip: '33801' };
 const winter = { ...lakeland, lng: -81.72, city: 'Winter Haven', zip: '33880' };
@@ -36,6 +37,27 @@ test('a customer tries the closest hub then each live US carrier, retaining all 
   assert.equal(withCarrierFallback(local,'FL',available,'off'),local);
   for(const missing of [null,[],[19108,11272]]) assert.equal(withCarrierFallback(local,'FL',missing,'customer'),local);
   assert.equal(local.length,4);
+});
+
+test('a refused hub yields to a live verified carrier only while the city is cooling down', async () => {
+  const offline = async (): Promise<never> => { throw new Error('unexpected lookup'); };
+  const local = await planChromeMarket(lakeland,offline,Object.assign(offline,{advertised:offline}),false);
+  const plan = withCarrierFallback(local,'FL',[17133,398378],'customer');
+  const blocked = hubCooldownKey(plan[0]);
+  assert.ok(blocked);
+  assert.equal(hubCooldownKey(plan[1]),null);
+  assert.equal(hubCooldownKey({rung:'MOBILE_ZIP',place:'Tampa, FL'}),null);
+  assert.notEqual(hubCooldownKey(local[1]),blocked);
+  const read = async (keys:string[]) => keys.map(k=>k===blocked?'unavailable':null);
+  const shortcut = await skipUnavailableHubs(plan,read);
+  assert.deepEqual(shortcut,plan.slice(1));
+  assert.deepEqual(mobileAttempts(shortcut,2).map(t=>t.place),['US AS17133','US AS398378']);
+  assert.equal(await skipUnavailableHubs(local,offline),local);
+  assert.equal(await skipUnavailableHubs(plan,offline),plan);
+  assert.deepEqual(await skipUnavailableHubs(plan,async()=>[null]),plan);
+  assert.deepEqual(await skipUnavailableHubs(plan,async()=>['unknown']),plan);
+  const multi=withCarrierFallback(local,'FL',[17133],'scan');
+  assert.deepEqual((await skipUnavailableHubs(multi,read)).map(t=>t.place),multi.slice(1).map(t=>t.place));
 });
 
 test('Chrome tries the nearest in-state Flex city independently of the cached catalog', async () => {
