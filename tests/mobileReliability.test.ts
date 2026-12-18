@@ -47,6 +47,16 @@ test('mobile Chrome: actionable reasons distinguish all independent proof failur
 const info = { ip:'192.0.2.1', country:'US', region:'New Jersey', city:'Newark', org:'AS21928 T-Mobile USA' };
 const api = { ip:'192.0.2.1', countryCode:'US', region:'NJ', regionName:'New Jersey', city:'Newark', isp:'T-Mobile', org:'T-Mobile', as:'AS21928 T-Mobile USA', hosting:false, proxy:false, mobile:true };
 const check = (ipinfo = info, ipapi = api) => judgeMobileCarrierExit({ipinfo, ipapi, google:null}, {stateCode:'NJ',point}, () => null);
+test('carrier fallback requires the requested ASN on the initial and replacement exits', () => {
+  const verify = (requiredAsn:number, as:string, mobile=true) => judgeMobileCarrierExit({
+    ipinfo:{...info,org:as}, ipapi:{...api,as,mobile}, google:null
+  }, {stateCode:'NJ',point,anyState:true,requiredAsn}, () => null);
+  assert.equal(verify(21928,'AS21928 T-Mobile USA').ok,true);
+  assert.equal(verify(6167,'AS21928 T-Mobile USA').ok,false);
+  assert.equal(verify(19108,'AS19108 Suddenlink').ok,false);
+  assert.equal(verify(7018,'AS7018 AT&T',false).ok,false);
+  assert.equal(verify(7018,'AS7018 AT&T',true).ok,true);
+});
 test('mobile carrier exit can change IP only when replacement is independently verified', () => {
   assert.equal(check().ok, true);
   assert.equal(check({...info,ip:'192.0.2.2'},{...api,ip:'192.0.2.2'}).ok,true);

@@ -153,6 +153,12 @@ function flexSession(session: string, minutes: number, asn?: number) {
   return (asn === undefined ? '' : '_asn_' + asn) + '_s_' + session + '_ttl_' + Math.min(1440, Math.max(1, Math.round(minutes))) + 'm';
 }
 
+/** Never issue a country-only login if the carrier selector is missing. */
+export function voidmobCarrierUser(base: string, asn: number, session: string, minutes = 30) {
+  if (!possibleMobileAsn(asn)) throw new Error('PROXY_ASN_INVALID');
+  return base.trim() + '_c_US' + flexSession(session, minutes, asn);
+}
+
 /** The Flex username for one try: US, the hub city, and a sticky session for the whole point. */
 export function voidmobUser(base: string, city: string, session: string, minutes = 30, asn?: number) {
   return base.trim() + '_c_US_city_' + voidmobCity(city) + flexSession(session, minutes, asn);
