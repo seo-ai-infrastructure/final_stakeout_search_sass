@@ -31,7 +31,7 @@ import { pinNetwork } from '@stakeout/core/network';
 import { decodoEndpoint, decodoLadder, decodoMobileLadder, decodoServes, decodoUser, proxyProviders } from '@stakeout/core/decodo';
 import { phoneProxyBindingStatus, mobileDistanceKm, mobileHubs, mobileProvider, voidmobEndpoint, voidmobUser } from '@stakeout/core/voidmob';
 import { voidmobLogin } from './voidmobLogin';
-import { findTransport, type Transport } from './voidmobTransport';
+import { targetTransportFinder, type Transport } from './voidmobTransport';
 import { carrierFallbackEnabled, chromeMobilePlan } from './voidmobPlan';
 import { flexUser, mobileAttempts, mobileRejections } from '@stakeout/core/mobileTargets';
 import { internalScan } from './internal';
@@ -478,7 +478,7 @@ async function provisionGateway(
   const tried: string[] = [];
   const chromeFlex = g0.source === 'voidmob' && p.scan.targetType === 'mobile_chrome' && !g0.sharedRecord;
   let transport: Transport = {protocol: g0.protocol, ip_scan_channel: 'ip2location'};
-  let checkedAlternatives = false;
+  const findAlternative = targetTransportFinder(duoplusPost, g0.protocol, Boolean(process.env.VOIDMOB_PROTOCOL?.trim()));
   let availabilityRefusals = 0;
   for (const target of g0.targets) {
     if (target.rung === 'MOBILE_CARRIER_FALLBACK') {
@@ -505,20 +505,18 @@ async function provisionGateway(
         }
       } else
       try {
-        const update = () => duoplusPost('/api/v1/proxy/update', { id: device.proxyId, ...rec, ...transport });
+        const update = (route: Transport) => duoplusPost('/api/v1/proxy/update', { id: device.proxyId, ...rec, ...route });
         try {
-          await update();
+          await update(transport);
         } catch (err) {
-          if (!chromeFlex || checkedAlternatives || !/proxy must detect availability/i.test(errText(err))) throw err;
-          checkedAlternatives = true;
+          if (!chromeFlex || !/proxy must detect availability/i.test(errText(err))) throw err;
           const verifyLease = () => device.assertOwned().catch(() => { throw new Error('DEVICE_LEASE_LOST'); });
-          const alternate = await findTransport(duoplusPost, rec, g0.protocol, verifyLease,
-            Boolean(process.env.VOIDMOB_PROTOCOL?.trim()));
+          const alternate = await findAlternative(target, rec, transport, verifyLease);
           if (!alternate) throw err;
           await verifyLease();
+          await update(alternate);
           transport = alternate;
           rec.protocol = alternate.protocol;
-          await update();
         }
         if (device.proxyListId) {
           await db.devicePool.update({ where: { imageId: device.imageId }, data: { proxyListId: null } });
