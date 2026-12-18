@@ -54,7 +54,7 @@ export const LAB_BENEFITS = [
     id: 'mastermind',
     kicker: 'THREE MONTHS · SIX LIVE SESSIONS',
     title: 'Three-month mastermind',
-    description: 'Our first mastermind meets Friday, December 18. Meet every two weeks to break down experiments, review member campaigns, and work through what the results mean for your clients.',
+    description: 'Meet every two weeks to break down experiments, review member campaigns, and work through what the results mean for your clients.',
   },
   {
     id: 'vault',
