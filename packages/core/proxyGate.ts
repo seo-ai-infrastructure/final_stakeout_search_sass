@@ -18,7 +18,7 @@ type IpapiExit = {
   isp: string;
   org: string;
   as: string; // e.g. "AS7922 Comcast Cable Communications, LLC"
-  hosting: boolean;
+  hosting: boolean | null;
   proxy: boolean;
   mobile?: boolean;
   coordinates?: Coordinate;
@@ -183,11 +183,12 @@ const DC_CENTER = { lat: 38.9072, lng: -77.0369 };
 const DC_EXIT_MAX_KM = 80;
 const DC_METRO_STATES = ['DC', 'MD', 'VA'];
 const MOBILE_CARRIER_ASNS = new Set([20057, 21928, 6167, 22394]);
+const C_SPIRE_WIRELESS = 15212;
 
-/** Inventory hint only. Mixed AT&T networks still require positive mobile
+/** Inventory hint only. AT&T and C Spire still require positive mobile
  * classification on the actual exit in judgeMobileCarrierExit. */
 export function possibleMobileAsn(asn: number) {
-  return MOBILE_CARRIER_ASNS.has(asn) || asn === 7018;
+  return MOBILE_CARRIER_ASNS.has(asn) || asn === 7018 || asn === C_SPIRE_WIRELESS;
 }
 
 /** A mobile-only exit has positive carrier evidence, not just a generic residential ISP name.
@@ -197,21 +198,27 @@ export function judgeMobileCarrierExit(
   opts: { stateCode: string; point: Coordinate; dcMetro?: boolean; isp?: string | null; extraAsns?: number[]; anyState?: boolean; requiredAsn?: number },
   cityCoords: (city: string, state: string) => Coordinate | null,
 ): GateVerdict {
+  const asns = [...(ev.ipinfo ? [asnOf(ev.ipinfo.org)] : []), ...(ev.ipapi ? [asnOf(ev.ipapi.as)] : [])];
+  // Permit C Spire Wireless only for this paired mobile check. Neither the
+  // residential list nor the DC metro exception includes this ASN.
+  const wireless = asns.length === 2 && asns.every(a => a === C_SPIRE_WIRELESS) &&
+    !!ev.ipinfo?.ip.trim() && ev.ipapi?.mobile === true && ev.ipapi.hosting === false;
+  const strict = { ...opts, policy: 'strict' as const,
+    extraAsns: wireless ? [...(opts.extraAsns ?? []), C_SPIRE_WIRELESS] : opts.extraAsns };
   // VoidMob Chrome selects the closest carrier hub when provisioning. IP geo
   // databases may label a mobile carrier exit in a different state; retain that
   // as evidence, not a second location gate. Country/network/ISP checks remain.
   const verdict = opts.anyState
-    ? { ...judgeExit(ev, { ...opts, policy: 'strict', anyState: true }),
+    ? { ...judgeExit(ev, strict),
         stateMatched: (!ev.ipinfo || stateMatches(ev.ipinfo.region, null, opts.stateCode)) &&
           (!ev.ipapi || stateMatches(ev.ipapi.regionName, ev.ipapi.region, opts.stateCode)) }
     : opts.dcMetro
-      ? judgeDcMetroExit(ev, { ...opts, policy: 'strict' }, cityCoords)
-      : judgeExit(ev, { ...opts, policy: 'strict' });
+      ? judgeDcMetroExit(ev, strict, cityCoords)
+      : judgeExit(ev, strict);
   if (!verdict.ok) return verdict;
-  const asns = [...(ev.ipinfo ? [asnOf(ev.ipinfo.org)] : []), ...(ev.ipapi ? [asnOf(ev.ipapi.as)] : [])];
   const mobile = asns.length > 0 && asns.every(a => a !== null) && new Set(asns).size === 1 &&
     (opts.requiredAsn === undefined || asns[0] === opts.requiredAsn) &&
-    (MOBILE_CARRIER_ASNS.has(asns[0]!) || (ev.ipapi?.mobile === true && asns[0] === 7018));
+    (wireless || MOBILE_CARRIER_ASNS.has(asns[0]!) || (ev.ipapi?.mobile === true && asns[0] === 7018));
   return mobile ? verdict : { ...verdict, ok: false, reasons: ['MOBILE_CARRIER_UNVERIFIED'] };
 }
 
@@ -297,7 +304,7 @@ export function parseIpapi(raw: string): IpapiExit | null {
       isp: String(j.isp ?? ''),
       org: String(j.org ?? ''),
       as: String(j.as ?? ''),
-      hosting: j.hosting === true,
+      hosting: typeof j.hosting === 'boolean' ? j.hosting : null,
       proxy: j.proxy === true,
       ...(typeof j.mobile === 'boolean' ? { mobile: j.mobile } : {}),
       ...(parseCoordinates(j.lat, j.lon) ? { coordinates: parseCoordinates(j.lat, j.lon)! } : {}),

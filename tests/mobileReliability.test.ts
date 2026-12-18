@@ -4,7 +4,7 @@ import { verifiedMobileFooterHunt } from '../packages/core/runLog';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mobileChromeLocationProof, coordinateBackedLocation, assessSearchTimeFix, isChromeRefreshFailure } from '../packages/core/locationProof';
-import { judgeMobileCarrierExit, judgeExit, parseIpapi } from '../packages/core/proxyGate';
+import { judgeMobileCarrierExit, judgeExit, parseIpapi, parseIpinfo, possibleMobileAsn } from '../packages/core/proxyGate';
 import { kindLabel } from '../packages/core/runLog';
 import { nextMobileRefreshHistory, preferHealthyMobilePhones, MOBILE_REFRESH_REST_MS, type MobileRefreshHistory } from '../packages/core/mobilePhoneRecovery';
 import { emptyCircuit, finishCircuit, claimCircuit, circuitBlocked, circuitReason, CIRCUIT_COOLDOWN_MS, CIRCUIT_WINDOW_MS } from '../apps/worker/src/mobileCircuitState';
@@ -56,6 +56,38 @@ test('carrier fallback requires the requested ASN on the initial and replacement
   assert.equal(verify(19108,'AS19108 Suddenlink').ok,false);
   assert.equal(verify(7018,'AS7018 AT&T',false).ok,false);
   assert.equal(verify(7018,'AS7018 AT&T',true).ok,true);
+});
+test('C Spire Wireless requires paired US cellular evidence and stays out of residential routing', () => {
+  const network = 'AS15212 C Spire Wireless';
+  const ipinfo = parseIpinfo(JSON.stringify({...info, org:network}))!;
+  const response = {...api, status:'success', query:info.ip, as:network, isp:'C Spire', org:'C Spire Wireless'};
+  const ipapi = parseIpapi(JSON.stringify(response))!;
+  const ev = {ipinfo, ipapi, google:null};
+  const opts = {stateCode:'NJ', point, anyState:true};
+  const verify = (overrides: Partial<Parameters<typeof judgeMobileCarrierExit>[0]> = {}, requiredAsn?: number) =>
+    judgeMobileCarrierExit({...ev, ...overrides}, {...opts, requiredAsn}, () => null);
+  assert.equal(judgeExit(ev, opts).ok, false);
+  assert.equal(possibleMobileAsn(15212), true);
+  assert.equal(verify().ok, true);
+  assert.equal(verify({}, 15212).ok, true);
+  assert.equal(verify({}, 21928).ok, false);
+  for (const overrides of [
+    {ipinfo:null}, {ipapi:null}, {ipinfo:{...ipinfo, country:'CA'}}, {ipapi:{...ipapi, countryCode:'CA'}},
+    {ipinfo:{...ipinfo, org:'C Spire Wireless'}}, {ipapi:{...ipapi, as:api.as}},
+    {ipinfo:{...ipinfo, ip:'192.0.2.2'}}, {ipinfo:{...ipinfo, ip:''}, ipapi:{...ipapi, ip:''}},
+    {ipapi:{...ipapi, hosting:true}}, {ipapi:{...ipapi, org:'Amazon'}},
+    {ipapi:{...ipapi, mobile:false}}, {ipapi:{...ipapi, mobile:undefined}},
+    {ipapi:parseIpapi(JSON.stringify({...response, mobile:'true'}))},
+    {ipapi:parseIpapi(JSON.stringify({...response, hosting:undefined}))},
+    {google:{host:'google.ca', lang:'en', usFooter:false}},
+  ]) assert.equal(verify(overrides).ok, false, JSON.stringify(overrides));
+  assert.equal(judgeMobileCarrierExit(ev, {...opts, isp:'Verizon'}, () => null).ok, false);
+  for (const asn of [11272,17133,19108]) {
+    const label = 'AS' + asn + ' C Spire';
+    assert.equal(possibleMobileAsn(asn), false);
+    assert.equal(judgeMobileCarrierExit({ipinfo:{...ipinfo, org:label}, ipapi:{...ipapi, as:label}, google:null},
+      {...opts, extraAsns:[asn]}, () => null).ok, false);
+  }
 });
 test('mobile carrier exit can change IP only when replacement is independently verified', () => {
   assert.equal(check().ok, true);
