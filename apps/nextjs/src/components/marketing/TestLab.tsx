@@ -21,14 +21,6 @@ const benefitIcons: Record<string, LucideIcon> = {
 };
 type CheckoutError = { tier: LabTier | null; message: string };
 
-function TimeRemaining({ now }: { now: number | null }) {
-  if (now === null) return <span>Enrollment closes {LAB.closesLabel}.</span>;
-  const minutes = Math.max(0, Math.ceil((Date.parse(LAB.closes) - now) / 60000));
-  if (!minutes) return <span>Enrollment is closed.</span>;
-  const days = Math.floor(minutes / 1440), hours = Math.floor((minutes % 1440) / 60), mins = minutes % 60;
-  return <span><strong>{days > 0 ? `${days}d ` : ''}{hours}h {mins}m</strong> left to join</span>;
-}
-
 function FreeLabel({ compact = false }: { compact?: boolean }) {
   return <span className={'tl-free' + (compact ? ' tl-free-compact' : '')}>FREE</span>;
 }
@@ -78,16 +70,8 @@ function PlanOption({ option, state, open, busy, error, pay }: {
 export default function TestLab({ state, receipt, problem }: { state: LabState; receipt: LabReceipt | null; problem: string | null }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<CheckoutError | null>(problem ? { tier: null, message: problem } : null);
-  const [now, setNow] = useState<number | null>(null);
-  const open = state.open && (now === null || now < Date.parse(LAB.closes));
+  const open = state.open;
   const firstPlan = LAB_OPTIONS[0];
-
-  useEffect(() => {
-    const tick = () => setNow(Date.now());
-    tick();
-    const timer = window.setInterval(tick, 1000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   useEffect(() => {
     if (error) document.getElementById(error.tier ? 'lab-error-' + error.tier : 'lab-return-error')?.focus();
@@ -95,9 +79,8 @@ export default function TestLab({ state, receipt, problem }: { state: LabState; 
 
   async function pay(tier: LabTier, provider: 'paypal' | 'stripe') {
     if (busy) return;
-    if (!state.open || Date.now() >= Date.parse(LAB.closes)) {
-      setNow(Date.now());
-      setError({ tier, message: 'Enrollment closed on ' + LAB.closesLabel + '. Contact support@stakeoutsearch.com about a future Lab.' });
+    if (!open) {
+      setError({ tier, message: 'Enrollment is closed. Contact support@stakeoutsearch.com about the Lab.' });
       return;
     }
     setBusy(tier + ':' + provider);
@@ -130,9 +113,9 @@ export default function TestLab({ state, receipt, problem }: { state: LabState; 
             <p className="tl-eyebrow"><span className="tl-eyebrow-mark" aria-hidden="true" />Stakeout Test Lab<span className="tl-eyebrow-divider" aria-hidden="true">/</span>{open ? 'Enrollment reopened' : 'Enrollment closed'}</p>
             <h1 id="lab-hero-title">Three months of your plan.<br /><span>Office beta + the Lab, free.</span></h1>
             <p className="tl-hero-lead">Prepay three months of Stakeout Search at the standard monthly rate. Get <strong>Stakeout Office beta access with seven specialist workflows</strong>, plus the three-month mastermind and full Test Lab package <strong>free.</strong></p>
-            <div className="tl-funding-note"><Network size={20} aria-hidden="true" /><div><p className="tl-funding-label">The reason for the offer</p><h2>Fund the mobile network infrastructure.</h2><p>Your upfront payment helps fund the build. <strong>That’s why this offer has a short deadline.</strong></p></div></div>
+            <div className="tl-funding-note"><Network size={20} aria-hidden="true" /><div><p className="tl-funding-label">The reason for the offer</p><h2>Fund the mobile network infrastructure.</h2><p>Your upfront payment helps fund the build.</p></div></div>
             <div className="tl-hero-actions"><a href="#options" className="tl-button tl-button-primary">{open ? 'Choose your plan' : 'View the plans'}<ArrowRight size={18} aria-hidden="true" /></a><a href="#included" className="tl-text-link">See everything you get<ChevronDown size={16} aria-hidden="true" /></a></div>
-            <div className="tl-deadline"><Clock3 size={16} aria-hidden="true" /><div>{open ? <TimeRemaining now={now} /> : <span>Enrollment is closed.</span>}<p>{open ? 'Closes ' + LAB.closesLabel : 'Closed ' + LAB.closesLabel}</p><p><strong>First mastermind: {LAB.firstMeetingLabel}.</strong></p></div></div>
+            <div className="tl-deadline"><Clock3 size={16} aria-hidden="true" /><div><span>{open ? 'Enrollment is open.' : 'Enrollment is closed.'}</span></div></div>
           </div>
 
           <aside className="tl-summary" aria-label="What your prepayment includes">
@@ -156,7 +139,7 @@ export default function TestLab({ state, receipt, problem }: { state: LabState; 
 
         <section id="options" className="tl-pricing-section" aria-labelledby="lab-pricing-title">
           <div className="tl-shell">
-            <div className="tl-section-heading tl-pricing-heading"><div><p className="tl-eyebrow">Choose the plan you need</p><h2 id="lab-pricing-title">Same plan pricing.<br />Office beta included.</h2></div><div><p>Prepay three months at the regular monthly rate. Stakeout Office beta access and the full Test Lab package add <strong>$0</strong> to your total.</p><p className="tl-pricing-deadline"><Clock3 size={15} aria-hidden="true" />{open ? 'Enrollment closes ' : 'Enrollment closed '}{LAB.closesLabel}</p></div></div>
+            <div className="tl-section-heading tl-pricing-heading"><div><p className="tl-eyebrow">Choose the plan you need</p><h2 id="lab-pricing-title">Same plan pricing.<br />Office beta included.</h2></div><div><p>Prepay three months at the regular monthly rate. Stakeout Office beta access and the full Test Lab package add <strong>$0</strong> to your total.</p><p className="tl-pricing-deadline"><Clock3 size={15} aria-hidden="true" />{open ? 'Enrollment is open' : 'Enrollment is closed'}</p></div></div>
             {!open && <div className="tl-closed" role="status"><Clock3 size={22} aria-hidden="true" /><div><h3>This enrollment window has closed.</h3><p><a href="mailto:support@stakeoutsearch.com">Contact support</a> to ask about the next Test Lab.</p></div></div>}
             {open && !state.paypal && !state.stripe && <div className="tl-closed" role="status"><div><h3>Checkout is temporarily unavailable.</h3><p><a href="mailto:support@stakeoutsearch.com">Contact support@stakeoutsearch.com</a> for help with your plan prepayment.</p></div></div>}
             <div className="tl-checkout-note tl-proration-note"><CheckCircle2 size={19} aria-hidden="true" /><p><strong>Recently purchased a monthly plan?</strong> We’ll apply a prorated credit for the unused portion toward your three-month prepayment. Email <a href="mailto:support@stakeoutsearch.com">support@stakeoutsearch.com</a> before purchasing so we can arrange the adjustment.</p></div>
@@ -171,15 +154,14 @@ export default function TestLab({ state, receipt, problem }: { state: LabState; 
             <details open><summary>What exactly am I paying for?<ChevronDown size={18} aria-hidden="true" /></summary><div><p>Three months of your chosen Stakeout Search plan, paid in advance at its standard monthly rate. For example, {firstPlan.name} is {usd(firstPlan.monthlyCents)} per month, so your three-month payment is {usd(firstPlan.cents)}. Stakeout Office beta access, the mastermind, Intelligence Vault, private testing, experiment voting, recordings and Try It First access are all included free.</p></div></details>
             <details><summary>Which Stakeout Office specialists can I use?<ChevronDown size={18} aria-hidden="true" /></summary><div><p>Office includes seven specialist workflows: Visibility Analyst, GBP Specialist, Reporting Specialist, Data Scientist, Conversion Optimization Specialist, AI Visibility Strategist, and Map &amp; OneBox Specialist. They prepare saved, sourced briefs from completed scans and the authorized connections you select. Each desk shows its actual worker status; available sources determine what its brief can establish.</p></div></details>
             <details><summary>Do I have to add my clients again for Office?<ChevronDown size={18} aria-hidden="true" /></summary><div><p>No. Stakeout Office uses your existing Stakeout account and shared client setup. Select your owned scans, connected listings and authorized Google properties for an assignment. The specialists keep source coverage and evidence attached to their work.</p></div></details>
-            <details><summary>How does the mastermind work?<ChevronDown size={18} aria-hidden="true" /></summary><div><p>Our first live mastermind is {LAB.firstMeetingLabel}. There are six live sessions over three months: one every two weeks. We discuss the research, review tests and work through member campaigns. Every session is recorded so you can revisit it or catch up if you miss the live call. Your session details arrive by email after your access is set up.</p></div></details>
+            <details><summary>How does the mastermind work?<ChevronDown size={18} aria-hidden="true" /></summary><div><p>There are six live sessions over three months: one every two weeks. We discuss the research, review tests and work through member campaigns. Every session is recorded so you can revisit it or catch up if you miss the live call. Your session details arrive by email after your access is set up.</p></div></details>
             <details><summary>I recently purchased a monthly plan. Do I get credit?<ChevronDown size={18} aria-hidden="true" /></summary><div><p>Yes. We’ll apply a prorated credit for the unused portion of your monthly plan toward your three-month prepayment. Email <a href="mailto:support@stakeoutsearch.com">support@stakeoutsearch.com</a> with your account email before purchasing, and our team will calculate the credit and arrange the adjustment.</p></div></details>
             <details><summary>When can I use the Try It First tools?<ChevronDown size={18} aria-hidden="true" /></summary><div><p>Early access opens as each tool or research preview becomes available. That includes predictive machine learning, Apple Maps, Gemini and voice search. These are research previews that we develop and test with members, with access opening as the capabilities become ready.</p></div></details>
-            <details><summary>Why does the offer have a deadline?<ChevronDown size={18} aria-hidden="true" /></summary><div><p>We are collecting plan prepayments to help fund mobile network infrastructure upfront. A short enrollment window helps us plan that investment now. This offer closes {LAB.closesLabel}.</p></div></details>
             <details><summary>What happens after I pay?<ChevronDown size={18} aria-hidden="true" /></summary><div><p>Our team sets up your three-month plan and Test Lab access. You receive confirmation, then your account details, Office beta invitation and first session information by email. Office access includes all seven specialist workflows. If you need help, contact <a href="mailto:support@stakeoutsearch.com">support@stakeoutsearch.com</a>.</p></div></details>
           </div>
         </section>
 
-        <section className="tl-shell tl-final-section" aria-labelledby="lab-final-title"><div><p className="tl-eyebrow">Your plan. Three months. Office beta + the Lab.</p><h2 id="lab-final-title">Put your next three months<br />to work.</h2></div><div><a href="#options" className="tl-button tl-button-primary">{open ? 'Get Office beta + the Lab' : 'View enrollment details'}<ArrowRight size={18} aria-hidden="true" /></a><p>{open ? 'Closes ' : 'Closed '}{LAB.closesLabel}</p></div></section>
+        <section className="tl-shell tl-final-section" aria-labelledby="lab-final-title"><div><p className="tl-eyebrow">Your plan. Three months. Office beta + the Lab.</p><h2 id="lab-final-title">Put your next three months<br />to work.</h2></div><div><a href="#options" className="tl-button tl-button-primary">{open ? 'Get Office beta + the Lab' : 'View enrollment details'}<ArrowRight size={18} aria-hidden="true" /></a><p>{open ? 'Enrollment is open.' : 'Enrollment is closed.'}</p></div></section>
       </main>
       <SiteFooter />
     </div>
