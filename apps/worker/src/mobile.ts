@@ -32,7 +32,7 @@ import { decodoEndpoint, decodoLadder, decodoMobileLadder, decodoServes, decodoU
 import { phoneProxyBindingStatus, mobileDistanceKm, mobileHubs, mobileProvider, voidmobEndpoint, voidmobUser } from '@stakeout/core/voidmob';
 import { voidmobLogin } from './voidmobLogin';
 import { targetTransportFinder, type Transport } from './voidmobTransport';
-import { carrierFallbackEnabled, chromeMobilePlan } from './voidmobPlan';
+import { carrierAccess, chromeMobilePlan } from './voidmobPlan';
 import { flexUser, mobileAttempts, mobileRejections } from '@stakeout/core/mobileTargets';
 import { internalScan } from './internal';
 import { clearProxyOutage } from './proxyOutage';
@@ -483,7 +483,7 @@ async function provisionGateway(
   for (const target of g0.targets) {
     if (target.rung === 'MOBILE_CARRIER_FALLBACK') {
       if (!target.requiredAsn || !chromeFlex || g0.network !== 'mobile' || target.lane ||
-          !usesMobileChromeProof(p, device) || !await carrierFallbackEnabled(p.scanId)) continue;
+          !usesMobileChromeProof(p, device) || p.scan.laneOnly || (await carrierAccess(p)) === 'off') continue;
       console.info('[voidmob-carriers] last resort', p.id, 'requested ASN', target.requiredAsn);
     }
     for (let t = 0; t < g0.tries; t++) {
@@ -656,7 +656,7 @@ async function provisionVoidmob(device: LeasedDevice, p: Pin) {
   const tries = Math.max(1, Number(process.env.VOIDMOB_TRIES_PER_CITY ?? 2));
   let targets: GatewayTarget[];
   if (chrome) {
-    const plan = await chromeMobilePlan(p);
+    const plan = await chromeMobilePlan(p, !p.scan.laneOnly && usesMobileChromeProof(p, device));
     if (!plan.length) throw new Error('PROXY_MARKET_UNAVAILABLE no usable VoidMob city or region');
     targets = mobileAttempts(plan, tries).map(t => ({
       rung: t.rung, state: t.state, place: t.place, targetDistanceKm: t.targetDistanceKm,

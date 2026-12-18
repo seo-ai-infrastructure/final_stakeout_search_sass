@@ -1,5 +1,5 @@
 import { db } from '@stakeout/db';
-import { planChromeMarket, withCarrierFallback, type MobilePoint } from '@stakeout/core/mobileTargets';
+import { carrierFallbackMode, planChromeMarket, withCarrierFallback, type MobilePoint } from '@stakeout/core/mobileTargets';
 import { redis } from '@stakeout/core/redis';
 import { voidmobGeo } from './voidmobGeo';
 
@@ -43,15 +43,24 @@ export function prepareMobileGrid(scanId: string) {
   return points;
 }
 
-export async function carrierFallbackEnabled(scanId: string) {
-  // Only expiring per-scan grants are valid. A missing key or read failure
-  // leaves ordinary city routing unchanged.
-  const ttl = await redis().ttl('stakeout:voidmob:carrier-fallback:' + scanId).catch(() => -1);
-  return ttl > 0 && ttl <= 21600;
+// Re-read on each fallback attempt so switching this off needs no deployment.
+export async function carrierAccess(pin: Pick<MobilePoint, 'stateCode'> & { scanId: string }) {
+  const r = redis();
+  try {
+    const [ttl, setting] = await Promise.all([
+      r.ttl('stakeout:voidmob:carrier-fallback:' + pin.scanId),
+      r.get('stakeout:voidmob:verified-us-fallback'),
+    ]);
+    return carrierFallbackMode(pin.stateCode, ttl, setting);
+  } catch {
+    return 'off' as const;
+  }
 }
 
-export async function chromeMobilePlan(pin: MobilePoint & { scanId: string }) {
+export async function chromeMobilePlan(pin: MobilePoint & { scanId: string }, allowCarrier = true) {
   const plan = await planForPin(pin, () => prepareMobileGrid(pin.scanId));
-  if (!await carrierFallbackEnabled(pin.scanId)) return plan;
-  return withCarrierFallback(plan, pin.stateCode, await voidmobGeo.mobileAsns());
+  if (!allowCarrier) return plan;
+  const mode = await carrierAccess(pin);
+  if (mode === 'off') return plan;
+  return withCarrierFallback(plan, pin.stateCode, await voidmobGeo.mobileAsns(), mode);
 }
