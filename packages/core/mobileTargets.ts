@@ -3,6 +3,7 @@ import { cityCoords } from './grid';
 import { normPlace } from './proxyGeo';
 import { closestMobileHubs, mobileDistanceKm, mobileHubs, voidmobCarrierUser, voidmobCity, voidmobRegionUser, voidmobUser, voidmobZipUser } from './voidmob';
 import { dcMetroPoint, possibleMobileAsn } from './proxyGate';
+import { US_STATE_NAMES } from './proxySeller';
 
 export type MobilePoint = { lat: number; lng: number; stateCode: string; city: string; zip: string };
 export type MobileArea = {
@@ -215,14 +216,43 @@ export async function planChromeMarket(
   return crossState ? fallback : fallback.filter(t => t.state === pin.stateCode);
 }
 
-/** Only for a scan with time-limited operator approval. The state is for
- * comparison with the pin. No city or state is claimed for the carrier. */
-export function withCarrierFallback(plan: Choice[], state: string, live: number[] | null): Choice[] {
+type CarrierMode = 'off' | 'scan' | 'customer';
+
+/** Preserve the original city sequence for a scan carrying an operator grant.
+ * A missing switch alone never authorizes country-wide fallback. */
+export function carrierFallbackMode(state: string, grantSeconds: number, setting: string | null): CarrierMode {
+  if (!Object.prototype.hasOwnProperty.call(US_STATE_NAMES, state)) return 'off';
+  if (grantSeconds > 0 && grantSeconds <= 21600) return 'scan';
+  return setting === 'enabled' ? 'customer' : 'off';
+}
+
+/** The state is for comparison with the pin. No city or state is claimed for
+ * the carrier. Keep all local options if there is no live carrier to try. */
+export function withCarrierFallback(plan: Choice[], state: string, live: number[] | null, mode: CarrierMode = 'scan'): Choice[] {
+  if (mode === 'off') return plan;
   const carriers = [...new Set(live?.filter(possibleMobileAsn))];
   if (!carriers.length) return plan;
-  return [...plan, ...carriers.map((requiredAsn): Choice => ({
+  const local = mode === 'customer' ? plan.slice(0, 1) : plan;
+  return [...local, ...carriers.map((requiredAsn): Choice => ({
     rung: 'MOBILE_CARRIER_FALLBACK', state, place: 'US AS' + requiredAsn, requiredAsn,
   }))];
+}
+
+/** Unlike a real hub, ZIPs, fixed lanes, and carrier requests must never be
+ * skipped based on an availability refusal for a city. */
+export function hubCooldownKey(target: {rung: string; place?: string}) {
+  if (!target.place || (target.rung !== 'MOBILE_HUB' && target.rung !== 'MOBILE_HUB_NEARBY_STATE')) return null;
+  return 'stakeout:voidmob:hub-cooldown:' + target.place;
+}
+
+export async function skipUnavailableHubs(plan: Choice[], read: (keys:string[]) => Promise<(string|null)[]>) {
+  if (!plan.some(t => t.rung === 'MOBILE_CARRIER_FALLBACK')) return plan;
+  const keys = plan.map(hubCooldownKey).filter((k): k is string => k !== null);
+  if (!keys.length) return plan;
+  const states = await read(keys).catch(() => null);
+  if (!states || states.length !== keys.length) return plan;
+  const cooled = new Set(keys.filter((_, i) => states[i] === 'unavailable'));
+  return plan.filter(t => !cooled.has(hubCooldownKey(t) ?? ''));
 }
 
 export function flexUser(target: Choice, base: string, session: string, minutes: number) {

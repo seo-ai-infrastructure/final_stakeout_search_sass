@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { flexUser, nearestAdvertised, planMarket, mobileAttempts, mobileRejections, mobileTargets, targetStates, withCarrierFallback, planChromeMarket, type MobileArea } from '../packages/core/mobileTargets';
+import { flexUser, nearestAdvertised, planMarket, mobileAttempts, mobileRejections, mobileTargets, targetStates, withCarrierFallback, planChromeMarket, carrierFallbackMode, type MobileArea } from '../packages/core/mobileTargets';
 import { closestMobileHubs, voidmobCarrierUser, voidmobZipUser } from '../packages/core/voidmob';
 import { judgeMobileCarrierExit } from '../packages/core/proxyGate';
 import { geoReader } from '../apps/worker/src/voidmobGeo';
+import { hubCooldownKey, skipUnavailableHubs } from '../packages/core/mobileTargets';
 
 const lakeland = { lat: 28.04, lng: -81.95, stateCode: 'FL', city: 'Lakeland', zip: '33801' };
 const winter = { ...lakeland, lng: -81.72, city: 'Winter Haven', zip: '33880' };
@@ -13,6 +14,51 @@ const fl: MobileArea = { state: 'FL', sdId: 42, nodes: 20, cities: [
   { name: 'Tampa', count: 15 }, { name: 'Plant City', count: 2 },
   { name: 'Winter Haven', count: 3 }, { name: 'Lakeland', count: 0 },
 ] };
+
+test('the verified customer switch applies to US markets and never expands a prior scan grant', () => {
+  for (const ttl of [-2,-1,0,21601]) assert.equal(carrierFallbackMode('FL',ttl,null),'off');
+  assert.equal(carrierFallbackMode('NV',21600,null),'scan');
+  assert.equal(carrierFallbackMode('FL',1,'enabled'),'scan');
+  assert.equal(carrierFallbackMode('FL',-2,'enabled'),'customer');
+  assert.equal(carrierFallbackMode('DC',-2,'enabled'),'customer');
+  for (const state of ['','ON','GB','constructor']) assert.equal(carrierFallbackMode(state,-2,'enabled'),'off');
+  for (const value of ['','0','false','enabled-other']) assert.equal(carrierFallbackMode('FL',-2,value),'off');
+});
+
+test('a customer tries the closest hub then each live US carrier, retaining all cities without live supply', async () => {
+  const offline = async (): Promise<never> => { throw new Error('unexpected lookup'); };
+  const local = await planChromeMarket(lakeland,offline,Object.assign(offline,{advertised:offline}),false);
+  const available = [17133,15212,398378,17133,19108];
+  const jobs = mobileAttempts(withCarrierFallback(local,'FL',available,'customer'),2);
+  assert.equal(jobs[0],local[0]);
+  assert.equal(jobs[0].place,'Tampa, FL');
+  assert.deepEqual(jobs.slice(1).map(x=>x.rung === 'MOBILE_CARRIER_FALLBACK' && x.requiredAsn),[17133,15212,398378]);
+  assert.deepEqual(withCarrierFallback(local,'FL',available,'scan').slice(0,4),local);
+  assert.equal(withCarrierFallback(local,'FL',available,'off'),local);
+  for(const missing of [null,[],[19108,11272]]) assert.equal(withCarrierFallback(local,'FL',missing,'customer'),local);
+  assert.equal(local.length,4);
+});
+
+test('a refused hub yields to a live verified carrier only while the city is cooling down', async () => {
+  const offline = async (): Promise<never> => { throw new Error('unexpected lookup'); };
+  const local = await planChromeMarket(lakeland,offline,Object.assign(offline,{advertised:offline}),false);
+  const plan = withCarrierFallback(local,'FL',[17133,398378],'customer');
+  const blocked = hubCooldownKey(plan[0]);
+  assert.ok(blocked);
+  assert.equal(hubCooldownKey(plan[1]),null);
+  assert.equal(hubCooldownKey({rung:'MOBILE_ZIP',place:'Tampa, FL'}),null);
+  assert.notEqual(hubCooldownKey(local[1]),blocked);
+  const read = async (keys:string[]) => keys.map(k=>k===blocked?'unavailable':null);
+  const shortcut = await skipUnavailableHubs(plan,read);
+  assert.deepEqual(shortcut,plan.slice(1));
+  assert.deepEqual(mobileAttempts(shortcut,2).map(t=>t.place),['US AS17133','US AS398378']);
+  assert.equal(await skipUnavailableHubs(local,offline),local);
+  assert.equal(await skipUnavailableHubs(plan,offline),plan);
+  assert.deepEqual(await skipUnavailableHubs(plan,async()=>[null]),plan);
+  assert.deepEqual(await skipUnavailableHubs(plan,async()=>['unknown']),plan);
+  const multi=withCarrierFallback(local,'FL',[17133],'scan');
+  assert.deepEqual((await skipUnavailableHubs(multi,read)).map(t=>t.place),multi.slice(1).map(t=>t.place));
+});
 
 test('Chrome tries the nearest in-state Flex city independently of the cached catalog', async () => {
   const offline = async (): Promise<never> => { throw new Error('hub selection must stay local'); };
