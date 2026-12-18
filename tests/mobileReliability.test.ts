@@ -82,11 +82,77 @@ test('C Spire Wireless requires paired US cellular evidence and stays out of res
     {google:{host:'google.ca', lang:'en', usFooter:false}},
   ]) assert.equal(verify(overrides).ok, false, JSON.stringify(overrides));
   assert.equal(judgeMobileCarrierExit(ev, {...opts, isp:'Verizon'}, () => null).ok, false);
-  for (const asn of [11272,17133,19108]) {
+  for (const asn of [11272,19108]) {
     const label = 'AS' + asn + ' C Spire';
     assert.equal(possibleMobileAsn(asn), false);
     assert.equal(judgeMobileCarrierExit({ipinfo:{...ipinfo, org:label}, ipapi:{...ipapi, as:label}, google:null},
       {...opts, extraAsns:[asn]}, () => null).ok, false);
+  }
+});
+test('Boost requires paired mobile proof and retains cloud partner labels in its receipt', () => {
+  const ipinfo = {...info, org:'AS398378 Boost Mobile'};
+  const ipapi = {...api, as:'AS398378 DISH Wireless', isp:'Amazon.com, Inc.', org:'AWS'};
+  const ev = {ipinfo, ipapi, google:null};
+  const opts = {stateCode:'NJ', point, anyState:true, provider:'voidmob' as const};
+  const verify = (overrides: Partial<Parameters<typeof judgeMobileCarrierExit>[0]> = {}, requiredAsn?: number) =>
+    judgeMobileCarrierExit({...ev, ...overrides}, {...opts, requiredAsn}, () => null);
+  assert.equal(possibleMobileAsn(398378), true);
+  assert.equal(judgeMobileCarrierExit(ev, {stateCode:'NJ', point, anyState:true}, () => null).ok, false);
+  assert.equal(judgeExit(ev, {...opts, extraAsns:[398378]}).ok, false);
+  // Neutral labels isolate ASN membership from the pre-existing ISP name matcher.
+  const byNumber = {ipinfo:{...ipinfo, org:'AS398378'}, ipapi:{...ipapi, as:'AS398378', isp:'', org:''}, google:null};
+  assert.equal(judgeExit(byNumber, opts).ok, false);
+  assert.equal(judgeMobileCarrierExit(byNumber, opts, () => null).ok, true);
+  const accepted = verify({}, 398378);
+  assert.equal(accepted.ok, true);
+  assert.equal(accepted.network, [ipapi.as, ipapi.isp, ipapi.org, ipinfo.org].join(' · '));
+  assert.equal(verify().ok, true);
+  assert.equal(verify({}, 15212).ok, false);
+  assert.equal(judgeMobileCarrierExit(ev, {...opts, isp:'Verizon'}, () => null).ok, false);
+  for (const overrides of [
+    {ipinfo:null}, {ipapi:null}, {ipinfo:{...ipinfo, country:'CA'}}, {ipapi:{...ipapi, countryCode:'CA'}},
+    {ipinfo:{...ipinfo, org:'AS16509 Amazon'}}, {ipapi:{...ipapi, as:'AS17133 T-Fiber'}},
+    {ipinfo:{...ipinfo, ip:'192.0.2.2'}}, {ipinfo:{...ipinfo, ip:''}, ipapi:{...ipapi, ip:''}},
+    {ipapi:{...ipapi, hosting:true}}, {ipapi:{...ipapi, hosting:null}},
+    {ipapi:{...ipapi, mobile:false}}, {ipapi:{...ipapi, mobile:undefined}},
+    {google:{host:'google.ca', lang:'en', usFooter:false}},
+  ]) assert.equal(verify(overrides).ok, false, JSON.stringify(overrides));
+  for (const org of ['AWS hosting', 'Amazon Azure', 'AmazonCloud', 'AWS datacenter', 'AWS Google Cloud']) {
+    assert.ok(verify({ipapi:{...ipapi, org}}).reasons.includes('DATACENTER_NETWORK'));
+  }
+  for (const asn of [16509,17133,21928,15212]) {
+    const label = 'AS' + asn + ' Amazon';
+    assert.equal(verify({ipinfo:{...ipinfo, org:label}, ipapi:{...ipapi, as:label}}).ok, false);
+  }
+});
+test('VoidMob accepts a new mobile network only on agreeing US carrier observations', () => {
+  const opts = {stateCode:'NJ', point, anyState:true, provider:'voidmob' as const};
+  for (const label of ['AS17133 T-Mobile USA, Inc.', 'AS400123 Regional Wireless']) {
+    const ipinfo = {...info, org:label};
+    const ipapi = {...api, as:label, isp:'Regional', org:'Wireless'};
+    const ev = {ipinfo, ipapi, google:null};
+    const asn = Number(label.split(' ')[0].slice(2));
+    const verify = (overrides: Partial<Parameters<typeof judgeMobileCarrierExit>[0]> = {}, requiredAsn?:number) =>
+      judgeMobileCarrierExit({...ev,...overrides}, {...opts,requiredAsn}, () => null);
+    assert.equal(possibleMobileAsn(asn),true);
+    assert.equal(verify().ok,true);
+    assert.equal(verify({},asn).ok,true);
+    assert.equal(verify({},6167).ok,false);
+    assert.equal(judgeMobileCarrierExit(ev,{stateCode:'NJ', point,anyState:true},()=>null).ok,false);
+    for (const bad of [
+      {ipinfo:null},{ipapi:null},{ipinfo:{...ipinfo,ip:'192.0.2.3'}},
+      {ipinfo:{...ipinfo,country:'CA'}},{ipapi:{...ipapi,countryCode:'CA'}},
+      {ipinfo:{...ipinfo,org:'AS21928 T-Mobile'}},{ipapi:{...ipapi,as:''}},
+      {ipapi:{...ipapi,mobile:false}},{ipapi:{...ipapi,mobile:undefined}},
+      {ipapi:{...ipapi,hosting:true}},{ipapi:{...ipapi,hosting:null}},
+      {ipapi:{...ipapi,org:'AWS'}},{ipapi:{...ipapi,isp:'Google Cloud'}},
+    ]) assert.equal(verify(bad).ok,false);
+  }
+  for (const asn of [7922,8047,11272,19108,5650,16509,14618,0,64512,65535,4294967295]) {
+    const label = 'AS' + asn + ' Network';
+    assert.equal(possibleMobileAsn(asn),false);
+    assert.equal(judgeMobileCarrierExit({ipinfo:{...info,org:label},ipapi:{...api,as:label},google:null},
+      {...opts,extraAsns:[asn]},()=>null).ok,false);
   }
 });
 test('mobile carrier exit can change IP only when replacement is independently verified', () => {

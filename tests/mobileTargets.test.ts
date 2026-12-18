@@ -355,6 +355,21 @@ test('an approved US fallback is last, bounded and always targets a specific liv
   assert.equal(mobileAttempts(normal,2).length,8);
 });
 
+test('VoidMob can select a new carrier from inventory without a hardcoded network list', async () => {
+  const read = geoReader(async () => Response.json({data:{carriers:[
+    {name:'T-Mobile',asn:'17133',available_nodes:12},{name:'Boost',asn:398378,available_nodes:1},
+    {name:'Regional wireless',asn:400123,available_nodes:2},{name:'Cable',asn:19108,available_nodes:9},
+    {name:'Fiber',asn:11272,available_nodes:2},{name:'Offline',asn:400124,available_nodes:0},
+  ]}}));
+  const ids = await read.mobileAsns(undefined,undefined,'key');
+  assert.deepEqual(ids,[17133,398378,400123]);
+  const plan = withCarrierFallback([], 'NV', ids);
+  assert.deepEqual(plan.map(t => flexUser(t,'base','abc123',30)),
+    [17133,398378,400123].map(asn => 'base_c_US_asn_' + asn + '_s_abc123_ttl_30m'));
+  for (const invalid of [0,-1,1.25,Number.NaN,Number.POSITIVE_INFINITY,4294967295])
+    assert.throws(() => voidmobCarrierUser('base',invalid,'abc123'),/PROXY_ASN_INVALID/);
+});
+
 test('a failed US carrier can fall through to each other live eligible network once', () => {
   const normal = mobileTargets(lakeland, grid, [fl]);
   const plan = withCarrierFallback(normal, 'FL', [19108,21928,21928,6167,8047,22394,7018,20057]);
