@@ -11,9 +11,8 @@ export const LAB = {
   /** Cohort 01's founding seats, and how many were spoken for before the page opened. */
   foundingSeats: 12,
   foundingTaken: 8,
-  /** New checkouts close at the start of Friday in New York, before the first mastermind. */
-  closes: '2026-12-18T00:00:00-05:00',
-  closesLabel: 'Friday, December 18 at 12:00 a.m. EST (Thursday night)',
+  /** A null cutoff leaves enrollment open until the operator closes it. */
+  closes: null as string | null,
   firstMeetingLabel: 'Friday, December 18',
 } as const;
 
@@ -132,5 +131,5 @@ export const LAB_OPTIONS: LabOption[] = PLANS.map(([key, id]) => {
 });
 
 export const labOption = (k: unknown) => LAB_OPTIONS.find((o) => o.key === k) ?? null;
-export const labOpen = (nowMs = Date.now()) => nowMs < Date.parse(LAB.closes);
+export const labOpen = (nowMs = Date.now()) => LAB.closes === null || nowMs < Date.parse(LAB.closes);
 export const usd = (cents: number) => '$' + (cents / 100).toLocaleString('en-US', { maximumFractionDigits: cents % 100 ? 2 : 0 });
