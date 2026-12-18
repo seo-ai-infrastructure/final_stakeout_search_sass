@@ -87,8 +87,10 @@ function residentialByName(network: string) {
   const s = squash(network);
   return RESIDENTIAL_NAMES.some((n) => s.includes(n));
 }
-function datacenterByName(network: string) {
-  const s = network.toLowerCase();
+function datacenterByName(network: string, boost: boolean) {
+  // Boost may report its cloud partner's name. Ignore only those complete
+  // tokens during this check. Keep the original ISP and receipt unchanged.
+  const s = (boost ? network.replace(/\b(?:amazon|aws)\b/gi, ' ') : network).toLowerCase();
   return DATACENTER_NAMES.some((n) => s.includes(n));
 }
 
@@ -120,6 +122,10 @@ export function judgeExit(
   ev: ExitEvidence,
   opts: { stateCode: string; isp?: string | null; policy?: GatePolicy; extraAsns?: number[]; /** A shared mobile port sits wherever its modem is: the state rule is skipped (US still required). */ anyState?: boolean },
 ): GateVerdict {
+  return evaluateExit(ev, opts, false);
+}
+
+function evaluateExit(ev: ExitEvidence, opts: Parameters<typeof judgeExit>[1], boost: boolean): GateVerdict {
   const policy = opts.policy ?? 'strict';
   const reasons: string[] = [];
   const { ipinfo, ipapi, google } = ev;
@@ -149,7 +155,7 @@ export function judgeExit(
   // No network name from either lookup is not a pass: fail closed.
   if (policy !== 'off' && !network) reasons.push('NO_NETWORK_EVIDENCE');
   if (policy !== 'off' && network) {
-    if (datacenterByName(network)) reasons.push('DATACENTER_NETWORK');
+    if (datacenterByName(network, boost)) reasons.push('DATACENTER_NETWORK');
     else if (policy === 'strict') {
       const allowed = (asn !== null && (RESIDENTIAL_ASNS.has(asn) || (opts.extraAsns ?? []).includes(asn))) || residentialByName(network);
       if (!allowed) reasons.push('NOT_RESIDENTIAL_' + (asn ? 'AS' + asn : 'UNKNOWN'));
@@ -184,41 +190,53 @@ const DC_EXIT_MAX_KM = 80;
 const DC_METRO_STATES = ['DC', 'MD', 'VA'];
 const MOBILE_CARRIER_ASNS = new Set([20057, 21928, 6167, 22394]);
 const C_SPIRE_WIRELESS = 15212;
+const BOOST_MOBILE = 398378;
 
-/** Inventory hint only. AT&T and C Spire still require positive mobile
- * classification on the actual exit in judgeMobileCarrierExit. */
+// VoidMob sometimes marks known fixed-line exits mobile. Do not request them
+// or accept a cloud provider's own ASN as proof of a carrier.
+const NON_MOBILE_ASNS = new Set([7922, 8047, 11272, 19108, 5650, 16509, 14618]);
+
+/** A candidate for a VoidMob request, never a verdict on the actual exit.
+ * Exclude reserved, private, documentation and transition-only AS numbers. */
 export function possibleMobileAsn(asn: number) {
-  return MOBILE_CARRIER_ASNS.has(asn) || asn === 7018 || asn === C_SPIRE_WIRELESS;
+  return Number.isInteger(asn) && asn !== 23456 &&
+    ((asn > 0 && asn < 64496) || (asn > 65551 && asn < 4200000000)) &&
+    !NON_MOBILE_ASNS.has(asn);
 }
 
 /** A mobile-only exit has positive carrier evidence, not just a generic residential ISP name.
  * A mixed-use ASN (e.g. AT&T 7018) requires the provider's positive cellular classification. */
 export function judgeMobileCarrierExit(
   ev: ExitEvidence,
-  opts: { stateCode: string; point: Coordinate; dcMetro?: boolean; isp?: string | null; extraAsns?: number[]; anyState?: boolean; requiredAsn?: number },
+  opts: { stateCode: string; point: Coordinate; dcMetro?: boolean; isp?: string | null; extraAsns?: number[]; anyState?: boolean; requiredAsn?: number; provider?: 'voidmob' },
   cityCoords: (city: string, state: string) => Coordinate | null,
 ): GateVerdict {
   const asns = [...(ev.ipinfo ? [asnOf(ev.ipinfo.org)] : []), ...(ev.ipapi ? [asnOf(ev.ipapi.as)] : [])];
-  // Permit C Spire Wireless only for this paired mobile check. Neither the
-  // residential list nor the DC metro exception includes this ASN.
-  const wireless = asns.length === 2 && asns.every(a => a === C_SPIRE_WIRELESS) &&
-    !!ev.ipinfo?.ip.trim() && ev.ipapi?.mobile === true && ev.ipapi.hosting === false;
+  // VoidMob's city request can return a carrier absent from its directory.
+  // Only expand the strict check for this observation, never globally.
+  const candidate = asns[0];
+  const eligible = candidate === C_SPIRE_WIRELESS ||
+    (opts.provider === 'voidmob' && candidate != null && possibleMobileAsn(candidate));
+  const wirelessAsn = eligible &&
+    asns[0] === asns[1] && ev.ipapi?.mobile === true && ev.ipapi.hosting === false &&
+    !!ev.ipinfo?.ip.trim() && ev.ipinfo.ip === ev.ipapi.ip ? asns[0] : null;
+  const boost = wirelessAsn === BOOST_MOBILE;
   const strict = { ...opts, policy: 'strict' as const,
-    extraAsns: wireless ? [...(opts.extraAsns ?? []), C_SPIRE_WIRELESS] : opts.extraAsns };
+    extraAsns: wirelessAsn ? [...(opts.extraAsns ?? []), wirelessAsn] : opts.extraAsns };
   // VoidMob Chrome selects the closest carrier hub when provisioning. IP geo
   // databases may label a mobile carrier exit in a different state; retain that
   // as evidence, not a second location gate. Country/network/ISP checks remain.
   const verdict = opts.anyState
-    ? { ...judgeExit(ev, strict),
+    ? { ...evaluateExit(ev, strict, boost),
         stateMatched: (!ev.ipinfo || stateMatches(ev.ipinfo.region, null, opts.stateCode)) &&
           (!ev.ipapi || stateMatches(ev.ipapi.regionName, ev.ipapi.region, opts.stateCode)) }
     : opts.dcMetro
       ? judgeDcMetroExit(ev, strict, cityCoords)
-      : judgeExit(ev, strict);
+      : evaluateExit(ev, strict, boost);
   if (!verdict.ok) return verdict;
   const mobile = asns.length > 0 && asns.every(a => a !== null) && new Set(asns).size === 1 &&
     (opts.requiredAsn === undefined || asns[0] === opts.requiredAsn) &&
-    (wireless || MOBILE_CARRIER_ASNS.has(asns[0]!) || (ev.ipapi?.mobile === true && asns[0] === 7018));
+    (wirelessAsn !== null || MOBILE_CARRIER_ASNS.has(asns[0]!) || (ev.ipapi?.mobile === true && asns[0] === 7018));
   return mobile ? verdict : { ...verdict, ok: false, reasons: ['MOBILE_CARRIER_UNVERIFIED'] };
 }
 

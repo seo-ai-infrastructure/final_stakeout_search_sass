@@ -292,7 +292,7 @@ async function preflightExit(d: LeasedDevice, p: Pin, isp: string, stateCode = p
   // networks, and anything outside the US, are still refused.
   const evidence = { ipinfo, ipapi, google };
   const verdict = mobileChrome && !lane
-    ? judgeMobileCarrierExit(evidence, { stateCode, point: p, dcMetro, isp, extraAsns: extraAsns(), anyState: true, requiredAsn }, cityCoords)
+    ? judgeMobileCarrierExit(evidence, { provider: 'voidmob', stateCode, point: p, dcMetro, isp, extraAsns: extraAsns(), anyState: true, requiredAsn }, cityCoords)
     : dcMetro && !lane
     ? judgeDcMetroExit(evidence, { point: p, isp, policy: gatePolicy(), extraAsns: extraAsns() }, cityCoords)
     : judgeExit(evidence, { stateCode, isp, policy: lane && gatePolicy() !== 'off' ? 'deny' : gatePolicy(), extraAsns: extraAsns(), anyState: lane });
@@ -547,7 +547,7 @@ async function provisionGateway(
       // The phone no longer points at a Proxy-Seller port: a later list point must bind it again.
       await redis().del(`stakeout:devport:${device.imageId}`).catch(() => {});
       // "Mix of ISPs": the ISP is a preference, so a residential IP in the right state will do.
-      // Mobile data: any carrier the gatekeeper knows as a real mobile network.
+      // VoidMob mobile Chrome verifies the actual carrier on the phone.
       const mobileChrome = g0.source === 'voidmob' && g0.network === 'mobile' && !target.lane && usesMobileChromeProof(p, device);
       const g = await preflightExit(device, p, p.scan.ispMode === 'mix' ? '' : g0.isp, target.state ?? proxyState(p), Boolean(target.lane), shared,
         g0.network === 'mobile' && !target.lane && transportFor(device) === 'adb' && usesDcMetro(p), mobileChrome, target.requiredAsn);
@@ -582,7 +582,7 @@ async function provisionGateway(
         proxySource: g0.source,
         ...(g0.packageLogin ? { packageLogin: g0.packageLogin } : {}),
         ...(mobileChrome ? { phoneProxyBindingVerified: g.bindingStatus === 'verified', phoneProxyBindingStatus: g.bindingStatus ?? 'unavailable' } : {}),
-        ...(mobileChrome ? { mobileChromePolicy: { stateCode: target.state ?? proxyState(p), dcMetro: usesDcMetro(p), anyState: true, isp: p.scan.ispMode === 'mix' ? '' : g0.isp,
+        ...(mobileChrome ? { mobileChromePolicy: { provider: 'voidmob', stateCode: target.state ?? proxyState(p), dcMetro: usesDcMetro(p), anyState: true, isp: p.scan.ispMode === 'mix' ? '' : g0.isp,
           ...(target.requiredAsn ? { requiredAsn: target.requiredAsn } : {}) } } : {}),
         network: g0.network,
         listId: null,
@@ -1355,7 +1355,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
   const rpaMode = !recoverMaps && (searchMode() === 'rpa' || Boolean(runner.execute)) && pullEvidence;
   const rpaSecs = Math.max(120, Number(process.env.RPA_TIMEOUT_SECONDS ?? 420));
   const surface = runner.surface;
-  const mobilePolicy = (proof as { mobileChromePolicy?: { stateCode: string; dcMetro: boolean; anyState?: boolean; isp?: string; requiredAsn?: number } }).mobileChromePolicy;
+  const mobilePolicy = (proof as { mobileChromePolicy?: { provider?: 'voidmob'; stateCode: string; dcMetro: boolean; anyState?: boolean; isp?: string; requiredAsn?: number } }).mobileChromePolicy;
   const appleRpa = rpaMode && surface === 'apple' && !runner.execute;
   const tpl = rpaMode && !runner.execute ? await rpaTemplate(surface).catch(() => null) : null;
   // The AI Overview watch's result, kept for the capture built at the end of the point.
