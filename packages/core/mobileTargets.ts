@@ -1,7 +1,8 @@
 import zipcodes from 'zipcodes';
 import { cityCoords } from './grid';
 import { normPlace } from './proxyGeo';
-import { closestMobileHubs, mobileDistanceKm, voidmobCity, voidmobRegionUser, voidmobUser, voidmobZipUser } from './voidmob';
+import { closestMobileHubs, mobileDistanceKm, voidmobCarrierUser, voidmobCity, voidmobRegionUser, voidmobUser, voidmobZipUser } from './voidmob';
+import { possibleMobileAsn } from './proxyGate';
 
 export type MobilePoint = { lat: number; lng: number; stateCode: string; city: string; zip: string };
 export type MobileArea = {
@@ -13,6 +14,7 @@ type Choice = { state: string; place: string; targetDistanceKm?: number; asns?: 
   | { rung: 'MOBILE_GRID_CITY' | 'MOBILE_GRID_FALLBACK' | 'MOBILE_NEARBY_CITY' | 'MOBILE_HUB' | 'MOBILE_HUB_NEARBY_STATE' | 'MOBILE_NEAREST_US_CITY'; city: string }
   | { rung: 'MOBILE_ZIP'; zip: string }
   | { rung: 'MOBILE_STATE_FALLBACK'; sdId: number }
+  | { rung: 'MOBILE_CARRIER_FALLBACK'; requiredAsn: number }
 );
 
 const distance = (a: MobilePoint, b: { lat: number; lng: number }) =>
@@ -182,7 +184,16 @@ export async function planMarket(pin: MobilePoint, grid: MobilePoint[], inventor
   return [...nearest, ...local.filter(t => t.rung === 'MOBILE_STATE_FALLBACK')];
 }
 
+/** Only for a scan with time-limited operator approval. The state is for
+ * comparison with the pin. No city or state is claimed for the carrier. */
+export function withCarrierFallback(plan: Choice[], state: string, live: number[] | null): Choice[] {
+  const requiredAsn = live?.find(possibleMobileAsn);
+  if (!requiredAsn) return plan;
+  return [...plan, { rung: 'MOBILE_CARRIER_FALLBACK', state, place: 'US AS' + requiredAsn, requiredAsn }];
+}
+
 export function flexUser(target: Choice, base: string, session: string, minutes: number) {
+  if (target.rung === 'MOBILE_CARRIER_FALLBACK') return voidmobCarrierUser(base, target.requiredAsn, session, minutes);
   const asn = target.asns?.[0];
   if ('zip' in target) return voidmobZipUser(base, target.zip, session, minutes, asn);
   if ('sdId' in target) return voidmobRegionUser(base, target.sdId, session, minutes, asn);
@@ -192,6 +203,9 @@ export function flexUser(target: Choice, base: string, session: string, minutes:
 /** Prefer another area before reusing a target. Keep the previous five-target attempt budget. */
 export function mobileAttempts(plan: Choice[], tries: number) {
   const rounds = Number.isFinite(tries) ? Math.min(10, Math.max(1, Math.floor(tries))) : 2;
+  // Replace repeat city attempts with one carrier attempt, always last.
+  const fallback = plan.at(-1);
+  if (fallback?.rung === 'MOBILE_CARRIER_FALLBACK') return [...plan.slice(0, -1).slice(0, 5 * rounds - 1), fallback];
   const attempts: Choice[] = [];
   for (let i = 0; i < rounds && plan.length; i++) {
     for (const t of plan) {

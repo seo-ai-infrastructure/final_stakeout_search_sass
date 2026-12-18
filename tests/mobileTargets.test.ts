@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { flexUser, nearestAdvertised, planMarket, mobileAttempts, mobileRejections, mobileTargets, targetStates, type MobileArea } from '../packages/core/mobileTargets';
-import { closestMobileHubs, voidmobZipUser } from '../packages/core/voidmob';
+import { flexUser, nearestAdvertised, planMarket, mobileAttempts, mobileRejections, mobileTargets, targetStates, withCarrierFallback, type MobileArea } from '../packages/core/mobileTargets';
+import { closestMobileHubs, voidmobCarrierUser, voidmobZipUser } from '../packages/core/voidmob';
 import { judgeMobileCarrierExit } from '../packages/core/proxyGate';
 import { geoReader } from '../apps/worker/src/voidmobGeo';
 
@@ -301,4 +301,24 @@ test('sticky attempts use distinct live carrier choices without changing the loc
   assert.equal(flexUser(attempts[4],'base','def456',30),'base_c_US_city_Plant-City_asn_6167_s_def456_ttl_30m');
   assert.equal(flexUser(attempts[7],'base','ghi789',30),'base_c_US_sd_42_asn_6167_s_ghi789_ttl_30m');
   assert.throws(() => voidmobZipUser('base','07030','abc123',30,19108), /PROXY_ASN_INVALID/);
+});
+
+test('an approved US fallback is last, bounded and always targets a specific live candidate', () => {
+  const normal = mobileTargets(lakeland, grid, [fl]);
+  for (const missing of [null, [], [19108,8047]]) {
+    assert.equal(withCarrierFallback(normal,'FL',missing), normal);
+  }
+  const plan = withCarrierFallback(normal,'FL',[19108,21928]);
+  const attempts = mobileAttempts(plan,2);
+  assert.deepEqual(attempts.slice(0,-1), normal);
+  assert.equal(attempts.length,5);
+  const last = attempts.at(-1)!;
+  assert.equal(last.rung,'MOBILE_CARRIER_FALLBACK');
+  assert.equal(last.place,'US AS21928');
+  assert.equal(last.targetDistanceKm,undefined);
+  assert.equal(flexUser(last,'base','abc123',30),'base_c_US_asn_21928_s_abc123_ttl_30m');
+  assert.throws(() => voidmobCarrierUser('base',19108,'abc123'),/PROXY_ASN_INVALID/);
+  assert.throws(() => voidmobCarrierUser('base',Number.NaN,'abc123'),/PROXY_ASN_INVALID/);
+  assert.equal(mobileAttempts(withCarrierFallback([], 'FL', [6167]),2).length,1);
+  assert.equal(mobileAttempts(normal,2).length,8);
 });

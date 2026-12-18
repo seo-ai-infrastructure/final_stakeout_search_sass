@@ -194,7 +194,7 @@ export function possibleMobileAsn(asn: number) {
  * A mixed-use ASN (e.g. AT&T 7018) requires the provider's positive cellular classification. */
 export function judgeMobileCarrierExit(
   ev: ExitEvidence,
-  opts: { stateCode: string; point: Coordinate; dcMetro?: boolean; isp?: string | null; extraAsns?: number[]; anyState?: boolean },
+  opts: { stateCode: string; point: Coordinate; dcMetro?: boolean; isp?: string | null; extraAsns?: number[]; anyState?: boolean; requiredAsn?: number },
   cityCoords: (city: string, state: string) => Coordinate | null,
 ): GateVerdict {
   // VoidMob Chrome selects the closest carrier hub when provisioning. IP geo
@@ -210,6 +210,7 @@ export function judgeMobileCarrierExit(
   if (!verdict.ok) return verdict;
   const asns = [...(ev.ipinfo ? [asnOf(ev.ipinfo.org)] : []), ...(ev.ipapi ? [asnOf(ev.ipapi.as)] : [])];
   const mobile = asns.length > 0 && asns.every(a => a !== null) && new Set(asns).size === 1 &&
+    (opts.requiredAsn === undefined || asns[0] === opts.requiredAsn) &&
     (MOBILE_CARRIER_ASNS.has(asns[0]!) || (ev.ipapi?.mobile === true && asns[0] === 7018));
   return mobile ? verdict : { ...verdict, ok: false, reasons: ['MOBILE_CARRIER_UNVERIFIED'] };
 }

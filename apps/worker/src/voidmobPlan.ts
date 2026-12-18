@@ -1,5 +1,6 @@
 import { db } from '@stakeout/db';
-import { planMarket, type MobilePoint } from '@stakeout/core/mobileTargets';
+import { planMarket, withCarrierFallback, type MobilePoint } from '@stakeout/core/mobileTargets';
+import { redis } from '@stakeout/core/redis';
 import { voidmobGeo } from './voidmobGeo';
 
 // The grid is immutable. Share one read across concurrent phone leases and discard old grids.
@@ -39,6 +40,15 @@ export function prepareMobileGrid(scanId: string) {
   return points;
 }
 
+export async function carrierFallbackEnabled(scanId: string) {
+  // Only expiring per-scan grants are valid. A missing key or read failure
+  // leaves ordinary city routing unchanged.
+  const ttl = await redis().ttl('stakeout:voidmob:carrier-fallback:' + scanId).catch(() => -1);
+  return ttl > 0 && ttl <= 21600;
+}
+
 export async function chromeMobilePlan(pin: MobilePoint & { scanId: string }) {
-  return planMarket(pin, await prepareMobileGrid(pin.scanId), voidmobGeo);
+  const plan = await planMarket(pin, await prepareMobileGrid(pin.scanId), voidmobGeo);
+  if (!await carrierFallbackEnabled(pin.scanId)) return plan;
+  return withCarrierFallback(plan, pin.stateCode, await voidmobGeo.mobileAsns());
 }
