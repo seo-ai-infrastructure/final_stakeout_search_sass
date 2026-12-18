@@ -322,3 +322,17 @@ test('an approved US fallback is last, bounded and always targets a specific liv
   assert.equal(mobileAttempts(withCarrierFallback([], 'FL', [6167]),2).length,1);
   assert.equal(mobileAttempts(normal,2).length,8);
 });
+
+test('a failed US carrier can fall through to each other live eligible network once', () => {
+  const normal = mobileTargets(lakeland, grid, [fl]);
+  const plan = withCarrierFallback(normal, 'FL', [19108,21928,21928,6167,8047,22394,7018,20057]);
+  const attempts = mobileAttempts(plan,2);
+  assert.deepEqual(attempts.slice(0, normal.length), normal);
+  const fallbacks = attempts.slice(normal.length);
+  assert.deepEqual(fallbacks.map(t => flexUser(t,'base','abc123',30)),
+    [21928,6167,22394,7018,20057].map(asn => 'base_c_US_asn_' + asn + '_s_abc123_ttl_30m'));
+  const singleRound = mobileAttempts(plan,1);
+  assert.equal(singleRound.length,5);
+  assert.equal(singleRound[0].place,normal[0].place);
+  assert.equal(singleRound.at(-1)?.rung,'MOBILE_CARRIER_FALLBACK');
+});
