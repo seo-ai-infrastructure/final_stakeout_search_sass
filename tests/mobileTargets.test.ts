@@ -230,19 +230,75 @@ test('live city names alone cannot establish mobile service; unknown results sti
       city === 'Orlando' ? 'Mixed' : 'Unknown',available_nodes:1}]};
     return Response.json({data});
   });
-  const supportsCity = (state:string, city:string) => read.supportsCity(state,city,'key');
+  const mobileAsns = (state?:string, city?:string) => read.mobileAsns(state,city,'key');
   const both = {state:'MS',nodes:12,sdId:22,cities:[{name:'Gulfport',count:10},{name:'Jackson',count:2}]};
-  const inventory = Object.assign(async () => [{...fl,nodes:0,cities:[]}], {advertised:async () => [both],supportsCity});
+  const inventory = Object.assign(async () => [{...fl,nodes:0,cities:[]}], {advertised:async () => [both],mobileAsns});
   const plans = await Promise.all(Array.from({length:15}, () => planMarket(lakeland,grid,inventory)));
   assert.equal(requests.length,3);
   assert.ok(requests.includes('/api/v1/geo/carriers?country=us'));
   assert.ok(requests.includes('/api/v1/geo?country=us&region=Mississippi&city=Gulfport'));
   for (const plan of plans) assert.deepEqual(plan.map(t=>t.place),['Jackson, MS']);
-  assert.equal(await supportsCity('FL','Orlando'),true);
-  assert.equal(await supportsCity('FL','Tampa'),true);
+  assert.deepEqual(await mobileAsns('FL','Orlando'),[7018]);
+  assert.deepEqual(await mobileAsns('FL','Tampa'),[6167,7018]);
+  assert.equal(flexUser(plans[0][0], 'base', 'abc123', 30),'base_c_US_city_Jackson_asn_6167_s_abc123_ttl_30m');
 });
 
 test('carrier lookup failure preserves the existing route, with phone verification still required',async () => {
   const read = geoReader(async () => Response.json({}, {status:503}));
-  assert.equal(await read.supportsCity('NY','New York','test'),true);
+  assert.equal(await read.mobileAsns('NY','New York','test'),null);
+});
+
+test('a complete US catalog without live mobile candidates blocks every fallback before city reads', async () => {
+  const requests: string[] = [];
+  const read = geoReader(async input => {
+    const url = new URL(String(input));
+    requests.push(url.pathname + url.search);
+    return Response.json({data: url.pathname.endsWith('/carriers') ? {carriers: [
+      {name:'Residential',asn:19108,available_nodes:45},
+      {name:'Wireless',asn:'6167',available_nodes:'0'},
+    ]} : {isps:[{name:'Different display name',available_nodes:1}]}});
+  });
+  const plans = await Promise.all([[fl], [], [{...fl,cities:null}], [{...fl,nodes:0,cities:[]}]].map(areas =>
+    planMarket(lakeland, grid, Object.assign(async () => areas, {
+      advertised: async () => [fl],
+      mobileAsns: (state?:string, city?:string) => read.mobileAsns(state,city,'key'),
+    }))));
+  assert.deepEqual(plans, [[],[],[],[]]);
+  assert.deepEqual(requests, ['/api/v1/geo/carriers?country=us']);
+});
+
+test('eligible, empty, incomplete and failed catalogs preserve the independent phone check', async () => {
+  const cable = {name:'Cable',asn:7922,available_nodes:10};
+  for (const carriers of [[], [cable,{name:'Mixed',asn:7018,available_nodes:1}], [cable,{name:'Unknown',available_nodes:2}],
+    [cable,{name:'Wireless',asn:6167}], [cable,{}], null]) {
+    const read = geoReader(async () => carriers ? Response.json({data:{carriers}}) : Response.json({}, {status:503}));
+    const inventory = Object.assign(async () => [fl], {
+      advertised: async () => [], mobileAsns: () => read.mobileAsns(undefined,undefined,'key'),
+    });
+    assert.equal((await planMarket(lakeland, grid, inventory))[0].place, 'Plant City, FL');
+  }
+});
+
+test('a carrier with zero nodes cannot qualify a city even when another carrier is live elsewhere', async () => {
+  const read = geoReader(async input => Response.json({data: String(input).includes('/carriers') ? {carriers:[
+    {name:'Offline',asn:6167,available_nodes:0}, {name:'Live',asn:21928,available_nodes:3},
+  ]} : {isps:[{name:'Offline',available_nodes:1}]}}));
+  assert.deepEqual(await read.mobileAsns('FL','Tampa','key'),[]);
+});
+
+test('sticky attempts use distinct live carrier choices without changing the location or attempt budget', async () => {
+  const read = geoReader(async input => Response.json({data: String(input).includes('/carriers') ? {carriers:[
+    {name:'ISP',asn:19108,available_nodes:9},{name:'ISP',asn:21928,available_nodes:3},
+    {name:'ISP',asn:21928,available_nodes:2},{name:'ISP',asn:6167,available_nodes:1},
+  ]} : {isps:[{name:'ISP',available_nodes:4}]}}));
+  const inventory = Object.assign(async () => [fl], {
+    advertised: async () => [], mobileAsns: (state?:string, city?:string) => read.mobileAsns(state,city,'key'),
+  });
+  const plan = await planMarket(lakeland,grid,inventory);
+  const attempts = mobileAttempts(plan,2);
+  assert.equal(attempts.length,8);
+  assert.equal(flexUser(attempts[0],'base','abc123',30),'base_c_US_city_Plant-City_asn_21928_s_abc123_ttl_30m');
+  assert.equal(flexUser(attempts[4],'base','def456',30),'base_c_US_city_Plant-City_asn_6167_s_def456_ttl_30m');
+  assert.equal(flexUser(attempts[7],'base','ghi789',30),'base_c_US_sd_42_asn_6167_s_ghi789_ttl_30m');
+  assert.throws(() => voidmobZipUser('base','07030','abc123',30,19108), /PROXY_ASN_INVALID/);
 });

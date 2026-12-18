@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { cityCoords } from './grid';
 import { decodoMobileConfigured } from './decodo';
+import { possibleMobileAsn } from './proxyGate';
 
 /**
  * VoidMob mobile proxies, Flex mode: one gateway (proxy.voidmob.com:10092) for everything; the
@@ -146,10 +147,15 @@ export function voidmobCity(name: string) {
     .replace(/\s+/g, '-');
 }
 
-/** The Flex username for one try: US, the hub city, and a sticky session for the whole point. */
-export function voidmobUser(base: string, city: string, session: string, minutes = 30) {
+function flexSession(session: string, minutes: number, asn?: number) {
   if (!/^[A-Za-z0-9]{6,32}$/.test(session)) throw new Error('PROXY_SESSION_ID_INVALID');
-  return base.trim() + '_c_US_city_' + voidmobCity(city) + '_s_' + session + '_ttl_' + Math.min(1440, Math.max(1, Math.round(minutes))) + 'm';
+  if (asn !== undefined && !possibleMobileAsn(asn)) throw new Error('PROXY_ASN_INVALID');
+  return (asn === undefined ? '' : '_asn_' + asn) + '_s_' + session + '_ttl_' + Math.min(1440, Math.max(1, Math.round(minutes))) + 'm';
+}
+
+/** The Flex username for one try: US, the hub city, and a sticky session for the whole point. */
+export function voidmobUser(base: string, city: string, session: string, minutes = 30, asn?: number) {
+  return base.trim() + '_c_US_city_' + voidmobCity(city) + flexSession(session, minutes, asn);
 }
 
 export const mobileDistanceKm = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
@@ -220,17 +226,15 @@ export function closestMobileHubs(
 }
 
 /** ZIP inventory is not returned by /geo. Use only a point's own five-digit ZIP. */
-export function voidmobZipUser(base: string, zip: string, session: string, minutes = 30) {
+export function voidmobZipUser(base: string, zip: string, session: string, minutes = 30, asn?: number) {
   if (!/^\d{5}$/.test(zip)) throw new Error('PROXY_ZIP_INVALID');
-  if (!/^[A-Za-z0-9]{6,32}$/.test(session)) throw new Error('PROXY_SESSION_ID_INVALID');
-  return base.trim() + '_c_US_zip_' + zip + '_s_' + session + '_ttl_' + Math.min(1440, Math.max(1, Math.round(minutes))) + 'm';
+  return base.trim() + '_c_US_zip_' + zip + flexSession(session, minutes, asn);
 }
 
 /** A documented subdivision selector, using only numeric IDs returned by VoidMob's geo API. */
-export function voidmobRegionUser(base: string, sdId: number, session: string, minutes = 30) {
+export function voidmobRegionUser(base: string, sdId: number, session: string, minutes = 30, asn?: number) {
   if (!Number.isSafeInteger(sdId) || sdId <= 0) throw new Error('PROXY_REGION_ID_INVALID');
-  if (!/^[A-Za-z0-9]{6,32}$/.test(session)) throw new Error('PROXY_SESSION_ID_INVALID');
-  return base.trim() + '_c_US_sd_' + sdId + '_s_' + session + '_ttl_' + Math.min(1440, Math.max(1, Math.round(minutes))) + 'm';
+  return base.trim() + '_c_US_sd_' + sdId + flexSession(session, minutes, asn);
 }
 
 /** Data left on the VoidMob package (VOIDMOB_API_KEY + VOIDMOB_PROXY_ID), for the admin page. */
