@@ -40,6 +40,8 @@ function parseGeo(body: unknown, kind: 'countries' | 'regions' | 'cities' | 'isp
       'name type', typeof rows[0]?.name, 'count type', typeof rows[0]?.available_nodes);
     return null;
   }
+  // A dropped row could be the only usable carrier in the country.
+  if (kind === 'carriers' && nodes.length !== rows.length) return null;
   return nodes;
 }
 
@@ -179,23 +181,27 @@ export function geoReader(request: typeof fetch) {
     loading = {key, result};
     return result;
   };
-  // Suppress a city only if every live ISP maps to known incompatible
-  // networks. Missing or partial catalog data cannot overrule phone proof.
-  const supportsCity = async (state: string, city: string, key = process.env.VOIDMOB_API_KEY?.trim()) => {
-    const region = US_STATE_NAMES[state];
-    if (!key || !region) return true;
-    const carriers = await read(key,'us','','',true);
-    if (!carriers?.length || key !== credential) return true;
-    const isps = await read(key,'us',region,city);
-    if (!isps?.length || isps.some(r => r.count === null)) return true;
+  // null means unknown. Only a complete catalog can rule out an entire market.
+  // City ISP names are hints. Where they cannot be matched, still constrain the
+  // login to live US candidates and require independent proof on the phone.
+  const mobileAsns = async (state?: string, city?: string, key = process.env.VOIDMOB_API_KEY?.trim()) => {
+    if (!key) return null;
+    const carriers = await read(key, 'us', '', '', true);
+    if (!carriers?.length || key !== credential || carriers.some(c => !c.id || c.count === null)) return null;
+    const eligible = carriers.filter(c => c.count && possibleMobileAsn(c.id!));
+    const ids = (rows: GeoNode[]) => [...new Set(rows.map(c => c.id!))];
+    const region = state && US_STATE_NAMES[state];
+    if (!eligible.length || !region || !city) return ids(eligible);
+    const isps = await read(key, 'us', region, city);
+    if (key !== credential) return null;
+    if (!isps?.length || isps.some(r => r.count === null)) return ids(eligible);
     const live = isps.filter(r => r.count);
-    if (!live.length) return true;
-    return live.some(isp => {
-      const matches = carriers.filter(c => c.name.toLowerCase() === isp.name.toLowerCase());
-      return !matches.length || matches.some(c => !c.id || possibleMobileAsn(c.id));
-    });
+    const names = new Set(live.map(r => r.name.toLowerCase()));
+    const matched = eligible.filter(c => names.has(c.name.toLowerCase()));
+    const unknown = live.some(isp => !carriers.some(c => c.name.toLowerCase() === isp.name.toLowerCase()));
+    return ids(unknown ? [...matched, ...eligible] : matched);
   };
-  return Object.assign(forStates, { advertised, supportsCity });
+  return Object.assign(forStates, { advertised, mobileAsns });
 }
 
 export const voidmobGeo = geoReader((url, init) => fetch(url, init));

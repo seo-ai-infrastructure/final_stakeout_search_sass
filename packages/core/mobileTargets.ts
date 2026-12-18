@@ -9,7 +9,7 @@ export type MobileArea = {
   cities: { name: string; count: number }[] | null;
 };
 type Hub = ReturnType<typeof closestMobileHubs>[number];
-type Choice = { state: string; place: string; targetDistanceKm?: number } & (
+type Choice = { state: string; place: string; targetDistanceKm?: number; asns?: number[] } & (
   | { rung: 'MOBILE_GRID_CITY' | 'MOBILE_GRID_FALLBACK' | 'MOBILE_NEARBY_CITY' | 'MOBILE_HUB' | 'MOBILE_HUB_NEARBY_STATE' | 'MOBILE_NEAREST_US_CITY'; city: string }
   | { rung: 'MOBILE_ZIP'; zip: string }
   | { rung: 'MOBILE_STATE_FALLBACK'; sdId: number }
@@ -152,14 +152,18 @@ export function mobileTargets(pin: MobilePoint, grid: MobilePoint[], areas: Mobi
 export async function planMarket(pin: MobilePoint, grid: MobilePoint[], inventory:
   ((states: string[]) => Promise<MobileArea[]>) & {
     advertised: () => Promise<MobileArea[]>;
-    supportsCity?: (state: string, city: string) => Promise<boolean>;
+    mobileAsns?: (state?: string, city?: string) => Promise<number[] | null>;
   }) {
+  const country = await inventory.mobileAsns?.();
+  if (country?.length === 0) return [];
   async function compatible(options: Choice[]) {
-    if (!inventory.supportsCity) return options;
-    const keep = await Promise.all(options.map(t => 'city' in t &&
-      ['MOBILE_GRID_CITY','MOBILE_NEARBY_CITY','MOBILE_NEAREST_US_CITY'].includes(t.rung)
-      ? inventory.supportsCity!(t.state,t.city) : true));
-    return options.filter((_,index) => keep[index]);
+    if (!country) return options;
+    const choices = await Promise.all(options.map(async t => {
+      const asns = 'city' in t && ['MOBILE_GRID_CITY','MOBILE_NEARBY_CITY','MOBILE_NEAREST_US_CITY'].includes(t.rung)
+        ? await inventory.mobileAsns!(t.state,t.city) ?? country : country;
+      return { ...t, asns };
+    }));
+    return choices.filter(t => t.asns.length > 0);
   }
   const hubs = closestMobileHubs(pin);
   const areas = await inventory(targetStates(pin, grid, hubs));
@@ -179,9 +183,10 @@ export async function planMarket(pin: MobilePoint, grid: MobilePoint[], inventor
 }
 
 export function flexUser(target: Choice, base: string, session: string, minutes: number) {
-  if ('zip' in target) return voidmobZipUser(base, target.zip, session, minutes);
-  if ('sdId' in target) return voidmobRegionUser(base, target.sdId, session, minutes);
-  return voidmobUser(base, target.city, session, minutes);
+  const asn = target.asns?.[0];
+  if ('zip' in target) return voidmobZipUser(base, target.zip, session, minutes, asn);
+  if ('sdId' in target) return voidmobRegionUser(base, target.sdId, session, minutes, asn);
+  return voidmobUser(base, target.city, session, minutes, asn);
 }
 
 /** Prefer another area before reusing a target. Keep the previous five-target attempt budget. */
@@ -191,7 +196,7 @@ export function mobileAttempts(plan: Choice[], tries: number) {
   for (let i = 0; i < rounds && plan.length; i++) {
     for (const t of plan) {
       if (i && (t.rung === 'MOBILE_ZIP' || t.rung === 'MOBILE_GRID_FALLBACK')) continue;
-      attempts.push(t);
+      attempts.push(t.asns?.length ? { ...t, asns: [t.asns[i % t.asns.length]] } : t);
       if (attempts.length >= 5 * rounds) return attempts;
     }
   }

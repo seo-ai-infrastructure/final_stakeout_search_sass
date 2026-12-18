@@ -55,6 +55,9 @@ test('mobile carrier exit can change IP only when replacement is independently v
   assert.equal(check({...info,country:'CA'}, {...api,countryCode:'CA'}).ok,false);
   assert.equal(check(info,{...api,hosting:true}).ok,false);
   assert.equal(check({...info,org:'AS7922 Comcast'}, {...api,as:'AS7922 Comcast',isp:'Comcast'}).ok,false);
+  const residential = 'AS19108 Suddenlink';
+  assert.deepEqual(check({...info,org:residential}, {...api,as:residential,isp:'Suddenlink',mobile:true}).reasons,
+    ['MOBILE_CARRIER_UNVERIFIED']);
   assert.equal(check({...info,org:'AS7018 AT&T'}, {...api,as:'AS7018 AT&T',isp:'AT&T',mobile:false}).ok,false);
   assert.equal(check({...info,org:'AS7018 AT&T'}, {...api,as:'AS7018 AT&T',isp:'AT&T',mobile:true}).ok,true);
   assert.equal(parseIpapi(JSON.stringify({...api,status:'success',query:api.ip}))?.mobile,true);
