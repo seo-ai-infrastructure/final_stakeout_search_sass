@@ -1,8 +1,8 @@
 import zipcodes from 'zipcodes';
 import { cityCoords } from './grid';
 import { normPlace } from './proxyGeo';
-import { closestMobileHubs, mobileDistanceKm, voidmobCarrierUser, voidmobCity, voidmobRegionUser, voidmobUser, voidmobZipUser } from './voidmob';
-import { possibleMobileAsn } from './proxyGate';
+import { closestMobileHubs, mobileDistanceKm, mobileHubs, voidmobCarrierUser, voidmobCity, voidmobRegionUser, voidmobUser, voidmobZipUser } from './voidmob';
+import { dcMetroPoint, possibleMobileAsn } from './proxyGate';
 
 export type MobilePoint = { lat: number; lng: number; stateCode: string; city: string; zip: string };
 export type MobileArea = {
@@ -182,6 +182,37 @@ export async function planMarket(pin: MobilePoint, grid: MobilePoint[], inventor
   }
   if (!nearest.length) return local;
   return [...nearest, ...local.filter(t => t.rung === 'MOBILE_STATE_FALLBACK')];
+}
+
+/** Chrome's first request is a sticky city session. The pin already has its
+ * ZIP and state from grid creation. A cached carrier directory cannot tell
+ * whether the gateway will serve that city on this connection. */
+export async function planChromeMarket(
+  pin: MobilePoint, grid: () => Promise<MobilePoint[]>, inventory: Parameters<typeof planMarket>[2],
+  crossState: boolean,
+): Promise<Choice[]> {
+  const dc = pin.stateCode === 'DC' && dcMetroPoint(pin);
+  const hubs = dc
+    ? mobileHubs(pin, { crossState, maxOther: 3, maxKm: 80 })
+        .filter(h => ['DC','MD','VA'].includes(h.state)).sort((a,b) => (a.km ?? Infinity) - (b.km ?? Infinity))
+    : mobileHubs(pin, { crossState });
+  const seen = new Set<string>();
+  const targets: Choice[] = [];
+  for (const hub of hubs) {
+    // Flex uses the city without a state selector. Avoid identical logins
+    // for a city listed on both sides of a state boundary.
+    const key = cityKey(hub.city);
+    if (!safeCity(hub.city) || seen.has(key)) continue;
+    seen.add(key);
+    targets.push({
+      rung: hub.inState ? 'MOBILE_HUB' : 'MOBILE_HUB_NEARBY_STATE',
+      city: hub.city, state: hub.state, place: hub.city + ', ' + hub.state,
+      targetDistanceKm: hub.km ?? undefined,
+    });
+  }
+  if (targets.length) return targets;
+  const fallback = await planMarket(pin, await grid(), inventory);
+  return crossState ? fallback : fallback.filter(t => t.state === pin.stateCode);
 }
 
 /** Only for a scan with time-limited operator approval. The state is for

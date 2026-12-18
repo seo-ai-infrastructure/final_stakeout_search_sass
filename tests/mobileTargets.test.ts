@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { flexUser, nearestAdvertised, planMarket, mobileAttempts, mobileRejections, mobileTargets, targetStates, withCarrierFallback, type MobileArea } from '../packages/core/mobileTargets';
+import { flexUser, nearestAdvertised, planMarket, mobileAttempts, mobileRejections, mobileTargets, targetStates, withCarrierFallback, planChromeMarket, type MobileArea } from '../packages/core/mobileTargets';
 import { closestMobileHubs, voidmobCarrierUser, voidmobZipUser } from '../packages/core/voidmob';
 import { judgeMobileCarrierExit } from '../packages/core/proxyGate';
 import { geoReader } from '../apps/worker/src/voidmobGeo';
@@ -13,6 +13,38 @@ const fl: MobileArea = { state: 'FL', sdId: 42, nodes: 20, cities: [
   { name: 'Tampa', count: 15 }, { name: 'Plant City', count: 2 },
   { name: 'Winter Haven', count: 3 }, { name: 'Lakeland', count: 0 },
 ] };
+
+test('Chrome tries the nearest in-state Flex city independently of the cached catalog', async () => {
+  const offline = async (): Promise<never> => { throw new Error('hub selection must stay local'); };
+  const inventory = Object.assign(offline, { advertised:offline, mobileAsns:async () => [] });
+  const original = JSON.stringify(lakeland);
+  const plan = await planChromeMarket(lakeland, offline, inventory, false);
+  assert.deepEqual(plan.map(t => t.place), ['Tampa, FL','Orlando, FL','Jacksonville, FL','Miami, FL']);
+  assert.equal(plan[0].rung,'MOBILE_HUB');
+  assert.equal(flexUser(plan[0],'base','abc123',30),'base_c_US_city_Tampa_s_abc123_ttl_30m');
+  assert.equal(flexUser(plan[1],'base','abc124',30),'base_c_US_city_Orlando_s_abc124_ttl_30m');
+  assert.equal(JSON.stringify(lakeland),original);
+  assert.equal(withCarrierFallback(plan,'FL',[]),plan);
+  const fallback = mobileAttempts(withCarrierFallback(plan,'FL',[21928]),2);
+  assert.equal(fallback.at(-1)?.rung,'MOBILE_CARRIER_FALLBACK');
+});
+
+test('the pin determines the hub, neighboring states are bounded and repeated city names are skipped', async () => {
+  const offline = async (): Promise<never> => { throw new Error('unexpected network or grid read'); };
+  const inventory = Object.assign(offline, {advertised:offline});
+  for (const [stateCode,lat,lng,first] of [
+    ['NV',36.16,-115.14,'Las Vegas, NV'], ['NV',39.53,-119.81,'Reno, NV'],
+    ['MO',38.79,-90.5,'St. Louis, MO'], ['KS',39.08,-94.63,'Kansas City, KS'],
+  ] as const) {
+    const plan = await planChromeMarket({...lakeland,stateCode,lat,lng},offline,inventory,true);
+    assert.equal(plan[0].place,first);
+    const neighbors = plan.filter(t => t.state !== stateCode);
+    assert.ok(neighbors.length <= 2 && neighbors.every(t => t.targetDistanceKm! <= 400));
+    assert.deepEqual(plan.slice(plan.length-neighbors.length),neighbors);
+    assert.equal(new Set(plan.map(t=>flexUser(t,'base','abc123',30))).size,plan.length);
+    assert.ok(mobileAttempts(plan,2).length <= 10);
+  }
+});
 
 test('multi-city grids use actual points and skip empty cities, with a fresh session per try', () => {
   const before = JSON.stringify(grid);

@@ -1,7 +1,10 @@
 import { db } from '@stakeout/db';
-import { planMarket, withCarrierFallback, type MobilePoint } from '@stakeout/core/mobileTargets';
+import { planChromeMarket, withCarrierFallback, type MobilePoint } from '@stakeout/core/mobileTargets';
 import { redis } from '@stakeout/core/redis';
 import { voidmobGeo } from './voidmobGeo';
+
+const planForPin = (pin: MobilePoint, grid: () => Promise<MobilePoint[]>) =>
+  planChromeMarket(pin, grid, voidmobGeo, process.env.MOBILE_CROSS_STATE !== 'false');
 
 // The grid is immutable. Share one read across concurrent phone leases and discard old grids.
 const grids = new Map<string, { until: number; points: Promise<MobilePoint[]> }>();
@@ -27,7 +30,7 @@ export function prepareMobileGrid(scanId: string) {
   grids.set(scanId, { points, until: now + 300_000 });
   void points.then(async grid => {
     if (!grid.length) return;
-    const plans = await Promise.all(grid.map(pin => planMarket(pin, grid, voidmobGeo)));
+    const plans = await Promise.all(grid.map(pin => planForPin(pin, () => points)));
     const priority = new Map<string, number>();
     for (const [first] of plans) {
       const key = first ? first.rung + ' ' + first.place : 'unavailable';
@@ -48,7 +51,7 @@ export async function carrierFallbackEnabled(scanId: string) {
 }
 
 export async function chromeMobilePlan(pin: MobilePoint & { scanId: string }) {
-  const plan = await planMarket(pin, await prepareMobileGrid(pin.scanId), voidmobGeo);
+  const plan = await planForPin(pin, () => prepareMobileGrid(pin.scanId));
   if (!await carrierFallbackEnabled(pin.scanId)) return plan;
   return withCarrierFallback(plan, pin.stateCode, await voidmobGeo.mobileAsns());
 }
