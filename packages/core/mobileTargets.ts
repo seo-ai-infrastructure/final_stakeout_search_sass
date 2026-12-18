@@ -187,9 +187,11 @@ export async function planMarket(pin: MobilePoint, grid: MobilePoint[], inventor
 /** Only for a scan with time-limited operator approval. The state is for
  * comparison with the pin. No city or state is claimed for the carrier. */
 export function withCarrierFallback(plan: Choice[], state: string, live: number[] | null): Choice[] {
-  const requiredAsn = live?.find(possibleMobileAsn);
-  if (!requiredAsn) return plan;
-  return [...plan, { rung: 'MOBILE_CARRIER_FALLBACK', state, place: 'US AS' + requiredAsn, requiredAsn }];
+  const carriers = [...new Set(live?.filter(possibleMobileAsn))];
+  if (!carriers.length) return plan;
+  return [...plan, ...carriers.map((requiredAsn): Choice => ({
+    rung: 'MOBILE_CARRIER_FALLBACK', state, place: 'US AS' + requiredAsn, requiredAsn,
+  }))];
 }
 
 export function flexUser(target: Choice, base: string, session: string, minutes: number) {
@@ -203,9 +205,14 @@ export function flexUser(target: Choice, base: string, session: string, minutes:
 /** Prefer another area before reusing a target. Keep the previous five-target attempt budget. */
 export function mobileAttempts(plan: Choice[], tries: number) {
   const rounds = Number.isFinite(tries) ? Math.min(10, Math.max(1, Math.floor(tries))) : 2;
-  // Replace repeat city attempts with one carrier attempt, always last.
-  const fallback = plan.at(-1);
-  if (fallback?.rung === 'MOBILE_CARRIER_FALLBACK') return [...plan.slice(0, -1).slice(0, 5 * rounds - 1), fallback];
+  // Keep the nearest location first. Spend the remaining budget on distinct
+  // eligible networks instead of repeating the same unavailable city pairs.
+  const firstCarrier = plan.findIndex(t => t.rung === 'MOBILE_CARRIER_FALLBACK');
+  if (firstCarrier >= 0) {
+    const limit = 5 * rounds;
+    const carriers = plan.slice(firstCarrier, firstCarrier + limit - (firstCarrier ? 1 : 0));
+    return [...plan.slice(0, Math.min(firstCarrier, limit - carriers.length)), ...carriers];
+  }
   const attempts: Choice[] = [];
   for (let i = 0; i < rounds && plan.length; i++) {
     for (const t of plan) {
