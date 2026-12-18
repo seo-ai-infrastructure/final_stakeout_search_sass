@@ -45,7 +45,7 @@ const describe = (o: LabOption) => `${LAB.name}: ${o.name} (${o.plan} plan, ${o.
 export async function labCheckout(tier: unknown, provider: unknown, origin: string, metaContext: Record<string, string> = {}): Promise<{ url: string }> {
   const o = labOption(tier);
   if (!o) throw new InputError('Choose one of the options on the page.');
-  if (!labOpen()) throw new InputError('The doors closed on ' + LAB.closesLabel + '.', 409);
+  if (!labOpen()) throw new InputError('Test Lab enrollment is closed.', 409);
   if (o.cap && ((await labState()).left[o.key] ?? 0) <= 0) throw new InputError(`All ${o.cap} ${o.name} seats are taken or at checkout right now. Try again in a few minutes, or choose another option.`, 409);
   if (provider === 'stripe') {
     if (!stripeConfigured()) throw new InputError('Card checkout is not switched on yet.', 503);
@@ -92,7 +92,7 @@ async function seat(checkoutId: string, o: LabOption, by: 'PayPal' | 'Stripe', e
     if (email)
       await sendNoticeEmail(email, 'You’re in: ' + LAB.name + ' (' + o.name + ')', [
         `Your payment of ${usd(o.cents)} went through. Welcome to the ${LAB.name}.`,
-        `Your ${o.plan} plan for ${o.months} months and your lab access are being set up now. The first mastermind is ${LAB.firstMeetingLabel}. We’ll email your access and session details.`,
+        `Your ${o.plan} plan for ${o.months} months and your lab access are being set up now. We’ll email your access and upcoming session details.`,
         `Your prepayment also includes ${LAB_OFFICE_BETA.name}. We’ll email your beta invitation details. You’ll use your Stakeout account and shared client setup.`,
         'Questions in the meantime: reply to this email.',
       ]).catch((e) => console.error('[lab] welcome not sent:', (e as Error).message));

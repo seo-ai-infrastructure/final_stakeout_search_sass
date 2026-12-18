@@ -2,10 +2,10 @@ import type { Metadata } from 'next';
 import { ArrowUpRight, FileDown, Globe2, MapPin, ShieldCheck, Sparkles, ChartNoAxesCombined } from 'lucide-react';
 import { SiteHeader, SiteFooter } from '@/components/marketing/SiteChrome';
 import XrayForm from './XrayForm';
-import { LAB, labOpen } from '@/lib/labOffer';
+import { labOpen } from '@/lib/labOffer';
 import styles from './xray.module.css';
 
-// The enrollment offer must disappear automatically when the Lab closes.
+// Keep the promotion in sync with server-side enrollment availability.
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
@@ -47,7 +47,7 @@ export default function Page() {
         <ProductPreview />
       </section>
       {labOpen() && <section className={styles.labPromo} aria-label="Test Lab enrollment">
-        <div className={styles.labPromoCopy}><span className={styles.labKicker}>TEST LAB · ENROLLMENT REOPENED</span><h2>Take your research beyond the extension.</h2><p>Prepay three months of any Stakeout Search plan and get the three-month mastermind, private Intelligence Vault, mobile testing and Office beta access included at no extra cost.</p><p className={styles.labDeadline}><strong>First mastermind: {LAB.firstMeetingLabel}.</strong> Enrollment closes {LAB.closesLabel}.</p></div>
+        <div className={styles.labPromoCopy}><span className={styles.labKicker}>TEST LAB · ENROLLMENT OPEN</span><h2>Take your research beyond the extension.</h2><p>Prepay three months of any Stakeout Search plan and get the three-month mastermind, private Intelligence Vault, mobile testing and Office beta access included at no extra cost.</p></div>
         <a className={styles.labButton} href="/lab#options">Choose your 3-month plan <ArrowUpRight size={18}/></a>
       </section>}
       <section className={styles.details}>

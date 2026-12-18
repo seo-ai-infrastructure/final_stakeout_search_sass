@@ -8,7 +8,7 @@ import { InputError } from '@stakeout/core/grid';
 /** /lab: the Stakeout Test Lab. Open to everyone; a buyer comes back here from PayPal or Stripe. */
 export const metadata: Metadata = {
   title: 'Office Beta + Test Lab with 3 Months Prepaid | Stakeout Search',
-  description: `Prepay three months of Stakeout Search and get limited Stakeout Office beta access, plus the Test Lab and mastermind free. Enrollment closes ${LAB.closesLabel}.`,
+  description: `Prepay three months of Stakeout Search and get limited Stakeout Office beta access, plus the Test Lab and mastermind free.`,
   alternates: { canonical: '/lab' },
 };
 export const dynamic = 'force-dynamic';
