@@ -91,7 +91,12 @@ export async function POST(req: Request) {
     const references = inspect ? field('references',3000,true).split(/\r?\n/).map(s => s.trim()).filter(Boolean).map(s => readUrl(s,true)) : [];
     if (references.length > 7) throw new InputError('Choose up to seven additional pages.');
     const website = readUrl(field('website',1024),inspect);
+    const lat = field('latitude',32), lng = field('longitude',32);
+    if (Boolean(lat) !== Boolean(lng) || (lat && (!Number.isFinite(Number(lat)) || Math.abs(Number(lat)) > 90 ||
+        !Number.isFinite(Number(lng)) || Math.abs(Number(lng)) > 180)))
+      throw new InputError('Provide a valid public latitude and longitude together or leave both blank.');
     const extras = {
+      latitude: lat ? Number(lat) : null, longitude: lng ? Number(lng) : null,
       scope: field('scope',500), secondary: field('secondary',500,true), services: field('services',600,true),
       areas: field('areas',400,true), credentials: field('credentials',400,true), competitors: field('competitors',600,true),
       notes: field('notes',1200,true), gbpUrl: field('gbpUrl',1024), landing: readUrl(field('landing',1024)),
@@ -103,6 +108,11 @@ export async function POST(req: Request) {
     const keyword = field('keyword') || evidence.keyword;
     if (!business || !keyword) throw new InputError('Provide a business name and primary query or choose a saved scan with both.');
     const site = website || evidence.website;
+    const profilePage = evidence.listing?.website;
+    if (!extras.landing && typeof profilePage === 'string') extras.landing = profilePage;
+    // Include the precise GBP destination when it differs from the main website and room remains.
+    if (inspect && extras.landing.startsWith('https://') && extras.landing !== site &&
+        !references.includes(extras.landing) && references.length < 7) references.unshift(extras.landing);
     const pages = inspect ? await collectBlueprintPages(site, references) : [];
     if (inspect && !pages.length) throw new InputError('Include a public HTTPS website or reference to inspect.');
     const input: BlueprintInput = {

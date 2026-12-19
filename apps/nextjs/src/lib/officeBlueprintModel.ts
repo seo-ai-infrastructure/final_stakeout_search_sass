@@ -43,23 +43,41 @@ export function blueprintRequest(sel:OfficeModelSelection,input:BlueprintInput,r
   const max=sel.provider==='google'?sel.maxOutputTokens:4096;
   const instructions=[blueprintRules,mod.id+'. '+mod.title,mod.instructions,
     'Use the supplied snapshot only. No live tools. URL leads without a read page remain unverified. Include no credentials, private contacts or hidden addresses. Table and page excerpts are bounded samples.',
-    'Return ONE valid compact JSON object with exactly these top-level keys: '+mod.keys.join(', ')+'. No Markdown fences. Complete the JSON within 3100 tokens. Use concise fields. Include gaps inside the requested keys.'].join('\n');
+    'Return ONE valid compact JSON object with exactly these top-level keys: '+mod.keys.join(', ')+'. No Markdown fences. Complete the JSON within 3100 tokens. Each value must be a nonempty object or array. Use concise fields. If evidence is insufficient, give a verification task instead of an empty result.'].join('\n');
   const context:Dict={facts,period:e.period,capturedAt:e.capturedAt,
     source_status:e.sources.map(s=>[s.id,s.status,s.scope?.slice(0,120)]),
-    partial_context:true,prior_sections:Object.keys(results).map(Number)};
+    reporting_page:selection.pageUrl??null,partial_context:true,prior_sections:Object.keys(results).map(Number)};
   const parts: [string,unknown][]=[];
   if(section>=32)parts.push(['deliverables',blueprintModules.map(m=>[m.id,m.keys,results[m.id]?'draft':'pending'])]);
   const metrics=e.metrics.map(m=>[m.id,m.value,m.previous,m.unit]);
   const summary={columns:['metric','current','previous','unit'],values:metrics};
+  // Keep the sample definition with each observed ranking percentage.
+  const denominators=Object.fromEntries(e.metrics.filter(m=>m.id.startsWith('scan.')).map(m=>[m.id,m.note.slice(0,200)]));
+  if(Object.keys(denominators).length)parts.push(['scan_denominators',denominators]);
   const profile=Object.entries(e.listing??{}).map(([key,v])=>['profile.'+key,compact(v,section===10?1250:400)] as [string,unknown]);
   const scan=e.scan?compact(e.scan,1100):null;
   const web=pages.map((p,index)=>['page.'+(index+1),{url:p.url,status:p.status,title:p.title,relationship:p.relationship,
-    headings:p.headings?.slice(0,5),schema:p.schemaTypes,canonical:p.canonical,description:p.description,
+    robots:p.robots,headings:p.headings?.slice(0,5),schema:p.schemaTypes,canonical:p.canonical,description:p.description,
     targetLinks:p.targetLinks?.slice(0,4),excerpt:p.excerpt?.slice(0,section===13?900:320),
     ...(section===18?{links:p.links?.slice(0,6)}:{})}] as [string,unknown]);
   const tables=e.tables.map(t=>['table.'+t.id,t.rows.slice(0,5)] as [string,unknown]);
-  const preferred=section===21?'conversation':section===8||section===27?'scan-':section===24?'ga4':'gsc';
-  tables.sort(([a],[b])=>Number(b.includes(preferred))-Number(a.includes(preferred)));
+  const priority = section===21 ? ['conversation-turns','conversation-competitors','conversation-themes']
+    : [8,20,27].includes(section) ? ['scan-competitors','ai-citation-domains','conversation-competitors','scan-comparisons']
+    : section===24 ? ['gsc-query-pages','ga4-pages','ga4-events','ga4-channels','gsc-queries']
+    : [14,15].includes(section) ? ['ai-citation-domains','scan-competitors']
+    : ['gsc-query-pages','gsc-queries','gsc-pages','ga4-pages'];
+  const order=(id:string)=>{const i=priority.indexOf(id.slice(6));return i<0?99:i;};
+  tables.sort(([a],[b])=>order(a)-order(b));
+  if(section===30) {
+    const slots=[];
+    for(let start=1;start<=90;) {
+      const week=Math.ceil(start/7),ends=[14,30,60,90],phase=ends.findIndex(n=>n>=start)+1;
+      const end=Math.min(week*7,ends[phase-1]);
+      slots.push([week,start,end,phase]);
+      start=end+1;
+    }
+    parts.push(['required_calendar',{columns:['week','day_start','day_end','phase'],rows:slots}]);
+  }
   if(section===30&&Array.isArray(results[29]?.implementation_work_orders)) {
     parts.push(['tasks',results[29].implementation_work_orders.filter(object).map(t=>({id:t.task_id,owner:t.assigned_role,change:compact(t.required_change??'',180),requires:t.dependencies}))]);
   }
@@ -67,7 +85,8 @@ export function blueprintRequest(sel:OfficeModelSelection,input:BlueprintInput,r
   const earlier=ids.filter(id=>results[id]).map((id,i)=>['draft.'+id,compact(results[id],i===0?1850:630)] as [string,unknown]);
   if(section>=28)parts.push(...earlier);
   if([8,20,21,24,25,26,27,31].includes(section))parts.push(['scan',scan],['measurements',summary],...tables.slice(0,3));
-  if([2,10,13,16,17].includes(section))parts.push(...profile);
+  if([2,10,13,16,17,25].includes(section))parts.push(...profile);
+  if([9,11,12,13,14,15,22,28].includes(section))parts.push(...tables.slice(0,2));
   if([3,5,11,12,13,14,15,16,17,18,19,20,22,23].includes(section))parts.push(...web);
   parts.push(['measurements',summary],['limits',compact(e.limitations,1150)],['scan',scan],...earlier,...profile,...tables,...web);
   if(section>=32) for(const [k,v] of Object.entries(results))parts.push(['draft.'+k,compact(v,240)]);
@@ -95,7 +114,7 @@ function safeJson(x:unknown,depth=0):boolean {
 export function blueprintResult(section:number,raw:unknown,previous:BlueprintRow['results']={}):Dict|null {
   const mod=blueprintModules.find(m=>m.id===section);
   if(!mod||!object(raw)||!safeJson(raw)||Object.keys(raw).length!==mod.keys.length||
-     !mod.keys.every(k=>Object.hasOwn(raw,k)&&(object(raw[k])||Array.isArray(raw[k]))))return null;
+     !mod.keys.every(k=>Object.hasOwn(raw,k)&&(object(raw[k])||Array.isArray(raw[k]))&&Object.keys(raw[k]).length>0))return null;
   if(section===25) {
     const r=raw.readiness_index;
     if(!object(r)||!Array.isArray(r.components))return null;
@@ -117,6 +136,20 @@ export function blueprintResult(section:number,raw:unknown,previous:BlueprintRow
       nonempty(t.required_change)&&Array.isArray(t.acceptance_criteria)&&t.acceptance_criteria.some(nonempty)))return null;
     const names=new Set(tasks.map(t=>t.task_id));
     if(names.size!==tasks.length)return null;
+    const edges=new Map(tasks.map(t=>[t.task_id,t.dependencies??[]]));
+    const visited=new Set<string>(),active=new Set<string>();
+    function validTask(id:string):boolean {
+      if(visited.has(id))return true;
+      if(active.has(id))return false;
+      const needs=edges.get(id);
+      if(!Array.isArray(needs))return false;
+      active.add(id);
+      if(!needs.every(dep=>nonempty(dep)&&validTask(dep)))return false;
+      active.delete(id);
+      visited.add(id);
+      return true;
+    }
+    if(!tasks.every(t=>validTask(t.task_id)))return null;
   }
   if(section===30) {
     const plan=raw.ninety_day_roadmap;
@@ -125,7 +158,8 @@ export function blueprintResult(section:number,raw:unknown,previous:BlueprintRow
     if(!Array.isArray(plan))return null;
     let next=1;
     for(const row of plan) {
-      if(!object(row)||row.day_start!==next||typeof row.day_end!=='number'||!Number.isInteger(row.day_end)||row.day_end<next||
+      const ends=[14,30,60,90],phase=ends.findIndex(end=>next<=end)+1;
+      if(!phase||!object(row)||row.phase!==phase||row.day_start!==next||typeof row.day_end!=='number'||!Number.isInteger(row.day_end)||row.day_end<next||row.day_end>ends[phase-1]||
         row.week!==Math.ceil(next/7)||Math.ceil(row.day_end/7)!==row.week||!Array.isArray(row.task_ids)||row.task_ids.some(id=>!ids.has(id)))return null;
       next=row.day_end+1;
     }

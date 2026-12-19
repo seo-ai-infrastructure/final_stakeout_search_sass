@@ -63,18 +63,18 @@ export default function OfficeBlueprintSetup({ scans,listings,sources,sourcesLoa
           <div><div className={s.kicker}>01 / Evidence</div><h2>Connect the data</h2></div>
           <button type="button" className={s.minor} onClick={onRefresh} disabled={sourcesLoading}><RefreshCw size={13} className={sourcesLoading?s.spin:''}/> {sourcesLoading?'Loading…':'Refresh'}</button>
         </div>
-        <p>Choose any combination for one location. Leave a source blank to skip it.</p>
+        <p>Select sources for one location. You can also start with a manual brief.</p>
         <div className={s.sources}>
-          <label><span><MapPin size={15}/>Business Profile</span><select value={gbp} onChange={scopeChange(setGbp)} disabled={!listings.length}>
-            <option value="">{listings.length?'Choose a listing':'No listings'}</option>
+          <label><span><MapPin size={15}/>Business Profile</span><select value={gbp} onChange={scopeChange(setGbp)} disabled={!listings.length&&!gbp}>
+            <option value="">{listings.length?'Choose a listing':sourcesLoading?'Loading…':'No listings'}</option>
             {listings.map(l=><option key={locationKey(l)} value={locationKey(l)} disabled={!l.eligible}>{l.name} · {l.locationId.split('/').at(-1)}{l.eligible?'':' · '+(l.note||'Unavailable')}</option>)}
           </select></label>
-          <label><span><Search size={15}/>Search Console</span><select value={site} onChange={scopeChange(setSite)} disabled={!properties?.sites.length}>
-            <option value="">{properties?.sites.length?'Choose a site':'No sites'}</option>
+          <label><span><Search size={15}/>Search Console</span><select value={site} onChange={scopeChange(setSite)} disabled={!properties?.sites.length&&!site}>
+            <option value="">{properties?.sites.length?'Choose a site':sourcesLoading?'Loading…':'No sites'}</option>
             {properties?.sites.map(p=><option key={p.id} value={p.id}>{p.label === p.id ? p.id : p.label+' · '+p.id}</option>)}
           </select></label>
-          <label><span><BarChart3 size={15}/>Google Analytics 4</span><select value={ga} onChange={scopeChange(setGa)} disabled={!properties?.properties.length}>
-            <option value="">{properties?.properties.length?'Choose a property':'No properties'}</option>
+          <label><span><BarChart3 size={15}/>Google Analytics 4</span><select value={ga} onChange={scopeChange(setGa)} disabled={!properties?.properties.length&&!ga}>
+            <option value="">{properties?.properties.length?'Choose a property':sourcesLoading?'Loading…':'No properties'}</option>
             {properties?.properties.map(p=><option key={p.id} value={p.id}>{p.label} · {p.id}</option>)}
           </select></label>
         </div>
@@ -110,6 +110,10 @@ export default function OfficeBlueprintSetup({ scans,listings,sources,sourcesLoa
           <div className={s.grid}>{details.map(([name,label,limit])=><label key={name}>{label}{name==='gbpUrl'||name==='landing'||name==='categories'||name==='address'?
             <input name={name} maxLength={limit} type={name==='gbpUrl'||name==='landing'?'url':'text'}/>:
             <textarea name={name} rows={2} maxLength={limit}/>}</label>)}</div>
+          <div className={s.grid}>
+            <label>Storefront latitude<input type="number" min="-90" max="90" step="any" name="latitude" placeholder="Public pin only"/></label>
+            <label>Storefront longitude<input type="number" min="-180" max="180" step="any" name="longitude" placeholder="Public pin only"/></label>
+          </div>
         </details>
         <details className={s.more}><summary>Search surfaces <ChevronDown size={15}/></summary>
           <div className={s.grid}>{surfaces.map(name=><label key={name} className={s.check}><input type="checkbox" name="surfaces" value={name} defaultChecked/>{name}</label>)}</div>

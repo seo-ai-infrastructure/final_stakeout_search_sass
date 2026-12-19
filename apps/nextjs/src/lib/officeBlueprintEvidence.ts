@@ -83,7 +83,11 @@ async function addListing(out: BlueprintEvidence, authorized: NonNullable<Inputs
   out.website = page(facts.website) || out.website;
   out.industry = facts.primaryCategory;
   out.market = marketOf(facts.locality, facts.region) || out.market || areas.slice(0, 3).join(', ') || null;
+  const pin = location.latlng as {latitude?: unknown; longitude?: unknown} | undefined;
+  const pinValid = !serviceOnly && typeof pin?.latitude === 'number' && Math.abs(pin.latitude) <= 90
+    && typeof pin.longitude === 'number' && Math.abs(pin.longitude) <= 180;
   out.listing = {
+    latitude: pinValid ? pin?.latitude : null, longitude: pinValid ? pin?.longitude : null,
     ...facts, website: page(facts.website), placeId, openingDate: openingOf(location) || null,
     postalCode: serviceOnly ? null : text(location.storefrontAddress?.postalCode, 32) || null, country: text(location.storefrontAddress?.regionCode, 8) || null,
     serviceAreas: areas, services: services.data?.listed.slice(0, 50) ?? null,

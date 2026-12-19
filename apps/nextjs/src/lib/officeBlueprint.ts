@@ -15,6 +15,7 @@ export const chapters = [
 ];
 export type BlueprintInput = {
   business:string; keyword:string; scope:string; website:string|null; industry:string|null; market:string|null;
+  latitude?: number|null; longitude?: number|null;
   secondary:string; services:string; areas:string; credentials:string; competitors:string; notes:string;
   gbpUrl:string; landing:string; address:string; categories:string; surfaces:string[];
   selection:BlueprintEvidenceSelection; evidence:BlueprintEvidence; pages:BlueprintPage[]; inspect:boolean;

@@ -147,7 +147,7 @@ test('result validation enforces section keys, structured values and safe nested
   assert.deepEqual(blueprintResult(9,result),result);
   assert.equal(blueprintResult(35,result),null);
   for (const invalid of [
-    {},null,[],{query_intent_map:[]},{...result,extra:true},{...result,query_intent_map:keyword},
+    {},null,[],{...result,query_intent_map:[]},{...result,query_intent_map:{}},{query_intent_map:[]},{...result,extra:true},{...result,query_intent_map:keyword},
     {...result,query_intent_map:[NaN]}, {...result,query_intent_map:[{x:'a\0b'}]},
     {...result,semantic_entity_library:[JSON.parse('{"__proto__":{"test":1}}')]},
     {...result,semantic_entity_library:['sk-'+'x'.repeat(28)]},
@@ -185,7 +185,9 @@ const workOrder={task_id:'TASK-001',assigned_role:'Editor',required_change:'Chec
 test('work orders require a role, acceptance criteria and unique IDs, and roadmap rows cover days 1–90', () => {
   const tasks={implementation_work_orders:[workOrder]};
   assert.deepEqual(blueprintResult(29,tasks),tasks);
-  for (const invalid of [[],[workOrder,workOrder],[{...workOrder,assigned_role:''}],[{...workOrder,acceptance_criteria:[]}]])
+  for (const invalid of [[],[{...workOrder,dependencies:['TASK-404']}],
+    [{...workOrder,dependencies:['TASK-002']},{...workOrder,task_id:'TASK-002',dependencies:['TASK-001']}],
+    [workOrder,workOrder],[{...workOrder,assigned_role:''}],[{...workOrder,acceptance_criteria:[]}]])
     assert.equal(blueprintResult(29,{implementation_work_orders:invalid}),null);
   const rows=[];
   for (let day=1;day<=90;) {
@@ -198,7 +200,7 @@ test('work orders require a role, acceptance criteria and unique IDs, and roadma
   const plan={ninety_day_roadmap:rows};
   assert.deepEqual(blueprintResult(30,plan,{29:tasks}),plan);
   assert.equal(blueprintResult(30,plan,{}),null);
-  for (const invalid of [rows.slice(1),rows.slice(0,-1),[{...rows[0],day_end:8},...rows.slice(1)]])
+  for (const invalid of [rows.slice(1),rows.slice(0,-1),[{...rows[0],phase:2},...rows.slice(1)],[{...rows[0],day_end:8},...rows.slice(1)]])
     assert.equal(blueprintResult(30,{ninety_day_roadmap:invalid},{29:tasks}),null);
 });
 

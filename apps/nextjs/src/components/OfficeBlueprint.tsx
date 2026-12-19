@@ -44,6 +44,28 @@ function saveFile(run: Blueprint, prompt: boolean) {
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
+function KeyFigures({run}:{run:Blueprint}) {
+  const {sources,metrics}=run.input.evidence;
+  const warnings=sources.filter(x=>!['not_selected','available'].includes(x.status));
+  const indicators=[
+    ['gbp.calls','GBP call clicks'],['gsc.clicks','Organic clicks'],
+    ['ga4.sessions',run.input.selection.pageUrl?'GA4 landing sessions':'GA4 sessions'],
+    ['scan.local_top3','Local top 3'],
+  ];
+  const format=(n:number|null,unit:string)=>n===null?'—':n.toLocaleString(undefined,{maximumFractionDigits:2})+(unit==='percent'?'%':'');
+  const rows=indicators.flatMap(([id,title])=>{
+    const m=metrics.find(v=>v.id===id);
+    if(!m)return [];
+    const partial=sources.some(x=>m.sourceIds.includes(x.id)&&x.status==='partial');
+    const note=id==='scan.local_top3'?m.note.split('.')[0]:m.previous===null?'No comparison':'Prior '+format(m.previous,m.unit);
+    return [<div key={id} title={m.note}><span>{title}</span><strong>{format(m.value,m.unit)}</strong>
+      <small>{note}{partial?' · Partial':''}</small></div>];
+  });
+  return <>{!!rows.length&&<div className={s.figures} aria-label="Selected evidence">{rows}</div>}
+    {!!warnings.length&&<p className={s.caution}>Check the evidence snapshot before drafting. {warnings.map(x=>x.label+' ('+x.status.replaceAll('_',' ')+')').join(' · ')}</p>}
+  </>;
+}
+
 export default function OfficeBlueprint(props: Props) {
   const {scope,clients,onClientChange,settings,onSettings,onUsageChange} = props;
   const [runs,setRuns] = useState<RecentBlueprint[]>([]);
@@ -59,6 +81,7 @@ export default function OfficeBlueprint(props: Props) {
   const stopped = useRef(false);
   const mounted = useRef(false);
   const request = useRef({key:'',signature:''});
+  const details = useRef<HTMLElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const choices = runs.filter(r=>!scope||r.scope===scope);
   const locked = !!running || saving || loading;
@@ -163,7 +186,7 @@ export default function OfficeBlueprint(props: Props) {
         </div>
         {chapters.map((c,i)=><div key={c.start} className={s.chapter}>
           <button aria-expanded={chapter===i} onClick={()=>setChapter(chapter===i?-1:i)}><span>{pad(c.start)}–{pad(c.end)}</span>{c.label}<ChevronDown size={14}/></button>
-          {chapter===i&&blueprintModules.slice(c.start-1,c.end).map(m=><button key={m.id} aria-current={selected===m.id?'step':undefined} className={s.step} disabled={locked} onClick={()=>{choose(m.id);if(run)focusTop();}}>
+          {chapter===i&&blueprintModules.slice(c.start-1,c.end).map(m=><button key={m.id} aria-current={selected===m.id?'step':undefined} className={s.step} disabled={locked} onClick={()=>{choose(m.id);if(run&&window.innerWidth<=820)details.current?.scrollIntoView({block:'start'});}}>
             <span>{run?.results[m.id]?<Check size={14}/>:pad(m.id)}</span>{m.title}
           </button>)}
         </div>)}
@@ -171,6 +194,10 @@ export default function OfficeBlueprint(props: Props) {
       </aside>
       {!run ? <OfficeBlueprintSetup {...props} busy={saving||loading} onSave={create} error={error}/> :
       <div className={s.stack}>
+        <KeyFigures run={run}/>
+        <label className={s.mobileJump}>Jump to a section<select value={selected} disabled={locked} onChange={e=>choose(Number(e.target.value))}>
+          {blueprintModules.map(m=><option key={m.id} value={m.id}>{pad(m.id)} · {m.title}{run.results[m.id]?' ✓':''}</option>)}
+        </select></label>
         <section className={s.panel}>
           <div className={s.row}>
             <div><div className={s.kicker}>{running?'Drafting '+pad(running):completed===34?'Ready for review':'Draft workspace'}</div>
@@ -187,7 +214,7 @@ export default function OfficeBlueprint(props: Props) {
           {mismatch&&<p className={s.alert}>Restore {run.model} ({run.fundingMode}) in model settings to continue this draft.</p>}
           {error&&<p className={s.alert} role="alert">{error}</p>}
         </section>
-        <section className={s.panel}>
+        <section ref={details} className={s.panel}>
           <div className={s.row}><div className={s.kicker}>Section {pad(selected)} / {chapters[position(selected)].label}</div>
             <div className={s.controls}>
               <button className={s.secondary} aria-label="Previous section" disabled={locked||selected===1} onClick={()=>choose(selected-1)}><ArrowLeft size={14}/></button>
@@ -200,7 +227,7 @@ export default function OfficeBlueprint(props: Props) {
             {running===selected?<Loader2 size={14} className={s.spin}/>:<Play size={13}/>}{running===selected?'Drafting…':'Run section '+pad(selected)}</button>
             <small>{blocked||'Uses the saved evidence and available earlier drafts.'}</small></div>}
           <details key={'instructions'+selected} className={s.more}><summary>Section instructions <ChevronDown size={14}/></summary><p>{mod.instructions}</p></details>
-          <p className={s.hint}>Review all drafts against the evidence. Rankings and recommendations are estimates. Nothing is published automatically.</p>
+          <p className={s.hint}>Check draft recommendations against the saved evidence before acting. Nothing is published automatically.</p>
         </section>
       </div>}
     </div>
