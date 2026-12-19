@@ -112,6 +112,21 @@ select{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6p
 .pin[aria-pressed=true]{outline:3px solid var(--yellow);outline-offset:3px}
 .legend{display:flex;flex-wrap:wrap;gap:6px 12px;padding:11px 18px;border-top:1px solid var(--mapline);font-size:11.5px;color:var(--mapdim)}
 .legend span{display:inline-flex;align-items:center;gap:6px}
+/* Reporting 2.0's crown and shield. Keep both icons inline in saved reports. */
+.legend span.ov-you svg{color:#65e2b4}.legend span.ov-them svg{color:#ff8586}
+.ov-beacon,.ov-shield,.ov-beacon b,.ov-beacon>svg:last-of-type{position:absolute;display:grid;place-items:center;pointer-events:none}
+.ov-beacon{left:50%;top:50%;transform:translate(-50%,-50%);width:132%;height:139%;filter:drop-shadow(0 3px 3px #020812a1) drop-shadow(0 0 7px var(--glow))}
+.ov-beacon.ov-them{--rim:#ff9694;--bar:#b8313d;--plate:#6e202b;--glow:#f849533d}
+.ov-beacon.ov-you{--rim:#65edbb;--bar:#066d51;--plate:#064637;--glow:#1cfab44a}
+.ov-beacon .ov-shield{inset:0;width:100%;height:100%}
+.ov-beacon>svg:last-of-type{color:#ffda74;filter:drop-shadow(0 1px 1px #0005);top:11%;width:41%;height:41%}
+.ov-beacon b{top:50%;width:99%;height:34%;border:1px solid var(--rim);border-radius:4px;background:linear-gradient(#ffffff0a,#0001),var(--bar);font-size:9px;font-weight:700;line-height:1;letter-spacing:.03em;color:white;text-shadow:0 1px 2px #0003}
+.mpin.ov-panel,.pin.ov-panel{background:none;border:0;box-shadow:none;padding:0}
+.mpin.ov-panel:is(:hover,:focus-visible,[aria-pressed=true]){outline-offset:9px;outline-style:dashed}
+.pin.ov-panel{position:relative;container-type:inline-size}
+.pin.ov-panel .ov-beacon{width:100%;height:105%}
+.pin.ov-panel .ov-beacon b{font-size:20cqw}
+@container (width < 33px){.pin.ov-panel .ov-beacon b{display:none}.pin.ov-panel .ov-beacon>svg:last-of-type{top:17%;width:55%;height:55%}}
 .receipt h3{font-size:16px;letter-spacing:-.02em}
 .receipt .where{color:var(--dim);font-size:12.5px;margin-top:2px}
 .rows{display:grid;gap:0;margin-top:12px;border-top:1px solid var(--line)}
@@ -1160,8 +1175,11 @@ function packPinStyle(p) {
   const { kind, rank } = packRankOf(p);
   if (kind === 'legacy_miss') return { bg: 'var(--red)', bd: '#e07a68', txt: 'NF', tip: 'Not found in the map pack' };
   if (kind === 'legacy_panel') return { bg: '#3a3f4b', bd: '#fde047', txt: '1-Box', tip: "Another firm's single-business panel (no map pack)", small: true };
-  if (kind === 'own_onebox') return { bg: 'var(--green)', bd: '#fde047', txt: '1-Box', tip: 'This business held the OneBox (single-business panel). No local pack appeared.', small: true };
-  if (kind === 'other_onebox') return { bg: '#3a3f4b', bd: '#fde047', txt: '1-Box', tip: 'Another business held the OneBox (single-business panel). No local pack appeared.' + (p.first?.length === 1 && p.first[0] ? ' Panel holder: ' + p.first[0] : ''), small: true };
+  if (kind === 'own_onebox' || kind === 'other_onebox') {
+    const own = kind === 'own_onebox', holder = panelHolder(p, kind);
+    const tip = (own ? 'This business' : 'Another business') + ' held the OneBox (single-business panel). No local pack appeared.' + (holder ? ' Panel holder: ' + holder : '');
+    return { bg: own ? 'var(--green)' : '#3a3f4b', bd: '#fde047', txt: '1-Box', tip, small: true, beacon: p.otherLocalSurface ? null : own ? 'own' : 'other' };
+  }
   if (kind === 'outside') return { bg: 'var(--red)', bd: '#e07a68', txt: '20+', tip: '20+ · No top-20 rank recorded in the captured local results' };
   if (kind === 'none') return { bg: '#3c4853', bd: '#5d6b77', txt: '–', tip: 'No map pack here' };
   if (kind !== 'ranked') return { bg: '#3c4853', bd: '#5d6b77', txt: '?', tip: 'Local pack rank unavailable', dash: true };
@@ -1169,6 +1187,29 @@ function packPinStyle(p) {
   if (rank <= 3) return { bg: '#3a8f6f', bd: '#7fd3b1', txt: String(rank), tip: 'Map pack #' + rank };
   if (rank <= 10) return { bg: 'var(--amber)', bd: '#ecc06e', txt: String(rank), tip: 'Map pack #' + rank };
   return { bg: 'var(--red)', bd: '#e07a68', txt: String(rank), tip: 'Map pack #' + rank };
+}
+function panelHolder(p, kind) {
+  // DATA.business is the displayed business, including on a prospect's projected report.
+  if (kind === 'own_onebox') return typeof DATA.business === 'string' ? DATA.business.trim() : '';
+  return kind === 'other_onebox' && p.first?.length === 1 && typeof p.first[0] === 'string' ? p.first[0].trim() : '';
+}
+// Keep the geometry in sync with the Reporting 2.0 Crown and Beacon. No report text enters this SVG.
+function panelCrown(size) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 26 24" aria-hidden="true" fill="currentColor">
+    <path d="m2.5 6.7 5.9 4 4.6-7.3 4.6 7.3 5.9-4-2.8 10.9H5.3Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+    <rect x="5.2" y="19.4" width="15.6" height="2.1" rx="1"/>
+    <circle cx="2.5" cy="6.5" r="1.8"/><circle cx="13" cy="3.3" r="1.8"/><circle cx="23.5" cy="6.5" r="1.8"/>
+  </svg>`;
+}
+function panelBeacon(role) {
+  const own = role === 'own';
+  return `<span aria-hidden="true" class="ov-beacon ${own ? 'ov-you' : 'ov-them'}">
+    <svg class="ov-shield" viewBox="0 0 56 59">
+      <path d="M28 2C41.4 2 51 11.5 51 24v11.2c0 4.9-1.8 8.4-6.9 11L28 56 11.9 46.2C6.8 43.6 5 40.1 5 35.2V24C5 11.5 14.6 2 28 2Z" fill="var(--plate)" stroke="var(--rim)" stroke-width="2.1"/>
+      <path d="M10 21C13 1 43 1 46 21" stroke="#ffffff38" fill="none" stroke-width="1.4"/>
+    </svg>
+    ${panelCrown(22)}<b>${own ? 'YOU' : 'RIVAL'}</b>
+  </span>`;
 }
 function pinStyle(p) {
   if (state.mode === 'rank') return packPinStyle(p);
@@ -1200,8 +1241,8 @@ function legend() {
     return [...colors,
       sw('var(--red)', '#e07a68', '#11–20'),
       sw('var(--red)', '#e07a68', '20+ · No top-20 rank recorded in the captured local results'),
-      oneBoxWon ? sw('var(--green)', '#fde047', `1-Box · Own panel (${oneBoxWon})`) : '',
-      oneBoxOther ? sw('#3a3f4b', '#fde047', `1-Box · Other business (${oneBoxOther})`) : '',
+      oneBoxWon ? `<span class="ov-you">${panelCrown(15)}1-Box · Own panel (${oneBoxWon})</span>` : '',
+      oneBoxOther ? `<span class="ov-them">${panelCrown(15)}1-Box · Other business (${oneBoxOther})</span>` : '',
       sw('#3c4853', '#5d6b77', '– · No map pack'),
       has((p) => packRankOf(p).kind === 'unknown') ? sw('#3c4853', '#5d6b77', '? · Rank unavailable', true) : '',
     ].join('');
@@ -1253,7 +1294,8 @@ function grid() {
         continue;
       }
       const st = pinStyle(p), on = state.pin === p;
-      html += `<div class="cell"><button type="button" class="pin${st.sq ? ' sq' : ''}" aria-pressed="${on}" data-k="${r},${c}" title="${esc(label(p) + ' · ' + area(p) + ' · ' + st.tip)}" aria-label="${esc(label(p) + ', ' + area(p) + ': ' + st.tip)}" style="background:${st.bg};border:2px ${st.dash ? 'dashed' : 'solid'} ${st.bd}${st.small ? ';font-size:9.5px' : ''}">${esc(st.txt)}</button></div>`;
+      const style = st.beacon ? '' : `background:${st.bg};border:2px ${st.dash ? 'dashed' : 'solid'} ${st.bd}${st.small ? ';font-size:9.5px' : ''}`;
+      html += `<div class="cell"><button type="button" class="pin${st.beacon ? ' ov-panel' : st.sq ? ' sq' : ''}" aria-pressed="${on}" data-k="${r},${c}" title="${esc(label(p) + ' · ' + area(p) + ' · ' + st.tip)}" aria-label="${esc(label(p) + ', ' + area(p) + ': ' + st.tip)}" style="${style}">${st.beacon ? panelBeacon(st.beacon) : esc(st.txt)}</button></div>`;
     }
   g.innerHTML = html;
   g.querySelectorAll('.pin').forEach((b) =>
@@ -1269,10 +1311,12 @@ function flagRow(on, labelText, det, maybe) {
 }
 function packText(p) {
   const { kind, rank } = packRankOf(p);
-  if (kind === 'own_onebox') return '<b>1-Box · Own panel</b> (Google showed one business without a map pack)';
+  if (kind === 'own_onebox' || kind === 'other_onebox') {
+    const holder = panelHolder(p, kind);
+    return `<b>1-Box · ${kind === 'own_onebox' ? 'Own panel' : 'Other business'}</b>${holder ? ' · ' + esc(holder) + ' held the panel.' : ''} No map pack appeared.`;
+  }
   if (kind === 'legacy_miss') return '<b>Not found</b> in the map pack';
   if (kind === 'legacy_panel') return p.first[0] ? `<b>${esc(short(p.first[0]))}</b> held Google's single-business panel (no map pack)` : "Another firm's single-business panel (no map pack)";
-  if (kind === 'other_onebox') return p.first.length === 1 && p.first[0] ? `<b>1-Box · Other business</b> · ${esc(short(p.first[0]))} held the panel. No map pack appeared.` : '<b>1-Box · Other business</b> (no map pack)';
   if (kind === 'outside') return '<b>20+</b> · No top-20 rank recorded in the captured local results';
   if (kind === 'ranked') return `<b>#${rank}</b>`;
   return packPinStyle(p).tip;
@@ -1306,9 +1350,11 @@ function receipt() {
       (p.conflict ? `<p class="receipt-warning"><b>Needs a second look.</b> The phone's screen shows the firm as card #${p.conflict}, but the answer read here doesn't. Until they agree, this point is counted as the answer reads it.</p>` : '') +
       `<div class="flags">${flagRow(Boolean(p.featured), 'Featured', p.featured ? (p.featured.card ? `card #${p.featured.card}${p.featured.of ? ' of ' + p.featured.of : ''}${p.featured.afterMore ? ', after “Show more”' : ''}` : 'recommended by name') : '')}${flagRow(p.named || false, 'Named in the answer')}${flagRow(Boolean(p.listing), 'Google listing cited as a source', p.listing ? (p.listing.links ? `${p.listing.links} link${p.listing.links > 1 ? 's' : ''}` : `among its sources (#${p.listing.inSources})`) : '')}${p.website === 'possible' ? flagRow(false, 'Possible website citation', 'confirm the site is the firm’s', true) : flagRow(p.website === 'confirmed', 'Website cited', p.website === 'confirmed' ? esc(DATA.website || '') : '')}</div>`;
   const ol = (list) => `<ol class="list">${list.map((n) => `<li class="${me(n) ? 'you' : ''}">${esc(n)}${me(n) ? ' (you)' : ''}</li>`).join('')}</ol>`;
-  const single = ['own_onebox', 'other_onebox', 'legacy_panel'].includes(packRankOf(p).kind);
+  const kind = packRankOf(p).kind;
+  const single = ['own_onebox', 'other_onebox', 'legacy_panel'].includes(kind);
   const firstLabel = single ? 'Single panel' : p.pack ? 'Map pack, top 3' : p.aiShown ? 'AI answer, first 3' : 'First 3 results';
-  const first = p.first.length && (!single || p.first.length === 1) ? ol(p.first) : '<span class="quiet" style="margin:0">Not kept for this point.</span>';
+  const names = single && !p.otherLocalSurface ? [panelHolder(p, kind)].filter(Boolean) : p.first;
+  const first = names.length && (!single || names.length === 1) ? ol(names) : '<span class="quiet" style="margin:0">Not kept for this point.</span>';
   const aiList = p.pack && p.aiFirst && p.aiFirst.length ? `<div class="row"><dt>AI answer, first 3 named</dt><dd>${ol(p.aiFirst)}</dd></div>` : '';
   const read = p.state === 'parsed' || p.state === 'legacy';
   const src = read && p.sources.length ? p.sources.map((d) => `${esc(d)}${isOwnSite(d) ? '<span class="own">yours</span>' : ''}`).join(', ') : '<span class="quiet" style="margin:0">' + (p.state === 'unparsed' ? 'Not counted (answer unparsed).' : p.state === 'none' ? '—' : 'None listed.') + '</span>';
@@ -1631,14 +1677,17 @@ async function drawMap() {
     const st = pinStyle(p);
     const el = document.createElement('button');
     el.type = 'button';
-    el.className = 'mpin' + (st.sq ? ' sq' : '');
-    el.textContent = st.txt;
+    el.className = 'mpin' + (st.beacon ? ' ov-panel' : st.sq ? ' sq' : '');
+    if (st.beacon) el.innerHTML = panelBeacon(st.beacon);
+    else {
+      el.textContent = st.txt;
+      el.style.background = st.bg;
+      el.style.border = `2px ${st.dash ? 'dashed' : 'solid'} ${st.bd}`;
+      if (st.small) el.style.fontSize = '9.5px';
+    }
     el.title = label(p) + ' · ' + area(p) + ' · ' + st.tip;
     el.setAttribute('aria-label', label(p) + ', ' + area(p) + ': ' + st.tip);
     el.setAttribute('aria-pressed', String(state.pin === p));
-    el.style.background = st.bg;
-    el.style.border = `2px ${st.dash ? 'dashed' : 'solid'} ${st.bd}`;
-    if (st.small) el.style.fontSize = '9.5px';
     el.addEventListener('click', (e) => {
       e.stopPropagation();
       state.pin = p;

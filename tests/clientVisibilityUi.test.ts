@@ -105,7 +105,8 @@ test('multiple own-domain citations in one readable answer count as one answer',
 });
 
 const pinStyles = 'function packPinStyle(p) {' + html.split('function packPinStyle(p) {')[1].split('\nfunction legend()')[0];
-const styleFor = new Function('packRankOf', 'state', pinStyles + '\nreturn pinStyle;').bind(null, summary.packRankOf);
+const styleFor = new Function('packRankOf', 'DATA', 'state', pinStyles + '\nreturn pinStyle;').bind(null, summary.packRankOf, { business: 'Target' });
+const extract = (start: string, end: string) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
 
 test('pack markers use evidence to distinguish a missing result, a rival OneBox and an unknown rank', () => {
   const style = styleFor({ mode: 'rank' });
@@ -115,12 +116,14 @@ test('pack markers use evidence to distinguish a missing result, a rival OneBox 
   assert.match(miss.tip, /No top-20 rank recorded in the captured local results/);
   const rival = style(pin({ rank: null, first: ['Rival'], packRank: { kind: 'other_onebox' } }));
   assert.equal(rival.txt, '1-Box');
+  assert.equal(rival.beacon, 'other');
   assert.match(rival.tip, /Another business held the OneBox.*Panel holder: Rival/);
   assert.doesNotMatch(rival.tip, /Not found/);
   const own = style(pin({ packRank: { kind: 'own_onebox' } }));
   assert.equal(own.txt, '1-Box');
   assert.equal(own.bg, 'var(--green)');
-  assert.match(own.tip, /This business held the OneBox/);
+  assert.equal(own.beacon, 'own');
+  assert.match(own.tip, /This business held the OneBox.*Panel holder: Target/);
   assert.notEqual(own.bg, rival.bg);
   assert.equal(own.bd, '#fde047');
   assert.equal(rival.bd, own.bd);
@@ -135,6 +138,67 @@ test('pack markers use evidence to distinguish a missing result, a rival OneBox 
   }
 });
 
+test('inline offline icons retain the shared Reporting 2.0 crown and shield geometry', () => {
+  const shared = readFileSync(join(__dirname, '../apps/nextjs/src/components/OneBoxBeacon.tsx'), 'utf8');
+  const shapes = (markup: string) => [...markup.matchAll(/<path d="([^"]+)"|<(circle|rect) ([^>]+)\/>/g)].map(m => m[1] ?? m[0]).sort();
+  const expected = shapes(shared);
+  assert.equal(expected.length, 7);
+  assert.deepEqual(shapes(extract('function panelCrown(size)', 'function pinStyle(p)')), expected);
+});
+
+test('the offline grid and MapLibre buttons show the same Reporting 2.0 shields and projected owners', async () => {
+  const owned = pin({ oneBox: 'other', packRank: { kind: 'own_onebox' }, first: ['Original client'] });
+  const rival = pin({ c: 1, oneBox: 'won', packRank: { kind: 'other_onebox' }, first: ['Rival & <Co>'] });
+  const pins = [owned, rival, pin({ r: 1, rank: 1 }), pin({ r: 1, c: 1, rank: null, oneBox: 'other' })];
+  const projected = scan('prospect', { size: 2, targetType: 'mobile_chrome', pins });
+  const data = offlineReportData({ business: 'Prospect', scans: [projected] }, 'https://example.org');
+  const state = { mode: 'rank', view: 'map', scan: data.scans[0], pin: owned };
+  const grid = { style: {}, innerHTML: '', querySelectorAll: () => [] };
+  const buttons: any[] = [];
+  const document = { createElement: (tag: string) => {
+    const el = { style: {}, setAttribute(key: string, value: string) { Object.assign(this, { [key]: value }); }, addEventListener() {} };
+    if (tag === 'button') buttons.push(el);
+    return el;
+  } };
+  const map = { resize() {}, fitBounds() {}, getSource: () => ({ setData() {} }) };
+  const lib = { Marker: class { setLngLat() { return this; } addTo() { return this; } remove() {} } };
+  const run = new Function('state', 'DATA', '$', 'document', 'ensureMap', 'lib', [
+    block('report-summary'), pinStyles, extract('const esc =', '\n'),
+    'const label = () => "Point", area = () => "City", STORE = ""; let markers = [], fitted;',
+    extract('function grid()', 'function flagRow('),
+    extract('async function drawMap()', '/* ---- Priority actions:'),
+    extract('function packText(p)', '/* point-evidence-link:start */'),
+    'return { grid, drawMap, packText };',
+  ].join('\n'));
+  const report = run(state, data, () => grid, document, () => map, lib);
+  report.grid();
+  await report.drawMap();
+  assert.equal(buttons.length, 4);
+  for (const [index, role, text] of [[0, 'ov-you', 'YOU'], [1, 'ov-them', 'RIVAL']] as const) {
+    const button = buttons[index];
+    assert.equal(button.className, 'mpin ov-panel');
+    assert.ok(grid.innerHTML.includes(button.innerHTML));
+    assert.ok(button.innerHTML.includes('ov-beacon ' + role));
+    assert.ok(button.innerHTML.includes('<b>' + text + '</b>'));
+    assert.match(button.innerHTML, /viewBox="0 0 56 59"/);
+    assert.match(button.innerHTML, /viewBox="0 0 26 24"/);
+    assert.doesNotMatch(button.innerHTML, /Prospect|Rival|<img|href=/);
+  }
+  assert.match(buttons[0]['aria-label'], /Panel holder: Prospect/);
+  assert.match(buttons[1].title, /Panel holder: Rival & <Co>/);
+  assert.match(grid.innerHTML, /aria-label="[^"]*Panel holder: Rival &amp; &lt;Co&gt;"/);
+  assert.match(report.packText(owned), /Prospect held the panel/);
+  assert.match(report.packText(rival), /Rival &amp; &lt;Co&gt; held the panel/);
+  assert.doesNotMatch(grid.innerHTML + report.packText(owned), /Original client/);
+  assert.equal(buttons[2].textContent, '1');
+  assert.equal(buttons[3].textContent, '?');
+  state.mode = 'ai';
+  report.grid();
+  await report.drawMap();
+  assert.doesNotMatch(grid.innerHTML, /ov-beacon/);
+  assert.ok(buttons.slice(4).every(b => b.className === 'mpin' && b.textContent === '–'));
+});
+
 test('client legend, summary, point details and receipt rows agree on confirmed panels only', () => {
   const owned = pin({ packRank: { kind: 'own_onebox' } });
   const rival = pin({ packRank: { kind: 'other_onebox' }, first: ['Rival'] });
@@ -144,7 +208,6 @@ test('client legend, summary, point details and receipt rows agree on confirmed 
     pin({ oneBox: 'other', packRank: { kind: 'outside' } }),
   ] });
   const element = { innerHTML: '' };
-  const extract = (start: string, end: string) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
   const run = new Function('state', '$', 'DATA', 'short', 'esc', [
     block('report-summary'), pinStyles,
     extract('function legend()', 'function grid()'),
@@ -156,6 +219,8 @@ test('client legend, summary, point details and receipt rows agree on confirmed 
   const report = render();
   assert.match(element.innerHTML, /1-Box · Own panel \(1\)/);
   assert.match(element.innerHTML, /1-Box · Other business \(2\)/);
+  assert.match(element.innerHTML, /class="ov-you"><svg/);
+  assert.match(element.innerHTML, /class="ov-them"><svg/);
   assert.match(report.focusLine(), /This business held 1 of 3 OneBox panels/);
   assert.match(report.packText(rival), /1-Box · Other business.*Rival/);
   assert.match(report.packText(owned), /1-Box · Own panel/);
@@ -207,6 +272,8 @@ test('legacy pack defaults cannot manufacture a missing rank or a rival OneBox',
   assert.equal(style(pin({ pack: false, rank: 9 })).txt, '–');
   assert.equal(style(pin({ rank: 9 })).txt, '9');
   assert.equal(style(pin({ rank: 1, oneBox: 'won' })).txt, '1-Box');
+  assert.equal(style(pin({ rank: 1, oneBox: 'won' })).beacon, 'own');
+  assert.equal(style(pin({ rank: null, oneBox: 'other' })).beacon, undefined);
 });
 
 test('AI map markers distinguish no AIO, unreadable answers, recorded rank and confirmed absence', () => {

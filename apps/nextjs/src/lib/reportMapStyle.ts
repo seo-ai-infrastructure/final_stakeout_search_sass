@@ -81,7 +81,9 @@ export function reportOneBox(pin: ReportPackPin, targetType: string, targetBusin
   if (reading.kind !== 'own_onebox' && reading.kind !== 'other_onebox') return null;
   const name = pin.topCompetitors?.length === 1 && typeof pin.topCompetitors[0] === 'string' ? pin.topCompetitors[0].trim() : null;
   const own = reading.kind === 'own_onebox';
-  return { ...reportPackStyle(pin.status, reading), own, holder: own ? targetBusiness : name || 'Another business' };
+  const holder = own ? targetBusiness : name || 'Another business';
+  const description = `${own ? 'Your OneBox' : 'Competitor OneBox'} · ${holder}`;
+  return { ...reportPackStyle(pin.status, reading), own, holder, description };
 }
 
 type AiPin = Parameters<typeof pinAi>[0];

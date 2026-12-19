@@ -1,7 +1,8 @@
 'use client';
 import { pinAi } from '@stakeout/core/aiFlags';
-import { rankColor, rankTextColor, RANK_SCALE, NA_COLOR, ONE_BOX_COLOR } from '../lib/gridColumns';
-import { reportOneBox, REPORT_MAP_COLORS } from '../lib/reportMapStyle';
+import { rankColor, rankTextColor, RANK_SCALE, NA_COLOR } from '../lib/gridColumns';
+import { reportOneBox } from '../lib/reportMapStyle';
+import { OneBoxBadge, OneBoxKey } from './OneBoxBeacon';
 import { useEffect, useMemo, useState } from 'react';
 import type { GridPinData, GridScanData } from './GeoGridDashboard';
 import { describeArea, LEVEL_LABEL } from '../lib/censusLayer';
@@ -150,7 +151,7 @@ export function EvidencePanel({
             const noLocal = reading ? reading.kind === 'none' : p.status === 'COMPLETED' && !rank && p.proxyMeta?.noLocal;
             const box = panels.get(p.id);
             const fill = box?.fill ?? (unknown || noLocal ? NA_COLOR : rankColor(p.status, rank));
-            const description = box ? box.detail + ' Panel holder: ' + box.holder
+            const description = box ? box.description
               : p.status !== 'COMPLETED' ? p.status.toLowerCase()
               : unknown ? 'local rank unknown' : rank ? 'rank ' + rank : noLocal ? 'no local results' : 'not in the list';
             return (
@@ -166,16 +167,15 @@ export function EvidencePanel({
               >
                 {/* The same colour scale as the map pins. */}
                 <span
-                  className="min-w-[36px] rounded-full px-2 py-0.5 text-center text-xs font-extrabold"
+                  className={box ? 'inline-flex rounded-full' : 'min-w-[36px] rounded-full px-2 py-0.5 text-center text-xs font-extrabold'}
                   style={{
-                    backgroundColor: fill,
+                    backgroundColor: box ? 'transparent' : fill,
                     color: rankTextColor(fill),
-                    border: box ? '1px solid ' + box.border : undefined,
                     // The same ring as on the map: the business is named in this point's AI Overview.
                     boxShadow: p.status === 'COMPLETED' && pinAi(p).visible === true ? '0 0 0 3px #c084fc' : undefined,
                   }}
                 >
-                  {box?.text ?? (p.status !== 'COMPLETED' ? (p.status === 'FAILED' ? '×' : '…') : unknown ? '?' : rank ? '#' + rank : noLocal ? 'N/A' : '20+')}
+                  {box ? <OneBoxBadge own={box.own} /> : p.status !== 'COMPLETED' ? (p.status === 'FAILED' ? '×' : '…') : unknown ? '?' : rank ? '#' + rank : noLocal ? 'N/A' : '20+'}
                 </span>
                 {scan.gridSize <= 7 && <span className="text-[10px] text-slate-500">R{p.rowIdx + 1}·C{p.colIdx + 1}</span>}
               </button>
@@ -189,18 +189,8 @@ export function EvidencePanel({
               {label}
             </span>
           ))}
-          {[...panels.values()].some((p) => p?.own) && (
-            <span className="flex items-center gap-1.5">
-              <i className="h-2.5 w-2.5 rounded-full border border-yellow-300" style={{ background: REPORT_MAP_COLORS.first }} />
-              1-Box · Own panel
-            </span>
-          )}
-          {[...panels.values()].some((p) => p?.own === false) && (
-            <span className="flex items-center gap-1.5">
-              <i className="h-2.5 w-2.5 rounded-full border border-yellow-300" style={{ background: ONE_BOX_COLOR }} />
-              1-Box · Other business
-            </span>
-          )}
+          {[...panels.values()].some((p) => p?.own) && <OneBoxKey own />}
+          {[...panels.values()].some((p) => p?.own === false) && <OneBoxKey own={false} />}
           <span className="flex items-center gap-1.5">
             <i className="h-2.5 w-2.5 rounded-full bg-slate-700" style={{ boxShadow: '0 0 0 2px #c084fc' }} />
             named in the AI Overview

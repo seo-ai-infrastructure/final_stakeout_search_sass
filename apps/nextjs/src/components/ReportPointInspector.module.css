@@ -22,6 +22,9 @@
 .pointHeading h3 { margin: 0; font-size: 26px; line-height: 1.2; font-weight: 700; letter-spacing: -.025em; }
 .pointCount { color: #9faeb5; font-size: 11px; font-variant-numeric: tabular-nums; }
 .business { margin: 9px 0 0; color: #c6d0d4; font-size: 12px; line-height: 1.5; }
+.oneBox { display: flex; align-items: center; gap: 14px; margin-top: 12px; padding: 11px 14px; border: 1px solid #713b42; border-radius: 7px; background: #2c1b23; color: #ffc8cb; font-size: 11px; line-height: 1.4; }
+.oneBox[data-own='true'] { background: #102b26; border-color: #26584c; color: #8ceac9; }
+.oneBox strong { display: block; color: white; font-size: 13px; overflow-wrap: anywhere; }
 .business > span { display: block; margin-bottom: 1px; color: #9eacb2; font-size: 9px; letter-spacing: .06em; text-transform: uppercase; }
 .status { margin: 13px 0 0; padding: 9px 10px; border: 1px solid #5b5040; border-radius: 4px; background: #29241e; color: #e9c59b; font-size: 12px; }
 .metrics { display: grid; grid-template-columns: 1fr 1fr 1fr; margin: 18px 0 15px; }
