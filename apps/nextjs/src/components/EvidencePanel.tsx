@@ -1,6 +1,7 @@
 'use client';
 import { pinAi } from '@stakeout/core/aiFlags';
-import { rankColor, rankTextColor, RANK_SCALE, NA_COLOR } from '../lib/gridColumns';
+import { rankColor, rankTextColor, RANK_SCALE, NA_COLOR, ONE_BOX_COLOR } from '../lib/gridColumns';
+import { reportOneBox, REPORT_MAP_COLORS } from '../lib/reportMapStyle';
 import { useEffect, useMemo, useState } from 'react';
 import type { GridPinData, GridScanData } from './GeoGridDashboard';
 import { describeArea, LEVEL_LABEL } from '../lib/censusLayer';
@@ -126,9 +127,11 @@ export function EvidencePanel({
     return (i < 0 ? list : list.slice(0, i)).filter((l) => l.ad).length;
   };
   const isMaps = Boolean(ev?.maps) || scan.targetType === 'mobile_maps';
+  const panels = new Map(pins.map((p) => [p.id, isMaps ? null : reportOneBox(p, scan.targetType, scan.targetBusiness)] as const));
+  const panel = panels.get(pin.id);
   const tabs: [View, string][] = isMaps
     ? [['video', 'Video'], ['maps', 'Maps results']]
-    : [['video', 'Video'], ['page', 'Results page'], ['finder', 'Local Finder']];
+    : [['video', 'Video'], ['page', 'Results page'], ['finder', panel ? 'OneBox' : 'Local Finder']];
   if (!isMaps && ev?.firstScreen) tabs.splice(1, 0, ['first', 'First screen']);
   if (!isMaps && (ev?.aiCopy || ev?.aiOverview || ev?.resultsPage?.aiPreview)) tabs.push(['ai', 'AI Overview']);
 
@@ -141,9 +144,15 @@ export function EvidencePanel({
         <div className="mt-4 grid gap-2" style={{ gridTemplateColumns: `repeat(${scan.gridSize}, minmax(0, 1fr))` }}>
           {pins.map((p) => {
             const on = p.id === pin.id;
-            const rank = p.status === 'COMPLETED' ? p.rankFound : null;
-            const unknown = p.status === 'COMPLETED' && p.packRank?.kind === 'unknown';
-            const fill = unknown || (p.status === 'COMPLETED' && !rank && p.proxyMeta?.noLocal) ? NA_COLOR : rankColor(p.status, rank);
+            const reading = !isMaps && p.status === 'COMPLETED' ? p.packRank : undefined;
+            const rank = reading ? reading.kind === 'ranked' ? reading.rank : null : p.status === 'COMPLETED' ? p.rankFound : null;
+            const unknown = reading?.kind === 'unknown';
+            const noLocal = reading ? reading.kind === 'none' : p.status === 'COMPLETED' && !rank && p.proxyMeta?.noLocal;
+            const box = panels.get(p.id);
+            const fill = box?.fill ?? (unknown || noLocal ? NA_COLOR : rankColor(p.status, rank));
+            const description = box ? box.detail + ' Panel holder: ' + box.holder
+              : p.status !== 'COMPLETED' ? p.status.toLowerCase()
+              : unknown ? 'local rank unknown' : rank ? 'rank ' + rank : noLocal ? 'no local results' : 'not in the list';
             return (
               <button
                 key={p.id}
@@ -151,7 +160,8 @@ export function EvidencePanel({
                 onClick={() => onSelect(p.id)}
                 aria-pressed={on}
                 style={{ gridColumn: p.colIdx + 1, gridRow: p.rowIdx + 1 }}
-                aria-label={`Row ${p.rowIdx + 1}, column ${p.colIdx + 1}: ${p.status === 'COMPLETED' ? (unknown ? 'local rank unknown' : rank ? 'rank ' + rank : p.proxyMeta?.noLocal ? 'no local results' : 'not in the list') : p.status.toLowerCase()}`}
+                aria-label={`Row ${p.rowIdx + 1}, column ${p.colIdx + 1}: ${description}`}
+                title={box ? description : undefined}
                 className={`flex min-h-[56px] flex-col items-center justify-center gap-1 rounded-xl border-2 transition-colors ${on ? 'border-emerald-400 bg-slate-800' : 'border-slate-800 bg-slate-950 hover:border-slate-600'}`}
               >
                 {/* The same colour scale as the map pins. */}
@@ -160,11 +170,12 @@ export function EvidencePanel({
                   style={{
                     backgroundColor: fill,
                     color: rankTextColor(fill),
+                    border: box ? '1px solid ' + box.border : undefined,
                     // The same ring as on the map: the business is named in this point's AI Overview.
                     boxShadow: p.status === 'COMPLETED' && pinAi(p).visible === true ? '0 0 0 3px #c084fc' : undefined,
                   }}
                 >
-                  {p.status !== 'COMPLETED' ? (p.status === 'FAILED' ? '×' : '…') : unknown ? '?' : rank ? '#' + rank : p.proxyMeta?.noLocal ? 'N/A' : '20+'}
+                  {box?.text ?? (p.status !== 'COMPLETED' ? (p.status === 'FAILED' ? '×' : '…') : unknown ? '?' : rank ? '#' + rank : noLocal ? 'N/A' : '20+')}
                 </span>
                 {scan.gridSize <= 7 && <span className="text-[10px] text-slate-500">R{p.rowIdx + 1}·C{p.colIdx + 1}</span>}
               </button>
@@ -178,6 +189,18 @@ export function EvidencePanel({
               {label}
             </span>
           ))}
+          {[...panels.values()].some((p) => p?.own) && (
+            <span className="flex items-center gap-1.5">
+              <i className="h-2.5 w-2.5 rounded-full border border-yellow-300" style={{ background: REPORT_MAP_COLORS.first }} />
+              1-Box · Own panel
+            </span>
+          )}
+          {[...panels.values()].some((p) => p?.own === false) && (
+            <span className="flex items-center gap-1.5">
+              <i className="h-2.5 w-2.5 rounded-full border border-yellow-300" style={{ background: ONE_BOX_COLOR }} />
+              1-Box · Other business
+            </span>
+          )}
           <span className="flex items-center gap-1.5">
             <i className="h-2.5 w-2.5 rounded-full bg-slate-700" style={{ boxShadow: '0 0 0 2px #c084fc' }} />
             named in the AI Overview
@@ -214,6 +237,12 @@ export function EvidencePanel({
               )
             ) : pin.status !== 'COMPLETED' && !(pin.status === 'FAILED' && (pin.hasBundle ?? Boolean(pin.dumpsTarUrl))) ? (
               <Empty text={`This point is ${pin.status.toLowerCase()}.`} />
+            ) : view === 'finder' && panel ? (
+              <div className="p-5 text-sm leading-relaxed text-gray-700">
+                <p className="text-xs font-bold text-gray-500">Google OneBox</p>
+                <p className="mt-1 text-lg font-bold text-gray-900">{panel.holder}</p>
+                <p className="mt-2">{panel.detail}</p>
+              </div>
             ) : loading ? (
               <Empty text="Rebuilding the page from this point’s snapshot…" />
             ) : !ev ? (
@@ -234,10 +263,12 @@ export function EvidencePanel({
                     <p className="mt-1">This page showed a map pack without a “More businesses” button, so the rank comes from the map pack itself. See it under Results page.</p>
                   </div>
                 ) : (
-                                <div className="p-5 text-sm leading-relaxed text-gray-700">
-                  <p className="font-bold text-gray-900">No Local Finder on this page</p>
-                  <p className="mt-1">Google listed the businesses inside its AI Overview instead of showing a map pack, so there was no “More businesses” to open. This point is ranked in that list: see the AI Overview tab.</p>
-                </div>
+                  <div className="p-5 text-sm leading-relaxed text-gray-700">
+                    <p className="font-bold text-gray-900">No Local Finder captured</p>
+                    <p className="mt-1">{pin.packRank?.kind === 'unknown'
+                      ? 'The capture does not establish a local rank at this point.'
+                      : aiNamed.length ? 'See the AI Overview tab for businesses in the AI answer.' : 'See the Results page for the available evidence.'}</p>
+                  </div>
                 )
               ) : (
                 <FinderView list={ev.localFinder} isTarget={isTarget} googleLocation={ev.resultsPage?.googleLocation ?? null} />
@@ -264,7 +295,7 @@ export function EvidencePanel({
         <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
           <h2 className="text-sm font-bold">{scan.targetBusiness} at R{pin.rowIdx + 1}·C{pin.colIdx + 1}</h2>
           <div className="mt-4 grid grid-cols-3 gap-3">
-{isMaps ? (
+            {isMaps ? (
               <>
                 <Stat label="Maps rank" value={ev ? (ev.ranks.maps ?? null) : pin.rankFound} note={ev?.maps ? `${ev.mapsAdsAbove ?? 0} ad(s) above` : 'organic rank'} />
                 <Stat label="Ads" value={null} text={ev?.maps ? String(ev.maps.filter((c) => c.ad).length) : '—'} note="paid cards in the list" />
@@ -272,16 +303,26 @@ export function EvidencePanel({
               </>
             ) : (
               <>
-                        <Stat label="3-pack" value={ev?.ranks.pack} note={ev?.resultsPage ? adsAbove(ev.resultsPage.pack) + ' ad(s) above' : '—'} />
-            <Stat label="Local Finder" value={ev ? ev.ranks.finder : pin.rankFound}
-              text={pin.finderTruncated && pin.packRank?.kind === 'unknown' ? '?' : undefined}
-              note={pin.finderTruncated ? 'Only the first page was captured' : ev ? adsAbove(ev.localFinder) + ' ad(s) above' : 'organic rank'} />
-            <Stat
-              label="AI Overview"
-              value={ev?.ranks.ai}
-              note={ev?.aiCopy || ev?.aiOverview || ev?.resultsPage?.aiPreview ? (ev?.ranks.ai ? 'mentioned' : 'not mentioned') : 'none shown'}
-              text={ev && !ev.aiCopy && !ev.aiOverview && !ev.resultsPage?.aiPreview ? 'None' : undefined}
-            />
+                {panel ? (
+                  <div className="col-span-2 rounded-xl bg-slate-950/60 p-3">
+                    <div className="text-xs text-slate-400">OneBox · {panel.own ? 'Own panel' : 'Other business'}</div>
+                    <div className={`mt-1 break-words font-bold ${panel.own ? 'text-emerald-300' : 'text-slate-200'}`}>{panel.holder}</div>
+                    <div className="text-[11px] text-slate-400">Google showed one business without a local pack.</div>
+                  </div>
+                ) : (
+                  <>
+                    <Stat label="3-pack" value={ev?.ranks.pack} note={ev?.resultsPage ? adsAbove(ev.resultsPage.pack) + ' ad(s) above' : '—'} />
+                    <Stat label="Local Finder" value={ev ? ev.ranks.finder : pin.rankFound}
+                      text={pin.packRank?.kind === 'unknown' ? '?' : undefined}
+                      note={pin.finderTruncated ? 'Only the first page was captured' : ev ? adsAbove(ev.localFinder) + ' ad(s) above' : 'organic rank'} />
+                  </>
+                )}
+                <Stat
+                  label="AI Overview"
+                  value={ev?.ranks.ai}
+                  note={ev?.aiCopy || ev?.aiOverview || ev?.resultsPage?.aiPreview ? (ev?.ranks.ai ? 'mentioned' : 'not mentioned') : 'none shown'}
+                  text={ev && !ev.aiCopy && !ev.aiOverview && !ev.resultsPage?.aiPreview ? 'None' : undefined}
+                />
               </>
             )}
           </div>

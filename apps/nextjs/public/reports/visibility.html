@@ -1160,8 +1160,8 @@ function packPinStyle(p) {
   const { kind, rank } = packRankOf(p);
   if (kind === 'legacy_miss') return { bg: 'var(--red)', bd: '#e07a68', txt: 'NF', tip: 'Not found in the map pack' };
   if (kind === 'legacy_panel') return { bg: '#3a3f4b', bd: '#fde047', txt: '1-Box', tip: "Another firm's single-business panel (no map pack)", small: true };
-  if (kind === 'own_onebox') return { bg: 'var(--green)', bd: '#fde047', txt: '1-Box', tip: 'Its own single-business panel (no map pack)', small: true };
-  if (kind === 'other_onebox') return { bg: '#3a3f4b', bd: '#fde047', txt: 'NF', tip: 'Not found. Google showed another business’s OneBox and no map pack.' };
+  if (kind === 'own_onebox') return { bg: 'var(--green)', bd: '#fde047', txt: '1-Box', tip: 'This business held the OneBox (single-business panel). No local pack appeared.', small: true };
+  if (kind === 'other_onebox') return { bg: '#3a3f4b', bd: '#fde047', txt: '1-Box', tip: 'Another business held the OneBox (single-business panel). No local pack appeared.' + (p.first?.length === 1 && p.first[0] ? ' Panel holder: ' + p.first[0] : ''), small: true };
   if (kind === 'outside') return { bg: 'var(--red)', bd: '#e07a68', txt: '20+', tip: '20+ · No top-20 rank recorded in the captured local results' };
   if (kind === 'none') return { bg: '#3c4853', bd: '#5d6b77', txt: '–', tip: 'No map pack here' };
   if (kind !== 'ranked') return { bg: '#3c4853', bd: '#5d6b77', txt: '?', tip: 'Local pack rank unavailable', dash: true };
@@ -1196,11 +1196,12 @@ function legend() {
     if (isOtherLocalSurface(state.scan.targetType)) {
       return [...colors, sw('var(--red)', '#e07a68', 'Not found'), has((p) => p.oneBox === 'won') ? sw('var(--green)', '#fde047', '1-Box: its own panel') : '', has((p) => p.oneBox === 'other') ? sw('#3a3f4b', '#fde047', '1-Box: another firm’s panel') : '', sw('#3c4853', '#5d6b77', 'No map pack')].join('');
     }
+    const { oneBoxWon, oneBoxOther } = packTotals(state.scan);
     return [...colors,
       sw('var(--red)', '#e07a68', '#11–20'),
       sw('var(--red)', '#e07a68', '20+ · No top-20 rank recorded in the captured local results'),
-      has((p) => packRankOf(p).kind === 'own_onebox') ? sw('var(--green)', '#fde047', '1-Box · Its own panel') : '',
-      has((p) => packRankOf(p).kind === 'other_onebox') ? sw('#3a3f4b', '#fde047', 'NF · Another business’s OneBox, no map pack') : '',
+      oneBoxWon ? sw('var(--green)', '#fde047', `1-Box · Own panel (${oneBoxWon})`) : '',
+      oneBoxOther ? sw('#3a3f4b', '#fde047', `1-Box · Other business (${oneBoxOther})`) : '',
       sw('#3c4853', '#5d6b77', '– · No map pack'),
       has((p) => packRankOf(p).kind === 'unknown') ? sw('#3c4853', '#5d6b77', '? · Rank unavailable', true) : '',
     ].join('');
@@ -1230,9 +1231,12 @@ function focusLine() {
   }
   const k = packTotals(s);
   if (!k.points) return `<b>No local results confirmed at any of the ${s.pins.length} points</b> in this scan.`;
+  const panels = k.oneBoxWon + k.oneBoxOther;
+  const panelText = panels === 1 ? (k.oneBoxWon ? ' This business held the only OneBox.' : ' Another business held the only OneBox.')
+    : panels ? ` This business held ${k.oneBoxWon} of ${panels} OneBox panels.` : '';
   const missingText = isOtherLocalSurface(s.targetType)
     ? `Not found at ${k.legacyMiss}.${k.oneBoxOther ? ` Another firm held Google's single-business panel at ${k.oneBoxOther}.` : ''}`
-    : `${k.outside} marked <b>20+</b> (no top-20 rank recorded in the captured local results).${k.oneBoxOther ? ` ${k.oneBoxOther} marked <b>NF</b> (another business’s OneBox, no map pack).` : ''}`;
+    : `${k.outside} marked <b>20+</b> (no top-20 rank recorded in the captured local results).${panelText}`;
   return `<b>Top 3 at ${k.top3} of ${k.points} points</b> that showed ${k.oneBoxOther || k.oneBoxWon ? 'a map pack or a single-business panel' : 'a map pack'} (#1 at ${k.ones})${k.arp !== null ? `; average rank #${k.arp.toFixed(1)} where found` : ''}. ${missingText}${s.ai ? ` An AI answer appeared at ${s.ai} point${s.ai > 1 ? 's' : ''}.` : ''}`;
 }
 function grid() {
@@ -1265,10 +1269,10 @@ function flagRow(on, labelText, det, maybe) {
 }
 function packText(p) {
   const { kind, rank } = packRankOf(p);
-  if (kind === 'own_onebox') return '<b>Its own single-business panel</b> (Google showed one firm, no map pack)';
+  if (kind === 'own_onebox') return '<b>1-Box · Own panel</b> (Google showed one business without a map pack)';
   if (kind === 'legacy_miss') return '<b>Not found</b> in the map pack';
   if (kind === 'legacy_panel') return p.first[0] ? `<b>${esc(short(p.first[0]))}</b> held Google's single-business panel (no map pack)` : "Another firm's single-business panel (no map pack)";
-  if (kind === 'other_onebox') return p.first[0] ? `<b>NF</b> · ${esc(short(p.first[0]))} held Google's single-business panel (no map pack)` : "<b>NF</b> · Another firm's single-business panel (no map pack)";
+  if (kind === 'other_onebox') return p.first.length === 1 && p.first[0] ? `<b>1-Box · Other business</b> · ${esc(short(p.first[0]))} held the panel. No map pack appeared.` : '<b>1-Box · Other business</b> (no map pack)';
   if (kind === 'outside') return '<b>20+</b> · No top-20 rank recorded in the captured local results';
   if (kind === 'ranked') return `<b>#${rank}</b>`;
   return packPinStyle(p).tip;
@@ -1302,8 +1306,9 @@ function receipt() {
       (p.conflict ? `<p class="receipt-warning"><b>Needs a second look.</b> The phone's screen shows the firm as card #${p.conflict}, but the answer read here doesn't. Until they agree, this point is counted as the answer reads it.</p>` : '') +
       `<div class="flags">${flagRow(Boolean(p.featured), 'Featured', p.featured ? (p.featured.card ? `card #${p.featured.card}${p.featured.of ? ' of ' + p.featured.of : ''}${p.featured.afterMore ? ', after “Show more”' : ''}` : 'recommended by name') : '')}${flagRow(p.named || false, 'Named in the answer')}${flagRow(Boolean(p.listing), 'Google listing cited as a source', p.listing ? (p.listing.links ? `${p.listing.links} link${p.listing.links > 1 ? 's' : ''}` : `among its sources (#${p.listing.inSources})`) : '')}${p.website === 'possible' ? flagRow(false, 'Possible website citation', 'confirm the site is the firm’s', true) : flagRow(p.website === 'confirmed', 'Website cited', p.website === 'confirmed' ? esc(DATA.website || '') : '')}</div>`;
   const ol = (list) => `<ol class="list">${list.map((n) => `<li class="${me(n) ? 'you' : ''}">${esc(n)}${me(n) ? ' (you)' : ''}</li>`).join('')}</ol>`;
-  const firstLabel = p.oneBox ? 'Single panel' : p.pack ? 'Map pack, top 3' : p.aiShown ? 'AI answer, first 3' : 'First 3 results';
-  const first = p.first.length ? ol(p.oneBox ? p.first.slice(0, 1) : p.first) : '<span class="quiet" style="margin:0">Not kept for this point.</span>';
+  const single = ['own_onebox', 'other_onebox', 'legacy_panel'].includes(packRankOf(p).kind);
+  const firstLabel = single ? 'Single panel' : p.pack ? 'Map pack, top 3' : p.aiShown ? 'AI answer, first 3' : 'First 3 results';
+  const first = p.first.length && (!single || p.first.length === 1) ? ol(p.first) : '<span class="quiet" style="margin:0">Not kept for this point.</span>';
   const aiList = p.pack && p.aiFirst && p.aiFirst.length ? `<div class="row"><dt>AI answer, first 3 named</dt><dd>${ol(p.aiFirst)}</dd></div>` : '';
   const read = p.state === 'parsed' || p.state === 'legacy';
   const src = read && p.sources.length ? p.sources.map((d) => `${esc(d)}${isOwnSite(d) ? '<span class="own">yours</span>' : ''}`).join(', ') : '<span class="quiet" style="margin:0">' + (p.state === 'unparsed' ? 'Not counted (answer unparsed).' : p.state === 'none' ? '—' : 'None listed.') + '</span>';
@@ -1971,10 +1976,10 @@ function aiText(p) {
 function packCell(p) {
   const { kind, rank } = packRankOf(p);
   if (kind === 'ranked') return '#' + rank;
-  if (kind === 'own_onebox') return 'Own 1-Box';
+  if (kind === 'own_onebox') return '1-Box · Own panel';
   if (kind === 'legacy_miss') return 'Not found';
   if (kind === 'legacy_panel') return "Another firm's 1-Box";
-  if (kind === 'other_onebox') return 'NF · Another business’s OneBox';
+  if (kind === 'other_onebox') return '1-Box · Other business';
   return kind === 'outside' ? '20+' : packPinStyle(p).tip;
 }
 function receiptRows(scan) {

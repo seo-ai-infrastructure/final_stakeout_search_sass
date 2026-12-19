@@ -113,12 +113,18 @@ test('pack markers use evidence to distinguish a missing result, a rival OneBox 
   assert.equal(miss.txt, '20+');
   assert.equal(miss.bg, 'var(--red)');
   assert.match(miss.tip, /No top-20 rank recorded in the captured local results/);
-  const rival = style(pin({ rank: null, packRank: { kind: 'other_onebox' } }));
-  assert.equal(rival.txt, 'NF');
-  assert.match(rival.tip, /another business’s OneBox and no map pack/);
+  const rival = style(pin({ rank: null, first: ['Rival'], packRank: { kind: 'other_onebox' } }));
+  assert.equal(rival.txt, '1-Box');
+  assert.match(rival.tip, /Another business held the OneBox.*Panel holder: Rival/);
+  assert.doesNotMatch(rival.tip, /Not found/);
   const own = style(pin({ packRank: { kind: 'own_onebox' } }));
   assert.equal(own.txt, '1-Box');
   assert.equal(own.bg, 'var(--green)');
+  assert.match(own.tip, /This business held the OneBox/);
+  assert.notEqual(own.bg, rival.bg);
+  assert.equal(own.bd, '#fde047');
+  assert.equal(rival.bd, own.bd);
+  assert.equal(rival.small, true);
   for (const kind of ['none', 'unknown']) {
     const neutral = style(pin({ rank: null, packRank: { kind } }));
     assert.equal(neutral.txt, kind === 'none' ? '–' : '?');
@@ -127,6 +133,37 @@ test('pack markers use evidence to distinguish a missing result, a rival OneBox 
   for (const rank of [1, 3, 9, 20]) {
     assert.equal(style(pin({ rank: null, packRank: { kind: 'ranked', rank } })).txt, String(rank));
   }
+});
+
+test('client legend, summary, point details and receipt rows agree on confirmed panels only', () => {
+  const owned = pin({ packRank: { kind: 'own_onebox' } });
+  const rival = pin({ packRank: { kind: 'other_onebox' }, first: ['Rival'] });
+  const mixed = scan('mixed', { targetType: 'mobile_chrome', pins: [
+    owned, rival, rival,
+    pin({ rank: 1 }), pin({ rank: null, oneBox: 'other' }),
+    pin({ oneBox: 'other', packRank: { kind: 'outside' } }),
+  ] });
+  const element = { innerHTML: '' };
+  const extract = (start: string, end: string) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
+  const run = new Function('state', '$', 'DATA', 'short', 'esc', [
+    block('report-summary'), pinStyles,
+    extract('function legend()', 'function grid()'),
+    extract('function packText(p)', '/* point-evidence-link:start */'),
+    extract('function packCell(p)', 'function receiptRows(scan)'),
+    'legend(); return { focusLine, packText, packCell };',
+  ].join('\n'));
+  const render = () => run({ mode: 'rank', scan: mixed }, () => element, { business: 'Target' }, String, String);
+  const report = render();
+  assert.match(element.innerHTML, /1-Box · Own panel \(1\)/);
+  assert.match(element.innerHTML, /1-Box · Other business \(2\)/);
+  assert.match(report.focusLine(), /This business held 1 of 3 OneBox panels/);
+  assert.match(report.packText(rival), /1-Box · Other business.*Rival/);
+  assert.match(report.packText(owned), /1-Box · Own panel/);
+  assert.equal(report.packCell(rival), '1-Box · Other business');
+  assert.equal(report.packCell(owned), '1-Box · Own panel');
+  assert.doesNotMatch(element.innerHTML + report.focusLine() + report.packText(rival), /\bNF\b/);
+  mixed.pins = [pin({ rank: 1 }), pin({ rank: null, oneBox: 'other' })];
+  assert.doesNotMatch(render().focusLine() + element.innerHTML, /1-Box|OneBox/);
 });
 
 test('local visibility totals and average rank follow the confirmed pin outcomes', () => {

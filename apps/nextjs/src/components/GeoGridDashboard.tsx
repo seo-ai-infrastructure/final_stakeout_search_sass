@@ -11,7 +11,7 @@ import { ReportAioTracker } from './ReportAioTracker';
 import { ReportOrganicTracker } from './ReportOrganicTracker';
 import { AppleMapsReport } from './AppleMapsReport';
 import type { AppleSessionFields } from '@/lib/appleMapsReport';
-import { reportLocalStyle, reportPackReading, reportPackStyle, reportAiStyle, reportAioTriggered, REPORT_RANK_LEGEND, REPORT_MAP_COLORS } from '@/lib/reportMapStyle';
+import { reportLocalStyle, reportOneBox, reportPackReading, reportPackStyle, reportAiStyle, reportAioTriggered, REPORT_RANK_LEGEND, REPORT_MAP_COLORS } from '@/lib/reportMapStyle';
 import './report-workspace.css';
 import { EvidencePanel } from './EvidencePanel';
 import { DeviceIntegrityBadge } from './integrity/DeviceIntegrityBadge';
@@ -309,7 +309,7 @@ export function GeoGridDashboard({
   const nearFocused = mapFocus?.kind === 'near-wins';
   const packMap = mapMode === 'rank' && isLocalPackSurface(scan?.targetType);
   function packReading(p: GridPinData) {
-    return reportPackReading(p, projected ? projected.pinRanks[p.id] ?? null : undefined);
+    return reportPackReading(p, projected ? projected.pinRanks[p.id] ?? null : undefined, scan?.targetBusiness);
   }
   function focusPoints(next: MapFocus | null) {
     setMapFocus(next);
@@ -671,7 +671,8 @@ export function GeoGridDashboard({
                 : rank
                   ? 'Rank #' + rank + ' in the local results'
                   : 'Not found in the captured local results';
-      el.title = 'Pin ' + (p.rowIdx + 1) + ',' + (p.colIdx + 1) + ' · ' + (packVisual?.detail ?? aiDetail ?? (combined ? combined.detail : shown)) + (aioTriggered && mapMode !== 'ai' ? ' · AI Overview triggered at this location' : '');
+      const holder = solo && packVisual ? reportOneBox(p, scan.targetType, scan.targetBusiness)?.holder : null;
+      el.title = 'Pin ' + (p.rowIdx + 1) + ',' + (p.colIdx + 1) + ' · ' + (packVisual?.detail ?? aiDetail ?? (combined ? combined.detail : shown)) + (holder ? ' · Panel holder: ' + holder : '') + (aioTriggered && mapMode !== 'ai' ? ' · AI Overview triggered at this location' : '');
       el.setAttribute('aria-label', el.title);
       el.onclick = () => select(p.id);
       return new maplibregl.Marker({ element: el, opacity: packMap ? el.style.opacity : undefined })
@@ -695,17 +696,6 @@ export function GeoGridDashboard({
   // Points where Google answered with one business and no map pack, and who holds them.
   const combinedStats = scan ? combinedTotals(scan.pins.filter((x) => x.status === 'COMPLETED').map(readCombined)) : null;
   const soloPins = scan ? scan.pins.filter((x) => x.status === 'COMPLETED' && x.proxyMeta?.rankFrom === 'single_business') : [];
-  const soloWinners = (() => {
-    const tally = new Map<string, { name: string; count: number; isYou: boolean }>();
-    for (const x of soloPins) {
-      const name = x.topCompetitors?.[0] ?? 'Unknown business';
-      const k = name.trim().toLowerCase();
-      const row = tally.get(k) ?? { name, count: 0, isYou: x.rankFound === 1 };
-      row.count++;
-      tally.set(k, row);
-    }
-    return [...tally.values()].sort((a, b) => b.count - a.count);
-  })();
   useEffect(() => {
     const m = map.current;
     if (!m || !mapReady || !scan) return;
@@ -818,7 +808,9 @@ export function GeoGridDashboard({
       : null;
   const pinZip = pin?.census?.zcta ? describeArea('zcta', pin.census.zcta) : null;
   const completed = scan.pins.filter((p) => p.status === 'COMPLETED');
-  const packKinds = new Set(packMap ? completed.map((p) => packReading(p).kind) : []);
+  const packKinds = packMap ? completed.map((p) => packReading(p).kind) : [];
+  const ownPanels = packKinds.filter((kind) => kind === 'own_onebox').length;
+  const otherPanels = packKinds.filter((kind) => kind === 'other_onebox').length;
   const midpoint = scan.pins.find((p) => p.rowIdx === Math.floor(scan.gridSize / 2) && p.colIdx === Math.floor(scan.gridSize / 2));
   const market = [midpoint?.city, midpoint?.stateCode].filter(Boolean).join(', ');
   const reportDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York', timeZoneName: 'short' }).format(new Date(scan.createdAt));
@@ -1117,15 +1109,15 @@ export function GeoGridDashboard({
                     <span className="inline-block h-2.5 w-2.5 rounded-full bg-slate-700" style={{ boxShadow: `0 0 0 2px ${AI_TRIGGER_RING}` }} />
                     AI Overview triggered
                   </button>
-                {(packMap ? packKinds.has('none') : (mapMode === 'rank' || mapMode === 'ads') && !projected && scan.pins.some((x) => x.status === 'COMPLETED' && x.proxyMeta?.noLocal)) && (
+                {(packMap ? packKinds.includes('none') : (mapMode === 'rank' || mapMode === 'ads') && !projected && scan.pins.some((x) => x.status === 'COMPLETED' && x.proxyMeta?.noLocal)) && (
                   <span className="inline-flex items-center gap-1.5 px-1.5 py-1 text-slate-300" title="Not a bad result: Google showed no map pack at these points, so there is no local rank to win or lose. What counts here is the AI Overview: see AI place.">
                     <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: REPORT_MAP_COLORS.neutral }} />
                     – · No map pack
                   </span>
                 )}
-                {packKinds.has('own_onebox') && <span className="inline-flex items-center gap-1.5 px-1.5 py-1"><span className="inline-block h-2.5 w-2.5 rounded-full border border-yellow-300" style={{ background: REPORT_MAP_COLORS.first }} />1-Box · Own panel</span>}
-                {packKinds.has('other_onebox') && <span className="inline-flex items-center gap-1.5 px-1.5 py-1"><span className="inline-block h-2.5 w-2.5 rounded-full border border-yellow-300" style={{ background: ONE_BOX_COLOR }} />NF · Another business’s panel</span>}
-                {packKinds.has('unknown') && <span className="inline-flex items-center gap-1.5 px-1.5 py-1"><b>?</b> Local rank unknown</span>}
+                {ownPanels > 0 && <span className="inline-flex items-center gap-1.5 px-1.5 py-1"><span className="inline-block h-2.5 w-2.5 rounded-full border border-yellow-300" style={{ background: REPORT_MAP_COLORS.first }} />1-Box · Own panel ({ownPanels})</span>}
+                {otherPanels > 0 && <span className="inline-flex items-center gap-1.5 px-1.5 py-1"><span className="inline-block h-2.5 w-2.5 rounded-full border border-yellow-300" style={{ background: ONE_BOX_COLOR }} />1-Box · Other business ({otherPanels})</span>}
+                {packKinds.includes('unknown') && <span className="inline-flex items-center gap-1.5 px-1.5 py-1"><b>?</b> Local rank unknown</span>}
                 {!packMap && mapMode === 'rank' && soloPins.length > 0 && (
                   <span className="inline-flex items-center gap-1.5 px-1.5 py-1 text-slate-300" title="Google answered with one business at these points">
                     <span className="inline-block h-2.5 w-2.5 rounded-full bg-slate-700" style={{ outline: '2px solid #fde047', outlineOffset: 2 }} />
