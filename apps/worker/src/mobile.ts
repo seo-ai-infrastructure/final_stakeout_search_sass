@@ -33,8 +33,8 @@ import { phoneProxyBindingStatus, mobileDistanceKm, mobileHubs, mobileProvider, 
 import { voidmobLogin } from './voidmobLogin';
 import { targetTransportFinder, type Transport } from './voidmobTransport';
 import { carrierAccess, chromeMobilePlan } from './voidmobPlan';
-import { availabilityRefused, updateHub } from './voidmobHub';
-import { readExitLookups } from './exitLookups';
+import { availabilityRefused, pendingHubError, updateHub } from './voidmobHub';
+import { deviceGetCommand, readExitLookups } from './exitLookups';
 import { carrierAttemptAllowed, flexUser, mobileAttempts, mobileRejections } from '@stakeout/core/mobileTargets';
 import { internalScan } from './internal';
 import { clearProxyOutage } from './proxyOutage';
@@ -241,9 +241,10 @@ const extraAsns = () =>
     .filter((n) => Number.isInteger(n) && n > 0);
 
 /** GET a URL from the phone itself, through whatever network it is really using. */
-async function deviceGet(d: LeasedDevice, url: string): Promise<string> {
-  const q = shellQuote(url);
-  return (await shell(d, `curl -s --max-time 12 ${q} 2>/dev/null || wget -qO- -T 12 ${q} 2>/dev/null`, 25000).catch(() => '')).trim();
+async function deviceGet(d: LeasedDevice, url: string, seconds = 12): Promise<string> {
+  // Allow for a curl timeout followed by wget, plus ADB startup and delivery.
+  const budget = (2 * seconds + (seconds === 12 ? 6 : 3)) * 1000;
+  return (await shell(d, deviceGetCommand(url, seconds), budget).catch(() => '')).trim();
 }
 
 /** Google's homepage as this phone would get it: final URL, <html lang>, and "United States" count. */
@@ -287,7 +288,17 @@ async function preflightExit(d: LeasedDevice, p: Pin, isp: string, stateCode = p
   const infoUrl = (process.env.IP_CHECK_URL || 'https://ipinfo.io/json') + token;
   const useApi = process.env.PROXY_GATE_IPAPI !== 'false';
   const pair = mobileChrome && !lane && useApi && transportFor(d) === 'adb'
-    ? await readExitLookups((command, timeout) => shell(d, command, timeout), infoUrl, IP_API_URL)
+    ? await readExitLookups((command, timeout) => shell(d, command, timeout), infoUrl, IP_API_URL, async () => {
+        // A fast framing failure gets one fresh pair on the same leased phone.
+        // Never mix either response from the failed batch into the new pair.
+        console.warn('[voidmob] exit frame unreadable, retrying sequentially on', d.imageId);
+        await d.assertOwned();
+        const ipinfo = await deviceGet(d, infoUrl, 3);
+        await d.assertOwned();
+        const ipapi = await deviceGet(d, IP_API_URL, 3);
+        await d.assertOwned();
+        return { ipinfo, ipapi };
+      })
     : null;
   const ipinfo = parseIpinfo(pair ? pair.ipinfo : await deviceGet(d, infoUrl));
   const ipapi = useApi ? parseIpapi(pair ? pair.ipapi : await deviceGet(d, IP_API_URL)) : null;
@@ -539,7 +550,7 @@ async function provisionGateway(
           if (status !== 'updated') {
             if (status === 'checking') hubPending = true;
             console.info('[voidmob-hub]', p.id, target.place, status);
-            continue;
+            break;
           }
         } else await tryRoutes();
         if (device.proxyListId) {
@@ -642,7 +653,7 @@ async function provisionGateway(
       };
     }
   }
-  if (hubPending) throw new Error('PROXY_HUB_PENDING another phone is checking a VoidMob city');
+  if (hubPending) throw pendingHubError(tried);
   const carrierUnverified = g0.source === 'voidmob' && usesMobileChromeProof(p, device) && tried.some(t => /MOBILE_CARRIER_UNVERIFIED/.test(t));
   const details = chromeFlex ? (availabilityRefusals ? 'DUOPLUS_AVAILABILITY=' + availabilityRefusals + ' ' : '') +
     mobileRejections(tried) : tried.join(',');
@@ -1949,7 +1960,9 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
       // "no rank". Once only: an answer that really is plain text is kept the second time.
       if (r.from === 'none' && result.hasAiOverview && result.targetCitedInAi) {
         const row = await db.gridPin.findUnique({ where: { id: p.id }, select: { proxyMeta: true } }).catch(() => null);
-        const earlier = (row?.proxyMeta as { attempts?: { reason?: string }[] } | null)?.attempts ?? [];
+        // A deferred hub may have genuine proxy failures but no search attempt.
+        const earlier = (row?.proxyMeta as { attempts?: { reason?: string; kind?: string }[] } | null)?.attempts
+          ?.filter(a => a?.kind !== 'PROXY_HUB_PARTIAL') ?? [];
         // (Not when the point has already failed twice for other reasons: its tries are nearly used up.)
         if (earlier.length < 2 && !earlier.some((a) => /ai_list_not_read/.test(a?.reason ?? ''))) {
           await keepRefusedEvidence();

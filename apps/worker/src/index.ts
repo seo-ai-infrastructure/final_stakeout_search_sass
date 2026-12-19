@@ -534,7 +534,9 @@ async function execute(job: Job, token?: string) {
         const waits = (Number(job.data.proxyWaits) || 0) + 1;
         const outage = msg.startsWith('PROXY_SUPPLY_DOWN');
         const noMarket = msg.startsWith('PROXY_MARKET_UNAVAILABLE');
-        const key = noMarket ? null : pinOutageKey(pin);
+        // Partial setup failures get normal logging and backoff, but an
+        // unresolved hub neither opens nor clears the regional outage.
+        const key = noMarket || msg.startsWith('PROXY_HUB_PARTIAL') ? null : pinOutageKey(pin);
         if (outage && key) {
           const down = await noteProxyOutage(key);
           console.warn('[proxy] every proxy in', key, 'is refused or dead since', down, '- points wait for them (out of traffic?)');

@@ -1,5 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { hubCooldownKey } from '@stakeout/core/mobileTargets';
+import { hubCooldownKey, mobileRejections } from '@stakeout/core/mobileTargets';
+
+const PROBE_SECONDS = 30;
+const REFUSAL_SECONDS = 30;
+
+/** Preserve real failed checks without treating a still-busy city as a
+ * definitive provider outage. Only the reason counts belong in the receipt. */
+export function pendingHubError(tried: string[]) {
+  if (!tried.length) return new Error('PROXY_HUB_PENDING another phone is checking a VoidMob city');
+  return new Error('PROXY_HUB_PARTIAL ' + mobileRejections(tried).slice(0, 160) + ' hub pending');
+}
 
 type HubStore = {
   set(key: string, token: string, ex: 'EX', seconds: number, nx: 'NX'): Promise<unknown>;
@@ -38,7 +48,7 @@ export async function updateHub(
   const token = 'checking:' + id;
   let ownsProbe = false;
   try {
-    if (await store.set(key, token, 'EX', 120, 'NX')) {
+    if (await store.set(key, token, 'EX', PROBE_SECONDS, 'NX')) {
       ownsProbe = true;
     } else {
       const state = await store.get(key);
@@ -54,14 +64,26 @@ export async function updateHub(
   const publish = async (value: string, ttl: number) => {
     if (ownsProbe) await store.eval(finish, 1, key, token, value, ttl).catch(() => null);
   };
+  // The shared DuoPlus rate limit can keep a healthy probe busy for over a
+  // minute. Refresh only our token, with the original two-minute upper bound.
+  // After a crash the remaining lease is at most 30 seconds.
+  const renewUntil = Date.now() + 90_000;
+  let renewing = false;
+  const heartbeat = ownsProbe ? setInterval(() => {
+    if (renewing || Date.now() > renewUntil) return;
+    renewing = true;
+    void publish(token, PROBE_SECONDS).finally(() => { renewing = false; });
+  }, 10_000) : undefined;
   try {
     await update();
   } catch (error) {
     // A single warm session can fail while its peers succeed. Only the
     // exclusive cold probe gets to publish a hub-wide negative result.
-    if (availabilityRefused(error)) await publish('unavailable', 300);
+    if (availabilityRefused(error)) await publish('unavailable', REFUSAL_SECONDS);
     else await publish('', 0);
     throw error;
+  } finally {
+    clearInterval(heartbeat);
   }
   await publish('ready', 30);
   return 'updated';

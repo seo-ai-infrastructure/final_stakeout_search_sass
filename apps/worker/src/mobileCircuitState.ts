@@ -14,7 +14,7 @@ export const emptyCircuit = (): CircuitState => ({ attempts: [] });
  * denominator but only specific, stable technical categories can trip the circuit. */
 export function circuitReason(kind: string | null, message = ''): string | null | undefined {
   if (kind === null) return null;
-  if (kind === 'PROXY_HUB_PENDING') return kind;
+  if (kind === 'PROXY_HUB_PENDING' || kind === 'PROXY_HUB_PARTIAL') return 'PROXY_HUB_PENDING';
   if (/^(CANCELLED|DEVICE_LEASE|DelayedError|RPA_TASK_FAILED cancelled)/i.test(kind) || /^(CANCELLED|ADMIN_STOP)/i.test(message)) return undefined;
   if (/^LOCATION_(GPS_|REFRESH_|SOURCE_|CAPTURE_|FROM_IP|UNVERIFIED)/.test(kind)) return kind;
   if (/^PROXY_(MOBILE_|GATE_REJECTED|SUPPLY_DOWN|EXIT_CHANGED)/.test(kind)) return kind;

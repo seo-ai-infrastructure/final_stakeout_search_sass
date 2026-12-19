@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { updateHub } from '../apps/worker/src/voidmobHub';
+import { pendingHubError, updateHub } from '../apps/worker/src/voidmobHub';
+import { failureKind } from '../packages/core/runLog';
 import { carrierAttemptAllowed, hubCooldownKey } from '../packages/core/mobileTargets';
 import { circuitReason, claimCircuit, finishCircuit } from '../apps/worker/src/mobileCircuitState';
 import { isProxyProblem } from '../packages/core/proxyWait';
@@ -48,11 +49,11 @@ test('nine simultaneous pins share a cold city, then each successful phone must 
   assert.equal(isProxyProblem('PROXY_HUB_PENDING another phone is checking'), true);
 });
 
-test('a definitive refusal cools only that city for five minutes, without extending on hits', async () => {
+test('a definitive refusal cools only that city for 30 seconds, without extending on hits', async () => {
   const store = new Store();
   await assert.rejects(updateHub(store, madison, true, async () => { throw refused; }), refused);
   assert.equal(await store.get(key), 'unavailable');
-  store.now = 299;
+  store.now = 29;
   assert.equal(await updateHub(store, madison, true, unexpected), 'cooling');
   // A city-only plan still has access when there is no eligible US carrier.
   assert.equal(await updateHub(store, madison, false, async () => {}), 'updated');
@@ -75,11 +76,47 @@ test('lease loss and transient failures release the probe without recording a ci
 test('a slow, expired probe cannot overwrite a newer verdict', async () => {
   const store = new Store();
   await assert.rejects(updateHub(store, madison, true, async () => {
-    store.now = 121;
+    store.now = 31;
     assert.equal(await updateHub(store, madison, true, async () => {}), 'updated');
     throw refused;
   }), refused);
   assert.equal(await store.get(key), 'ready');
+});
+
+test('only a live owner renews its 30s lease, and even a hung probe expires by two minutes', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1000 });
+  const store = new Store();
+  await updateHub(store, madison, true, async () => {
+    const token = await store.get(key);
+    assert.match(token!, /^checking:/);
+    for (let n = 1; n <= 12; n++) {
+      store.now = n * 10;
+      t.mock.timers.tick(10_000);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      if (n <= 9) {
+        assert.equal(await store.get(key), token);
+        assert.equal(store.entries.get(key)!.until, store.now + 30);
+      }
+      if (n === 4) assert.equal(await updateHub(store, madison, true, unexpected), 'checking');
+    }
+    assert.equal(await store.get(key), null);
+  });
+  assert.equal(await store.get(key), null);
+});
+
+test('busy city alone is deferred, but a partial failure retains carrier counts for the attempt log', () => {
+  assert.equal(failureKind(pendingHubError([])), 'PROXY_HUB_PENDING');
+  const mixed = pendingHubError([
+    'MOBILE_CARRIER_FALLBACK:secret1:UPDATE_FAILED',
+    'MOBILE_CARRIER_FALLBACK:secret2:MOBILE_CARRIER_UNVERIFIED',
+    'MOBILE_CARRIER_FALLBACK:secret3:UPDATE_FAILED',
+  ]);
+  assert.equal(failureKind(mixed), 'PROXY_HUB_PARTIAL');
+  assert.equal(isProxyProblem(mixed.message), true);
+  assert.match(mixed.message, /UPDATE_FAILED=2/);
+  assert.match(mixed.message, /MOBILE_CARRIER_UNVERIFIED=1/);
+  assert.doesNotMatch(mixed.message, /secret/);
+  assert.equal(circuitReason(failureKind(mixed)), 'PROXY_HUB_PENDING');
 });
 
 test('a busy local check cannot expand an operator grant or keep using a revoked customer plan', () => {
