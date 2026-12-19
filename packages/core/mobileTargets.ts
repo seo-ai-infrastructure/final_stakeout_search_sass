@@ -11,11 +11,11 @@ export type MobileArea = {
   cities: { name: string; count: number }[] | null;
 };
 type Hub = ReturnType<typeof closestMobileHubs>[number];
-type Choice = { state: string; place: string; targetDistanceKm?: number; asns?: number[] } & (
+type Choice = { state: string; place: string; targetDistanceKm?: number; asns?: number[]; proximity?: boolean } & (
   | { rung: 'MOBILE_GRID_CITY' | 'MOBILE_GRID_FALLBACK' | 'MOBILE_NEARBY_CITY' | 'MOBILE_HUB' | 'MOBILE_HUB_NEARBY_STATE' | 'MOBILE_NEAREST_US_CITY'; city: string }
   | { rung: 'MOBILE_ZIP'; zip: string }
   | { rung: 'MOBILE_STATE_FALLBACK'; sdId: number }
-  | { rung: 'MOBILE_CARRIER_FALLBACK'; requiredAsn: number }
+  | { rung: 'MOBILE_CARRIER_FALLBACK'; requiredAsn: number; customerOnly?: true }
 );
 
 const distance = (a: MobilePoint, b: { lat: number; lng: number }) =>
@@ -217,9 +217,9 @@ export async function planChromeMarket(
 
 type CarrierMode = 'off' | 'scan' | 'customer';
 
-export function carrierAttemptAllowed(mode: CarrierMode, pending: boolean, targets: {rung: string}[]) {
+export function carrierAttemptAllowed(mode: CarrierMode, pending: boolean, targets: {rung: string; customerOnly?: boolean}[]) {
   if (mode === 'customer') return true;
-  if (mode === 'off' || pending) return false;
+  if (mode === 'off' || pending || targets.some(t => t.customerOnly)) return false;
   // Temporary grants are local-first. A busy city has no verdict yet.
   // Carrier-only plans remain valid when all hubs are cooling down.
   return targets[0]?.rung !== 'MOBILE_CARRIER_FALLBACK' || targets.every(t => t.rung === 'MOBILE_CARRIER_FALLBACK');
@@ -233,23 +233,36 @@ export function carrierFallbackMode(state: string, grantSeconds: number, setting
   return setting === 'enabled' ? 'customer' : 'off';
 }
 
-/** The state is for comparison with the pin. No city or state is claimed for
- * the carrier. Keep all local options if there is no live carrier to try. */
-export function withCarrierFallback(plan: Choice[], state: string, live: number[] | null, mode: CarrierMode = 'scan'): Choice[] {
+/** Customer routes have two one-shot geographic choices. VoidMob chooses
+ * the carrier within a city/subdivision, and the phone must verify it.
+ * Nationwide requests always specify a live, eligible ASN. */
+export function withCarrierFallback(plan: Choice[], state: string, live: number[] | null, mode: CarrierMode = 'scan', sdId: number | null = null): Choice[] {
   if (mode === 'off') return plan;
   const carriers = [...new Set(live?.filter(possibleMobileAsn))].map((requiredAsn): Choice => ({
     rung: 'MOBILE_CARRIER_FALLBACK', state, place: 'US AS' + requiredAsn, requiredAsn,
+    // A later operator-only grant requires rebuilding the full local ladder.
+    ...(mode === 'customer' ? { customerOnly: true as const } : {}),
   }));
-  if (!carriers.length) return plan;
-  // Customer scans keep the closest local alternative. A temporary scan
-  // grant only authorizes US carriers after the original local choices.
-  return mode === 'customer' ? [...carriers, ...plan.slice(0, 1)] : [...plan, ...carriers];
+  // Keep the full local ladder for temporary, scan-specific permissions.
+  if (mode === 'scan') return carriers.length ? [...plan, ...carriers] : plan;
+  const choices: Choice[] = [];
+  // planChromeMarket orders the hubs by distance within the pin's state.
+  const local = plan.find(t => t.state === state && 'city' in t);
+  if (local) choices.push({ ...local, proximity: true });
+  if (sdId !== null && Number.isSafeInteger(sdId) && sdId > 0) {
+    choices.push({ rung: 'MOBILE_STATE_FALLBACK', state, place: state, sdId, proximity: true });
+  }
+  return [...choices, ...carriers];
 }
 
-/** Unlike a real hub, ZIPs, fixed lanes, and carrier requests must never be
- * skipped based on an availability refusal for a city. */
-export function hubCooldownKey(target: {rung: string; place?: string}) {
-  if (!target.place || (target.rung !== 'MOBILE_HUB' && target.rung !== 'MOBILE_HUB_NEARBY_STATE')) return null;
+/** A city refusal says nothing about the state pool or national supply. */
+export function hubCooldownKey(target: {rung: string; place?: string; state?: string; proximity?: boolean}) {
+  if (target.proximity && target.rung === 'MOBILE_STATE_FALLBACK' && target.state) {
+    return 'stakeout:voidmob:state-cooldown:' + target.state;
+  }
+  const hub = target.rung === 'MOBILE_HUB' || target.rung === 'MOBILE_HUB_NEARBY_STATE';
+  const city = target.proximity && ['MOBILE_GRID_CITY','MOBILE_GRID_FALLBACK','MOBILE_NEARBY_CITY','MOBILE_NEAREST_US_CITY'].includes(target.rung);
+  if (!target.place || (!hub && !city)) return null;
   return 'stakeout:voidmob:hub-cooldown:' + target.place;
 }
 
@@ -274,6 +287,9 @@ export function flexUser(target: Choice, base: string, session: string, minutes:
 /** Prefer another area before reusing a target. Keep the previous five-target attempt budget. */
 export function mobileAttempts(plan: Choice[], tries: number) {
   const rounds = Number.isFinite(tries) ? Math.min(10, Math.max(1, Math.floor(tries))) : 2;
+  // Already ordered and deduplicated. Never repeat the city or subdivision,
+  // including when there is no nationwide inventory.
+  if (plan.some(t => t.proximity)) return plan.slice(0, 5 * rounds);
   // Spend the budget on distinct carriers, reserving a slot for the closest
   // available location. Preserve the order authorized by withCarrierFallback.
   const carriers = plan.filter(t => t.rung === 'MOBILE_CARRIER_FALLBACK');

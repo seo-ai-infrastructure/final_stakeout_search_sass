@@ -25,50 +25,67 @@ test('the verified customer switch applies to US markets and never expands a pri
   for (const value of ['','0','false','enabled-other']) assert.equal(carrierFallbackMode('FL',-2,value),'off');
 });
 
-test('customer plans try distinct eligible US carriers before the closest hub and retain all cities without supply', async () => {
+test('customer plans try the closest hub once, then the advertised subdivision, then live US carriers', async () => {
   const offline = async (): Promise<never> => { throw new Error('unexpected lookup'); };
   const local = await planChromeMarket(lakeland,offline,Object.assign(offline,{advertised:offline}),false);
   const available = [17133,15212,398378,17133,19108];
-  const jobs = mobileAttempts(withCarrierFallback(local,'FL',available,'customer'),2);
-  assert.deepEqual(jobs.slice(0,-1).map(x=>x.rung === 'MOBILE_CARRIER_FALLBACK' && x.requiredAsn),[17133,15212,398378]);
-  assert.deepEqual(jobs[0],{rung:'MOBILE_CARRIER_FALLBACK',state:'FL',place:'US AS17133',requiredAsn:17133});
-  assert.equal(flexUser(jobs[0],'base','abc123',30),'base_c_US_asn_17133_s_abc123_ttl_30m');
-  assert.equal(jobs.at(-1),local[0]);
-  assert.equal(flexUser(jobs.at(-1)!,'base','abc123',30),'base_c_US_city_Tampa_s_abc123_ttl_30m');
+  const jobs = mobileAttempts(withCarrierFallback(local,'FL',available,'customer',42),2);
+  assert.deepEqual(jobs.slice(2).map(x=>x.rung === 'MOBILE_CARRIER_FALLBACK' && x.requiredAsn),[17133,15212,398378]);
+  assert.deepEqual(jobs.map(t=>t.place),['Tampa, FL','FL','US AS17133','US AS15212','US AS398378']);
+  assert.equal(flexUser(jobs[0],'base','abc123',30),'base_c_US_city_Tampa_s_abc123_ttl_30m');
+  assert.equal(flexUser(jobs[1],'base','abc123',30),'base_c_US_sd_42_s_abc123_ttl_30m');
+  assert.equal(flexUser(jobs[2],'base','abc123',30),'base_c_US_asn_17133_s_abc123_ttl_30m');
+  assert.deepEqual(jobs.map(t=>!!t.proximity),[true,true,false,false,false]);
   assert.deepEqual(withCarrierFallback(local,'FL',available,'scan').slice(0,4),local);
   assert.equal(withCarrierFallback(local,'FL',available,'off'),local);
-  for(const missing of [null,[],[19108,11272]]) assert.equal(withCarrierFallback(local,'FL',missing,'customer'),local);
+  for(const missing of [null,[],[19108,11272]]) {
+    const onlyLocal = withCarrierFallback(local,'FL',missing,'customer',42);
+    assert.deepEqual(mobileAttempts(onlyLocal,3).map(t=>t.place), ['Tampa, FL','FL']);
+  }
+  for(const missing of [null,0,NaN,-1,0.5]) {
+    assert.deepEqual(withCarrierFallback(local,'FL',[21928],'customer',missing).map(t=>t.place),['Tampa, FL','US AS21928']);
+  }
+  assert.deepEqual(withCarrierFallback([],'FL',[21928],'customer',42).map(t=>t.place),['FL','US AS21928']);
+  assert.equal(local[0].proximity,undefined);
   assert.equal(local.length,4);
 });
 
-test('a capped customer plan reserves one local choice unless the hub is cooling down', async () => {
+test('a capped plan reserves both geographic attempts and skips cooled tiers independently', async () => {
   const offline = async (): Promise<never> => { throw new Error('unexpected lookup'); };
   const local = await planChromeMarket(lakeland,offline,Object.assign(offline,{advertised:offline}),false);
   const live = [21928,6167,7018,17133,398378,20057,15212];
-  const plan = withCarrierFallback(local,'FL',live,'customer');
+  const plan = withCarrierFallback(local,'FL',live,'customer',42);
   const jobs = mobileAttempts(plan,1);
-  assert.deepEqual(jobs.map(t=>t.place),['US AS21928','US AS6167','US AS7018','US AS17133','Tampa, FL']);
+  assert.deepEqual(jobs.map(t=>t.place),['Tampa, FL','FL','US AS21928','US AS6167','US AS7018']);
+  const noCity = await skipUnavailableHubs(plan,async()=>['unavailable','ready']);
+  assert.deepEqual(mobileAttempts(noCity,1).map(t=>t.place),['FL','US AS21928','US AS6167','US AS7018','US AS17133']);
+  const noState = await skipUnavailableHubs(plan,async()=>['ready','unavailable']);
+  assert.deepEqual(mobileAttempts(noState,1).map(t=>t.place),['Tampa, FL','US AS21928','US AS6167','US AS7018','US AS17133']);
+  assert.notEqual(hubCooldownKey(plan[0]),hubCooldownKey(plan[1]));
+  assert.ok(hubCooldownKey(plan[1]));
   assert.deepEqual(mobileAttempts(plan,2),plan);
   const cooled = await skipUnavailableHubs(plan,async keys=>keys.map(()=>'unavailable'));
   const carriersOnly = withCarrierFallback([],'FL',live,'customer');
   assert.deepEqual(cooled,carriersOnly);
   assert.deepEqual(mobileAttempts(cooled,1),carriersOnly.slice(0,5));
   assert.deepEqual(mobileAttempts(cooled,2),carriersOnly);
-  assert.deepEqual(mobileAttempts(withCarrierFallback(local,'FL',live,'scan'),1),[local[0],...carriersOnly.slice(0,4)]);
+  const scanJobs = mobileAttempts(withCarrierFallback(local,'FL',live,'scan'),1);
+  assert.deepEqual(scanJobs.map(t=>t.place), [local[0].place,...carriersOnly.slice(0,4).map(t=>t.place)]);
+  assert.equal(scanJobs.some(t=>t.rung==='MOBILE_CARRIER_FALLBACK' && t.customerOnly),false);
 });
 
 test('a cooling hub is removed from either end of a plan only when there are live carriers', async () => {
   const offline = async (): Promise<never> => { throw new Error('unexpected lookup'); };
   const local = await planChromeMarket(lakeland,offline,Object.assign(offline,{advertised:offline}),false);
   const plan = withCarrierFallback(local,'FL',[17133,398378],'customer');
-  const blocked = hubCooldownKey(plan.at(-1)!);
+  const blocked = hubCooldownKey(plan[0]);
   assert.ok(blocked);
   assert.equal(hubCooldownKey(plan[1]),null);
   assert.equal(hubCooldownKey({rung:'MOBILE_ZIP',place:'Tampa, FL'}),null);
   assert.notEqual(hubCooldownKey(local[1]),blocked);
   const read = async (keys:string[]) => keys.map(k=>k===blocked?'unavailable':null);
   const shortcut = await skipUnavailableHubs(plan,read);
-  assert.deepEqual(shortcut,plan.slice(0,-1));
+  assert.deepEqual(shortcut,plan.slice(1));
   assert.deepEqual(mobileAttempts(shortcut,2).map(t=>t.place),['US AS17133','US AS398378']);
   assert.equal(await skipUnavailableHubs(local,offline),local);
   assert.equal(await skipUnavailableHubs(plan,offline),plan);

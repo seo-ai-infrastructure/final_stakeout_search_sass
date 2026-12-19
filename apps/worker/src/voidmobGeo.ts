@@ -113,6 +113,19 @@ export function geoReader(request: typeof fetch) {
     return result;
   }
 
+  // The state-only Flex selector needs one live, unambiguous subdivision.
+  // Reuse the cached country directory without launching city or ISP reads.
+  const subdivision = async (state: string, key = process.env.VOIDMOB_API_KEY?.trim()): Promise<number | null> => {
+    if (!key || !Object.hasOwn(US_STATE_NAMES, state)) return null;
+    const regions = await read(key, 'us');
+    if (!regions || key !== credential) return null;
+    const matches = regions.filter(r => matchesState(r, state));
+    if (matches.length !== 1) return null;
+    const region = matches[0];
+    if (!region.count || !region.id || regions.some(r => r !== region && r.id === region.id)) return null;
+    return region.id;
+  };
+
   const forStates = async (states: string[], key = process.env.VOIDMOB_API_KEY?.trim()): Promise<MobileArea[]> => {
     if (!key || !states.length) return [];
     const regions = await read(key, 'us');
@@ -201,7 +214,7 @@ export function geoReader(request: typeof fetch) {
     const unknown = live.some(isp => !carriers.some(c => c.name.toLowerCase() === isp.name.toLowerCase()));
     return ids(unknown ? [...matched, ...eligible] : matched);
   };
-  return Object.assign(forStates, { advertised, mobileAsns });
+  return Object.assign(forStates, { advertised, mobileAsns, subdivision });
 }
 
 export const voidmobGeo = geoReader((url, init) => fetch(url, init));
