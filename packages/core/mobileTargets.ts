@@ -185,9 +185,8 @@ export async function planMarket(pin: MobilePoint, grid: MobilePoint[], inventor
   return [...nearest, ...local.filter(t => t.rung === 'MOBILE_STATE_FALLBACK')];
 }
 
-/** Chrome's first request is a sticky city session. The pin already has its
- * ZIP and state from grid creation. A cached carrier directory cannot tell
- * whether the gateway will serve that city on this connection. */
+/** Build Chrome's local choices independently of carrier access. A cached
+ * directory cannot tell whether the gateway will serve a particular city. */
 export async function planChromeMarket(
   pin: MobilePoint, grid: () => Promise<MobilePoint[]>, inventory: Parameters<typeof planMarket>[2],
   crossState: boolean,
@@ -230,12 +229,13 @@ export function carrierFallbackMode(state: string, grantSeconds: number, setting
  * the carrier. Keep all local options if there is no live carrier to try. */
 export function withCarrierFallback(plan: Choice[], state: string, live: number[] | null, mode: CarrierMode = 'scan'): Choice[] {
   if (mode === 'off') return plan;
-  const carriers = [...new Set(live?.filter(possibleMobileAsn))];
-  if (!carriers.length) return plan;
-  const local = mode === 'customer' ? plan.slice(0, 1) : plan;
-  return [...local, ...carriers.map((requiredAsn): Choice => ({
+  const carriers = [...new Set(live?.filter(possibleMobileAsn))].map((requiredAsn): Choice => ({
     rung: 'MOBILE_CARRIER_FALLBACK', state, place: 'US AS' + requiredAsn, requiredAsn,
-  }))];
+  }));
+  if (!carriers.length) return plan;
+  // Customer scans keep the closest local alternative. A temporary scan
+  // grant only authorizes US carriers after the original local choices.
+  return mode === 'customer' ? [...carriers, ...plan.slice(0, 1)] : [...plan, ...carriers];
 }
 
 /** Unlike a real hub, ZIPs, fixed lanes, and carrier requests must never be
@@ -266,13 +266,15 @@ export function flexUser(target: Choice, base: string, session: string, minutes:
 /** Prefer another area before reusing a target. Keep the previous five-target attempt budget. */
 export function mobileAttempts(plan: Choice[], tries: number) {
   const rounds = Number.isFinite(tries) ? Math.min(10, Math.max(1, Math.floor(tries))) : 2;
-  // Keep the nearest location first. Spend the remaining budget on distinct
-  // eligible networks instead of repeating the same unavailable city pairs.
-  const firstCarrier = plan.findIndex(t => t.rung === 'MOBILE_CARRIER_FALLBACK');
-  if (firstCarrier >= 0) {
+  // Spend the budget on distinct carriers, reserving a slot for the closest
+  // available location. Preserve the order authorized by withCarrierFallback.
+  const carriers = plan.filter(t => t.rung === 'MOBILE_CARRIER_FALLBACK');
+  if (carriers.length) {
     const limit = 5 * rounds;
-    const carriers = plan.slice(firstCarrier, firstCarrier + limit - (firstCarrier ? 1 : 0));
-    return [...plan.slice(0, Math.min(firstCarrier, limit - carriers.length)), ...carriers];
+    const local = plan.filter(t => t.rung !== 'MOBILE_CARRIER_FALLBACK');
+    const selected = carriers.slice(0, limit - (local.length ? 1 : 0));
+    const places = local.slice(0, limit - selected.length);
+    return plan[0].rung === 'MOBILE_CARRIER_FALLBACK' ? [...selected, ...places] : [...places, ...selected];
   }
   const attempts: Choice[] = [];
   for (let i = 0; i < rounds && plan.length; i++) {

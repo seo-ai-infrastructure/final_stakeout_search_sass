@@ -32,7 +32,9 @@ import { decodoEndpoint, decodoLadder, decodoMobileLadder, decodoServes, decodoU
 import { phoneProxyBindingStatus, mobileDistanceKm, mobileHubs, mobileProvider, voidmobEndpoint, voidmobUser } from '@stakeout/core/voidmob';
 import { voidmobLogin } from './voidmobLogin';
 import { targetTransportFinder, type Transport } from './voidmobTransport';
-import { carrierAccess, chromeMobilePlan, noteHubRefusal } from './voidmobPlan';
+import { carrierAccess, chromeMobilePlan } from './voidmobPlan';
+import { availabilityRefused, updateHub } from './voidmobHub';
+import { readExitLookups } from './exitLookups';
 import { flexUser, mobileAttempts, mobileRejections } from '@stakeout/core/mobileTargets';
 import { internalScan } from './internal';
 import { clearProxyOutage } from './proxyOutage';
@@ -258,6 +260,8 @@ async function googleProbe(d: LeasedDevice): Promise<string> {
   ).catch(() => '');
 }
 
+const IP_API_URL = 'http://ip-api.com/json/?fields=status,countryCode,region,regionName,city,isp,org,as,hosting,proxy,query,lat,lon,mobile';
+
 /** Binds the proxy and GPS, then checks the exit through it: two geolocation services and Google itself. */
 async function preflightExit(d: LeasedDevice, p: Pin, isp: string, stateCode = proxyState(p), lane = false, record?: string, dcMetro = false, mobileChrome = false, requiredAsn?: number) {
   await applyNetworkAndGps(d, p, record);
@@ -280,11 +284,13 @@ async function preflightExit(d: LeasedDevice, p: Pin, isp: string, stateCode = p
     if (bindingStatus === 'unavailable') console.warn('[voidmob] phone proxy readback unavailable; evaluating independent exit checks');
   }
   const token = process.env.IPINFO_TOKEN ? '?token=' + encodeURIComponent(process.env.IPINFO_TOKEN) : '';
-  const ipinfo = parseIpinfo(await deviceGet(d, (process.env.IP_CHECK_URL || 'https://ipinfo.io/json') + token));
-  const ipapi =
-    process.env.PROXY_GATE_IPAPI === 'false'
-      ? null
-      : parseIpapi(await deviceGet(d, 'http://ip-api.com/json/?fields=status,countryCode,region,regionName,city,isp,org,as,hosting,proxy,query,lat,lon,mobile'));
+  const infoUrl = (process.env.IP_CHECK_URL || 'https://ipinfo.io/json') + token;
+  const useApi = process.env.PROXY_GATE_IPAPI !== 'false';
+  const pair = mobileChrome && !lane && useApi && transportFor(d) === 'adb'
+    ? await readExitLookups((command, timeout) => shell(d, command, timeout), infoUrl, IP_API_URL)
+    : null;
+  const ipinfo = parseIpinfo(pair ? pair.ipinfo : await deviceGet(d, infoUrl));
+  const ipapi = useApi ? parseIpapi(pair ? pair.ipapi : await deviceGet(d, IP_API_URL)) : null;
   // A scripted request to Google seconds before the search looks like a bot: off unless PROXY_GATE_GOOGLE=true.
   const google = process.env.PROXY_GATE_GOOGLE !== 'true' ? null : parseGoogleProbe(await googleProbe(d));
   // A lane's port sits wherever its modem is, and databases file some carriers' 5G blocks under
@@ -480,18 +486,17 @@ async function provisionGateway(
   let transport: Transport = {protocol: g0.protocol, ip_scan_channel: 'ip2location'};
   const findAlternative = targetTransportFinder(duoplusPost, g0.protocol, Boolean(process.env.VOIDMOB_PROTOCOL?.trim()));
   let availabilityRefusals = 0;
+  let hubPending = false;
+  const hasCarrier = g0.targets.some(t => t.rung === 'MOBILE_CARRIER_FALLBACK' && t.requiredAsn);
   for (const target of g0.targets) {
     if (target.rung === 'MOBILE_CARRIER_FALLBACK') {
       if (!target.requiredAsn || !chromeFlex || g0.network !== 'mobile' || target.lane ||
           !usesMobileChromeProof(p, device) || p.scan.laneOnly || (await carrierAccess(p)) === 'off') continue;
-      console.info('[voidmob-carriers] last resort', p.id, 'requested ASN', target.requiredAsn);
+      console.info('[voidmob-carriers]', p.id, 'requested ASN', target.requiredAsn);
     }
     for (let t = 0; t < g0.tries; t++) {
       await device.assertOwned();
       const session = randomBytes(6).toString('hex');
-      if (chromeFlex && target.targetDistanceKm != null) {
-        console.info('[voidmob-target]', p.id, target.rung, target.place, target.targetDistanceKm, 'km from pin');
-      }
       const rec: ProxyRecord = { host: g0.host, port: g0.port, user: target.user(session), password: g0.password, protocol: transport.protocol };
       let superseded: string | null = null;
       let shared: string | undefined;
@@ -506,18 +511,35 @@ async function provisionGateway(
       } else
       try {
         const update = (route: Transport) => duoplusPost('/api/v1/proxy/update', { id: device.proxyId, ...rec, ...route });
-        try {
-          await update(transport);
-        } catch (err) {
-          if (!chromeFlex || !/proxy must detect availability/i.test(errText(err))) throw err;
-          const verifyLease = () => device.assertOwned().catch(() => { throw new Error('DEVICE_LEASE_LOST'); });
-          const alternate = await findAlternative(target, rec, transport, verifyLease);
-          if (!alternate) throw err;
-          await verifyLease();
-          await update(alternate);
-          transport = alternate;
-          rec.protocol = alternate.protocol;
-        }
+        const verifyLease = () => device.assertOwned().catch(() => { throw new Error('DEVICE_LEASE_LOST'); });
+        const tryRoutes = async () => {
+          if (chromeFlex && target.targetDistanceKm != null) {
+            console.info('[voidmob-target]', p.id, target.rung, target.place, target.targetDistanceKm, 'km from pin');
+          }
+          try {
+            await update(transport);
+          } catch (err) {
+            if (!chromeFlex || !availabilityRefused(err)) throw err;
+            const alternate = await findAlternative(target, rec, transport, verifyLease);
+            if (!alternate) throw err;
+            await verifyLease();
+            await update(alternate);
+            transport = alternate;
+            rec.protocol = alternate.protocol;
+          }
+        };
+        if (chromeFlex && g0.network === 'mobile' && !target.lane && !p.scan.laneOnly &&
+            usesMobileChromeProof(p, device) && target.rung !== 'MOBILE_CARRIER_FALLBACK') {
+          const status = await updateHub(redis(), target, hasCarrier, async () => {
+            await verifyLease();
+            await tryRoutes();
+          });
+          if (status !== 'updated') {
+            if (status === 'checking') hubPending = true;
+            console.info('[voidmob-hub]', p.id, target.place, status);
+            continue;
+          }
+        } else await tryRoutes();
         if (device.proxyListId) {
           await db.devicePool.update({ where: { imageId: device.imageId }, data: { proxyListId: null } });
           device.proxyListId = null;
@@ -529,9 +551,8 @@ async function provisionGateway(
         console.warn('[duoplus] proxy/update refused for', device.imageId, 'record', device.proxyId, '(' + g0.source + ' ' + target.rung + ') -', errText(err));
         // DuoPlus already tested this exact login and could not connect. Adding
         // the same unavailable endpoint as a new record just repeats the check.
-        if (chromeFlex && /proxy must detect availability/i.test(errText(err))) {
+        if (chromeFlex && availabilityRefused(err)) {
           availabilityRefusals++;
-          if (g0.network === 'mobile' && !p.scan.laneOnly && usesMobileChromeProof(p, device)) await noteHubRefusal(target);
           tried.push(target.rung + ':' + session + ':UPDATE_FAILED');
           continue;
         }
@@ -619,6 +640,7 @@ async function provisionGateway(
       };
     }
   }
+  if (hubPending) throw new Error('PROXY_HUB_PENDING another phone is checking a VoidMob city');
   const carrierUnverified = g0.source === 'voidmob' && usesMobileChromeProof(p, device) && tried.some(t => /MOBILE_CARRIER_UNVERIFIED/.test(t));
   const details = chromeFlex ? (availabilityRefusals ? 'DUOPLUS_AVAILABILITY=' + availabilityRefusals + ' ' : '') +
     mobileRejections(tried) : tried.join(',');
@@ -1635,7 +1657,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
         // The exit may rotate. Validate the replacement from the same phone before
         // releasing it, without changing its GPS or initiating another Google search.
         const ipapi = process.env.PROXY_GATE_IPAPI === 'false' ? null :
-          parseIpapi(await deviceGet(d, 'http://ip-api.com/json/?fields=status,countryCode,region,regionName,city,isp,org,as,hosting,proxy,query,lat,lon,mobile'));
+          parseIpapi(await deviceGet(d, IP_API_URL));
         const checked = judgeMobileCarrierExit({ ipinfo: after, ipapi, google: null },
           { ...mobilePolicy, point: p, extraAsns: extraAsns() }, cityCoords);
         approved.exitAfter = checked.ip;
