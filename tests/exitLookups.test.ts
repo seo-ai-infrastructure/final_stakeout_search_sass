@@ -129,6 +129,17 @@ for (const status of ['429', '503']) test(`HTTP ${status} cannot supply carrier 
   assert.deepEqual(result, { ipinfo: info, ipapi: '' });
 });
 
+test('a failed phone encoder triggers the short sequential fallback', async () => {
+  const shell = mockPhone(tmpdir(), {});
+  let calls = 0;
+  const result = await readExitLookups(cmd => shell('base64() { return 1; }\n' + cmd), infoUrl, apiUrl, async () => {
+    calls++;
+    return { ipinfo: info, ipapi: api };
+  });
+  assert.equal(calls, 1);
+  assert.deepEqual(result, { ipinfo: info, ipapi: api });
+});
+
 test('the actual phone command works in mksh with only Toybox applets on PATH', async t => {
   const executable = (name: string) => (process.env.PATH ?? '').split(delimiter)
     .map(dir => join(dir, name)).find(file => existsSync(file));
@@ -140,8 +151,10 @@ test('the actual phone command works in mksh with only Toybox applets on PATH', 
   const dir = await mkdtemp(join(tmpdir(), 'exit-toybox-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   // No fallback to GNU utilities. Only the HTTP clients are stubbed.
-  for (const applet of ['base64', 'tr', 'cat']) await symlink(toybox, join(dir, applet));
+  for (const applet of ['base64', 'printf', 'cat']) await symlink(toybox, join(dir, applet));
+  // Run once outside the worker's ADB error handler to surface missing applets.
   const phone = (options: Record<string, string>) => mockPhone(dir, { PATH: dir, ...options }, mksh);
+  assert.equal(await phone({})("printf '%s' test | base64 -w 0 | cat"), encode('test'));
   const rescue = async () => assert.fail('mksh did not produce a complete frame');
   const multiline = JSON.stringify({ ip: '192.0.2.1', org: 'Example'.repeat(75), city: 'San José' }, null, 2);
   assert.deepEqual(await readExitLookups(phone({ INFO: multiline }), infoUrl, apiUrl, rescue), { ipinfo: multiline, ipapi: api });

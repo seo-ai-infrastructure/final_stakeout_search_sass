@@ -50,8 +50,9 @@ export async function readExitLookups(
   run: PhoneShell, ipinfoUrl: string, ipapiUrl: string, rescue?: () => Promise<ExitLookups>,
 ): Promise<ExitLookups> {
   const command = String.raw`${lookupScript(12)}
-command -v base64 >/dev/null && command -v tr >/dev/null || exit 0
-encoded() { lookup "$1" | base64 | tr -d '\r\n'; }
+command -v base64 >/dev/null && command -v cat >/dev/null || exit 0
+# A broken encoder must invalidate the frame, never look like an empty reply.
+encoded() { lookup "$1" | base64 -w 0 || printf '!'; }
 encoded ${shellQuote(ipinfoUrl)} | {
   api=$(encoded ${shellQuote(ipapiUrl)} </dev/null)
   info=$(cat)
