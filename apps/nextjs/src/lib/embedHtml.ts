@@ -11,13 +11,31 @@ import { packRankReading } from '@stakeout/core/localRank';
 export type EmbedBrand = { name: string; accent: string | null; logo: string | null } | null;
 export type EmbedPin = { rowIdx: number; colIdx: number; rankFound: number | null; status: string; targetCitedInAi: boolean | null; lat?: number | null; lng?: number | null; hasAiOverview?: boolean | null; oneBox?: 'own' | 'other' | 'unknown' | null };
 
-/** Keep raw proxy evidence and business names out of embedded reports. */
-export function embedOneBox(pin: { status: string; rankFound: number | null; proxyMeta: unknown; topCompetitors: unknown }, target: string): EmbedPin['oneBox'] {
-  if (pin.status !== 'COMPLETED' || (pin.proxyMeta as { rankFrom?: string } | null)?.rankFrom !== 'single_business') return null;
-  const reading = packRankReading(pin, target);
-  if (reading.kind === 'own_onebox') return 'own';
-  if (reading.kind === 'other_onebox') return 'other';
-  return reading.kind === 'unknown' ? 'unknown' : null;
+/** Resolve mixed evidence on the server. Only the displayed rank and panel type leave this helper. */
+export function embedLocalResult(
+  pin: { status: string; rankFound: number | null; proxyMeta: unknown; topCompetitors: unknown; insights?: unknown },
+  target: string, prospectMatches?: (name: string) => boolean,
+): Pick<EmbedPin, 'oneBox' | 'rankFound'> {
+  if (pin.status !== 'COMPLETED' || (pin.proxyMeta as { rankFrom?: string } | null)?.rankFrom !== 'single_business')
+    return { rankFound: pin.rankFound, oneBox: null };
+  const unknown = { rankFound: null, oneBox: 'unknown' } as const;
+  let insights = pin.insights;
+  if (prospectMatches) {
+    // The stored "you" position belongs to the original scan, never to the prospect.
+    const raw = insights as { finder?: unknown; you?: { pos?: number } } | null;
+    const finder = Array.isArray(raw?.finder) ? raw.finder : [];
+    const match = finder.find(row => !row?.ad && typeof row?.name === 'string' && prospectMatches(row.name));
+    if (!match && raw?.you?.pos) return unknown;
+    insights = { finder, you: { pos: match?.pos ?? null } };
+  }
+  const reading = packRankReading({ ...pin, insights }, target);
+  switch (reading.kind) {
+    case 'own_onebox': return { rankFound: 1, oneBox: 'own' };
+    case 'other_onebox': return { rankFound: null, oneBox: 'other' };
+    case 'ranked': return { rankFound: reading.rank, oneBox: null };
+    case 'outside': return { rankFound: null, oneBox: null };
+    default: return unknown;
+  }
 }
 export type EmbedScan = { targetBusiness: string; keyword: string; gridSize: number; completedAt: Date | null; arp: number | null; solv: number | null; city: string | null; stateCode: string | null; centerLat?: number | null; centerLng?: number | null; spacingKm?: number | null };
 /** What the script needs to draw the map: the style, where to look, the frame, each point's place, and a letter a point for its AI answer. */
@@ -195,7 +213,9 @@ export function embedLayout(s: EmbedScan, pins: EmbedPin[], dark: boolean) {
 export function embedReport(s: EmbedScan, pins: EmbedPin[], brand: EmbedBrand, reportHref: string | null, layout: ReturnType<typeof embedLayout> = null, view: { /** Its own headline numbers in place of the scan's four. */ stats?: [value: string, label: string][]; /** No Map pack / AI answer switch. */ rankOnly?: boolean; foot?: string; /** Markup of the caller's own (already escaped) placed under the top line, and after the picture. */ lead?: string; after?: string } = {}) {
   const n = s.gridSize, mid = (n - 1) / 2;
   const done = pins.filter((p) => p.status === 'COMPLETED');
-  const top3 = done.filter((p) => p.oneBox ? p.oneBox === 'own' : p.rankFound && p.rankFound <= 3).length;
+  const measured = done.filter(p => p.oneBox !== 'unknown');
+  const top3 = measured.filter(p => p.oneBox ? p.oneBox === 'own' : p.rankFound && p.rankFound <= 3).length;
+  const top3Text = measured.length ? `${top3} of ${measured.length}` : '—';
   const cited = done.filter((p) => p.targetCitedInAi).length;
   const when = s.completedAt ? s.completedAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' }) : '';
   const place = [s.city, s.stateCode].filter(Boolean).join(', ');
@@ -203,7 +223,8 @@ export function embedReport(s: EmbedScan, pins: EmbedPin[], brand: EmbedBrand, r
   const other = done.filter(p => p.oneBox === 'other').length;
   const panels = (own ? `<span><i class="k-own"></i>1-Box · Own panel (${own})</span>` : '') +
     (other ? `<span><i class="k-other"></i>1-Box · Other business (${other})</span>` : '');
-  const summary = `Map rank at each of the ${pins.length} ${layout ? '' : 'grid '}points: ${top3} of ${done.length} rank in the top 3.` +
+  const summary = `Map rank at each of the ${pins.length} ${layout ? '' : 'grid '}points. ` +
+    (measured.length ? `${top3Text} rank in the top 3.` : 'No verified local results.') +
     (panels ? ` This business held ${own} of ${own + other} OneBox panels.` : '');
   // A full square grid says its size; a circle, rings or hand-placed points say how many there are.
   const shape = !layout || pins.length === n * n ? `${n}×${n} grid` : `${pins.length} points`;
@@ -240,7 +261,7 @@ export function embedReport(s: EmbedScan, pins: EmbedPin[], brand: EmbedBrand, r
   }
   return `${embedTop(brand, when ? `<span class="badge">${view.lead ? 'Searched' : 'Updated'} ${esc(when)}</span>` : '')}
 ${view.lead ?? ''}<div class="head"><div><h1>${esc(s.targetBusiness)}</h1><p class="sub">“${esc(s.keyword)}”, ${shape}${place ? ' around ' + esc(place) : ''}</p></div>${layout && !view.rankOnly ? '<div class="pills" id="pills" role="group" aria-label="Show" hidden><button type="button" data-mode="rank" aria-pressed="true">Map pack</button><button type="button" data-mode="ai" aria-pressed="false">AI answer</button></div>' : ''}</div>
-${view.stats ? `<div class="stats">${view.stats.map(([v, l]) => `<div class="stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div>` : `<div class="stats"><div class="stat"><b>${pct(s.solv)}</b><span>Share of local voice</span></div><div class="stat"><b>${typeof s.arp === 'number' ? s.arp.toFixed(1) : '—'}</b><span>Average map rank</span></div><div class="stat"><b>${top3} of ${done.length}</b><span>Points in the top 3</span></div><div class="stat"><b>${cited} of ${done.length}</b><span>AI Overviews naming it</span></div></div>`}
+${view.stats ? `<div class="stats">${view.stats.map(([v, l]) => `<div class="stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div>` : `<div class="stats"><div class="stat"><b>${pct(s.solv)}</b><span>Share of local voice</span></div><div class="stat"><b>${typeof s.arp === 'number' ? s.arp.toFixed(1) : '—'}</b><span>Average map rank</span></div><div class="stat"><b>${top3Text}</b><span>Points in the top 3</span></div><div class="stat"><b>${cited} of ${done.length}</b><span>AI Overviews naming it</span></div></div>`}
 ${picture}
 <div class="foot"><span>${view.foot ? esc(view.foot) : `Each ${layout ? 'pin' : 'square'} is one real-phone search at that spot.`}</span>${reportHref ? `<a href="${esc(reportHref)}" target="_blank" rel="noopener">Open the full report</a>` : ''}</div>${view.after ?? ''}`;
 }
