@@ -472,7 +472,8 @@ async function execute(job: Job, token?: string) {
       }
       // A failed attempt is written on the point itself (phone, reason, wave), so what happened
       // to a point can be read from the database even when the log has lost the line.
-      if (pinError && !(pinError instanceof DelayedError)) {
+      const hubPending = pinError instanceof Error && failureKind(pinError) === 'PROXY_HUB_PENDING';
+      if (pinError && !(pinError instanceof DelayedError) && !hubPending) {
         const w = lanePoint ? await laneWave(pin.id).catch(() => null) : null;
         const entry = {
           at: new Date().toISOString(),
@@ -499,7 +500,7 @@ async function execute(job: Job, token?: string) {
           await endMobileAttempt(pin.scanId, circuitToken, d.imageId, attemptStart, reason, voidMobChrome);
         } catch (err) { console.warn('[mobile-circuit] outcome not saved:', formatErr(err).name ?? 'runtime'); }
       }
-      await noteTiming(pin, d.imageId, attemptStart, marks, pinError).catch(() => {});
+      if (!hubPending) await noteTiming(pin, d.imageId, attemptStart, marks, pinError).catch(() => {});
     }
   } catch (e) {
     // A point that had a place in a mobile wave and is going back in the queue gives it up.
@@ -523,10 +524,19 @@ async function execute(job: Job, token?: string) {
       if (onMetered && !voidMobChrome && !recovery && (msg.startsWith('PROXY_GATE_REJECTED') || pin.scan.laneOnly)) await noteMeteredRefused(pin.scan.stateCode);
       const since = Number(job.data.proxyWaitSince) || Date.now();
       if (Date.now() - since < PROXY_WAIT_MS) {
+        // Hub contention has no proxy verdict. Keep the original wait deadline
+        // and release the phone without advancing outage or retry counters.
+        if (msg.startsWith('PROXY_HUB_PENDING')) {
+          await job.updateData({ ...job.data, proxyWaitSince: since });
+          await job.moveToDelayed(Date.now() + 5000 + Math.floor(Math.random() * 3000), token);
+          throw new DelayedError();
+        }
         const waits = (Number(job.data.proxyWaits) || 0) + 1;
         const outage = msg.startsWith('PROXY_SUPPLY_DOWN');
         const noMarket = msg.startsWith('PROXY_MARKET_UNAVAILABLE');
-        const key = noMarket ? null : pinOutageKey(pin);
+        // Partial setup failures get normal logging and backoff, but an
+        // unresolved hub neither opens nor clears the regional outage.
+        const key = noMarket || msg.startsWith('PROXY_HUB_PARTIAL') ? null : pinOutageKey(pin);
         if (outage && key) {
           const down = await noteProxyOutage(key);
           console.warn('[proxy] every proxy in', key, 'is refused or dead since', down, '- points wait for them (out of traffic?)');
