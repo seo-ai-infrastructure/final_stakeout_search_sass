@@ -1336,3 +1336,10 @@
 @media (prefers-reduced-motion: reduce) {
   .spin { animation: none; }
 }
+
+.viewTabs { display:flex; align-self:flex-start; flex-wrap:wrap; gap:2px; padding:4px; border:1px solid var(--line); background:var(--surface); border-radius:10px; }
+.viewTabs button { display:inline-flex; align-items:center; justify-content:center; gap:8px; border:0; padding:8px 14px; font:inherit; font-size:13px; color:var(--muted); background:none; cursor:pointer; border-radius:7px; }
+.viewTabs button:hover { color:var(--paper); }
+.viewTabs button[aria-pressed=true] { color:var(--paper); background:var(--line); font-weight:600; }
+.viewTabs button[aria-pressed=true] svg { color:var(--accent); }
+@media(max-width:480px) { .viewTabs button { padding:8px; font-size:12px; gap:5px; } }
