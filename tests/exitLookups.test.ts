@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
 import { deviceGetCommand, readExitLookups } from '../apps/worker/src/exitLookups';
 
@@ -84,6 +85,8 @@ curl() {
     : > "$source.sent"
   fi
   printf '%s' "$payload"
+  # Even provider errors can have JSON bodies. curl -f reports exit 22.
+  case "$source:$HTTP_STATUS" in api:4??|api:5??) return 22 ;; esac
   [ "$FAIL" != 'http' ] || return 22
   [ "$FAIL" != "$source" ] && [ "$FAIL" != both ]
 }
@@ -95,11 +98,11 @@ wget() {
 }
 `;
 
-function mockPhone(cwd: string, options: Record<string, string>) {
+function mockPhone(cwd: string, options: Record<string, string>, shell = 'sh') {
   return async (command: string) => {
-    const { stdout } = await promisify(execFile)('sh', ['-c', clients + command], {
+    const { stdout } = await promisify(execFile)(shell, ['-c', clients + command], {
       cwd, timeout: 5000,
-      env: { ...process.env, INFO_URL: infoUrl, API_URL: apiUrl, INFO: info, API: api, FAIL: '', RETRY: '', LATE: '', ...options },
+      env: { ...process.env, INFO_URL: infoUrl, API_URL: apiUrl, INFO: info, API: api, HTTP_STATUS: '', FAIL: '', RETRY: '', LATE: '', ...options },
     });
     return stdout;
   };
@@ -117,6 +120,34 @@ test('sequential reads discard HTTP errors and failed partial bodies even with a
   assert.equal(await mockPhone(tmpdir(), {})(deviceGetCommand(infoUrl, 12)), info);
   assert.match(deviceGetCommand(infoUrl, 4), /--max-time 4/);
   assert.throws(() => deviceGetCommand(infoUrl, 0), /timeout/);
+});
+
+for (const status of ['429', '503']) test(`HTTP ${status} cannot supply carrier evidence through curl, wget or rescue`, async () => {
+  const phone = mockPhone(tmpdir(), { HTTP_STATUS: status, RETRY: 'yes' });
+  assert.equal(await phone(deviceGetCommand(apiUrl, 12)), '');
+  const result = await readExitLookups(phone, infoUrl, apiUrl, async () => assert.fail('provider refusal retried'));
+  assert.deepEqual(result, { ipinfo: info, ipapi: '' });
+});
+
+test('the actual phone command works in mksh with only Toybox applets on PATH', async t => {
+  const executable = (name: string) => (process.env.PATH ?? '').split(delimiter)
+    .map(dir => join(dir, name)).find(file => existsSync(file));
+  const mksh = executable('mksh'), toybox = executable('toybox');
+  if (!mksh || !toybox) {
+    if (process.env.STAKEOUT_REQUIRE_ANDROID_SHELL === '1') assert.fail('Install mksh and toybox for Android shell checks');
+    return t.skip('mksh and toybox are optional on development machines');
+  }
+  const dir = await mkdtemp(join(tmpdir(), 'exit-toybox-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  // No fallback to GNU utilities. Only the HTTP clients are stubbed.
+  for (const applet of ['base64', 'tr', 'cat']) await symlink(toybox, join(dir, applet));
+  const phone = (options: Record<string, string>) => mockPhone(dir, { PATH: dir, ...options }, mksh);
+  const rescue = async () => assert.fail('mksh did not produce a complete frame');
+  const multiline = JSON.stringify({ ip: '192.0.2.1', org: 'Example'.repeat(75), city: 'San José' }, null, 2);
+  assert.deepEqual(await readExitLookups(phone({ INFO: multiline }), infoUrl, apiUrl, rescue), { ipinfo: multiline, ipapi: api });
+  assert.deepEqual(await readExitLookups(phone({ FAIL: 'api', RETRY: 'yes' }), infoUrl, apiUrl, rescue), { ipinfo: info, ipapi: api });
+  assert.deepEqual(await readExitLookups(phone({ HTTP_STATUS: '503', RETRY: 'yes' }), infoUrl, apiUrl, rescue), { ipinfo: info, ipapi: '' });
+  assert.equal(await phone({ HTTP_STATUS: '429', RETRY: 'yes' })(deviceGetCommand(apiUrl, 12)), '');
 });
 
 for (const late of ['info', 'api']) test(`lookups overlap even when ${late} finishes last`, async t => {
