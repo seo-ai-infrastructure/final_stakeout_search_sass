@@ -35,7 +35,7 @@ import { targetTransportFinder, type Transport } from './voidmobTransport';
 import { carrierAccess, chromeMobilePlan } from './voidmobPlan';
 import { availabilityRefused, updateHub } from './voidmobHub';
 import { readExitLookups } from './exitLookups';
-import { flexUser, mobileAttempts, mobileRejections } from '@stakeout/core/mobileTargets';
+import { carrierAttemptAllowed, flexUser, mobileAttempts, mobileRejections } from '@stakeout/core/mobileTargets';
 import { internalScan } from './internal';
 import { clearProxyOutage } from './proxyOutage';
 import { OBSERVE_SH } from '@stakeout/core/observer';
@@ -491,7 +491,9 @@ async function provisionGateway(
   for (const target of g0.targets) {
     if (target.rung === 'MOBILE_CARRIER_FALLBACK') {
       if (!target.requiredAsn || !chromeFlex || g0.network !== 'mobile' || target.lane ||
-          !usesMobileChromeProof(p, device) || p.scan.laneOnly || (await carrierAccess(p)) === 'off') continue;
+          !usesMobileChromeProof(p, device) || p.scan.laneOnly) continue;
+      // A change in permission during provisioning may invalidate the plan.
+      if (!carrierAttemptAllowed(await carrierAccess(p), hubPending, g0.targets)) continue;
       console.info('[voidmob-carriers]', p.id, 'requested ASN', target.requiredAsn);
     }
     for (let t = 0; t < g0.tries; t++) {

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { updateHub } from '../apps/worker/src/voidmobHub';
-import { hubCooldownKey } from '../packages/core/mobileTargets';
+import { carrierAttemptAllowed, hubCooldownKey } from '../packages/core/mobileTargets';
+import { circuitReason, claimCircuit, finishCircuit } from '../apps/worker/src/mobileCircuitState';
 import { isProxyProblem } from '../packages/core/proxyWait';
 
 const madison = { rung: 'MOBILE_HUB', place: 'Madison, WI' };
@@ -39,7 +40,7 @@ test('nine simultaneous pins share a cold city, then each successful phone must 
   assert.equal(calls, 1);
   assert.equal(statuses.filter(s => s === 'checking').length, 8);
   assert.equal(statuses.filter(s => s === 'updated').length, 1);
-  assert.match((await store.get(key))!, /^ready:/);
+  assert.equal(await store.get(key), 'ready');
   assert.deepEqual(await Promise.all([run(), run()]), ['updated', 'updated']);
   assert.equal(calls, 3);
   store.now = 30;
@@ -58,8 +59,9 @@ test('a definitive refusal cools only that city for five minutes, without extend
   assert.equal(await updateHub(store, { ...madison, place: 'Madison, AL' }, true, async () => {}), 'updated');
   store.now++;
   assert.equal(await updateHub(store, madison, true, async () => {}), 'updated');
+  // One failed warm session must not suppress concurrent successes.
   await assert.rejects(updateHub(store, madison, true, async () => { throw refused; }), refused);
-  assert.equal(await store.get(key), 'unavailable');
+  assert.equal(await store.get(key), 'ready');
 });
 
 test('lease loss and transient failures release the probe without recording a city refusal', async () => {
@@ -77,7 +79,27 @@ test('a slow, expired probe cannot overwrite a newer verdict', async () => {
     assert.equal(await updateHub(store, madison, true, async () => {}), 'updated');
     throw refused;
   }), refused);
-  assert.match((await store.get(key))!, /^ready:/);
+  assert.equal(await store.get(key), 'ready');
+});
+
+test('a busy local check cannot expand an operator grant or keep using a revoked customer plan', () => {
+  const us = { rung: 'MOBILE_CARRIER_FALLBACK' };
+  assert.equal(carrierAttemptAllowed('off', false, [us]), false);
+  assert.equal(carrierAttemptAllowed('scan', true, [madison, us]), false);
+  assert.equal(carrierAttemptAllowed('scan', false, [madison, us]), true);
+  assert.equal(carrierAttemptAllowed('scan', false, [us, madison]), false);
+  assert.equal(carrierAttemptAllowed('scan', false, [us]), true);
+  assert.equal(carrierAttemptAllowed('customer', false, [us, madison]), true);
+});
+
+test('pending city releases only the matching recovery probe without counting a failure', () => {
+  const event = { token: 'mine', phone: 'a', started: 10, reason: circuitReason('PROXY_HUB_PENDING') };
+  const initial = { attempts: [], hold: { reason: 'LOCATION_FROM_IP', retryAt: 10 } };
+  const probe = claimCircuit(initial, 'mine', 10).state;
+  assert.deepEqual(finishCircuit(probe, event, 30), { state: initial, transition: null });
+  assert.equal(finishCircuit(probe, { ...event, token: 'other' }, 30).state, probe);
+  const open = { attempts: [] };
+  assert.equal(finishCircuit(open, event, 30).state, open);
 });
 
 test('non-hubs and Redis errors cannot suppress verification or swallow update errors', async () => {

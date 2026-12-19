@@ -14,6 +14,7 @@ export const emptyCircuit = (): CircuitState => ({ attempts: [] });
  * denominator but only specific, stable technical categories can trip the circuit. */
 export function circuitReason(kind: string | null, message = ''): string | null | undefined {
   if (kind === null) return null;
+  if (kind === 'PROXY_HUB_PENDING') return kind;
   if (/^(CANCELLED|DEVICE_LEASE|DelayedError|RPA_TASK_FAILED cancelled)/i.test(kind) || /^(CANCELLED|ADMIN_STOP)/i.test(message)) return undefined;
   if (/^LOCATION_(GPS_|REFRESH_|SOURCE_|CAPTURE_|FROM_IP|UNVERIFIED)/.test(kind)) return kind;
   if (/^PROXY_(MOBILE_|GATE_REJECTED|SUPPLY_DOWN|EXIT_CHANGED)/.test(kind)) return kind;
@@ -42,6 +43,13 @@ export function claimCircuit(state: CircuitState, token: string, now: number, re
 }
 
 export function finishCircuit(state: CircuitState, event: { token: string; phone: string; started: number; reason: string | null | undefined }, now: number, refreshPerPin = false): { state: CircuitState; transition: 'opened' | 'reopened' | 'closed' | null } {
+  if (event.reason === 'PROXY_HUB_PENDING') {
+    // Another worker is testing the city. Relinquish only our probe, without
+    // recording a failed search or extending a five-minute recovery hold.
+    const hold = state.hold;
+    if (hold?.probe?.token !== event.token) return { state, transition: null };
+    return { state: { ...state, hold: { reason: hold.reason, retryAt: hold.retryAt } }, transition: null };
+  }
   if (refreshPerPin && refreshOnly(state.hold?.reason)) {
     return { state: { attempts: [], ignoreBefore: now }, transition: 'closed' };
   }

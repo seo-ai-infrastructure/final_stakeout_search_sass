@@ -36,16 +36,15 @@ export async function updateHub(
   }
   const id = randomUUID();
   const token = 'checking:' + id;
-  let owner: string | null = null;
+  let ownsProbe = false;
   try {
     if (await store.set(key, token, 'EX', 120, 'NX')) {
-      owner = token;
+      ownsProbe = true;
     } else {
       const state = await store.get(key);
       if (state?.startsWith('checking:')) return 'checking';
       // Keep all local choices if there is no authorized carrier alternative.
       if (state === 'unavailable' && hasCarrier) return 'cooling';
-      if (state?.startsWith('ready:')) owner = state;
     }
   } catch {
     // Coordination is optional. A Redis failure cannot authorize a carrier,
@@ -53,15 +52,17 @@ export async function updateHub(
   }
 
   const publish = async (value: string, ttl: number) => {
-    if (owner) await store.eval(finish, 1, key, owner, value, ttl).catch(() => null);
+    if (ownsProbe) await store.eval(finish, 1, key, token, value, ttl).catch(() => null);
   };
   try {
     await update();
   } catch (error) {
+    // A single warm session can fail while its peers succeed. Only the
+    // exclusive cold probe gets to publish a hub-wide negative result.
     if (availabilityRefused(error)) await publish('unavailable', 300);
-    else if (owner === token) await publish('', 0);
+    else await publish('', 0);
     throw error;
   }
-  if (owner === token) await publish('ready:' + id, 30);
+  await publish('ready', 30);
   return 'updated';
 }

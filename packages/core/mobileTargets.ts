@@ -217,6 +217,14 @@ export async function planChromeMarket(
 
 type CarrierMode = 'off' | 'scan' | 'customer';
 
+export function carrierAttemptAllowed(mode: CarrierMode, pending: boolean, targets: {rung: string}[]) {
+  if (mode === 'customer') return true;
+  if (mode === 'off' || pending) return false;
+  // Temporary grants are local-first. A busy city has no verdict yet.
+  // Carrier-only plans remain valid when all hubs are cooling down.
+  return targets[0]?.rung !== 'MOBILE_CARRIER_FALLBACK' || targets.every(t => t.rung === 'MOBILE_CARRIER_FALLBACK');
+}
+
 /** Preserve the original city sequence for a scan carrying an operator grant.
  * A missing switch alone never authorizes country-wide fallback. */
 export function carrierFallbackMode(state: string, grantSeconds: number, setting: string | null): CarrierMode {
