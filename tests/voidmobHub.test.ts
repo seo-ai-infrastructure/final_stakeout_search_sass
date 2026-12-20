@@ -7,6 +7,8 @@ import { circuitReason, claimCircuit, finishCircuit } from '../apps/worker/src/m
 import { isProxyProblem } from '../packages/core/proxyWait';
 
 const madison = { rung: 'MOBILE_HUB', place: 'Madison, WI' };
+const state = { rung: 'MOBILE_STATE_FALLBACK', place: 'WI', state: 'WI', proximity: true };
+const proximity = { waitForProbe: true, scanId: 'grid-1' };
 const key = hubCooldownKey(madison)!;
 const refused = new Error('DuoPlus rejected /api/v1/proxy/update: The proxy must detect availability (code 405)');
 const unexpected = async (): Promise<void> => { throw new Error('unexpected update'); };
@@ -49,12 +51,103 @@ test('nine simultaneous pins share a cold city, then each successful phone must 
   assert.equal(isProxyProblem('PROXY_HUB_PENDING another phone is checking'), true);
 });
 
+test('nine proximity pins wait on one check, then each binds its own local record', async () => {
+  const store = new Store();
+  const get = store.get.bind(store);
+  let polls = 0;
+  store.get = async k => {
+    if (k === key) polls++;
+    return get(k);
+  };
+  const phones = new Set<number>();
+  let release!: () => void;
+  const check = new Promise<void>(resolve => { release = resolve; });
+  const runs = Array.from({ length: 9 }, (_, i) => updateHub(store, madison, true, async () => {
+    phones.add(i);
+    await check;
+  }, proximity));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(phones.size, 1);
+  assert.equal(polls, 1);
+  release();
+  assert.deepEqual(await Promise.all(runs), Array(9).fill('updated'));
+  assert.equal(phones.size, 9);
+  assert.equal(polls, 2);
+});
+
+for (const route of [madison, state]) {
+  test(route.rung + ' shares a cold refusal across nine pins, including a delayed wave', async () => {
+    const store = new Store();
+    let calls = 0;
+    const run = () => updateHub(store, route, true, async () => { calls++; throw refused; }, proximity);
+    const results = await Promise.allSettled(Array.from({ length: 8 }, run));
+    assert.equal(results.filter(r => r.status === 'rejected' && r.reason === refused).length, 1);
+    assert.equal(results.filter(r => r.status === 'fulfilled' && r.value === 'cooling').length, 7);
+    assert.equal(calls, 1);
+    store.now = 300;
+    assert.equal(await run(), 'cooling');
+    assert.equal(await updateHub(store, route, true, async () => {}, { ...proximity, scanId: 'other' }), 'updated');
+    assert.equal(await updateHub(store, route, true, async () => {}, proximity), 'updated');
+    store.now = 601;
+    await assert.rejects(run(), refused);
+    assert.equal(calls, 2);
+  });
+}
+
+test('a busy or unresponsive peer is bounded, and its read cannot poison a later verdict', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const store = new Store();
+  const get = store.get.bind(store);
+  await store.set(key, 'checking:peer', 'EX', 30, 'NX');
+  for (const stalled of [null, key, key + ':scan:' + proximity.scanId]) {
+    store.get = async k => k === stalled ? new Promise<string>(() => {}) : get(k);
+    const waiting = updateHub(store, madison, true, unexpected, proximity);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    t.mock.timers.tick(6000);
+    assert.equal(await waiting, 'checking');
+  }
+  store.get = get;
+  await store.eval('', 1, key, 'checking:peer', 'ready', 30);
+  assert.equal(await updateHub(store, madison, true, async () => {}, proximity), 'updated');
+});
+
+test('an unresponsive verdict write cannot hold a verified phone or block fallback', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const success of [true, false]) {
+    const store = new Store();
+    store.eval = async () => new Promise<never>(() => {});
+    const pending = updateHub(store, madison, true, async () => { if (!success) throw refused; }, proximity);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    t.mock.timers.tick(1000);
+    if (success) assert.equal(await pending, 'updated');
+    else await assert.rejects(pending, refused);
+  }
+});
+
+test('Redis errors, stale owners and warm failures leave no scan refusal', async () => {
+  const store = new Store();
+  const get = store.get.bind(store);
+  store.get = async () => { throw new Error('unreachable'); };
+  assert.equal(await updateHub(store, madison, true, unexpected, proximity), 'checking');
+  store.get = get;
+  await assert.rejects(updateHub(store, madison, true, async () => {
+    store.now = 31;
+    assert.equal(await updateHub(store, madison, true, async () => {}, proximity), 'updated');
+    throw refused;
+  }, proximity), refused);
+  await assert.rejects(updateHub(store, madison, true, async () => { throw refused; }, proximity), refused);
+  store.now = 90;
+  assert.equal(await updateHub(store, madison, true, async () => {}, proximity), 'updated');
+});
+
 test('a definitive refusal cools only that city for 30 seconds, without extending on hits', async () => {
   const store = new Store();
   await assert.rejects(updateHub(store, madison, true, async () => { throw refused; }), refused);
   assert.equal(await store.get(key), 'unavailable');
   store.now = 29;
   assert.equal(await updateHub(store, madison, true, unexpected), 'cooling');
+  // Proximity plans can still advance to the state without a nationwide carrier.
+  assert.equal(await updateHub(store, madison, false, unexpected, proximity), 'cooling');
   // A city-only plan still has access when there is no eligible US carrier.
   assert.equal(await updateHub(store, madison, false, async () => {}), 'updated');
   assert.equal(await updateHub(store, { ...madison, place: 'Madison, AL' }, true, async () => {}), 'updated');

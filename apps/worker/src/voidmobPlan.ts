@@ -62,6 +62,13 @@ export async function chromeMobilePlan(pin: MobilePoint & { scanId: string }, al
   if (!allowCarrier) return plan;
   const mode = await carrierAccess(pin);
   if (mode === 'off') return plan;
-  const choices = withCarrierFallback(plan, pin.stateCode, await voidmobGeo.mobileAsns(), mode);
+  const [live, sdId] = await Promise.all([
+    voidmobGeo.mobileAsns(),
+    mode === 'customer' ? voidmobGeo.subdivision(pin.stateCode) : null,
+  ]);
+  const choices = withCarrierFallback(plan, pin.stateCode, live, mode, sdId);
+  // The customer plan is already bounded. Check the shared verdict on
+  // demand at each tier so a successful city needs no Redis read for state.
+  if (mode === 'customer') return choices;
   return skipUnavailableHubs(choices, keys => redis().mget(...keys));
 }
