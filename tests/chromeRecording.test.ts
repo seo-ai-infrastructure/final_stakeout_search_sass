@@ -16,6 +16,13 @@ test('recording metadata cannot add arbitrary fields or claim unobserved actions
  assert.deepEqual(output,sample);
  assert.equal(recordingManifest({...sample,journey:{...sample.journey,at:1,listing:1}},false)?.journey.depth,undefined);
 });
+test('v1 recording indexes stay within the three-minute timeline even for longer sources',()=>{
+ const full={...sample,duration:180,times:[...sample.times,179999999]};
+ assert.deepEqual(recordingManifest(full,false),full);
+ assert.equal(recordingManifest({...full,duration:184.2},false),null);
+ assert.equal(recordingManifest({...full,times:[...full.times,180000001]},false),null);
+ assert.equal(recordingManifest({...full,chapters:[{...sample.chapters[0],time:180}],times:[180000000]},false),null);
+});
 test('reject malformed times, duplicate chapters, unknown labels and false AI chapters',()=>{
  for(const data of [{times:[0,1,1]},{times:[0,1]},{duration:1},{chapters:[]},{chapters:[sample.chapters[0],sample.chapters[0]]},
  {chapters:[{...sample.chapters[0],type:'ai',label:'AI Overview'}]},{chapters:[{...sample.chapters[0],label:'private text'}]}])

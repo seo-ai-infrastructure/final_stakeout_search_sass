@@ -10,6 +10,11 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+# Android's 180s screenrecord limit is a stop request. The last encoded
+# packet can land several seconds later. Keep the public v1 timeline fixed.
+INDEX_SECONDS = 180
+MAX_SOURCE_SECONDS = INDEX_SECONDS + 30
+
 def run(command, data=None, timeout=24):
     return subprocess.run(command, input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           timeout=timeout, check=True).stdout
@@ -68,18 +73,17 @@ def analyze(folder,settings):
     data=json.loads(run(['ffprobe',*flags,'-select_streams','v:0','-show_entries',
         'stream=duration,width,height,start_time:packet=pts_time','-of','json',source]))
     stream=data['streams'][0]
-    duration=float(stream['duration'])
-    if not (0.5<duration<=180.25 and 0<stream['width']*stream['height']<=4200000):
+    source_duration=float(stream['duration'])
+    if not (0.5<source_duration<=MAX_SOURCE_SECONDS and 0<stream['width']*stream['height']<=4200000):
         raise ValueError('unsupported recording')
-    # Android can finish the last frame just past the three-minute cutoff.
-    # Keep the original video intact and index only the first 180 seconds.
-    duration=min(duration,180.0)
+    duration=min(source_duration,INDEX_SECONDS)
     pts=sorted(set(round(float(x['pts_time'])*1000000) for x in data['packets'] if 'pts_time' in x and 0<=float(x['pts_time'])<duration))
     if not pts or len(pts)>12500:
         raise ValueError('invalid timestamp count')
-    base=['ffmpeg','-nostdin',*flags,'-threads','1','-i',source,'-filter_threads','1','-map','0:v:0','-an']
+    # Limit both decode passes, including extraction of the OCR/thumbnail frames.
+    base=['ffmpeg','-nostdin',*flags,'-threads','1','-i',source,'-t',str(INDEX_SECONDS),'-filter_threads','1','-map','0:v:0','-an']
     # First pass at low resolution. Retain long, stable screen states, not every animated frame.
-    raw=run(base+['-vf','fps=8,scale=108:192','-t','180','-pix_fmt','gray','-f','rawvideo','-'])
+    raw=run(base+['-vf','fps=8,scale=108:192','-pix_fmt','gray','-f','rawvideo','-'])
     frames=np.frombuffer(raw,np.uint8).reshape(-1,192,108)[:,26:186,:]
     change=np.mean(np.abs(frames[1:].astype(np.int16)-frames[:-1])>25,axis=(1,2))
     bounds=[0]+(np.flatnonzero(change>.07)+1).tolist()+[len(frames)]
