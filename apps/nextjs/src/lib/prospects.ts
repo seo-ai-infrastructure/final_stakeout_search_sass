@@ -7,6 +7,7 @@ import { InputError } from '@stakeout/core/grid';
 import { sameBusiness } from '@stakeout/core/businessSite';
 import { buildBrief, searchFigures } from '@/lib/brief';
 import { visibilityForProspect } from '@/lib/visibilityReport';
+import { embedLocalResult } from './embedHtml';
 import { keywordIdeas } from '@/lib/keywordPrices';
 import { listingsNamed } from '@/lib/rivals';
 import { canProspect } from '@/lib/prospectAccess';
@@ -357,9 +358,14 @@ export async function prospectView(token: string) {
   if (!p) return null;
   const scan = await db.gridScan.findFirst({ where: { id: p.scan_id, userId: p.user_id }, select: { id: true, keyword: true, city: true, stateCode: true, gridSize: true, completedAt: true, centerLat: true, centerLng: true, spacingKm: true } });
   if (!scan) return null;
-  const pins = await db.gridPin.findMany({ where: { scanId: scan.id }, orderBy: [{ rowIdx: 'asc' }, { colIdx: 'asc' }], select: { id: true, city: true, videoUrl: true, rowIdx: true, colIdx: true, lat: true, lng: true, status: true, topCompetitors: true } });
+  const pins = await db.gridPin.findMany({ where: { scanId: scan.id }, orderBy: [{ rowIdx: 'asc' }, { colIdx: 'asc' }], select: { id: true, city: true, videoUrl: true, rowIdx: true, colIdx: true, lat: true, lng: true, status: true, topCompetitors: true, proxyMeta: true, insights: true } });
   const at = (list: unknown) => { const i = (Array.isArray(list) ? (list as string[]) : []).findIndex((n) => prospectKey(String(n)) === p.key); return i < 0 ? null : i + 1; };
   const recordings = pickRecordings(pins.map((x: { id: string; city: string | null; videoUrl: string | null; status: string; topCompetitors: unknown }) => ({ id: x.id, rank: at(x.topCompetitors), done: x.status === 'COMPLETED', recorded: Boolean(x.videoUrl), city: x.city })));
-  return { id: p.id, name: p.name, userId: p.user_id, website: p.website, recordings, data: p.data as ReturnType<typeof build>, scan, pins: pins.map((x: { rowIdx: number; colIdx: number; lat: number; lng: number; status: string; topCompetitors: unknown }) => ({ rowIdx: x.rowIdx, colIdx: x.colIdx, lat: x.lat, lng: x.lng, status: x.status, rankFound: at(x.topCompetitors), targetCitedInAi: null, hasAiOverview: null })) };
+  const points = pins.map((x) => {
+    const rankFound = at(x.topCompetitors);
+    const local = embedLocalResult({ ...x, rankFound }, p.name, name => prospectKey(name) === p.key);
+    return { rowIdx: x.rowIdx, colIdx: x.colIdx, lat: x.lat, lng: x.lng, status: x.status, ...local, targetCitedInAi: null, hasAiOverview: null };
+  });
+  return { id: p.id, name: p.name, userId: p.user_id, website: p.website, recordings, data: p.data as ReturnType<typeof build>, scan, pins: points };
 }
 

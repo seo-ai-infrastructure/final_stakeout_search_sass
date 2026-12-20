@@ -1,4 +1,6 @@
 import React from 'react';
+import {Crown,OneBoxBeacon} from '../src/components/OneBoxBeacon';
+export {Crown};
 import {ArrowRight,ArrowUpRight,ArrowLeft,ChevronRight,TrendingUp,ArrowDown,ArrowUp,Minus,Check,MessageSquareText,Sparkles,X,CircleHelp} from 'lucide-react';
 import {all,loc,filters} from './data';
 import {hasAI} from './input';
@@ -13,21 +15,8 @@ const positions=num=>num+' position'+(num===1?'':'s');
 const localGroups=['panels','own','rival','pack','up','down','same','entered'];
 export const summaryFilters=layer=>(layer==='ai'?[...aiStates,'overlap']:localGroups)
   .map(id=>groups.get(id)).filter(Boolean).map(g=>({...g,layer}));
-export function Crown({size=22}){
- return <svg width={size} height={size} viewBox="0 0 26 24" aria-hidden="true" fill="currentColor">
-   <path d="m2.5 6.7 5.9 4 4.6-7.3 4.6 7.3 5.9-4-2.8 10.9H5.3Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/>
-   <rect x="5.2" y="19.4" width="15.6" height="2.1" rx="1"/>
-   <circle cx="2.5" cy="6.5" r="1.8"/><circle cx="13" cy="3.3" r="1.8"/><circle cx="23.5" cy="6.5" r="1.8"/>
- </svg>
-}
 export function Beacon({p}){
- return <span aria-hidden="true" className={'ov-beacon '+(p.kind==='own_onebox'?'ov-you':'ov-them')}>
-   <svg className="ov-shield" viewBox="0 0 56 59">
-    <path d="M28 2C41.4 2 51 11.5 51 24v11.2c0 4.9-1.8 8.4-6.9 11L28 56 11.9 46.2C6.8 43.6 5 40.1 5 35.2V24C5 11.5 14.6 2 28 2Z" fill="var(--plate)" stroke="var(--rim)" strokeWidth="2.1"/>
-    <path d="M10 21C13 1 43 1 46 21" stroke="#ffffff38" fill="none" strokeWidth="1.4"/>
-   </svg>
-   <Crown/><b>{p.kind==='own_onebox'?'YOU':'RIVAL'}</b>
- </span>
+ return <OneBoxBeacon own={p.kind==='own_onebox'}/>;
 }
 const symbols={card:Sparkles,mention:MessageSquareText,missing:X,absent:Minus,unknown:CircleHelp,included:Check};
 export function AiIcon({kind,size=15}){

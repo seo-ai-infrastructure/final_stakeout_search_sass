@@ -1,5 +1,5 @@
 import { pinAi } from '@stakeout/core/aiFlags';
-import { packRankReading, type PackRankReading } from '@stakeout/core/localRank';
+import { isLocalPackSurface, packRankReading, type PackRankReading } from '@stakeout/core/localRank';
 import { ONE_BOX_COLOR } from './gridColumns';
 
 /** The map palette in the client visibility report, shared by the new report workspace. */
@@ -33,8 +33,8 @@ type ReportPackPin = Parameters<typeof packRankReading>[0] & {
 };
 
 /** A competitor's projected rank comes from the saved list at this point. */
-export function reportPackReading(pin: ReportPackPin, projectedRank?: number | null): PackRankReading {
-  const reading = pin.packRank ?? packRankReading(pin);
+export function reportPackReading(pin: ReportPackPin, projectedRank?: number | null, targetBusiness?: string): PackRankReading {
+  const reading = pin.packRank ?? packRankReading(pin, targetBusiness);
   if (projectedRank === undefined) return reading;
   switch (reading.kind) {
     case 'own_onebox':
@@ -64,14 +64,26 @@ export function reportPackStyle(status: string, reading: PackRankReading) {
     case 'outside':
       return { fill: REPORT_MAP_COLORS.absent, border: '#e07a68', text: '20+', detail: 'No top-20 rank recorded in the captured local results' };
     case 'own_onebox':
-      return { fill: REPORT_MAP_COLORS.first, border: '#fde047', text: '1-Box', detail: 'This business held the single-business panel. No local pack appeared.' };
+      return { fill: REPORT_MAP_COLORS.first, border: '#fde047', text: '1-Box', detail: 'This business held the OneBox (single-business panel). No local pack appeared.' };
     case 'other_onebox':
-      return { fill: ONE_BOX_COLOR, border: '#fde047', text: 'NF', detail: 'Another business held the single-business panel. No local pack appeared.' };
+      return { fill: ONE_BOX_COLOR, border: '#fde047', text: '1-Box', detail: 'Another business held the OneBox (single-business panel). No local pack appeared.' };
     case 'none':
       return { fill: REPORT_MAP_COLORS.neutral, border: '#5d6b77', text: '–', detail: 'No local pack or single-business panel appeared' };
     case 'unknown':
       return { fill: REPORT_MAP_COLORS.neutral, border: '#5d6b77', text: '?', detail: 'Local rank could not be determined from the capture' };
   }
+}
+
+/** Use the report's full-evidence reading in preference to the abbreviated client metadata. */
+export function reportOneBox(pin: ReportPackPin, targetType: string, targetBusiness: string) {
+  if (pin.status !== 'COMPLETED' || !isLocalPackSurface(targetType)) return null;
+  const reading = reportPackReading(pin, undefined, targetBusiness);
+  if (reading.kind !== 'own_onebox' && reading.kind !== 'other_onebox') return null;
+  const name = pin.topCompetitors?.length === 1 && typeof pin.topCompetitors[0] === 'string' ? pin.topCompetitors[0].trim() : null;
+  const own = reading.kind === 'own_onebox';
+  const holder = own ? targetBusiness : name || 'Another business';
+  const description = `${own ? 'Your OneBox' : 'Competitor OneBox'} · ${holder}`;
+  return { ...reportPackStyle(pin.status, reading), own, holder, description };
 }
 
 type AiPin = Parameters<typeof pinAi>[0];

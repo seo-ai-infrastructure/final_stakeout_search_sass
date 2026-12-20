@@ -2,7 +2,7 @@ import { db } from '@stakeout/db';
 import { hostOf } from '@stakeout/core/brandHost';
 import { brandForEmbed } from '@/lib/brandShare';
 import { embedScan } from '@/lib/embeds';
-import { embedLayout, embedPage, embedReport, embedTop, esc } from '@/lib/embedHtml';
+import { embedLayout, embedLocalResult, embedPage, embedReport, embedTop, esc } from '@/lib/embedHtml';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,11 +25,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ token: s
   if (e.revokedAt) return embedPage(410, `${embedTop(brand)}<p class="note">This live report was turned off.</p>`, dark);
   const scanId = await embedScan(e);
   if (!scanId) return embedPage(200, `${embedTop(brand)}<h1>${esc(e.business)}</h1><p class="sub">“${esc(e.keyword)}”</p><p class="note">The first scan is still running. This report fills in when it finishes.</p>`, dark, e.business);
-  const [s, pins] = await Promise.all([
+  const [s, rows] = await Promise.all([
     db.gridScan.findUnique({ where: { id: scanId }, select: { targetBusiness: true, keyword: true, gridSize: true, completedAt: true, arp: true, solv: true, city: true, stateCode: true, shareToken: true, centerLat: true, centerLng: true, spacingKm: true } }),
-    db.gridPin.findMany({ where: { scanId }, select: { rowIdx: true, colIdx: true, rankFound: true, status: true, targetCitedInAi: true, hasAiOverview: true, lat: true, lng: true }, orderBy: [{ rowIdx: 'asc' }, { colIdx: 'asc' }] }),
+    db.gridPin.findMany({ where: { scanId }, select: { rowIdx: true, colIdx: true, rankFound: true, status: true, targetCitedInAi: true, hasAiOverview: true, lat: true, lng: true, proxyMeta: true, topCompetitors: true, insights: true }, orderBy: [{ rowIdx: 'asc' }, { colIdx: 'asc' }] }),
   ]);
   if (!s) return embedPage(404, GONE, dark);
+  const pins = rows.map(({ proxyMeta, topCompetitors, insights, ...point }) => ({
+    ...point, ...embedLocalResult({ ...point, proxyMeta, topCompetitors, insights }, s.targetBusiness),
+  }));
   // The full report opens where the embed is served; on a customer's domain without the white label
   // in force (the plan moved down), on our address, where it still opens.
   const report = s.shareToken ? `${custom && !brand ? SITE() : ''}/share/${s.shareToken}` : null;

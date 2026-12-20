@@ -56,7 +56,6 @@ export function combinedReading(p: {
   const oneBox = p.rankFrom === 'single_business' ? (p.rank === 1 ? 'won' : 'other') : null;
   // The better of the two placements (null: named in the AI Overview without a place, and not in the local results).
   const best = typeof ai === 'number' ? (inLocal ? Math.min(ai, local!) : ai) : local;
-  const aiWords = typeof ai === 'number' ? 'AI Overview #' + ai : ai === 'named' ? 'named in the AI Overview' : ai === 'no' ? 'not in the AI Overview' : ai === 'unknown' ? 'AI Overview unread; business presence unknown' : 'no AI Overview';
   const localWords =
     localUnknown ? 'local rank unknown (partial list)' : oneBox === 'won' ? 'its own single-business panel (no map pack)' : oneBox === 'other' ? 'another business held the single-business panel (no map pack)' : inLocal ? 'local results #' + local : localShown ? 'not in the local results' : 'no local results on the page';
   return {
@@ -68,8 +67,16 @@ export function combinedReading(p: {
     oneBox,
     top3: kind !== 'miss' && kind !== 'unknown' && (best == null || best <= 3),
     label: kind === 'unknown' ? '?' : kind === 'miss' ? '20+' : best == null ? '✓' : '#' + best,
-    detail: aiWords[0].toUpperCase() + aiWords.slice(1) + ' · ' + localWords,
+    detail: combinedAiLabel(ai) + ' · ' + localWords,
   };
+}
+
+export function combinedAiLabel(ai: CombinedReading['ai']): string {
+  if (typeof ai === 'number') return 'AI Overview #' + ai;
+  if (ai === 'named') return 'Named in the AI Overview';
+  if (ai === 'no') return 'Not in the AI Overview';
+  if (ai === 'unknown') return 'AI Overview unread · business presence unknown';
+  return 'No AI Overview';
 }
 
 /**
@@ -102,7 +109,6 @@ export const COMBINED_LEGEND: CombinedStyle[] = [
   { label: 'AI Overview: you are not', swatch: AI_PURPLE_OUT },
   { label: 'Unknown AI or local rank', swatch: AI_UNKNOWN },
   { label: 'No local pack', swatch: NA_COLOR },
-  { label: 'Another business’s single panel (1-Box)', swatch: ONE_BOX_COLOR },
 ];
 
 /**

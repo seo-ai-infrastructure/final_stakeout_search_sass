@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reportAiStyle, reportLocalStyle, reportPackReading, reportPackStyle, REPORT_MAP_COLORS } from '../apps/nextjs/src/lib/reportMapStyle';
+import { reportAiStyle, reportLocalStyle, reportOneBox, reportPackReading, reportPackStyle, REPORT_MAP_COLORS } from '../apps/nextjs/src/lib/reportMapStyle';
 
 const parsed = { v: 288, status: 'parsed', featured: null, named: false, listingCitedAsSource: false, listingInSources: null, websiteCited: false, citedSites: ['example.com'] };
 const pin = (hasAiOverview: boolean, presence = parsed) => ({ hasAiOverview, targetCitedInAi: false, insights: { ai: { shown: hasAiOverview, presence } } });
@@ -15,7 +15,7 @@ test('report map uses the reference palette without changing observed local rank
   assert.equal(reportLocalStyle('FAILED', null).text, '×');
 });
 
-test('on the Pack rank map, 20+ is a red captured-list miss and only a competing OneBox is NF', () => {
+test('pack map distinguishes captured-list misses and both OneBox outcomes for targets and projections', () => {
   const style = (p: Parameters<typeof reportPackReading>[0], projected?: number | null) =>
     reportPackStyle(p.status ?? 'COMPLETED', reportPackReading(p, projected));
   const lists = { rankFound: null, topCompetitors: ['Rival', 'Second'], proxyMeta: { finderShown: true } };
@@ -28,11 +28,17 @@ test('on the Pack rank map, 20+ is a red captured-list miss and only a competing
   assert.equal(style(lists, null).text, '20+');
 
   const panel = { rankFound: null, topCompetitors: ['Rival'], proxyMeta: { finderShown: false, rankFrom: 'single_business' } };
-  assert.equal(style(panel).text, 'NF');
-  assert.equal(style(panel, 1).text, '1-Box');
-  assert.equal(style(panel, null).text, 'NF');
-  assert.equal(style({ ...panel, rankFound: 1 }).text, '1-Box');
-  assert.equal(style({ ...panel, rankFound: 1 }, null).text, 'NF');
+  const other = style(panel);
+  const own = style({ ...panel, rankFound: 1 });
+  assert.equal(own.text, '1-Box');
+  assert.equal(other.text, '1-Box');
+  assert.notEqual(other.fill, own.fill);
+  assert.notEqual(other.fill, miss.fill);
+  assert.match(own.detail, /This business held the OneBox/);
+  assert.match(other.detail, /Another business held the OneBox/);
+  assert.deepEqual(style(panel, 1), own);
+  assert.deepEqual(style(panel, null), other);
+  assert.deepEqual(style({ ...panel, rankFound: 1 }, null), other);
   assert.equal(style({ ...panel, topCompetitors: [] }).text, '?');
 
   const mixed = { ...panel, packRank: { kind: 'outside' as const } };
@@ -42,6 +48,25 @@ test('on the Pack rank map, 20+ is a red captured-list miss and only a competing
   assert.equal(style({ ...lists, proxyMeta: { finderShown: false, rankFrom: 'ai_overview_list' } }, 1).text, '–');
   assert.equal(style({ ...lists, status: 'FAILED' }).text, '×');
   assert.equal(style({ ...lists, status: 'RUNNING' }).text, '…');
+});
+
+test('OneBox evidence identifies the holder only for confirmed, completed local results', () => {
+  const panel = { status: 'COMPLETED', rankFound: null, topCompetitors: ['Rival'], proxyMeta: { finderShown: false, rankFrom: 'single_business' } };
+  const view = (p: Parameters<typeof reportOneBox>[0], surface = 'mobile_chrome') => reportOneBox(p, surface, 'Target');
+  assert.equal(view(panel)?.holder, 'Rival');
+  assert.equal(view(panel)?.own, false);
+  assert.equal(view({ ...panel, rankFound: 1, topCompetitors: [] })?.holder, 'Target');
+  assert.equal(view({ ...panel, topCompetitors: ['Target'] }, 'mobile_google')?.own, true);
+  assert.equal(view({ ...panel, topCompetitors: ['Rival', 'Second'] }), null);
+  assert.equal(view({ ...panel, topCompetitors: [] }), null);
+  assert.equal(view({ ...panel, topCompetitors: ['   '] }), null);
+  assert.equal(view({ ...panel, packRank: { kind: 'unknown' } }), null);
+  assert.equal(view({ ...panel, packRank: { kind: 'outside' } }), null);
+  assert.equal(view({ ...panel, packRank: { kind: 'ranked', rank: 1 } }), null);
+  assert.equal(view({ ...panel, status: 'FAILED', packRank: { kind: 'own_onebox' } }), null);
+  assert.equal(view({ ...panel, status: 'RUNNING' }), null);
+  assert.equal(view(panel, 'mobile_maps'), null);
+  assert.equal(view(panel, 'mobile_apple'), null);
 });
 
 test('the raw-false/parsed v288 regression remains no AIO, with no trigger ring or 10+', () => {

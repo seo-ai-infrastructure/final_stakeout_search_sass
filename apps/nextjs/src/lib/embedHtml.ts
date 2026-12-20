@@ -6,9 +6,37 @@
  * Kept apart from the route so it can be checked alone.
  */
 import { createHash } from 'node:crypto';
+import { packRankReading } from '@stakeout/core/localRank';
 
 export type EmbedBrand = { name: string; accent: string | null; logo: string | null } | null;
-export type EmbedPin = { rowIdx: number; colIdx: number; rankFound: number | null; status: string; targetCitedInAi: boolean | null; lat?: number | null; lng?: number | null; hasAiOverview?: boolean | null };
+export type EmbedPin = { rowIdx: number; colIdx: number; rankFound: number | null; status: string; targetCitedInAi: boolean | null; lat?: number | null; lng?: number | null; hasAiOverview?: boolean | null; oneBox?: 'own' | 'other' | 'unknown' | null };
+
+/** Resolve mixed evidence on the server. Only the displayed rank and panel type leave this helper. */
+export function embedLocalResult(
+  pin: { status: string; rankFound: number | null; proxyMeta: unknown; topCompetitors: unknown; insights?: unknown },
+  target: string, prospectMatches?: (name: string) => boolean,
+): Pick<EmbedPin, 'oneBox' | 'rankFound'> {
+  if (pin.status !== 'COMPLETED' || (pin.proxyMeta as { rankFrom?: string } | null)?.rankFrom !== 'single_business')
+    return { rankFound: pin.rankFound, oneBox: null };
+  const unknown = { rankFound: null, oneBox: 'unknown' } as const;
+  let insights = pin.insights;
+  if (prospectMatches) {
+    // The stored "you" position belongs to the original scan, never to the prospect.
+    const raw = insights as { finder?: unknown; you?: { pos?: number } } | null;
+    const finder = Array.isArray(raw?.finder) ? raw.finder : [];
+    const match = finder.find(row => !row?.ad && typeof row?.name === 'string' && prospectMatches(row.name));
+    if (!match && raw?.you?.pos) return unknown;
+    insights = { finder, you: { pos: match?.pos ?? null } };
+  }
+  const reading = packRankReading({ ...pin, insights }, target);
+  switch (reading.kind) {
+    case 'own_onebox': return { rankFound: 1, oneBox: 'own' };
+    case 'other_onebox': return { rankFound: null, oneBox: 'other' };
+    case 'ranked': return { rankFound: reading.rank, oneBox: null };
+    case 'outside': return { rankFound: null, oneBox: null };
+    default: return unknown;
+  }
+}
 export type EmbedScan = { targetBusiness: string; keyword: string; gridSize: number; completedAt: Date | null; arp: number | null; solv: number | null; city: string | null; stateCode: string | null; centerLat?: number | null; centerLng?: number | null; spacingKm?: number | null };
 /** What the script needs to draw the map: the style, where to look, the frame, each point's place, and a letter a point for its AI answer. */
 export type EmbedMap = { style: string; dark: boolean; bounds: [[number, number], [number, number]]; frame: [number, number, number, number]; at: [number, number][]; ai: string };
@@ -23,6 +51,9 @@ export const embedMapStyle = (dark: boolean) => (dark ? process.env.NEXT_PUBLIC_
 /** A point's pin by its map rank, in the visibility report's colours. */
 function rankLook(p: EmbedPin): Look {
   if (p.status !== 'COMPLETED') return { k: 'kx', t: '–', tip: 'No result at this point' };
+  if (p.oneBox === 'own') return { k: 'k-own', t: '1-Box', tip: 'OneBox held by this business' };
+  if (p.oneBox === 'other') return { k: 'k-other', t: '1-Box', tip: 'OneBox held by another business' };
+  if (p.oneBox === 'unknown') return { k: 'kx', t: '?', tip: 'Local result unverified' };
   if (!p.rankFound) return { k: 'k0', t: 'NF', tip: 'Not found in the map results' };
   return { k: p.rankFound === 1 ? 'k1' : p.rankFound <= 3 ? 'k2' : p.rankFound <= 10 ? 'k3' : 'k4', t: String(p.rankFound), tip: 'Map rank ' + p.rankFound };
 }
@@ -104,6 +135,10 @@ h1{margin:0 0 2px;font-size:22px;line-height:1.25}.sub{margin:0;color:var(--mute
 .pin{width:34px;height:34px;display:grid;place-items:center;border-radius:50%;font:700 11px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#fff;border:2px solid;box-shadow:0 1px 4px rgba(0,0,0,.45);font-variant-numeric:tabular-nums;cursor:default}.pin.sq{border-radius:9px}
 @media (max-width:599px){.pin{width:25px;height:25px;font-size:10px}}
 .k1{background:#1f7a5c;border-color:#59c79c}.k2{background:#3a8f6f;border-color:#7fd3b1}.k3{background:#a16207;border-color:#ecc06e}.k4,.k0{background:#b6402f;border-color:#e07a68}.kx{background:#3c4853;border-color:#5d6b77}.ka{background:#4a3d73;border-color:#a993e0}.kn{background:#1a242c;border-color:#4c5a66}
+.k-own,.k-other{background:#166747;border-color:#edbd50}.k-other{background:#394756}
+.pin:is(.k-own,.k-other),.grid .cell:is(.k-own,.k-other){font-size:9px;font-weight:700;letter-spacing:-.3px}
+.legend i:is(.k-own,.k-other){border:2px solid #edbd50}
+@media(max-width:599px){.pin:is(.k-own,.k-other),.grid .cell:is(.k-own,.k-other){font-size:7px}}
 .bizpin{width:19px;height:19px;display:flex;align-items:center;justify-content:center;color:#fff;border:1.5px solid #f1787b;background:#DE2529;border-radius:50%;box-shadow:0 1px 3px rgba(0,0,0,.5);pointer-events:none}
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:10px 0 0;font-size:13px;color:var(--muted)}.legend[hidden]{display:none}.legend i{display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid;margin-right:6px;vertical-align:-2px}.legend i.sq{border-radius:3px}
 .foot{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -178,11 +213,19 @@ export function embedLayout(s: EmbedScan, pins: EmbedPin[], dark: boolean) {
 export function embedReport(s: EmbedScan, pins: EmbedPin[], brand: EmbedBrand, reportHref: string | null, layout: ReturnType<typeof embedLayout> = null, view: { /** Its own headline numbers in place of the scan's four. */ stats?: [value: string, label: string][]; /** No Map pack / AI answer switch. */ rankOnly?: boolean; foot?: string; /** Markup of the caller's own (already escaped) placed under the top line, and after the picture. */ lead?: string; after?: string } = {}) {
   const n = s.gridSize, mid = (n - 1) / 2;
   const done = pins.filter((p) => p.status === 'COMPLETED');
-  const top3 = done.filter((p) => p.rankFound && p.rankFound <= 3).length;
+  const measured = done.filter(p => p.oneBox !== 'unknown');
+  const top3 = measured.filter(p => p.oneBox ? p.oneBox === 'own' : p.rankFound && p.rankFound <= 3).length;
+  const top3Text = measured.length ? `${top3} of ${measured.length}` : '—';
   const cited = done.filter((p) => p.targetCitedInAi).length;
   const when = s.completedAt ? s.completedAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' }) : '';
   const place = [s.city, s.stateCode].filter(Boolean).join(', ');
-  const summary = `Map rank at each of the ${pins.length} ${layout ? '' : 'grid '}points: ${top3} of ${done.length} rank in the top 3.`;
+  const own = done.filter(p => p.oneBox === 'own').length;
+  const other = done.filter(p => p.oneBox === 'other').length;
+  const panels = (own ? `<span><i class="k-own"></i>1-Box · Own panel (${own})</span>` : '') +
+    (other ? `<span><i class="k-other"></i>1-Box · Other business (${other})</span>` : '');
+  const summary = `Map rank at each of the ${pins.length} ${layout ? '' : 'grid '}points. ` +
+    (measured.length ? `${top3Text} rank in the top 3.` : 'No verified local results.') +
+    (panels ? ` This business held ${own} of ${own + other} OneBox panels.` : '');
   // A full square grid says its size; a circle, rings or hand-placed points say how many there are.
   const shape = !layout || pins.length === n * n ? `${n}×${n} grid` : `${pins.length} points`;
   let picture: string;
@@ -192,7 +235,7 @@ export function embedReport(s: EmbedScan, pins: EmbedPin[], brand: EmbedBrand, r
     const biz = `<span class="at" data-biz style="left:${layout.centre.left.toFixed(2)}%;top:${layout.centre.top.toFixed(2)}%"><span class="bizpin" title="${esc(s.targetBusiness)}">${STORE}</span></span>`;
     const sw = (k: string, t: string) => `<span><i class="${k}"></i>${t}</span>`;
     picture = `<div class="mapbox" id="mapbox"><div id="map"></div><div class="plot" role="img" aria-label="${esc(summary)}"><div style="--ar:${layout.ratio.toFixed(4)}">${dots}${biz}</div></div></div>
-<div class="legend" data-mode="rank" aria-hidden="true">${sw('k1', '#1')}${sw('k2', '#2–3')}${sw('k3', '#4–10')}${sw('k4', '#11+ or not found')}${done.length < pins.length ? sw('kx', 'No result') : ''}</div>
+<div class="legend" data-mode="rank" aria-hidden="true">${sw('k1', '#1')}${sw('k2', '#2–3')}${sw('k3', '#4–10')}${sw('k4', '#11+ or not found')}${panels}${done.length < pins.length ? sw('kx', 'No result') : ''}</div>
 <div class="legend" data-mode="ai" aria-hidden="true" hidden>${sw('ka sq', 'Named in the AI answer')}${sw('kn sq', 'Not named in it')}${sw('kx', 'No AI answer')}</div>`;
   } else {
     const at = new Map(pins.map((p) => [p.rowIdx + '_' + p.colIdx, p]));
@@ -204,16 +247,21 @@ export function embedReport(s: EmbedScan, pins: EmbedPin[], brand: EmbedBrand, r
         // A circle grid has no point in its corners: those squares stay empty.
         if (!p) { cells.push('<div aria-hidden="true"></div>'); continue; }
         if (p.status !== 'COMPLETED') { cells.push(`<div class="cell rx${centre}" title="No result at this point"></div>`); continue; }
+        if (p.oneBox) {
+          const look = rankLook(p);
+          cells.push(`<div class="cell ${look.k}${centre}" title="${esc(look.tip)}">${esc(look.t)}</div>`);
+          continue;
+        }
         const k = p.rankFound ? (p.rankFound <= 3 ? 'r1' : p.rankFound <= 10 ? 'r2' : 'r3') : 'r0';
         cells.push(`<div class="cell ${k}${centre}" title="${p.rankFound ? 'Map rank ' + p.rankFound : 'Not in the map results'}">${p.rankFound ?? '–'}</div>`);
       }
     picture = `<style>.grid{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:4px;max-width:520px}.cell{aspect-ratio:1;border-radius:6px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:clamp(11px,2.4vw,16px);color:#fff;font-variant-numeric:tabular-nums}.r1{background:#15803d}.r2{background:#a16207}.r3{background:#c2410c}.r0{background:#b91c1c}.rx{background:var(--line);color:var(--muted)}.mid{box-shadow:inset 0 0 0 3px var(--ink)}.legend i{border:0;border-radius:3px;width:10px;height:10px}</style>
 <div class="grid" style="--n:${n}" role="img" aria-label="${esc(summary)} The outlined square is the business.">${cells.join('')}</div>
-<div class="legend" aria-hidden="true"><span><i class="r1"></i>Rank 1–3</span><span><i class="r2"></i>4–10</span><span><i class="r3"></i>11–20</span><span><i class="r0"></i>Not in the map results</span></div>`;
+<div class="legend" aria-hidden="true"><span><i class="r1"></i>Rank 1–3</span><span><i class="r2"></i>4–10</span><span><i class="r3"></i>11–20</span><span><i class="r0"></i>Not in the map results</span>${panels}</div>`;
   }
   return `${embedTop(brand, when ? `<span class="badge">${view.lead ? 'Searched' : 'Updated'} ${esc(when)}</span>` : '')}
 ${view.lead ?? ''}<div class="head"><div><h1>${esc(s.targetBusiness)}</h1><p class="sub">“${esc(s.keyword)}”, ${shape}${place ? ' around ' + esc(place) : ''}</p></div>${layout && !view.rankOnly ? '<div class="pills" id="pills" role="group" aria-label="Show" hidden><button type="button" data-mode="rank" aria-pressed="true">Map pack</button><button type="button" data-mode="ai" aria-pressed="false">AI answer</button></div>' : ''}</div>
-${view.stats ? `<div class="stats">${view.stats.map(([v, l]) => `<div class="stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div>` : `<div class="stats"><div class="stat"><b>${pct(s.solv)}</b><span>Share of local voice</span></div><div class="stat"><b>${typeof s.arp === 'number' ? s.arp.toFixed(1) : '—'}</b><span>Average map rank</span></div><div class="stat"><b>${top3} of ${done.length}</b><span>Points in the top 3</span></div><div class="stat"><b>${cited} of ${done.length}</b><span>AI Overviews naming it</span></div></div>`}
+${view.stats ? `<div class="stats">${view.stats.map(([v, l]) => `<div class="stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div>` : `<div class="stats"><div class="stat"><b>${pct(s.solv)}</b><span>Share of local voice</span></div><div class="stat"><b>${typeof s.arp === 'number' ? s.arp.toFixed(1) : '—'}</b><span>Average map rank</span></div><div class="stat"><b>${top3Text}</b><span>Points in the top 3</span></div><div class="stat"><b>${cited} of ${done.length}</b><span>AI Overviews naming it</span></div></div>`}
 ${picture}
 <div class="foot"><span>${view.foot ? esc(view.foot) : `Each ${layout ? 'pin' : 'square'} is one real-phone search at that spot.`}</span>${reportHref ? `<a href="${esc(reportHref)}" target="_blank" rel="noopener">Open the full report</a>` : ''}</div>${view.after ?? ''}`;
 }

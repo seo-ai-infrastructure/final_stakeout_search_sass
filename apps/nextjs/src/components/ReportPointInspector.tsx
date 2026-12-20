@@ -4,7 +4,8 @@ import { useId, useMemo, useState } from 'react';
 import { ArrowUpRight, ChevronLeft, ChevronRight, MapPin, Play, Search, Smartphone } from 'lucide-react';
 import { aiFlagLines, pinAi } from '@stakeout/core/aiFlags';
 import { isLocalPackSurface, noLocalResults, oneBoxOf } from '@stakeout/core/localRank';
-import { reportPackReading, reportPackStyle } from '@/lib/reportMapStyle';
+import { reportOneBox, reportPackReading, reportPackStyle } from '@/lib/reportMapStyle';
+import { OneBoxBadge } from './OneBoxBeacon';
 import { aiPosition } from '@/lib/marketInsights';
 import { tidyAiText } from '@/lib/aiText';
 import { usePinEvidence } from './EvidencePanel';
@@ -22,19 +23,22 @@ export type ReportPointInspectorProps = {
   localComparison?: { name: string; rank: number | null };
 };
 
-function localObservation(pin: GridPinData, targetType: string, comparison?: ReportPointInspectorProps['localComparison']) {
+function localObservation(pin: GridPinData, targetType: string, targetBusiness: string, comparison?: ReportPointInspectorProps['localComparison']) {
   const meta = pin.proxyMeta;
   const label = meta?.rankFrom === 'map_pack' ? 'Map pack rank'
     : targetType === 'mobile_maps' || targetType === 'mobile_apple' ? 'Maps rank'
     : meta?.finderShown === true ? 'Local Finder rank' : 'Local rank';
   if (pin.status !== 'COMPLETED') return { label, value: '—', note: 'Not available' };
   if (isLocalPackSurface(targetType)) {
-    const reading = reportPackReading(pin, comparison?.rank);
+    const reading = reportPackReading(pin, comparison?.rank, targetBusiness);
     const visual = reportPackStyle(pin.status, reading);
     return {
       label: comparison ? `Pack rank · ${comparison.name}` : label,
       value: reading.kind === 'ranked' ? `#${reading.rank}` : visual.text,
-      note: reading.kind === 'ranked' ? 'Observed position' : visual.detail,
+      note: reading.kind === 'ranked' ? 'Observed position'
+        : reading.kind === 'own_onebox' || reading.kind === 'other_onebox'
+          ? (comparison ? (reading.kind === 'own_onebox' ? 'Held the panel' : 'Did not hold the panel') : 'Single listing')
+          : visual.detail,
     };
   }
   if (meta?.noLocal || noLocalResults(meta)) return { label, value: 'N/A', note: 'No local results shown' };
@@ -81,7 +85,8 @@ export function ReportPointInspector({ scan, pin, onSelect, onOpenEvidence, shar
   const ai = triggered && pin ? pinAi(pin) : null;
   const canLoad = triggered && Boolean(pin?.hasBundle ?? pin?.dumpsTarUrl);
   const evidence = usePinEvidence(pin?.id, canLoad && (tab === 'sources' || detailPin === pin?.id), shareToken, pin);
-  const local = pin ? localObservation(pin, scan.targetType, localComparison) : null;
+  const local = pin ? localObservation(pin, scan.targetType, scan.targetBusiness, localComparison) : null;
+  const panel = pin && reportOneBox(pin, scan.targetType, scan.targetBusiness);
   const legacyPlace = triggered && ai?.state === 'legacy' && pin?.insights?.v === 1 ? aiPosition(pin.insights.ai.named, scan.targetBusiness) : null;
   const recordedPosition = ai?.state === 'parsed' ? (ai.featured?.kind === 'card' ? ai.featured.card_position : null)
     : ai?.state === 'legacy' ? legacyPlace?.pos ?? pin?.proxyMeta?.aiPosition ?? null : null;
@@ -128,6 +133,15 @@ export function ReportPointInspector({ scan, pin, onSelect, onOpenEvidence, shar
             <span className={styles.pointCount}>{index >= 0 ? `${index + 1} of ${points.length}` : 'Selected point'}</span>
           </div>
           <p className={styles.business}><span>Tracked business</span>{scan.targetBusiness}</p>
+          {panel && (
+            <div className={styles.oneBox} data-own={panel.own}>
+              <OneBoxBadge own={panel.own} />
+              <div>
+                <span>{panel.own ? 'Your business won the OneBox' : 'Competitor won the OneBox'}</span>
+                <strong>{panel.holder}</strong>
+              </div>
+            </div>
+          )}
           {!complete && <p className={styles.status} role="status">{pin.status === 'FAILED' ? 'This point failed. Any available recording is preserved below; rankings are unavailable.' : 'This point is still being processed. Results will appear when its capture completes.'}</p>}
 
           <dl className={styles.metrics}>

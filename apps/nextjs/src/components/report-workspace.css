@@ -88,6 +88,15 @@
 .report-ai-legend>span {display:inline-flex;align-items:center;gap:4px}.report-ai-legend i {display:inline-block;width:8px;height:8px;border-radius:2px;border:1px solid #ffffff35}
 .report-map-pin {display:grid;place-items:center;font-size:11px;font-weight:650;color:#fff;padding:0;cursor:pointer;box-shadow:0 1px 5px #0007;font-family:'IBM Plex Sans',sans-serif;transition:filter .12s}
 .report-map-pin:hover {filter:brightness(1.18)}
+.report-map-pin.report-onebox-pin {--px:34px;overflow:visible;box-shadow:none;z-index:1}
+.report-map-pin.report-onebox-pin:is(:hover,:focus-visible,[aria-pressed=true]) {z-index:2}
+.report-onebox-ai {position:absolute;right:-14px;top:-9px;min-width:20px;padding:2px 3px;border-radius:7px;border:1px solid #dec6ff;font-size:10px;line-height:14px;box-shadow:0 1px 4px #0007}
+.report-onebox-badge {--px:30px;position:relative;display:inline-block;flex:none;width:var(--px);height:var(--px);vertical-align:middle}
+.report-onebox-key {display:inline-flex;align-items:center;gap:6px;padding:3px 6px;color:#e2e8f0}
+.report-map-legend>span.report-onebox-key {font-size:10px}
+.report-onebox-key .report-onebox-badge {--px:18px}
+.report-onebox-key .ov-beacon b {display:none}
+.report-onebox-key .ov-beacon>svg:last-of-type {top:17%;width:55%;height:55%}
 .report-map-warning {font-size:11px;color:#d1bb9c;background:#2b2721;border-top:1px solid #65533e;padding:10px 12px;line-height:1.5}
 .report-workspace .maplibregl-ctrl-group{background:#232f38!important;border-color:#586673!important;border-radius:3px}
 .report-workspace .maplibregl-ctrl-attrib {font-size:8px;background:#101c27d9!important;color:#9aadb9}
