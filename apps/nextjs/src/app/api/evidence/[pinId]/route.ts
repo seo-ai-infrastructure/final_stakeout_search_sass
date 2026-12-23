@@ -4,6 +4,7 @@ import { CONVERSATION_SURFACE } from '@stakeout/core/conversationCapture';
 import { r2, bucket } from '@stakeout/core/r2';
 import { InputError } from '@stakeout/core/grid';
 import { untarGz, readResultsPage, readLocalFinder, readAiOverview, readAiCopy, uiLabels, rankIn, sameBusiness, isLocalFinder, isMapsList, readMapsList, readAiOverviewLayout } from '@stakeout/core/serpEvidence';
+import { answerParagraphs, readScreenAnswer } from '@stakeout/core/aioScreen';
 import { getAuthenticatedUser, readScope } from '@/lib/auth';
 import { errorResponse } from '@/lib/api';
 
@@ -45,7 +46,10 @@ export async function GET(req: Request, c: { params: Promise<{ pinId: string }> 
       for (const [path, data] of files) if (path.endsWith('/' + name)) return data.toString('utf8');
       return null;
     };
-    const serp = read('serp.xml'), finder = read('final.xml'), aio = read('aio_expanded.xml');
+    const serp = read('serp.xml'), finder = read('final.xml');
+    // The opened AI Overview: its own snapshot, or the results page's, which holds all of it once it was opened.
+    const opened = readScreenAnswer(read('aio_expanded.xml') ?? serp);
+    const aio = read('aio_expanded.xml') ?? (opened?.whole ? serp : null);
     const resultsPage = serp ? readResultsPage(serp) : null;
     // Capture-only template extras: the first screen, its manifest and its timestamped event log.
     const first = read('first_screen.xml');
@@ -76,6 +80,8 @@ export async function GET(req: Request, c: { params: Promise<{ pinId: string }> 
     const mapsYou = maps?.find((c) => !c.ad && sameBusiness(c.name, pin.scan.targetBusiness)) ?? null;
     const localFinder = finder && !maps ? readLocalFinder(finder) : [];
     const aiOverview = aio ? readAiOverview(aio) : null;
+    // Its words as paragraphs and table rows, not the pieces the page splits them into at every link.
+    if (aiOverview && opened?.whole) aiOverview.paragraphs = answerParagraphs(opened);
     const target = pin.scan.targetBusiness;
     // The copied AI Overview counts only if it matches this run's own AI Overview snapshot.
     const copied = read('aio_copy.txt');

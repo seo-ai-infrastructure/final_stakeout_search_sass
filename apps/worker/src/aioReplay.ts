@@ -5,6 +5,7 @@ import { r2, bucket, put } from '@stakeout/core/r2';
 import { cardsBeforeExpansion, uiLabels, untarGz } from '@stakeout/core/serpEvidence';
 import { AIO_CAPTURE_VERSION, aiPresence, buildAioCapture, captureDigest, type WatcherFacts } from '@stakeout/core/aioCapture';
 import type { AioDossier } from '@stakeout/core/aioSources';
+import { readScreenAnswer } from '@stakeout/core/aioScreen';
 
 const keyOf = (v: string) => (v.startsWith('https://') ? decodeURIComponent(new URL(v).pathname.slice(1)) : v);
 async function fetchR2(key: string): Promise<Uint8Array> {
@@ -79,6 +80,7 @@ export async function replayAioCaptures(limit = 40) {
         telemetry,
         scanPointId: p.id,
         copyCheck: shots.flatMap((x) => uiLabels(x).map((l) => l.label)),
+        screen: shots.map((x) => readScreenAnswer(x)).find((x) => x?.whole) ?? null,
       });
       const captureKey = typeof was?.key === 'string' && was.key.startsWith('scans/' + p.scanId + '/') ? was.key : readKey.replace(/aio-sources\.json\.gz$/, 'aio-capture.json.gz');
       await put(captureKey, gzipSync(JSON.stringify(capture)), 'application/gzip');

@@ -10,6 +10,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { poolDigest, sampleEntries, summarizeAioSources } from '@stakeout/core/aioSources';
 import { aiPresence, buildAioCapture, captureDigest, entityRoster, noPageRead, NOT_WATCHED } from '@stakeout/core/aioCapture';
+import { readScreenAnswer } from '@stakeout/core/aioScreen';
 import { presenceVisible, type AiPresenceData } from '@stakeout/core/aiFlags';
 import { getSettings } from '@stakeout/core/settings';
 import { watchAioSources, type AioWatchResult } from './aioWatch';
@@ -2098,6 +2099,8 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
           shownBeforeExpansion: cardsBeforeExpansion(b.aiInitial ?? b.serp),
           // The AI Overview's list as this run read it (a page with no map pack), to check the copy against.
           screenCards: aiRankOnly && aiList?.list.length ? aiList.list : null,
+          // No copy to use: the answer as this run's own snapshot of the opened page holds it.
+          screen: [b.serp, ...[...b.ai].reverse(), b.aiInitial].map((x) => readScreenAnswer(x)).find((x) => x?.whole) ?? null,
           telemetry: (watched?.dossier && watched.telemetry) || NOT_WATCHED,
           scanPointId: p.id,
         });
@@ -2110,7 +2113,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
         const t = capture.telemetry;
         const n = capture.counts;
         console.log(
-          `[aio-capture] ${tag}: ${capture.capture_status}, ${capture.overview_mode}${t.copy_used ? ' (copy used)' : ' (no copy)'}${watched?.dossier ? '' : ', no page read'} · ${n.sentences_count} sentence(s), ${n.cited_web_pages_count} web page(s) on ${n.websites_cited_count} site(s) and ${n.cited_gbp_listings_count} listing(s) cited` +
+          `[aio-capture] ${tag}: ${capture.capture_status}, ${capture.overview_mode}${t.copy_used ? ' (copy used)' : t.screen_used ? ' (no copy: read from the saved page)' : ' (no copy)'}${watched?.dossier ? '' : ', no page read'} · ${n.sentences_count} sentence(s), ${n.cited_web_pages_count} web page(s) on ${n.websites_cited_count} site(s) and ${n.cited_gbp_listings_count} listing(s) cited` +
             ` · ${n.featured_businesses_count} featured (${n.card_businesses_count} card(s)), ${n.named_businesses_count} in the answer, ${n.sources_only_businesses_count} more only in the sources row (${n.sources_row_listings_count} listing(s)), ${n.ads_count} ad(s), ${n.unreferenced_web_sources_count} other page(s)` +
             ` · target (${capture.target_identity ?? 'not found'}): featured ${capture.target_featured_in_aio}${capture.target_featured_placement ? ' (' + (capture.target_featured_placement.kind === 'card' ? 'card #' + capture.target_featured_placement.card_position + (capture.target_featured_placement.after_expansion ? ' after expansion' : '') : 'inline recommendation') + ')' : ''}, named ${capture.target_named_in_prose}, listing cited as a source ${capture.target_listing_cited_as_source}, website cited ${capture.target_website_cited}, map pack ${mapPackRank ?? '-'}${capture.target_suggested_id ? ', the answer links ' + capture.target_suggested_id + ' under its name' : ''}` +
             (watched?.dossier ? ` · ${t.stop_reason}, expanded ${t.expanded_seen} (+${t.post_expand_added_sentences} sentence(s), +${t.post_expand_added_entries} entr(ies)), first read ${t.first_read_ms ?? '-'} ms, last good look ${t.last_valid_read_ms ?? '-'} ms, ${t.reads_succeeded} good / ${t.reads_missed} missed${t.resolved_via_warmup_tab ? ', via the warm-up tab' : ''}` : ''),

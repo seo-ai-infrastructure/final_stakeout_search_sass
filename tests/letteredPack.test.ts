@@ -19,7 +19,7 @@ const pack = (heading: string) => text(heading) + node('widget.Image', 'Map') + 
   + card('A', 'Riverside Phone Repair') + card('B', 'uBreakiFix - Phone and Computer Repair') + card('C', 'J. Smith Phones') + text('More locations');
 const rest = text('Web results') + web + text('People also search for') + view('samsung repair nyc') + text('Footer Links');
 
-for (const heading of ['Locations', 'Nearby places'])
+for (const heading of ['Locations', 'Nearby places', 'Nearby places .'])
   test(`a map pack headed "${heading}" is read as the map pack, in order and without its letters`, () => {
     const xml = page(answer + pack(heading) + rest);
     const p = readResultsPage(xml);

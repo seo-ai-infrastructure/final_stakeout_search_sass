@@ -57,6 +57,8 @@ import {
   type FirstSeenPhase,
 } from './aioSources';
 import { knownSite } from './citeSites';
+import { plainLetters, sameBusinessName } from './locations';
+import type { ScreenAnswer, ScreenSource } from './aioScreen';
 import type { AiEvidence, AiPresenceData } from './aiFlags';
 
 export type AioOverviewMode = 'web_synthesis' | 'local_entity_cards' | 'hybrid' | 'empty';
@@ -96,6 +98,8 @@ export interface AioWatcherTelemetry {
   copy_used: boolean;
   /** Why the copy was or was not used: "used", "no copy", "cards differ from the screen" or "not on the screen". */
   copy_check?: string;
+  /** Without a copy to use, the answer was read from the run's own snapshot of the page (aioScreen.ts). */
+  screen_used?: boolean;
 }
 
 type Seen = { first_seen_phase: FirstSeenPhase; first_seen_elapsed_ms: number; last_seen_elapsed_ms: number };
@@ -219,7 +223,8 @@ export interface AioSiteCitation {
 /** A listing card in the sources row under the answer, by the Google business ID its link carries. */
 export interface AioListingSource extends Seen {
   position: number;
-  business_id: string;
+  /** Null when read from the phone's snapshot, which names the business only. */
+  business_id: string | null;
   business_key: string | null;
   in_answer: boolean;
 }
@@ -306,6 +311,8 @@ export interface AioCaptureResult {
   named_sites: { sentence_index: number; registrable_domain: string }[];
   /** Every web page cited, by website, with the business(es) credited (none when several listings share the website). */
   site_citations: AioSiteCitation[];
+  /** The source cards under the answer as the phone's snapshot shows them (when it was the one read). */
+  screen_sources?: ScreenSource[];
   captured_at: string;
 }
 
@@ -313,7 +320,7 @@ export interface AioCaptureResult {
 export const AIO_CAPTURE_VERSION = 'v288';
 
 /** What the watcher itself knows; the read counts come from the merged reads. */
-export type WatcherFacts = Omit<AioWatcherTelemetry, 'expanded_seen' | 'post_expand_added_sentences' | 'post_expand_added_entries' | 'copy_used'>;
+export type WatcherFacts = Omit<AioWatcherTelemetry, 'expanded_seen' | 'post_expand_added_sentences' | 'post_expand_added_entries' | 'copy_used' | 'screen_used'>;
 
 /** A short stable hash of a sentence's words (cyrb53, hex). */
 function sentenceHash(text: string): string {
@@ -400,7 +407,7 @@ function namedSite(text: string, domain: string): string | null {
 }
 
 /** A business's exact name among a sentence's words (case, punctuation and "&"/"and" aside). */
-const flatWords = (s: string) => ' ' + s.toLowerCase().replace(/&/g, ' and ').replace(/['’]s\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+const flatWords = (s: string) => ' ' + plainLetters(s).toLowerCase().replace(/&/g, ' and ').replace(/['’]s\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
 const hasName = (text: string, name: string) => {
   const n = flatWords(name).trim();
   return n.length >= 4 && flatWords(text).includes(' ' + n + ' ');
@@ -581,6 +588,12 @@ export function buildAioCapture(
      * copied answer against when the first screen's own cards could not be read (not for "Show more").
      */
     screenCards?: string[] | null;
+    /**
+     * The answer as the run's own snapshot of the page holds it (readScreenAnswer), used when there
+     * is no copy to use: its cards, its words, and its source cards. It has names, not Google IDs,
+     * and hides some sources, so what it cannot show stays unknown (null), never false.
+     */
+    screen?: ScreenAnswer | null;
     telemetry: WatcherFacts;
     scanPointId?: string | null;
     capturedAt?: string;
@@ -638,6 +651,22 @@ export function buildAioCapture(
   );
   const copyCheck = !copied ? 'no copy' : copyUsed ? 'used' : !cardsAgree ? 'cards differ from the screen' : 'not on the screen';
 
+  // ---- No copy to use: the answer from the run's own snapshot of the page, when it was open to its
+  // end (of a folded one only the first part is there: what is missing would be unknown, not absent).
+  const screen = !copyUsed && opts.screen?.whole && (opts.screen.cards.length || opts.screen.sentences.length) ? opts.screen : null;
+  if (screen) usedCluster.clear();
+  type Given = { cards: CopiedAnswer['cards']; sentences: (Omit<CopySentence, 'urls'> & { urls: string[] | null })[]; sponsored: string[] };
+  const given: Given | null = copyUsed
+    ? copied!
+    : screen
+      ? {
+          cards: screen.cards.map((c) => ({ ...c, id: '', kind: 'card' as const })),
+          sentences: screen.sentences.map((x) => ({ text: x.text, urls: null, mentions: [], card: x.card })),
+          sponsored: screen.sponsored,
+        }
+      : null;
+  const givenToCluster = copyUsed ? copyToCluster : screen ? screen.sentences.map((x) => match(x.text)) : [];
+
   // ---- Names by Google ID: the copy's cards and named businesses, then the page's listing titles.
   const names = new Map<string, string>();
   if (copyUsed) {
@@ -650,8 +679,8 @@ export function buildAioCapture(
   // its chip's label, "Zillow (+6)", and a card's button labels), each timed by the page read's match.
   type Sent = { index: number; text: string; cluster: number | null; urls: string[] | null; mentions: CopySentence['mentions']; card: number | null };
   const sents: Sent[] = [];
-  if (copyUsed) {
-    copied!.sentences.forEach((s, i) => sents.push({ index: sents.length + 1, text: s.text, cluster: copyToCluster[i], urls: s.urls, mentions: s.mentions, card: s.card }));
+  if (given) {
+    given.sentences.forEach((s, i) => sents.push({ index: sents.length + 1, text: s.text, cluster: givenToCluster[i], urls: s.urls, mentions: s.mentions, card: s.card }));
     clusters.forEach((c, j) => {
       if (!usedCluster.has(j)) sents.push({ index: sents.length + 1, text: c.claimText, cluster: j, urls: null, mentions: [], card: null });
     });
@@ -720,6 +749,18 @@ export function buildAioCapture(
       cite(s, ++position, raw, e, titled);
     }
   }
+  // From the snapshot: each source card whose website is known, under the sentences whose chip names
+  // it, else among the answer's sources under no sentence that can be told (sentence 0).
+  // (Not when the page read has its own citations: those are complete, addresses and all.)
+  const screenSources = screen && !sentence_citations.length ? screen.sources : null;
+  if (screen && screenSources) {
+    const loose: Sent = { index: 0, text: '', cluster: null, urls: null, mentions: [], card: null };
+    for (const src of screenSources) {
+      if (!src.domain) continue;
+      const under = sents.filter((_, i) => screen.sentences[i]?.chip?.site.toLowerCase() === src.site.toLowerCase());
+      (under.length ? under : [loose]).forEach((x) => cite(x, 1 + sentence_citations.filter((c) => c.sentence_index === x.index).length, 'https://' + src.domain + '/', null, src.title));
+    }
+  }
   const webCites = sentence_citations.filter((c) => c.target_type === 'external_web');
   const listingCites = sentence_citations.filter((c) => c.target_type === 'gbp_listing');
   const citedUrls = new Set(webCites.map((c) => c.clean_url));
@@ -727,7 +768,7 @@ export function buildAioCapture(
 
   // ---- Ads: the copy's Sponsored block names them (a site, or the advertiser's name), and an ad's
   // address is written the way ads display it. The block is the last thing in the overview.
-  const adLines = copyUsed ? copied!.sponsored : [];
+  const adLines = given?.sponsored ?? [];
   const adDomains = new Set(adLines.filter((l) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(l)).map((l) => registrableDomain(l)).filter(Boolean) as string[]);
   const adWords = adLines.map((l) => letters(l.split(/\s+/)[0] ?? '')).filter((w) => w.length >= 6);
   const adLike = (r: AioPoolRow) => {
@@ -792,6 +833,8 @@ export function buildAioCapture(
   // A card the page read could not tie to a business takes the copy's card at its place, when the
   // copy and the page show the same number of cards.
   if (copyUsed && copied!.cards.length === cards.length) cards.forEach((c, i) => (c.id ??= copied!.cards[i].id));
+  // (The snapshot's cards give a name to the page read's card at the same place.)
+  if (screen && screen.cards.length === cards.length) cards.forEach((c, i) => c.id && !names.has(c.id) && names.set(c.id, screen.cards[i].name));
   const cardPlaceIds = (card: Card) => card.links.flatMap(({ r, action }) => {
     if (!r.url || (action !== 'directions' && action !== 'listing')) return [];
     try {
@@ -857,7 +900,7 @@ export function buildAioCapture(
       const id = copied!.cards[s.card - 1]?.id;
       if (id) sentCard.set(s.index, id);
     }
-  } else {
+  } else if (!screen) {
     let k = 0;
     for (const s of sents) {
       if (s.cluster === null || !buttonsFirst(clusters[s.cluster].claimText)) continue;
@@ -902,7 +945,12 @@ export function buildAioCapture(
   };
   const byDomain = (dd: string) => [...recs.values()].filter((r) => r.domain === dd);
   const byProbable = (dd: string) => [...recs.values()].filter((r) => !r.domain && r.probable === dd);
-  const receipt = (r: Rec, x: Partial<AioReceipt> & { role: AioMatchRole }) => r.receipts.push({ sentence_index: null, card_position: null, business_id: r.id, url: null, text: null, ...x });
+  // (Sentence 0, a source under no sentence that can be told, is no sentence on a receipt.)
+  const receipt = (r: Rec, x: Partial<AioReceipt> & { role: AioMatchRole }) => r.receipts.push({ card_position: null, business_id: r.id, url: null, text: null, ...x, sentence_index: x.sentence_index || null });
+  // The snapshot has names only: a business already here under that name is the same one.
+  const nameKey = (name: string) => 'name:' + (flatWords(name).trim() || name);
+  const sameFirm = (a: string, b: string) => (flatWords(a).trim() !== '' && flatWords(a) === flatWords(b)) || sameBusinessName(a, b);
+  const byName = (name: string) => [...recs.values()].find((r) => r.name && sameFirm(r.name, name)) ?? null;
   // On the phone's screen before "Show more": unknown without the first screen's snapshot.
   const before = opts.shownBeforeExpansion ?? null;
   const expandedOnly = (name: string | null) => (before && name ? !before.some((s) => sameCardName(s, name)) : null);
@@ -911,27 +959,33 @@ export function buildAioCapture(
   for (const c of known) {
     const site = cardSite(c);
     const r = make(keyOfCard(c)!, c.id, 'listing', site);
-    r.card ??= c.position;
     r.domain ??= site;
-    r.name ??= (c.id && names.get(c.id)) || null;
+    r.name ??= (c.id && names.get(c.id)) || (c.id && c.id === opts.targetBusinessId ? opts.targetName : null) || null;
+    // The snapshot shows every card, so the places are its own (below).
+    if (screen?.cards.length) continue;
+    r.card ??= c.position;
     r.afterExpansion = expandedOnly(r.name);
     receipt(r, { role: 'card', card_position: c.position, url: c.links.find((l) => l.action === 'website')?.r.url ?? null, text: r.name });
   }
   // Whether the first screen's reader lists a bulleted list's firms at all: when it does not, it
   // cannot say whether they were shown before "Show more".
   const foldHasLists = Boolean(before && copied?.cards.some((c) => c.kind === 'list' && before.some((x) => sameCardName(x, c.name))));
-  if (copyUsed)
-    for (const c of copied!.cards) {
-      const r = c.id ? make(c.id, c.id, 'listing') : make('name:' + flatWords(c.name).trim(), null, 'listing');
+  const givenKey = new Map<number, string>();
+  if (given)
+    for (const c of given.cards) {
+      const r = c.id ? make(c.id, c.id, 'listing') : ((screen && byName(c.name)) || make(nameKey(c.name), null, 'listing'));
       r.name ??= c.name;
+      givenKey.set(c.pos, r.key);
       if (r.card === null) {
         r.card = c.pos;
-        r.afterExpansion = c.kind === 'list' && !foldHasLists ? null : expandedOnly(r.name);
+        // The snapshot is of the opened answer: which cards showed before "Show more" is not in it.
+        r.afterExpansion = screen || (c.kind === 'list' && !foldHasLists) ? null : expandedOnly(r.name);
         receipt(r, { role: 'card', card_position: c.pos, text: c.name });
       }
     }
+  if (screen) for (const s of sents) if (s.card && givenKey.has(s.card)) sentCard.set(s.index, givenKey.get(s.card)!);
   let mapCardKey: string | null = null;
-  if (opts.overviewOnScreen && !cards.length && (!copyUsed || !copied?.cards.length)) {
+  if (opts.overviewOnScreen && !cards.length && !given?.cards.length) {
     const name = firstOverviewMapCard(opts.overviewText, opts.screenCards);
     if (name) {
       const r = make('name:' + flatWords(name).trim(), null, 'listing');
@@ -948,6 +1002,11 @@ export function buildAioCapture(
     if (!r || r.domain || r.probable || !r.name) continue;
     r.probable = webCites.filter((c) => c.sentence_index === si).map((c) => c.registrable_domain).find((dd) => dd && nameFitsDomain(r.name!, dd)) ?? null;
   }
+  // From the snapshot, which does not say which card a source stands under: a source's site that fits
+  // a business's name is its probable website (unverified), wherever it is listed.
+  if (screen)
+    for (const r of recs.values())
+      if (r.name && !r.domain && !r.probable) r.probable = webCites.map((c) => c.registrable_domain).find((dd) => dd && !knownSite(dd) && nameFitsDomain(r.name!, dd)) ?? null;
   // Names Google links in the text: recommended where the sentence recommends; only mentioned where
   // it points elsewhere for more. A site the same sentence cites under the name is its probable website.
   for (const s of sents)
@@ -1033,6 +1092,33 @@ export function buildAioCapture(
     receipt(r, { role: 'sources_row', text: String(listing_sources.length + 1) });
     listing_sources.push({ position: listing_sources.length + 1, business_id: id, business_key: id, in_answer: false, ...seen(row) });
   }
+  if (screen) {
+    // From the snapshot: the source cards that are Google listings, by the business's name.
+    if (!listing_sources.length)
+      for (const src of screen.sources) {
+        if (!src.listing) continue;
+        const r = byName(src.title) ?? make(nameKey(src.title), null, 'listing');
+        r.name ??= src.title;
+        if (r.sources !== null) continue;
+        r.sources = listing_sources.length + 1;
+        receipt(r, { role: 'sources_row', text: String(r.sources) });
+        listing_sources.push({ position: r.sources, business_id: r.id, business_key: r.key, in_answer: false, ...seen(null) });
+      }
+    // A name Google made a button of in the words is its link to that business: only for a business
+    // known from the page (its card, its listing among the sources) or the tracked one.
+    screen.sentences.forEach((x, i) => {
+      for (const name of x.linked) {
+        const r = byName(name) ?? (opts.targetName && sameFirm(name, opts.targetName) ? make(nameKey(name), null, 'listing') : null);
+        if (!r || r.linked.has(i + 1)) continue;
+        r.name ??= name;
+        r.linked.add(i + 1);
+        r.named.add(i + 1);
+        const pointer = POINTER.test(x.text);
+        if (!pointer) r.recommended.add(i + 1);
+        receipt(r, { role: pointer ? 'inline_mention' : 'inline_link', sentence_index: i + 1, text: name });
+      }
+    });
+  }
   // Ads, by where they sit (the Sponsored block): the business(es) on the ad's website, or the
   // advertiser on its own. A business with its own card keeps it (Richardson: card and ad).
   const adName = (dd: string) =>
@@ -1064,6 +1150,22 @@ export function buildAioCapture(
       receipt(r, { role: 'ad', text: r.name });
       ads.push({ position: ads.length + 1, raw_url: null, registrable_domain: r.domain ?? r.probable, business_key: r.key, ...seen(null) });
     }
+  // One business met twice, by its Google ID in the page read and by its name in the snapshot: one record.
+  if (screen)
+    for (const twin of [...recs.values()]) {
+      if (twin.id || twin.kind !== 'listing' || !twin.name) continue;
+      const own = [...recs.values()].find((r) => r.id && sameFirm(r.name ?? (r.id === opts.targetBusinessId ? (opts.targetName ?? '') : ''), twin.name!));
+      if (!own) continue;
+      own.name ??= twin.name;
+      own.card ??= twin.card;
+      own.sources ??= twin.sources;
+      own.domain ??= twin.domain;
+      own.ad ||= twin.ad;
+      for (const k of ['linked', 'recommended', 'named', 'listing', 'website', 'websiteUnverified'] as const) for (const x of twin[k]) own[k].add(x);
+      own.receipts.push(...twin.receipts.map((x) => ({ ...x, business_id: own.id })));
+      for (const l of listing_sources) if (l.business_key === twin.key) Object.assign(l, { business_key: own.key, business_id: own.id });
+      recs.delete(twin.key);
+    }
   const cardTotal = [...recs.values()].filter((r) => r.card !== null).length;
   const placementOf = (r: Rec): AioPlacement | null =>
     r.card !== null ? { kind: 'card', card_position: r.card, ...(r.key === mapCardKey ? {} : { card_count: cardTotal }), after_expansion: r.afterExpansion } : r.recommended.size ? { kind: 'inline', sentence_index: Math.min(...r.recommended) } : null;
@@ -1082,8 +1184,8 @@ export function buildAioCapture(
     named_in_sentences: sorted(r.named),
     listing_cited_in_sentences: sorted(r.listing),
     listing_cited_links: r.listingLinks,
-    website_cited_in_sentences: sorted(r.website),
-    website_cited_unverified_in_sentences: sorted(r.websiteUnverified),
+    website_cited_in_sentences: sorted(r.website).filter(Boolean),
+    website_cited_unverified_in_sentences: sorted(r.websiteUnverified).filter(Boolean),
     sources_row_position: r.sources,
     advertised: r.ad,
     in_answer: placementOf(r) !== null || r.named.size > 0,
@@ -1154,16 +1256,31 @@ export function buildAioCapture(
       suggested = same.id;
     }
   }
+  // From the snapshot, which has no IDs: by its name, as the ranks are (never a listing known to have
+  // another ID). Of two with that name, the one with a card, then the first.
+  if (!t && !identity && screen && tName) {
+    const matches = [...recs.values()].filter((r) => !otherPlaces.has(r.key) && !(tId && r.id) && r.name && sameFirm(r.name, tName));
+    const same = matches.sort((a, b) => (a.card ?? 99) - (b.card ?? 99))[0] ?? null;
+    if (same) {
+      t = same;
+      identity = 'name';
+      if (!tId) suggested = same.id;
+    }
+  }
   const proseHit = tName ? sents.filter((s) => hasName(s.text, tName)) : [];
   const placement = t ? placementOf(t) : null;
   // Its website is verified when its saved website is cited, or a site its own card opens. A website
   // the answer names it by (found by its name alone) is cited, but whose it is stays unverified.
   const nameOnlySite = Boolean(t && t.kind === 'site' && !(tSite && t.domain === tSite));
   const websiteVerified = Boolean(tSite && webCites.some((c) => c.registrable_domain === tSite)) || Boolean(t && !nameOnlySite && t.website.size > 0);
+  // From the snapshot: a source card that gives the site's name only, and it is the business's own.
+  const nameOnSource = screenSources && tName ? (screenSources.find((x) => !x.listing && !x.domain && sameFirm(x.site, tName)) ?? null) : null;
+  // Sources the snapshot does not show ("samsung.com (+2)"), or shows without their website.
+  const unseen = Boolean(screenSources && (screenSources.some((x) => !x.listing && !x.domain) || screen!.sentences.some((x) => (x.chip?.more ?? 0) > 0)));
   const flags = {
     featured: placement !== null,
     listing: tId ? listingCites.some((c) => c.business_id === tId) : Boolean(t && t.listing.size > 0),
-    website: (websiteVerified ? 'verified' : t && (t.websiteUnverified.size > 0 || (nameOnlySite && t.website.size > 0)) ? 'unverified' : false) as 'verified' | 'unverified' | false,
+    website: (websiteVerified ? 'verified' : (t && (t.websiteUnverified.size > 0 || (nameOnlySite && t.website.size > 0))) || nameOnSource ? 'unverified' : false) as 'verified' | 'unverified' | false,
     prose: Boolean(t && t.named.size > 0) || proseHit.length > 0,
     sources: Boolean(t && t.sources !== null),
     ad: Boolean(t && t.ad),
@@ -1171,11 +1288,12 @@ export function buildAioCapture(
   };
   const parsed = capture_status === 'parsed';
   const nul = <T,>(v: T): T | null => (parsed ? v : null);
-  const has = (role: AioMatchRole, s: number) => Boolean(t && t.receipts.some((r) => r.role.startsWith(role) && r.sentence_index === s));
+  const has = (role: AioMatchRole, s: number) => Boolean(t && t.receipts.some((r) => r.role.startsWith(role) && r.sentence_index === (s || null)));
   const target_receipts: AioReceipt[] = [
     ...(t ? t.receipts.map((r) => (nameOnlySite && r.role === 'website_citation' ? { ...r, role: 'website_citation_unverified' as const } : r)) : []),
     // Its saved website cited where no business here was credited with it.
-    ...(tSite ? webCites.filter((c) => c.registrable_domain === tSite && !has('website_citation', c.sentence_index)).map((c) => ({ role: 'website_citation' as const, sentence_index: c.sentence_index, card_position: null, business_id: null, url: c.raw_url, text: null })) : []),
+    ...(tSite ? webCites.filter((c) => c.registrable_domain === tSite && !has('website_citation', c.sentence_index)).map((c) => ({ role: 'website_citation' as const, sentence_index: c.sentence_index || null, card_position: null, business_id: null, url: c.raw_url, text: null })) : []),
+    ...(nameOnSource && !websiteVerified ? [{ role: 'website_citation_unverified' as const, sentence_index: null, card_position: null, business_id: null, url: null, text: nameOnSource.title }] : []),
     ...(tId && !t ? listingCites.filter((c) => c.business_id === tId).map((c) => ({ role: 'listing_citation' as const, sentence_index: c.sentence_index, card_position: null, business_id: tId, url: c.raw_url, text: null })) : []),
     ...proseHit.filter((s) => !(t && t.named.has(s.index))).map((s) => ({ role: 'prose_name' as const, sentence_index: s.index, card_position: null, business_id: null, url: null, text: tName })),
   ];
@@ -1191,12 +1309,13 @@ export function buildAioCapture(
     target_identity: identity,
     target_featured_in_aio: nul(flags.featured),
     target_featured_placement: parsed ? placement : null,
-    target_listing_cited_as_source: nul(flags.listing),
-    target_website_cited: nul(flags.website),
+    // Under which sentences a listing is a source, and the websites it hides, a snapshot cannot say.
+    target_listing_cited_as_source: screenSources && !flags.listing ? null : nul(flags.listing),
+    target_website_cited: flags.website === false && unseen ? null : nul(flags.website),
     target_named_in_prose: nul(flags.prose),
     target_in_sources_row: nul(flags.sources),
     target_advertised: nul(flags.ad),
-    target_cited_in_aio: nul(flags.website !== false || flags.listing),
+    target_cited_in_aio: screenSources && flags.website === false && !flags.listing ? (flags.sources ? true : null) : nul(flags.website !== false || flags.listing),
     target_named_in_aio: nul(flags.featured || flags.prose),
     target_named_in_aio_cards: nul(flags.card),
     target_named_in_aio_text: nul(Boolean(t && t.linked.size > 0) || flags.prose),
@@ -1211,6 +1330,7 @@ export function buildAioCapture(
       post_expand_added_entries: stats?.postExpandAddedEntries ?? 0,
       copy_used: copyUsed,
       copy_check: copyCheck,
+      ...(screen ? { screen_used: true } : {}),
     },
     counts,
     sentences,
@@ -1222,6 +1342,7 @@ export function buildAioCapture(
     ads,
     named_sites,
     site_citations,
+    ...(screen ? { screen_sources: screen.sources } : {}),
     captured_at: opts.capturedAt ?? new Date().toISOString(),
   };
 }

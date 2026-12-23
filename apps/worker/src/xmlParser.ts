@@ -10,7 +10,16 @@ const parser = new XMLParser({
   isArray: (tag) => tag === 'node',
   processEntities: true,
 });
-const label = (n: Node) => String(n.text || n['content-desc'] || '').trim();
+/**
+ * A label's text. The phone writes letters outside the basic set (the decorative
+ * ones some shops write their Google name in, and emoji) as number codes, one per letter, which the XML
+ * parser leaves alone: read as they stand, a 24-letter name was over 200 characters long, so the
+ * shop was dropped from the list and everyone under it ranked one place too high.
+ */
+const label = (n: Node) =>
+  String(n.text || n['content-desc'] || '')
+    .replace(/&#(\d{3,7});/g, (code, d) => (+d > 127 && +d <= 0x10ffff ? String.fromCodePoint(+d) : code))
+    .trim();
 const rid = (n: Node) =>
   String(n['resource-id'] ?? '')
     .split('/')
