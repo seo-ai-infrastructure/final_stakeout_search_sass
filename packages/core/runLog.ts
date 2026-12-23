@@ -47,6 +47,7 @@ export function kindLabel(kind: string): string {
     [/^RPA_TASK_FAILED/, 'A template step failed'],
     [/^RPA_TASK_TIMEOUT/, 'Template ran out of time'],
     [/^LOCATION_GPS_CLOCK_MISMATCH/, 'Android location clock could not be verified'],
+    [/^LOCATION_OTHER_PLACE/, 'Google named a place away from the point'],
     [/^LOCATION_GPS_STALE/, 'Android location fix was stale'],
     [/^LOCATION_GPS_OUTSIDE_TOLERANCE/, 'Android location was outside the point tolerance'],
     [/^LOCATION_GPS_INACCURATE/, 'Android location accuracy was too low'],
