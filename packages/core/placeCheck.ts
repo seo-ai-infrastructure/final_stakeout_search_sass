@@ -89,3 +89,21 @@ export function checkPlace(point: CheckedPoint, lines: { top?: string | null; bo
   if (wrong.state === 'far' && placedHere) return { verdict: 'ok', lines: kept };
   return { verdict: placedHere ? 'leftover' : 'elsewhere', line: wrong.text, km: wrong.km!, lines: kept };
 }
+
+/** Nobody's local list is made only of towns this far away. */
+const LIST_AWAY_KM = 160;
+/**
+ * The full list of businesses, by the towns in its own rows ("Longmont, CO"): the nearest one when at least
+ * three rows name a town and every one of them is far from the point, else null. Rows that show a street
+ * without a town say nothing.
+ */
+export function listElsewhere(point: Coordinate, rows: (string | null | undefined)[]): { town: string; km: number; named: number } | null {
+  const towns = rows.flatMap((row) => {
+    const town = /(?:^|·\s*)([A-Z][A-Za-z.'’ -]*, [A-Z]{2})(?=\s|$)/.exec(row ?? '')?.[1];
+    const place = town ? placeOf(town) : null;
+    return town && place ? [{ town, km: Math.round(nearest(place, point)) }] : [];
+  });
+  if (towns.length < 3) return null;
+  const closest = towns.reduce((a, b) => (b.km < a.km ? b : a));
+  return closest.km > LIST_AWAY_KM ? { ...closest, named: towns.length } : null;
+}

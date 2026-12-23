@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkPlace, placeOf } from '../packages/core/placeCheck';
-import { describeFixes, settledFixProof } from '../packages/core/locationProof';
+import { checkPlace, listElsewhere, placeOf } from '../packages/core/placeCheck';
+import { describeFixes, mobileChromeLocationProof } from '../packages/core/locationProof';
 import { kindLabel } from '../packages/core/runLog';
 
 const mead = { lat: 40.217, lng: -105.047, city: 'Mead', stateCode: 'CO', zips: ['80542'] };
@@ -49,20 +49,22 @@ test('a refused point says how far and how old Android’s positions were', () =
   assert.equal(describeFixes(mead, ''), 'no position in the run');
 });
 
-test('an older position counts only when the phone came from elsewhere and it is on this point', () => {
+test('a position older than two minutes is refused, even on the point', () => {
   const line = '80504, Colorado' + device;
-  const meta = (lat: number, at: string, extra = '') => ['gps_capture_start_elapsed_ms=1000000', 'gps_observed_elapsed_ms=1090000', `gps_search_fix=last location=Location[fused ${lat.toFixed(6)},-105.047000 hAcc=20.0 et=${at}]`, extra].join('\n');
-  const fresh = meta(40.217, '+15m0s0ms');
-  assert.equal(settledFixProof(mead, line, fresh, erie, true)?.fixAgeMs, 190000);
-  const refused: [string, ReturnType<typeof settledFixProof>][] = [
-    ['still on the previous point', settledFixProof(mead, line, meta(40.072, '+15m0s0ms'), erie, true)],
-    ['previous point is the same place', settledFixProof(mead, line, fresh, { lat: 40.2171, lng: -105.047 }, true)],
-    ['previous point unknown', settledFixProof(mead, line, fresh, null, true)],
-    ['older than ten minutes', settledFixProof(mead, line, meta(40.217, '+5m0s0ms'), erie, true)],
-    ['Google used the IP address', settledFixProof(mead, 'Longmont, Colorado - From your IP address', fresh, erie, true)],
-    ['another search', settledFixProof(mead, line, fresh, erie, false)],
-    ['the script reported a failure', settledFixProof(mead, line, meta(40.217, '+15m0s0ms', 'done_status=failed'), erie, true)],
-    ['a newer position elsewhere', settledFixProof(mead, line, meta(40.217, '+15m0s0ms', 'gps_fix=last location=Location[gps 40.072000,-105.047000 hAcc=5.0 et=+17m0s0ms]'), erie, true)],
-  ];
-  for (const [why, r] of refused) assert.equal(r, null, why);
+  const meta = (at: string) => ['location_refreshed=0', 'gps_capture_start_elapsed_ms=1000000', 'gps_observed_elapsed_ms=1090000', `gps_fix=last location=Location[fused 40.217000,-105.047000 hAcc=20.0 et=${at}]`].join('\n');
+  const r = mobileChromeLocationProof(mead, line, meta('+15m0s0ms'), null, true);
+  assert.deepEqual([r.ok, !r.ok && r.reason], [false, 'LOCATION_GPS_STALE']);
+});
+
+test('a full list made of far-away towns is another place’s list', () => {
+  const secaucus = { lat: 40.7646, lng: -74.0848 };
+  const row = (town: string, mi: string) => `Mobile phone repair shop Open · Closes 7 PM · ${town} · ${mi} mi 15+ years in business`;
+  const colorado = [row('Longmont, CO', '4.7'), row('Longmont, CO', '5.5'), row('Westminster, CO', '20'), 'Repair shop Open · 10 Main St · 3 mi'];
+  assert.deepEqual(listElsewhere(secaucus, colorado), { town: 'Longmont, CO', km: listElsewhere(secaucus, colorado)!.km, named: 3 });
+  assert.ok(listElsewhere(secaucus, colorado)!.km > 2000);
+  assert.equal(listElsewhere(mead, colorado), null, 'the same list, at a Colorado point');
+  // One local town is enough, two named towns are too few, and streets alone say nothing.
+  assert.equal(listElsewhere(secaucus, [...colorado, row('Union City, NJ', '3')]), null);
+  assert.equal(listElsewhere(secaucus, colorado.slice(1)), null);
+  assert.equal(listElsewhere(secaucus, ['Repair shop Open · 10 Main St · 3 mi', null, undefined]), null);
 });
