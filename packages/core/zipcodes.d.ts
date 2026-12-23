@@ -12,6 +12,7 @@ declare module 'zipcodes' {
     lookupByCoords(lat: number, lng: number): Zip | undefined;
     /** Every ZIP code in a state, by its two-letter code. */
     lookupByState(state: string): Zip[];
+    lookupByName(city: string, state: string): Zip[];
   };
   export default data;
 }

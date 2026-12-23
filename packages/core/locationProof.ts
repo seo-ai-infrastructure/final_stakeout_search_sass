@@ -98,6 +98,15 @@ export function coordinateBackedLocation(
 }
 
 
+/** Each position Android gave in the run, for the log of a refused point: how far it is from the point, and how old it was. */
+export function describeFixes(point: Coordinate, meta: string): string {
+  const start = readElapsedMs(meta, 'gps_capture_start_elapsed_ms'), typed = readElapsedMs(meta, 'gps_search_started_elapsed_ms'), end = readElapsedMs(meta, 'gps_observed_elapsed_ms');
+  const secs = (from: number | null, at: number) => (from === null ? '?' : String(Math.round((from - at) / 1000)));
+  const one = (prefix: string, name: string, now: number | null) => meta.split(/\r?\n/).filter((l) => l.startsWith(prefix)).map((l) => parseFix(l.replace(prefix, 'gps_fix='))).filter((f): f is Fix => f !== null)
+    .map((f) => `${name} ${f.provider}: ${Math.round(metres(point, f))} m from the point, ${secs(now, f.elapsedMs)} s old, taken ${secs(start, f.elapsedMs)} s before the run, ±${Math.round(f.accuracyM)} m`);
+  return [...one('gps_search_fix=', 'at the keyword', typed), ...one('gps_fix=', 'at the end', end)].join(' · ') || 'no position in the run';
+}
+
 /** Same-run independent on-device fix; never use configured or proxy coordinates as evidence. */
 export function assessDeviceCoordinateFix(point: Coordinate, meta: string) {
   if (!coordinateValid(point)) return { ok: false, reason: 'LOCATION_GPS_OUTSIDE_TOLERANCE' } as const;

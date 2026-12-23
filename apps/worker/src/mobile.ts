@@ -20,8 +20,9 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { db, type GridPin, type GridScan } from '@stakeout/db';
 import { listsForPin, normPlace, locationVerified, topLineVerified, proxyPlace, proxyState } from '@stakeout/core/proxyLists';
-import { coordinateBackedLocation, dcMetroLocationProof, mobileChromeLocationProof, isChromeRefreshFailure } from '@stakeout/core/locationProof';
+import { coordinateBackedLocation, dcMetroLocationProof, describeFixes, mobileChromeLocationProof, isChromeRefreshFailure } from '@stakeout/core/locationProof';
 import { cityCoords } from '@stakeout/core/grid';
+import { checkPlace } from '@stakeout/core/placeCheck';
 import { dataLine, dataUsed, parseIfaceBytes, parseUidBytes, parseUidPackages, type DataUse } from '@stakeout/core/dataUse';
 import { IDLE_MAP_KEY, paidExitKey, pocketIdleKey } from '@stakeout/core/idleProxy';
 import { laneOf, laneSaw, lanesOn, laneWave } from './lane';
@@ -1877,6 +1878,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
       const verified = mobileChromeLocationProof(p, result.locationSource, b.meta, top, queryConfirmed);
       if (!result.locationSource && top && verified.ok) Object.assign(result, { locationSource: top + ' (top of the results)' });
       if (!verified.ok) {
+        console.warn('[gps]', tag, 'on', d.imageId, verified.reason, '·', describeFixes(p, b.meta));
         await keepRefusedEvidence();
         throw new Error(verified.reason);
       }
@@ -1927,6 +1929,29 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
         const tops = [b.serp, b.final, ...b.scroll].map((x) => (x ? readResultsPage(x).location : null)).filter(Boolean);
         console.warn('[location] point', p.id, 'on', d.imageId, 'expected', [p.city, p.stateCode, p.zip].join(' / '), '· footer line:', JSON.stringify(result.locationSource ?? null), '· top line(s):', JSON.stringify([...new Set(tops)].slice(0, 3)), '· refreshed:', /location_refreshed=1/.test(b.meta), '· snapshots:', b.scroll.length);
         throw new Error('LOCATION_UNVERIFIED');
+      }
+    }
+    // Google's own words on where it searched, at the top and at the bottom of the results, against the
+    // point. Either can be left over from this phone's last search. Another place altogether is refused;
+    // when only one line is wrong the point is searched once more, then kept with a note of it.
+    if (surface === 'chrome' || surface === 'google') {
+      const top = [b.serp, b.final, ...b.scroll].map((x) => (x ? readResultsPage(x).location : null)).find(Boolean) ?? null;
+      const before = await db.gridPin.findFirst({
+        where: { assignedDeviceId: d.imageId, status: 'COMPLETED', id: { not: p.id }, startedAt: { not: null } },
+        orderBy: { startedAt: 'desc' }, select: { lat: true, lng: true },
+      }).catch(() => null);
+      const place = checkPlace(
+        { lat: p.lat, lng: p.lng, city: p.city, stateCode: p.stateCode, zips: [p.zip, (p.census as { zcta?: { id?: string } } | null)?.zcta?.id] },
+        { top, bottom: result.locationSource }, before);
+      if (place.verdict !== 'ok') {
+        console.warn('[place]', tag, 'on', d.imageId, place.verdict, '· point', [p.city, p.stateCode, p.zip].join(' '), '·', place.lines.map((l) => `${l.where}: ${l.text} (${l.km ?? '?'} km)`).join(' · '));
+        const row = await db.gridPin.findUnique({ where: { id: p.id }, select: { proxyMeta: true } }).catch(() => null);
+        const tried = (row?.proxyMeta as { attempts?: { reason?: string }[] } | null)?.attempts?.some((a) => /^LOCATION_OTHER_PLACE/.test(a?.reason ?? ''));
+        if (place.verdict === 'elsewhere' || !tried) {
+          await keepRefusedEvidence();
+          throw new Error(`LOCATION_OTHER_PLACE Google named "${place.line!.slice(0, 80)}", ${place.km} km from the point`);
+        }
+        Object.assign(proof, { placeCheck: { line: place.line, km: place.km, lines: place.lines } });
       }
     }
     // The template's own verdict, recorded by the recorder before cleanup: a failure marker
