@@ -3,7 +3,7 @@ import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { db, type Prisma } from '@stakeout/db';
 import { r2, bucket, put } from '@stakeout/core/r2';
 import { getSettings } from '@stakeout/core/settings';
-import { scanNumbers } from '@stakeout/core/scanNumbers';
+import { aiUnread, scanNumbers } from '@stakeout/core/scanNumbers';
 import { untarGz } from '@stakeout/core/serpEvidence';
 import type { AioCaptureResult } from '@stakeout/core/aioCapture';
 import { plainNames, reread, type SavedPoint, type SavedScan } from './rereadPoint';
@@ -111,15 +111,19 @@ async function repairPoint(id: string, s: { keyword: string; targetBusiness: str
   return r.what;
 }
 
-/** A scan with corrected points: its own numbers, worked out as when it finished. The ones it had are kept once. */
+/**
+ * A scan's own numbers once its points were looked at, worked out as when it finished; the ones it had
+ * are kept once. With no point corrected only the citation rate can be wrong: answers nobody could
+ * read used to count as "not cited" in it.
+ */
 async function recount(scanId: string) {
-  const [{ n }] = await db.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM "GridPin" WHERE "scanId" = ${scanId} AND "proxyMeta"#>'{repaired,was}' IS NOT NULL`;
-  if (!n) return;
   const was = await db.gridScan.findUnique({ where: { id: scanId }, select: { status: true, arp: true, atrp: true, solv: true, aioTriggerRate: true, aioCitationRate: true } });
   // (A scan being searched again works its numbers out when it finishes.)
   if (!was || !['COMPLETED', 'PARTIAL'].includes(was.status)) return;
   const completed = await db.gridPin.findMany({ where: { scanId, status: 'COMPLETED' }, select: { rankFound: true, hasAiOverview: true, targetCitedInAi: true, proxyMeta: true, insights: true } });
-  const now = scanNumbers(completed);
+  const corrected = completed.some((c) => Boolean((c.proxyMeta as { repaired?: { was?: unknown } } | null)?.repaired?.was));
+  if (!corrected && !completed.some(aiUnread)) return;
+  const all = scanNumbers(completed), now = corrected ? all : { aioCitationRate: all.aioCitationRate };
   const { status: _status, ...numbers } = was;
   void _status;
   await db.$executeRaw`INSERT INTO "Kept" (scope, key, value, "updatedAt") VALUES (${SCOPE}, ${'scan:' + scanId}, ${JSON.stringify({ was: numbers, now })}, now()) ON CONFLICT (scope, key) DO NOTHING`;
