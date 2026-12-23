@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { db, type GridPin, type GridScan } from '@stakeout/db';
 import { listsForPin, normPlace, locationVerified, topLineVerified, proxyPlace, proxyState } from '@stakeout/core/proxyLists';
-import { coordinateBackedLocation, dcMetroLocationProof, describeFixes, mobileChromeLocationProof, isChromeRefreshFailure } from '@stakeout/core/locationProof';
+import { coordinateBackedLocation, dcMetroLocationProof, describeFixes, settledFixProof, mobileChromeLocationProof, isChromeRefreshFailure } from '@stakeout/core/locationProof';
 import { cityCoords } from '@stakeout/core/grid';
 import { checkPlace } from '@stakeout/core/placeCheck';
 import { dataLine, dataUsed, parseIfaceBytes, parseUidBytes, parseUidPackages, type DataUse } from '@stakeout/core/dataUse';
@@ -1839,6 +1839,11 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
       Object.assign(proof, { appleSessionRank: result.targetRank, rankSource: 'apple_maps_session_list' });
       result.targetRank = null;
     }
+    // Where this phone's last finished search was: a line or a position from there is not this point's.
+    const previousPoint = surface === 'chrome' || surface === 'google' ? await db.gridPin.findFirst({
+      where: { assignedDeviceId: d.imageId, status: 'COMPLETED', id: { not: p.id }, startedAt: { not: null } },
+      orderBy: { startedAt: 'desc' }, select: { lat: true, lng: true },
+    }).catch(() => null) : null;
     // Google said it located this search by IP, so the pin's GPS was not used:
     // the result is not a measurement at this coordinate. Fail (and refund) it.
     if (mobilePolicy && rpaMode && surface === 'chrome') {
@@ -1875,7 +1880,10 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
         const q = searchedQuery(x);
         return q !== null && sameQuery(q, scan.keyword);
       });
-      const verified = mobileChromeLocationProof(p, result.locationSource, b.meta, top, queryConfirmed);
+      const strict = mobileChromeLocationProof(p, result.locationSource, b.meta, top, queryConfirmed);
+      const settled = !strict.ok && strict.reason === 'LOCATION_GPS_STALE' ? settledFixProof(p, result.locationSource, b.meta, previousPoint, queryConfirmed) : null;
+      if (settled) console.info('[gps]', tag, 'on', d.imageId, 'accepted: on the point since the phone was moved ·', describeFixes(p, b.meta));
+      const verified = settled ? { ok: true as const, proof: settled } : strict;
       if (!result.locationSource && top && verified.ok) Object.assign(result, { locationSource: top + ' (top of the results)' });
       if (!verified.ok) {
         console.warn('[gps]', tag, 'on', d.imageId, verified.reason, '·', describeFixes(p, b.meta));
@@ -1936,13 +1944,9 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
     // when only one line is wrong the point is searched once more, then kept with a note of it.
     if (surface === 'chrome' || surface === 'google') {
       const top = [b.serp, b.final, ...b.scroll].map((x) => (x ? readResultsPage(x).location : null)).find(Boolean) ?? null;
-      const before = await db.gridPin.findFirst({
-        where: { assignedDeviceId: d.imageId, status: 'COMPLETED', id: { not: p.id }, startedAt: { not: null } },
-        orderBy: { startedAt: 'desc' }, select: { lat: true, lng: true },
-      }).catch(() => null);
       const place = checkPlace(
         { lat: p.lat, lng: p.lng, city: p.city, stateCode: p.stateCode, zips: [p.zip, (p.census as { zcta?: { id?: string } } | null)?.zcta?.id] },
-        { top, bottom: result.locationSource }, before);
+        { top, bottom: result.locationSource }, previousPoint);
       if (place.verdict !== 'ok') {
         console.warn('[place]', tag, 'on', d.imageId, place.verdict, '· point', [p.city, p.stateCode, p.zip].join(' '), '·', place.lines.map((l) => `${l.where}: ${l.text} (${l.km ?? '?'} km)`).join(' · '));
         const row = await db.gridPin.findUnique({ where: { id: p.id }, select: { proxyMeta: true } }).catch(() => null);

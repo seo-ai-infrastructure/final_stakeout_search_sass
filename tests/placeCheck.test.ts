@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkPlace, placeOf } from '../packages/core/placeCheck';
-import { describeFixes } from '../packages/core/locationProof';
+import { describeFixes, settledFixProof } from '../packages/core/locationProof';
 import { kindLabel } from '../packages/core/runLog';
 
 const mead = { lat: 40.217, lng: -105.047, city: 'Mead', stateCode: 'CO', zips: ['80542'] };
@@ -47,4 +47,22 @@ test('a refused point says how far and how old Android’s positions were', () =
   const meta = ['gps_capture_start_elapsed_ms=1000000', 'gps_search_started_elapsed_ms=1050000', 'gps_search_fix=last location=Location[fused 40.217000,-105.047000 hAcc=20.0 et=+15m0s0ms]'].join('\n');
   assert.equal(describeFixes(mead, meta), 'at the keyword fused: 0 m from the point, 150 s old, taken 100 s before the run, ±20 m');
   assert.equal(describeFixes(mead, ''), 'no position in the run');
+});
+
+test('an older position counts only when the phone came from elsewhere and it is on this point', () => {
+  const line = '80504, Colorado' + device;
+  const meta = (lat: number, at: string, extra = '') => ['gps_capture_start_elapsed_ms=1000000', 'gps_observed_elapsed_ms=1090000', `gps_search_fix=last location=Location[fused ${lat.toFixed(6)},-105.047000 hAcc=20.0 et=${at}]`, extra].join('\n');
+  const fresh = meta(40.217, '+15m0s0ms');
+  assert.equal(settledFixProof(mead, line, fresh, erie, true)?.fixAgeMs, 190000);
+  const refused: [string, ReturnType<typeof settledFixProof>][] = [
+    ['still on the previous point', settledFixProof(mead, line, meta(40.072, '+15m0s0ms'), erie, true)],
+    ['previous point is the same place', settledFixProof(mead, line, fresh, { lat: 40.2171, lng: -105.047 }, true)],
+    ['previous point unknown', settledFixProof(mead, line, fresh, null, true)],
+    ['older than ten minutes', settledFixProof(mead, line, meta(40.217, '+5m0s0ms'), erie, true)],
+    ['Google used the IP address', settledFixProof(mead, 'Longmont, Colorado - From your IP address', fresh, erie, true)],
+    ['another search', settledFixProof(mead, line, fresh, erie, false)],
+    ['the script reported a failure', settledFixProof(mead, line, meta(40.217, '+15m0s0ms', 'done_status=failed'), erie, true)],
+    ['a newer position elsewhere', settledFixProof(mead, line, meta(40.217, '+15m0s0ms', 'gps_fix=last location=Location[gps 40.072000,-105.047000 hAcc=5.0 et=+17m0s0ms]'), erie, true)],
+  ];
+  for (const [why, r] of refused) assert.equal(r, null, why);
 });

@@ -9,6 +9,9 @@ type Coordinate = { lat: number; lng: number };
 type Fix = Coordinate & { provider: 'gps' | 'fused'; accuracyM: number; elapsedMs: number; mock: boolean };
 type ZipPlace = { latitude: number; longitude: number; country: string; state: string; city: string };
 const MAX_FIX_AGE_MS = 120_000;
+/** A position older than that still counts when it can only have been taken for this point (settledFixProof). */
+const MAX_SETTLED_AGE_MS = 600_000;
+const MOVED_M = 1_000;
 const MAX_FIX_DISTANCE_M = 100;
 const MAX_FIX_ACCURACY_M = 100;
 // A ZIP centroid is only a coarse plausibility screen, never the measured location.
@@ -97,6 +100,36 @@ export function coordinateBackedLocation(
   };
 }
 
+
+/**
+ * A point refused only because Android's position was older than two minutes. The phone's GPS is moved to
+ * the point before the run starts, and Chrome keeps using a position it was given then without asking for
+ * a new one. When the phone's previous search was somewhere else, a position on this point can only have
+ * been taken after that move, so its age says nothing against it. The newest position must be the one on
+ * the point, Google must say it used the device, and the page must be this keyword's. (23 Dec 2026: a
+ * phone fresh from Colorado was placed on its New York point by Google and refused for a 2-minute-old fix.)
+ */
+export function settledFixProof(point: Coordinate, footer: string | null | undefined, meta: string, previous: Coordinate | null | undefined, queryConfirmed: boolean) {
+  const source = /^(.+?)\s+[-–—]\s+From your device$/i.exec((footer ?? '').trim());
+  if (!source || !queryConfirmed || !previous || !coordinateValid(previous) || !coordinateValid(point) || metres(previous, point) < MOVED_M) return null;
+  if (/^(?:surface_error|blocked)=.+$|^done_status=failed$/m.test(meta)) return null;
+  const end = readElapsedMs(meta, 'gps_observed_elapsed_ms');
+  if (end === null) return null;
+  const fixes = meta.split(/\r?\n/).map((l) => parseFix(l.replace(/^gps_search_fix=/, 'gps_fix='))).filter((f): f is Fix => f !== null);
+  if (!fixes.length || fixes.some((f) => f.elapsedMs > end)) return null;
+  const newest = fixes.sort((a, b) => b.elapsedMs - a.elapsedMs)[0];
+  const away = metres(point, newest);
+  if (end - newest.elapsedMs > MAX_SETTLED_AGE_MS || away > (newest.accuracyM <= MAX_FIX_ACCURACY_M ? MAX_FIX_DISTANCE_M : 25)) return null;
+  const zips = [...source[1].matchAll(/\b\d{5}\b/g)];
+  return {
+    deviceFix: newest, fixAgeMs: Math.round(end - newest.elapsedMs), fixDistanceM: Math.round(away),
+    source: 'android_last_location' as const, clockSource: 'android_framework_elapsed' as const,
+    accuracyVerification: newest.accuracyM <= MAX_FIX_ACCURACY_M ? 'precise' as const : 'coarse_reported_accuracy_coordinate_match' as const,
+    observedZip: zips.length === 1 ? zips[0][0] : null, googleLabel: source[1], observedState: /,\s*([A-Z]{2})(?:\s+\d{5})?\s*$/.exec(source[1])?.[1] ?? null,
+    observedCity: null, labelDistanceM: null, labelVerification: 'device_source_only' as const,
+    proofTiming: 'after_move' as const, movedM: Math.round(metres(previous, point)), chromeRefreshConfirmed: /^location_refreshed=1$/m.test(meta),
+  };
+}
 
 /** Each position Android gave in the run, for the log of a refused point: how far it is from the point, and how old it was. */
 export function describeFixes(point: Coordinate, meta: string): string {
