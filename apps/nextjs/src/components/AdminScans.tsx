@@ -31,6 +31,7 @@ const MEANING: Record<string, string> = {
   'RPA_SURFACE_ERROR location_not_refreshed': 'The template did not tap Update location',
   'RPA_SURFACE_ERROR finder_not_opened': 'The full list of businesses never opened',
   'RPA_SURFACE_ERROR finder_not_loaded': 'The full list opened before its businesses loaded',
+  'RPA_SURFACE_ERROR answer_left_open': "Google's AI answer covered the results page",
   DUOPLUS_POINT_ON_WATER: 'The grid point is on water: leave it out of the scan',
   WRONG_QUERY: 'The page was for a different search (the keyword was never searched)',
 };

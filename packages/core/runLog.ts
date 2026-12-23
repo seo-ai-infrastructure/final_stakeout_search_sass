@@ -38,6 +38,7 @@ export function kindLabel(kind: string): string {
     [/^RPA_SURFACE_ERROR no_scroll/, "The results page hadn't finished loading"],
     [/^RPA_SURFACE_ERROR finder_not_opened/, 'The full list of businesses never opened'],
     [/^RPA_SURFACE_ERROR finder_not_loaded/, 'The full list opened before its businesses loaded'],
+    [/^RPA_SURFACE_ERROR answer_left_open/, "Google's AI answer covered the results page"],
     [/^RPA_SURFACE_ERROR ai_list_not_read/, "AI answer cites the business but its list wasn't read"],
     [/^RPA_SURFACE_ERROR (surface_error|template)/, 'Template reported a wrong page'],
     [/^RPA_SURFACE_ERROR blocked/, 'Template reported being blocked'],

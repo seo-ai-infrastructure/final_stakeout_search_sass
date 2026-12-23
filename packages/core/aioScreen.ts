@@ -15,7 +15,7 @@
 import { KNOWN_SITES } from './citeSites';
 import { registrableDomain } from './aioSources';
 import { plainLetters as plain } from './locations';
-import { parseCard, uiTree, unratedCard, type UiNode } from './serpEvidence';
+import { aiOverviewStart, parseCard, uiTree, unratedCard, type UiNode } from './serpEvidence';
 
 export type ScreenSource = {
   title: string;
@@ -64,9 +64,9 @@ function siteDomain(site: string): string | null {
 
 /** The AI Overview in a results page snapshot; null when it holds none. */
 export function readScreenAnswer(xml: string | null | undefined): ScreenAnswer | null {
-  if (!xml || !xml.includes('AI Overview')) return null;
+  if (!xml) return null;
   const { roots, flat } = uiTree(xml);
-  const start = flat.findIndex((n) => n.label === 'AI Overview');
+  const start = aiOverviewStart(flat);
   if (start < 0) return null;
   let foot = flat.findIndex((n, i) => i > start && (FOOTER.test(n.label) || NEXT.test(n.label)));
   if (foot < 0) foot = flat.length;
@@ -148,6 +148,12 @@ export function readScreenAnswer(xml: string | null | undefined): ScreenAnswer |
   for (const r of roots) visit(r, false);
   flush();
   return { whole, cards, sentences, sources, sponsored };
+}
+
+/** The answer's opening paragraph, when words and not a card open it: a business named here is named ahead of any list. */
+export function openingWords(a: ScreenAnswer | null | undefined): string | null {
+  const first = a?.sentences[0];
+  return first && first.card === null ? first.text : null;
 }
 
 /** The answer's words for reading, in order: its paragraphs and table rows, each business's description under its name. */

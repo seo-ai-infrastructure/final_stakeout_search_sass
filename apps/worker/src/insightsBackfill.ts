@@ -1,7 +1,8 @@
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { db } from '@stakeout/db';
 import { r2, bucket } from '@stakeout/core/r2';
-import { aiNamesFirst, untarGz, rankWithoutFinder } from '@stakeout/core/serpEvidence';
+import { openingWords, readScreenAnswer } from '@stakeout/core/aioScreen';
+import { aiNamesFirst, fullestAnswerPage, untarGz, rankWithoutFinder } from '@stakeout/core/serpEvidence';
 import { scanNumbers } from '@stakeout/core/scanNumbers';
 import { buildPinInsights } from '@stakeout/core/pinInsights';
 
@@ -49,7 +50,7 @@ export async function backfillInsights(limit = 500) {
       const insights = buildPinInsights({
         serp: read('serp.xml'),
         finder: read('final.xml'),
-        aiExpanded: read('aio_expanded.xml'),
+        aiExpanded: fullestAnswerPage([read('aio_expanded.xml'), read('aio_initial.xml'), read('serp.xml')]),
         aiCopy: read('aio_copy.txt'),
         mapsScreens: [...dumps, read('final.xml')],
         target: p.target,
@@ -166,7 +167,7 @@ export async function rerankScans() {
         if (found.from !== 'ai_overview_list' || (JSON.stringify(found.list) === before && p.rankFound === null && meta.aiPosition === found.rank)) continue;
         await db.gridPin.update({
           where: { id: p.id },
-          data: { rankFound: null, topCompetitors: found.list, proxyMeta: { ...meta, rankFrom: found.from, aiPosition: found.rank, aiLead: aiNamesFirst(read('aio_copy.txt'), scan.targetBusiness, scan.targetKgmid), rankSource: 'ai_answer_list', reread: { at: new Date().toISOString(), rankWas: p.rankFound, listedWas: (p.topCompetitors as unknown[] | null)?.length ?? 0 } } as object },
+          data: { rankFound: null, topCompetitors: found.list, proxyMeta: { ...meta, rankFrom: found.from, aiPosition: found.rank, aiLead: aiNamesFirst(read('aio_copy.txt') ?? openingWords(readScreenAnswer(fullestAnswerPage([read('aio_expanded.xml'), read('aio_initial.xml'), serp]))), scan.targetBusiness, scan.targetKgmid), rankSource: 'ai_answer_list', reread: { at: new Date().toISOString(), rankWas: p.rankFound, listedWas: (p.topCompetitors as unknown[] | null)?.length ?? 0 } } as object },
         });
         changed++;
         console.log('[rerank]', scanId, 'point', p.rowIdx + 1 + ',' + (p.colIdx + 1) + ':', 'rank', p.rankFound ?? 'none', '→', found.rank ?? 'none', '· listed', (p.topCompetitors as unknown[] | null)?.length ?? 0, '→', found.list.length);
