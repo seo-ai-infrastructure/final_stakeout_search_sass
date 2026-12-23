@@ -1053,7 +1053,7 @@ async function reportHealth() {
       console.warn('[traffic] VoidMob package usage not refreshed:', mobileTrafficError);
     }
   }
-  if (process.env.PROXY_SELLER_API_KEY && Date.now() - trafficAt > 10 * 60000) {
+  if (listsEnabled() && Date.now() - trafficAt > 10 * 60000) {
     trafficAt = Date.now();
     const p = await residentPackage().catch((e) => {
       console.warn('[traffic] home internet package not read:', (e as Error).message);

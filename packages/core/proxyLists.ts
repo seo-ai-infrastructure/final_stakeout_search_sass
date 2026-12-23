@@ -25,10 +25,14 @@ import {
 } from './proxyGeo';
 export * from './proxyGeo';
 
-type Settings = Record<string, string | undefined>;
 const BASE = 'https://proxy-seller.com/personal/api/v2/';
 
-export const listsEnabled = (env: Settings = process.env) => Boolean(env.PROXY_SELLER_API_KEY?.trim());
+/**
+ * Proxy-Seller is retired: every phone search runs on VoidMob mobile data. Off in code, not by
+ * leaving out the key, so a PROXY_SELLER_API_KEY still set somewhere can't bring it back: on
+ * 22 Dec 2026 its package had ended and admin test points stopped with PROXY_SELLER_ERROR.
+ */
+export const listsEnabled = (): boolean => false;
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

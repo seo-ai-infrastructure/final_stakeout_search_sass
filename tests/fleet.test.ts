@@ -20,6 +20,10 @@ test('proxy, location and capacity failures never count against a phone', () => 
   // Storage errors (R2_*, NoSuchBucket…) come from our settings, not the phone.
   for (const code of ['PROXY_LADDER_EXHAUSTED', 'LOCATION_FROM_IP', 'NO_COMPATIBLE_DEVICE', 'DEVICE_LEASE_LOST', 'R2_UPLOAD_TIMEOUT', 'NoSuchBucket'])
     assert.equal(isDeviceAttributable(code), false, code);
+  // A phone whose Android gives no fresh GPS fix is at fault; other location refusals are not.
+  for (const code of ['LOCATION_GPS_STALE', 'LOCATION_GPS_MISSING']) assert.equal(isDeviceAttributable(code), true, code);
+  for (const code of ['LOCATION_GPS_INACCURATE', 'LOCATION_GPS_OUTSIDE_TOLERANCE', 'LOCATION_GPS_CLOCK_MISMATCH', 'LOCATION_SOURCE_UNVERIFIED', 'LOCATION_UNVERIFIED', 'LOCATION_REFRESH_UNSUCCESSFUL'])
+    assert.equal(isDeviceAttributable(code), false, code);
   for (const code of ['DEVICE_SCRIPT_FAILED', 'FLAG_CAPTCHA_DETECTED', 'EMPTY_VIDEO'])
     assert.equal(isDeviceAttributable(code), true, code);
 });
