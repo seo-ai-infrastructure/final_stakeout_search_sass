@@ -153,3 +153,18 @@ test('an AI Overview shows as many businesses as Google likes: the place is out 
   const words = flags(read(page([box(text('For quick repairs, locals often use'), link('Cedar Repair'), text('near the station, which takes walk-ins.'))]), 'Cedar Repair'));
   assert.deepEqual([words.state, words.visible, words.featured?.kind === 'card'], ['parsed', true, false]);
 });
+
+test('two shops of the business in one answer: a scan that has the listing’s ID follows the one written exactly as tracked', () => {
+  const xml = page([box(text('Two shops near you:')), list(card('Riverside Phone Repair - Uptown'), card('Harbor Mobile Fix'), card('Riverside Phone Repair')), list(bullet(text('Call ahead.')))]);
+  const place = (extra: object) => aiPresence(read(xml, 'Riverside Phone Repair', extra)).featured;
+  assert.deepEqual([place({ targetBusinessId: '/g/11c5wk8bxd' }), place({})].map((f) => f?.kind === 'card' && f.card_position), [3, 1]);
+  // With only the other shop in it, the answer still names the business.
+  const other = page([box(text('A shop near you:')), list(card('Harbor Mobile Fix'), card('Riverside Phone Repair - Uptown')), list(bullet(text('Call ahead.')))]);
+  assert.equal(aiPresence(read(other, 'Riverside Phone Repair', { targetBusinessId: '/g/11c5wk8bxd' })).status, 'parsed');
+});
+
+test('two shops of one brand under the same name: each card counts, so the place and the total agree', () => {
+  const xml = page([box(text('Shops near you:')), list(card('Harbor Mobile Fix'), card('Harbor Mobile Fix'), card('Riverside Phone Repair'), card('Brand Service Center')), list(bullet(text('Call ahead.')))]);
+  const f = aiPresence(read(xml, 'Riverside Phone Repair')).featured;
+  assert.deepEqual(f?.kind === 'card' && [f.card_position, f.card_count], [3, 4]);
+});

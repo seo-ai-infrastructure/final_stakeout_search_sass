@@ -49,7 +49,7 @@ function setup() {
     'node:crypto':crypto,'./conversationCapture':conversation,'./conversationPilot':pilot,'./conversationRerunBilling':billing,
     '@stakeout/db':{db,Prisma:{PrismaClientKnownRequestError:class extends Error {}}},'./grid':grid,
     './settings':settings,'./network':{scanCost},'./speed':{speedFactor},'./proxyGeo':{ispForPin:()=>null},
-  },['./scanNumbers','./rerun','./alerts','./networkChoice','./webhooks','./overflowTown','./officeScanEvents','./forecastQueue']);
+  },['./scanNumbers','./googleListing','./rerun','./alerts','./networkChoice','./webhooks','./overflowTown','./officeScanEvents','./forecastQueue']);
   const readiness={
     conversationWorkerReadiness:async()=>({ready:true,version:conversation.FINAL_XML_VERSION,supportedPointCounts:[1,9,16],labMemberScans:state.worker}),
     withConversationLaunchLock:async(_:string,run:()=>Promise<unknown>)=>run(),

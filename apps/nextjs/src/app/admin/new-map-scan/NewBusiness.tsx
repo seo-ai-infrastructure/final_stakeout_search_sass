@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { Building2, Check, MapPin, Search, X } from 'lucide-react';
-import { coordinatePair, keywordsForSetup, type Place } from './businessRules';
+import { coordinatePair, googleIdHelp, keywordsForSetup, type Place } from './businessRules';
 import type { Site } from './plan';
 import 'leaflet/dist/leaflet.css';
 import s from './builder.module.css';
@@ -232,17 +232,22 @@ export function NewBusiness({
               />
             </label>
             <label>
-              Google machine ID (KGMID) <small>Optional</small>
+              Google ID (KGMID)
               <input
+                required
                 type="text"
                 autoCapitalize="none"
                 maxLength={4000}
                 spellCheck={false}
-                placeholder="/g/… or Google Maps share link"
+                placeholder="Google Maps share link or /g/…"
+                aria-describedby="google-id-help"
                 value={kgmid}
                 onChange={(e) => setId(e.target.value)}
               />
             </label>
+            <p id="google-id-help" className={s.fieldHelp}>
+              {googleIdHelp}
+            </p>
             <label>
               Keywords
               <textarea

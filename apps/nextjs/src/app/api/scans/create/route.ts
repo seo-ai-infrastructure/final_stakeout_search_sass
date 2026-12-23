@@ -23,6 +23,7 @@ import { errorResponse } from '@/lib/api';
 import { redis } from '@stakeout/core/redis';
 import { knownSite } from '@/lib/businessSite';
 import { googleIdField } from '@/lib/googleId';
+import { knownGoogleId } from '@stakeout/core/googleIds';
 
 // Preparing proxy lists for every city in a new grid can take many Proxy-Seller calls.
 export const maxDuration = 300;
@@ -121,6 +122,9 @@ export async function POST(req: Request) {
     const pins = placed ? placed.pins : skip.size ? buildGrid(s).filter((p) => !skip.has(p.rowIdx + '_' + p.colIdx)) : undefined;
     // The business's own website, when none was given: taken from what the account already has, so the report can tell when an AI answer cites it.
     if (!s.targetDomain) s.targetDomain = await knownSite(u.id, s.targetBusiness);
+    // Its Google ID too, however the scan is started (an agent gives the name only): without it the scan
+    // counts whichever shop of the business Google lists first.
+    if (!s.targetKgmid) s.targetKgmid = await knownGoogleId(u.id, s.targetBusiness, s.centerLat, s.centerLng).catch(() => null);
     // Scan Now (first in line, 2 points a grid point) or scheduled (1 point): as soon as possible, or at the day and hour picked.
     const speed = asSpeed(body.speed);
     let cron: string | undefined;
@@ -153,7 +157,7 @@ export async function POST(req: Request) {
     // A customer just started a scan: if the worker has gone quiet, the admins hear about it now.
     await flushAlerts().catch(() => {});
     return Response.json(
-      { scanId: scan.id, creditsCharged: scan.creditsCharged, speed: scan.speed, runAt: scan.runAt?.toISOString() ?? null },
+      { scanId: scan.id, creditsCharged: scan.creditsCharged, speed: scan.speed, runAt: scan.runAt?.toISOString() ?? null, googleId: scan.targetKgmid },
       { status: 202 },
     );
   } catch (e) {

@@ -992,6 +992,53 @@
 .unlock svg {
   color: #a0bdff;
 }
+.needId {
+  margin-top: 12px;
+  padding: 13px;
+  background: #2a2015;
+  border: 1px solid #6b4a1f;
+  border-radius: 10px;
+  font-size: 12px;
+}
+.needId label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #ffd9a8;
+}
+.needId p {
+  margin: 4px 0 10px;
+  line-height: 1.5;
+  color: #d8cbb9;
+}
+.needId div {
+  display: flex;
+  gap: 8px;
+}
+.needId input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 11px;
+  background: #0a1019;
+  border: 1px solid #57462f;
+  border-radius: 8px;
+  color: white;
+}
+.needId button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 13px;
+  background: #de2529;
+  border-radius: 8px;
+  color: white;
+}
+.needId button svg {
+  width: 14px;
+  height: 14px;
+}
+.needId .warning {
+  margin: 9px 0 0;
+}
 .unlock button,
 .selectedAddress button {
   margin-left: auto;
@@ -1042,8 +1089,15 @@
   font-weight: 550;
   font-size: 13px;
 }
-.fields label + label {
+.fields label + label,
+.fields p + label {
   margin-top: 15px;
+}
+.newDialog .fieldHelp {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
 }
 .fields label small {
   font-size: 11px;
@@ -1162,7 +1216,8 @@
     gap: 16px;
   }
   .fields input,
-  .fields textarea {
+  .fields textarea,
+  .needId input {
     font-size: 16px;
   }
   .saveRow {

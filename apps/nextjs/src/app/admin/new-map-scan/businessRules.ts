@@ -1,6 +1,8 @@
 import type { Site, Snapshot } from './plan';
 
 export const firstScanMessage = 'Complete at least one Chrome scan for this business to unlock Competitors.';
+export const googleIdHelp =
+  'It tells us which Google listing to follow. In Google Maps, open the business, click Share and copy the link.';
 export type Place = { lat: number; lng: number; label: string; kind: string };
 
 export function keywordsForSetup(input: string) {

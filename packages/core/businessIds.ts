@@ -68,5 +68,9 @@ export function googleShortLink(input: unknown): string | null {
 export const isGoogleHost = (host: string) =>
   /^(?:[a-z0-9-]+\.)*google\.[a-z]{2,3}(?:\.[a-z]{2})?$/i.test(host) || /^(?:maps\.app\.)?goo\.gl$/i.test(host) || /^(?:g\.co|share\.google|g\.page)$/i.test(host);
 
+/** What to tell someone who has to give one, and gave nothing. */
+export const GOOGLE_ID_NEEDED = 'Add this business’s Google ID: its share link from Google Maps, or the ID itself (/g/…).';
+/** What to tell someone whose link opens the business, with no ID in it. */
+export const GOOGLE_ID_NOT_FOUND = 'No Google ID was found in that. On a computer, open the business in Google Maps, click Share, copy the link and paste it here.';
 /** What to tell someone whose paste holds no ID. */
 export const GOOGLE_ID_HELP = 'Enter the Google business ID, like /g/11c5wk8bxd (a Google link holding it works too).';

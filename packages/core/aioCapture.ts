@@ -57,7 +57,7 @@ import {
   type FirstSeenPhase,
 } from './aioSources';
 import { knownSite } from './citeSites';
-import { plainLetters, sameBusinessName } from './locations';
+import { businessKey, plainLetters, sameBusinessName } from './locations';
 import type { ScreenAnswer, ScreenSource } from './aioScreen';
 import type { AiEvidence, AiPresenceData } from './aiFlags';
 
@@ -950,7 +950,9 @@ export function buildAioCapture(
   // The snapshot has names only: a business already here under that name is the same one.
   const nameKey = (name: string) => 'name:' + (flatWords(name).trim() || name);
   const sameFirm = (a: string, b: string) => (flatWords(a).trim() !== '' && flatWords(a) === flatWords(b)) || sameBusinessName(a, b);
-  const byName = (name: string) => [...recs.values()].find((r) => r.name && sameFirm(r.name, name)) ?? null;
+  // (Of two shops of one business, the one of exactly this name.)
+  const nearest = (list: Rec[], name: string, of = (r: Rec) => r.name) => list.find((r) => of(r) && flatWords(of(r)!) === flatWords(name)) ?? list.find((r) => of(r) && sameFirm(of(r)!, name)) ?? null;
+  const byName = (name: string) => nearest([...recs.values()], name);
   // On the phone's screen before "Show more": unknown without the first screen's snapshot.
   const before = opts.shownBeforeExpansion ?? null;
   const expandedOnly = (name: string | null) => (before && name ? !before.some((s) => sameCardName(s, name)) : null);
@@ -973,7 +975,10 @@ export function buildAioCapture(
   const givenKey = new Map<number, string>();
   if (given)
     for (const c of given.cards) {
-      const r = c.id ? make(c.id, c.id, 'listing') : ((screen && byName(c.name)) || make(nameKey(c.name), null, 'listing'));
+      const had = screen ? byName(c.name) : null;
+      // On a scan of one listing (it has the ID), another shop of the business with a card of its own is another record.
+      const other = had !== null && had.card !== null && Boolean(opts.targetBusinessId) && flatWords(had.name!) !== flatWords(c.name);
+      const r = c.id ? make(c.id, c.id, 'listing') : had && !other ? had : make(nameKey(c.name), null, 'listing');
       r.name ??= c.name;
       givenKey.set(c.pos, r.key);
       if (r.card === null) {
@@ -1154,7 +1159,7 @@ export function buildAioCapture(
   if (screen)
     for (const twin of [...recs.values()]) {
       if (twin.id || twin.kind !== 'listing' || !twin.name) continue;
-      const own = [...recs.values()].find((r) => r.id && sameFirm(r.name ?? (r.id === opts.targetBusinessId ? (opts.targetName ?? '') : ''), twin.name!));
+      const own = nearest([...recs.values()].filter((r) => r.id), twin.name, (r) => r.name ?? (r.id === opts.targetBusinessId ? (opts.targetName ?? '') : ''));
       if (!own) continue;
       own.name ??= twin.name;
       own.card ??= twin.card;
@@ -1166,7 +1171,8 @@ export function buildAioCapture(
       for (const l of listing_sources) if (l.business_key === twin.key) Object.assign(l, { business_key: own.key, business_id: own.id });
       recs.delete(twin.key);
     }
-  const cardTotal = [...recs.values()].filter((r) => r.card !== null).length;
+  // Of all the cards on the page: two shops of one brand can each have one under the same name.
+  const cardTotal = Math.max([...recs.values()].filter((r) => r.card !== null).length, screen?.cards.length ?? 0);
   const placementOf = (r: Rec): AioPlacement | null =>
     r.card !== null ? { kind: 'card', card_position: r.card, ...(r.key === mapCardKey ? {} : { card_count: cardTotal }), after_expansion: r.afterExpansion } : r.recommended.size ? { kind: 'inline', sentence_index: Math.min(...r.recommended) } : null;
   const businesses: AioBusiness[] = [...recs.values()].map((r) => ({
@@ -1260,7 +1266,9 @@ export function buildAioCapture(
   // another ID). Of two with that name, the one with a card, then the first.
   if (!t && !identity && screen && tName) {
     const matches = [...recs.values()].filter((r) => !otherPlaces.has(r.key) && !(tId && r.id) && r.name && sameFirm(r.name, tName));
-    const same = matches.sort((a, b) => (a.card ?? 99) - (b.card ?? 99))[0] ?? null;
+    // A scan made for one listing (it has its ID): the one written exactly as tracked comes first, as in the ranks.
+    const own = tId ? matches.filter((r) => businessKey(r.name!) === businessKey(tName)) : [];
+    const same = (own.length ? own : matches).sort((a, b) => (a.card ?? 99) - (b.card ?? 99))[0] ?? null;
     if (same) {
       t = same;
       identity = 'name';

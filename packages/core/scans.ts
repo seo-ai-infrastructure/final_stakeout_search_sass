@@ -3,6 +3,7 @@ import { CONVERSATION_SURFACE, conversationRetryKey } from './conversationCaptur
 import { conversationRetryAmount, conversationRetryRefundReason, labConversationScanHold } from './conversationRerunBilling';
 import { conversationPilotCount, paidConversationCount } from './conversationPilot';
 import { scanNumbers } from './scanNumbers';
+import { otherListingRanks } from './googleListing';
 import { db, Prisma } from '@stakeout/db';
 import {
   buildGrid,
@@ -255,13 +256,24 @@ export async function settlePin(
         const completed = await tx.gridPin.findMany({
           where: { scanId: scan.id, status: 'COMPLETED' },
           select: {
+            id: true,
             rankFound: true,
+            topCompetitors: true,
             hasAiOverview: true,
             targetCitedInAi: true,
             proxyMeta: true,
             insights: true,
+            updatedAt: true,
           },
         });
+        // A scan made for one Google listing is about that one: another shop of the business that was
+        // ranked in its place, on a page the listing was not on, is not its rank.
+        if (scan.targetKgmid)
+          for (const fix of otherListingRanks(completed, scan.targetBusiness)) {
+            const point = completed.find((p) => p.id === fix.id)!;
+            await tx.gridPin.update({ where: { id: fix.id }, data: { ...fix.data, updatedAt: point.updatedAt } });
+            Object.assign(point, fix.data);
+          }
         const finalizedScan = await tx.gridScan.update({
           where: { id: scan.id },
           data: {

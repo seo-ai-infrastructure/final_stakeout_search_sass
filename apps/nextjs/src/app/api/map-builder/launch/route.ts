@@ -4,6 +4,7 @@ import { CoverageError } from '@/app/admin/new-map-scan/geometry';
 import { POST as createScan } from '@/app/api/scans/create/route';
 import { errorResponse } from '@/lib/api';
 import { requestKeyValid } from '@stakeout/core/requestKey';
+import { GOOGLE_ID_NEEDED } from '@stakeout/core/businessIds';
 import { OFFERED_GRID_SIZES } from '@stakeout/core/gridSizes';
 import { workspace, savedSite, sessionPrice } from '@/app/admin/new-map-scan/workspace';
 import { build, placement, km, scales, launchable } from '@/app/admin/new-map-scan/plan';
@@ -44,6 +45,7 @@ export async function POST(req: Request) {
       !['now', 'queue', 'later'].includes(body.timing)
     )
       return reject('Check your business, keyword and coverage.');
+    if (!site.kgmid) return reject(GOOGLE_ID_NEEDED);
     // The browser cannot specify coordinates, a scan owner, a network or a charge.
     const snap =
       o.mode === 'grid'

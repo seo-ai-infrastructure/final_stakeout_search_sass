@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { Fragment, useMemo, useState } from 'react';
 import { usePolling } from '@/lib/usePolling';
+import AdminGoogleIds from './AdminGoogleIds';
 
 type Failed = { id: string; row: number; col: number; city: string; error: string; refunded: boolean; at: string; phone: string | null; phoneModel: string | null };
 type Scan = {
@@ -127,6 +128,7 @@ export default function AdminScans() {
         </div>
       </div>
       {error && <p role="alert" className="text-rose-300">{error}</p>}
+      <AdminGoogleIds />
 
       <div className="grid gap-3 md:grid-cols-[repeat(3,minmax(0,1fr))_2fr]">
         <Stat label="Scans" value={scans.length.toLocaleString()} />
