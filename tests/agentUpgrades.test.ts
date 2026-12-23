@@ -85,6 +85,9 @@ test('the new agent tools become the right requests, and say no to a bad call', 
   assert.equal((toolCall('start_scan', scan) as Call).body?.targetType, 'mobile_chrome');
   assert.equal((toolCall('start_scan', { ...scan, searchIn: 'maps' }) as Call).body?.targetType, 'mobile_maps');
   assert.equal(typeof toolCall('start_scan', { ...scan, searchIn: 'bing' }), 'string');
+  // The listing to follow, when it is given; left out, the scan's own handler looks for the saved one.
+  assert.equal((toolCall('start_scan', { ...scan, googleId: ' /g/11c5wk8bxd ' }) as Call).body?.targetKgmid, '/g/11c5wk8bxd');
+  assert.equal('targetKgmid' in (toolCall('start_scan', scan) as Call).body!, false);
   // Wording of its own goes only to a network the post is going to.
   const post = toolCall('create_post', { ...L, body: 'For Google', outlets: ['facebook'], captions: { facebook: ' For Facebook ', linkedin: 'Not going there' } }) as Call;
   assert.deepEqual(post.body?.captions, { facebook: 'For Facebook' });

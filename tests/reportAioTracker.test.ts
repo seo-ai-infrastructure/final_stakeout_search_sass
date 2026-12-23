@@ -49,7 +49,7 @@ test('no AIO, unread, confirmed absence and unnumbered presence stay separate; a
     pin('ranked', true, presence({ featured: { kind: 'card', card_position: 12, after_expansion: false } })),
     pin('failed', true, presence(), { status: 'FAILED' }),
   ], 'Example Firm');
-  assert.deepEqual(s.points.map((p) => p.positionLabel), ['–', '?', '10+', 'Present', '#12']);
+  assert.deepEqual(s.points.map((p) => p.positionLabel), ['–', '?', 'Not included', 'Present', '#12']);
   assert.equal(s.unread.length, 1);
   assert.equal(s.readable.length, 3);
   assert.equal(s.appeared.length, 2);

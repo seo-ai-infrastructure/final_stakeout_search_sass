@@ -4,6 +4,7 @@ import * as crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import * as grid from '../packages/core/grid';
+import * as googleListing from '../packages/core/googleListing';
 import * as conversation from '../packages/core/conversationCapture';
 import * as rerun from '../packages/core/rerun';
 import * as scanNumbers from '../packages/core/scanNumbers';
@@ -52,7 +53,7 @@ function setup() {
   const db = { ...tx, $transaction: async (run: (t: typeof tx) => Promise<unknown>) => run(tx) };
   const quiet = async () => undefined;
   const deps: Record<string, unknown> = {
-    'node:crypto': crypto, './grid': grid, './conversationCapture': conversation, './rerun': rerun, './scanNumbers': scanNumbers,
+    'node:crypto': crypto, './grid': grid, './conversationCapture': conversation, './rerun': rerun, './scanNumbers': scanNumbers, './googleListing': googleListing,
     '@stakeout/db': { db, Prisma: { join: (x: unknown) => x, PrismaClientKnownRequestError: class extends Error {} } },
     './alerts': { nudgeAlerts: quiet, pushAlert: quiet, scanAlert: () => null, nudgePocket: quiet }, './webhooks': { queueScanWebhook: quiet },
     './forecastQueue': { enqueueScanForecast: quiet }, './officeScanEvents': { recordOfficeScanFinalized: quiet },
@@ -104,4 +105,21 @@ test('a point that had failed is charged, refunded and failed as always', async 
   await core.settlePin('p1', { error: 'DEVICE_OFFLINE' });
   assert.deepEqual([pins[0].status, pins[0].isRefunded, scan.status, scan.completedPins, scan.failedPins, scan.creditsRefunded], ['FAILED', true, 'PARTIAL', 2, 1, 1]);
   assert.equal(ledger.length, 2, 'one charge, one refund');
+});
+
+test('the last point is in: on a scan made for one listing, another shop of the business gives its rank back', async () => {
+  const shop = 'Acme Repair - Uptown', at = new Date('2026-12-20T10:00:00Z');
+  const finish = async (targetKgmid: string | null) => {
+    const { core, pins, scan } = setup();
+    Object.assign(scan, { targetBusiness: 'Acme Repair', targetKgmid, status: 'RUNNING', completedPins: 2 });
+    Object.assign(pins[0], { status: 'PENDING' });
+    Object.assign(pins[1], { rankFound: 1, topCompetitors: [shop, 'Other'], proxyMeta: { finderShown: true }, updatedAt: at });
+    Object.assign(pins[2], { rankFound: 1, topCompetitors: [shop, 'Other', 'Acme Repair'], proxyMeta: { finderShown: true }, updatedAt: at });
+    await core.settlePin('p1', { data: { rankFound: 2, topCompetitors: ['Other', 'Acme Repair'], proxyMeta: { finderShown: true } } as never });
+    return { ranks: pins.map((p) => p.rankFound), scan, pins };
+  };
+  const own = await finish('/g/11c5wk8bxd');
+  assert.deepEqual([own.ranks, own.scan.status, own.scan.arp], [[2, null, 3], 'COMPLETED', 2.5]);
+  assert.equal(own.pins[1].updatedAt, at);
+  assert.deepEqual((await finish(null)).ranks, [2, 1, 1], 'made for a name alone: the business’s first listing counts');
 });

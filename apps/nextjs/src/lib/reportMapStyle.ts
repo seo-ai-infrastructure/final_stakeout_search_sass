@@ -110,5 +110,5 @@ export function reportAiStyle(pin: AiPin, options: { position?: number | null; p
   if (!projected && ai.listing) return { ...base, fill: REPORT_MAP_COLORS.listing, border: '#7fb1e3', text: 'GBP', detail: 'Google business listing cited as an AI source; no numbered position recorded' };
   if (!projected && ai.websiteCited === 'verified') return { ...base, fill: REPORT_MAP_COLORS.website, border: '#6fd0ac', text: 'WEB', detail: 'Business website cited as an AI source; no numbered position recorded' };
   if ((options.projectedVisible ?? ai.visible) === true) return { ...base, fill: REPORT_MAP_COLORS.named, border: '#a993e0', text: 'yes', detail: 'Business found in the AI answer or its sources; no numbered position recorded' };
-  return { ...base, fill: REPORT_MAP_COLORS.absent, border: '#e07a68', text: '10+', detail: 'AI Overview triggered; business not found in the captured AI answer. 10+ is a not-found marker, not an observed position.' };
+  return { ...base, fill: REPORT_MAP_COLORS.absent, border: '#e07a68', text: '×', detail: 'Not included: an AI Overview showed here, without this business' };
 }

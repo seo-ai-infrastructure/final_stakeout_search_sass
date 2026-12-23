@@ -617,6 +617,9 @@ export function GeoGridDashboard({
         fill = packVisual.fill;
         el.style.borderColor = packVisual.border;
         text = packVisual.text;
+      } else if (p.status === 'FAILED' && mapMode === 'ai') {
+        // (In this view the cross says the business is not in the answer.)
+        text = '!';
       } else if (p.status === 'COMPLETED' && mapMode === 'ai') {
         const place = aiPlaceOf(p, projected?.businessName ?? scan.targetBusiness);
         const visual = reportAiStyle(p, { position: place?.pos, projectedVisible: projected ? Boolean(projected.aiCitedPinIds[p.id]) : undefined });
@@ -1116,8 +1119,8 @@ export function GeoGridDashboard({
                     <span><i style={{ background: REPORT_MAP_COLORS.named }} />TXT · named</span>
                     <span><i style={{ background: REPORT_MAP_COLORS.listing }} />GBP · listing cited</span>
                     <span><i style={{ background: REPORT_MAP_COLORS.website }} />WEB · website cited</span>
-                    <span><i style={{ background: REPORT_MAP_COLORS.absent }} /><b>10+</b> not found in AIO</span>
-                    <span><b>?</b> unread</span><span><b>–</b> no AIO</span>
+                    <span><i style={{ background: REPORT_MAP_COLORS.absent }} /><b>×</b> not included</span>
+                    <span><b>?</b> unread</span><span><b>–</b> no AIO</span>{scan.failedPins > 0 && <span><b>!</b> failed</span>}
                   </span>
                 )}
                   <button

@@ -66,12 +66,12 @@ function pointReading(pin: GridPinData, target: string): ReportAioPoint {
     reading: detailed ? 'detailed' : 'summary',
     appeared,
     position,
-    positionLabel: position !== null ? `#${position}` : appeared ? 'Present' : '10+',
+    positionLabel: position !== null ? `#${position}` : appeared ? 'Present' : 'Not included',
     positionDetail: position !== null
       ? `Observed ${detailed ? 'business card' : 'business list'} position ${position} in the AI Overview.`
       : appeared
         ? 'Business found in the answer or its sources; no numbered position was recorded.'
-        : 'Business not found in the captured AI answer. 10+ is a not-found marker, not an observed position.',
+        : 'An AI Overview showed here, without this business.',
     featured: detailed ? ai.featured?.kind ?? null : null,
     named: detailed && ai.named,
     listing: detailed && Boolean(ai.listing),

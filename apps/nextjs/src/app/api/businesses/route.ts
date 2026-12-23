@@ -3,7 +3,7 @@ import { parseBusiness } from '@stakeout/core/businesses';
 import { InputError } from '@stakeout/core/grid';
 import { getAuthenticatedUser } from '@/lib/auth';
 import { errorResponse } from '@/lib/api';
-import { googleIdField } from '@/lib/googleId';
+import { googleIdField, passIdOn } from '@/lib/googleId';
 
 /** GET /api/businesses: the signed-in user's saved businesses, newest first. */
 export async function GET() {
@@ -26,6 +26,7 @@ export async function POST(req: Request) {
     if ((await db.savedBusiness.count({ where: { userId: user.id } })) >= 500)
       throw new InputError('You have 500 saved businesses; delete one to add another.');
     const business = await db.savedBusiness.create({ data: { ...data, userId: user.id } });
+    await passIdOn(user.id, business);
     return Response.json({ business }, { status: 201 });
   } catch (e) {
     return errorResponse(e);

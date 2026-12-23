@@ -66,3 +66,6 @@ export function circleAround(lat: number, lng: number): { lat: number; lng: numb
     }
   return out;
 }
+
+/** What the scan is filed under when the buyer named no business (a scan always has one to look for). */
+export const NO_BUSINESS = 'Pocket test (no business named)';

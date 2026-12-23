@@ -1,4 +1,5 @@
 import { googleIdOf, googleIdsIn, googleShortLink, isGoogleHost } from '@stakeout/core/businessIds';
+import { fillKnownIds } from '@stakeout/core/googleIds';
 
 const UA = 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36';
 
@@ -47,4 +48,9 @@ export async function resolveGoogleId(input: unknown): Promise<string> {
 export async function googleIdField(input: unknown): Promise<unknown> {
   if (typeof input !== 'string' || !input.trim()) return input;
   return (await resolveGoogleId(input).catch(() => '')) || input;
+}
+
+/** A saved business has its Google ID now: its scans from before get it too, or the report would lose them as history. Never stops the save. */
+export async function passIdOn(userId: string, saved: { kgmid: string | null }): Promise<void> {
+  if (saved.kgmid) await fillKnownIds(userId).catch((e) => console.warn('[google-id] earlier scans left as they were:', (e as Error).message));
 }

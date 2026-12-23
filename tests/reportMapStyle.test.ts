@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { reportAiStyle, reportLocalStyle, reportOneBox, reportPackReading, reportPackStyle, REPORT_MAP_COLORS } from '../apps/nextjs/src/lib/reportMapStyle';
+import { aiKind, aiLabels } from '../apps/nextjs/private-studio/overview.mjs';
 
 const parsed = { v: 288, status: 'parsed', featured: null, named: false, listingCitedAsSource: false, listingInSources: null, websiteCited: false, citedSites: ['example.com'] };
 const pin = (hasAiOverview: boolean, presence = parsed) => ({ hasAiOverview, targetCitedInAi: false, insights: { ai: { shown: hasAiOverview, presence } } });
@@ -69,13 +70,19 @@ test('OneBox evidence identifies the holder only for confirmed, completed local 
   assert.equal(view(panel, 'mobile_apple'), null);
 });
 
-test('the raw-false/parsed v288 regression remains no AIO, with no trigger ring or 10+', () => {
+test('the raw-false/parsed v288 regression remains no AIO, with no trigger ring or cross', () => {
   const v = reportAiStyle(pin(false), { position: 3, projectedVisible: true });
   assert.equal(v.triggered, false);
   assert.equal(v.text, '–');
   assert.equal(v.fill, REPORT_MAP_COLORS.neutral);
-  assert.equal(reportAiStyle(pin(true)).text, '10+');
+  assert.equal(reportAiStyle(pin(true)).text, '×');
   assert.equal(reportAiStyle(pin(true)).triggered, true);
+});
+
+test('an AI Overview without the business reads as it does in Reporting 2.0', () => {
+  assert.equal(aiLabels.missing, 'Not included');
+  assert.ok(reportAiStyle(pin(true)).detail.startsWith(aiLabels.missing + ':'));
+  assert.equal(aiKind({ shown: true, ai: false }), 'missing');
 });
 
 test('AI reference symbols keep placement and overlapping evidence distinct', () => {

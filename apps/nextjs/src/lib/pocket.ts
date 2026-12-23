@@ -10,7 +10,7 @@ import { POCKET, POCKET_COUPON } from './pricing';
 import { appUrl, mailerConfigured, sendNoticeEmail } from './mailer';
 import { sendPasswordLink } from './passwordLinks';
 import { BLOCKED_ROLE } from './verification';
-import { POCKET_LIMIT, POCKET_WINDOW_DAYS, pocketRef, pocketStage, type PocketInput } from './pocketInput';
+import { NO_BUSINESS, POCKET_LIMIT, POCKET_WINDOW_DAYS, pocketRef, pocketStage, type PocketInput } from './pocketInput';
 
 /**
  * The $1 pocket test: a visitor with no account pays $1 on Stripe's checkout page and one live phone
@@ -31,9 +31,6 @@ type Session = {
   metadata?: Record<string, string> | null;
 };
 type Row = NonNullable<Awaited<ReturnType<typeof db.pocketTest.findUnique>>>;
-
-/** What the scan is filed under when the buyer named no business (a scan always has one to look for). */
-const NO_BUSINESS = 'Pocket test (no business named)';
 
 /** One point at the buyer's spot, on mobile data (the spec has a grid size, but only its centre is ever made). */
 const spec = (r: { keyword: string; business: string; lat: number; lng: number }) =>

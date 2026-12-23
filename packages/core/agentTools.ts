@@ -141,6 +141,7 @@ export const TOOLS: Tool[] = [
     weekday: { type: 'integer', minimum: 0, maximum: 6, description: 'For a weekly scan: the day, 0 Sunday to 6 Saturday. Default 1 (Monday).' },
     searchIn: { type: 'string', enum: ['google', 'maps'], description: 'Where to search: Google search in Chrome (the default, which also records the AI Overview) or the Google Maps app (no AI Overview). Maps is refused where that surface is not switched on.' },
     website: str('The business’s own website, e.g. stuartsplumbing.com, so the report can tell when an AI answer cites it. Left out, it is taken from the account’s earlier scans of the business or its listing, when one is known.'),
+    googleId: str('Google’s ID for the business’s listing (/g/…), or its share link from Google Maps: the scan then follows that one listing when the business has several. Left out, it is taken from the account’s saved business of this name near the centre, when one is known. The answer says which `googleId` the scan follows; null means none is known, so the first listing with this name counts.'),
   }, ['keyword', 'business', 'lat', 'lng']),
   tool('get_scan_point', 'Everything recorded at one point of a scan: every business on the page in the order Google showed them, the AI Overview’s text and the sites it cites, the town and network it was searched from, and links to the screen recording and the raw evidence.', {
     scanId: str('The scan’s `id` from list_scans.'), row: { type: 'integer', minimum: 0, description: 'The point’s `row` from get_scan.' }, col: { type: 'integer', minimum: 0, description: 'The point’s `col` from get_scan.' },
@@ -292,7 +293,7 @@ export function toolCall(name: string, a: Record<string, unknown>): Call | strin
       if (a.searchIn !== undefined && a.searchIn !== null && !['google', 'maps'].includes(s(a.searchIn))) return 'searchIn must be google or maps.';
       if (repeat === 'once' && (a.at !== undefined || a.weekday !== undefined)) return 'A time of day is for a scan that repeats: set repeat to daily or weekly, or leave `at` out to run it once, now.';
       const when = repeat !== 'once' && a.at !== undefined ? { scheduleAt: s(a.at), scheduleTimezone: s(a.timezone), ...(a.weekday !== undefined ? { scheduleWeekday: a.weekday } : {}) } : {};
-      return { route: 'scan-create', method: 'POST', body: { keyword: s(a.keyword), targetBusiness: s(a.business), centerLat: a.lat, centerLng: a.lng, gridSize, spacingKm, targetType: a.searchIn === 'maps' ? 'mobile_maps' : 'mobile_chrome', scheduleType: repeat, ...when, ...(s(a.website).trim() ? { targetDomain: s(a.website).trim() } : {}) } };
+      return { route: 'scan-create', method: 'POST', body: { keyword: s(a.keyword), targetBusiness: s(a.business), centerLat: a.lat, centerLng: a.lng, gridSize, spacingKm, targetType: a.searchIn === 'maps' ? 'mobile_maps' : 'mobile_chrome', scheduleType: repeat, ...when, ...(s(a.website).trim() ? { targetDomain: s(a.website).trim() } : {}), ...(s(a.googleId).trim() ? { targetKgmid: s(a.googleId).trim() } : {}) } };
     }
     case 'get_scan_point': {
       const row = Number(a.row), col = Number(a.col);

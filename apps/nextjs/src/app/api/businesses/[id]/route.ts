@@ -3,7 +3,7 @@ import { parseBusiness } from '@stakeout/core/businesses';
 import { InputError } from '@stakeout/core/grid';
 import { getAuthenticatedUser } from '@/lib/auth';
 import { errorResponse } from '@/lib/api';
-import { googleIdField } from '@/lib/googleId';
+import { googleIdField, passIdOn } from '@/lib/googleId';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -16,6 +16,7 @@ export async function PATCH(req: Request, c: Ctx) {
     const data = parseBusiness(raw);
     const r = await db.savedBusiness.updateMany({ where: { id: (await c.params).id, userId: user.id }, data });
     if (!r.count) throw new InputError('Saved business not found.', 404);
+    await passIdOn(user.id, data);
     return Response.json({ business: await db.savedBusiness.findUnique({ where: { id: (await c.params).id } }) });
   } catch (e) {
     return errorResponse(e);

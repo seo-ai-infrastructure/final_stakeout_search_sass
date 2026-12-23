@@ -1,6 +1,9 @@
 import { reserveLookup } from '@/app/admin/new-map-scan/lookupLimit';
 import { POST as saveBusiness } from '@/app/api/businesses/route';
 import { market, InputError } from '@stakeout/core/grid';
+import { GOOGLE_ID_NEEDED, GOOGLE_ID_NOT_FOUND } from '@stakeout/core/businessIds';
+import { giveGoogleId } from '@stakeout/core/googleIds';
+import { resolveGoogleId } from '@/lib/googleId';
 import { workspace, savedSite } from '@/app/admin/new-map-scan/workspace';
 import { CoverageError } from '@/app/admin/new-map-scan/geometry';
 import { searchAddresses } from '@/app/admin/new-map-scan/sources';
@@ -32,8 +35,20 @@ export async function POST(req: Request) {
       await reserveLookup(data.owner);
       return reply({ places: await searchAddresses(text) });
     }
+    if (body?.action === 'identify') {
+      // A business saved before the ID was required gets it here, and so do its earlier scans.
+      if (!(await savedSite(data, body.id))) return reply({ error: 'Choose a saved business.' }, 404);
+      if (typeof body.kgmid !== 'string' || !body.kgmid.trim()) return reply({ error: GOOGLE_ID_NEEDED }, 400);
+      const kgmid = await resolveGoogleId(body.kgmid);
+      if (!kgmid) return reply({ error: GOOGLE_ID_NOT_FOUND }, 400);
+      await giveGoogleId(body.id, kgmid, data.owner);
+      return reply({ business: await savedSite(data, body.id) });
+    }
     if (body?.action !== 'create') return reply({ error: 'Choose a business action.' }, 400);
-    const { name, domain, kgmid, centerLabel, centerLat, centerLng, keywords } = body;
+    const { name, domain, centerLabel, centerLat, centerLng, keywords } = body;
+    if (typeof body.kgmid !== 'string' || !body.kgmid.trim()) return reply({ error: GOOGLE_ID_NEEDED }, 400);
+    const kgmid = await resolveGoogleId(body.kgmid);
+    if (!kgmid) return reply({ error: GOOGLE_ID_NOT_FOUND }, 400);
     if (
       !Number.isFinite(centerLat) ||
       !Number.isFinite(centerLng) ||

@@ -42,6 +42,7 @@ import {
 } from './plan';
 import s from './builder.module.css';
 import { NewBusiness, businessRequest } from './NewBusiness';
+import { GoogleIdPrompt } from './GoogleIdPrompt';
 import { pendingSetup } from './routing';
 import { firstScanMessage } from './businessRules';
 
@@ -118,6 +119,7 @@ export default function Builder(props: Props) {
           site={site}
           onSelect={pickSite}
           onAdd={() => add(true)}
+          onIdentified={(b) => setSites((list) => list.map((x) => (x.id === b.id ? { ...x, kgmid: b.kgmid } : x)))}
         />
       ) : (
         <div className={s.root}>
@@ -164,9 +166,15 @@ function LocationBuilder({
   site,
   onSelect,
   onAdd,
+  onIdentified,
   loopPath,
   workspaceKey,
-}: Props & { site: Site; onSelect: (id: string) => void; onAdd: () => void }) {
+}: Props & {
+  site: Site;
+  onSelect: (id: string) => void;
+  onAdd: () => void;
+  onIdentified: (site: Site) => void;
+}) {
   const [history, setHistory] = useState<'loading' | 'locked' | 'eligible' | 'failed'>('loading');
   const [retry, recheck] = useState(0);
   useEffect(() => {
@@ -223,7 +231,8 @@ function LocationBuilder({
             ? { mode, width, rival, term: keys[0], address }
             : { mode };
   const query = JSON.stringify({ id: site.id, selection: intent });
-  const id = query + '#' + version;
+  // (Coverage is kept by business, its Google ID included: once that is added, it is asked for again.)
+  const id = query + '#' + version + '#' + (site.kgmid ?? '');
   const current = result?.id === id ? result : null;
   const snap = current?.snapshot || null;
   const force = useRef(false);
@@ -335,25 +344,27 @@ function LocationBuilder({
   const draft =
     (mode === 'corridor' || mode === 'competitors') &&
     target.trim() !== (mode === 'corridor' ? destination : address);
-  const warn = draft
-    ? 'Apply the address change before review.'
-    : unavailable
-      ? pending
-        ? 'Preparing coverage…'
-        : 'Choose an available area to review.'
-      : active > cap
-        ? 'Over ' + cap + ' pins. Widen spacing or exclude points.'
-        : active < 3
-          ? 'Keep at least three pins.'
-          : !keys.length
-            ? 'Enter a keyword to review.'
-            : keys.some((k) => k.length > 200) || keys.length > 10
-              ? 'Use up to 10 keywords, each 200 characters or less.'
-              : total > balance
-                ? 'Short by ' + num(total - balance) + ' sessions. Reduce pins or keywords.'
-                : timing === 'later' && (!time || !date)
-                  ? 'Choose a date and time.'
-                  : '';
+  const warn = !site.kgmid
+    ? 'Add the business’s Google ID to review.'
+    : draft
+      ? 'Apply the address change before review.'
+      : unavailable
+        ? pending
+          ? 'Preparing coverage…'
+          : 'Choose an available area to review.'
+        : active > cap
+          ? 'Over ' + cap + ' pins. Widen spacing or exclude points.'
+          : active < 3
+            ? 'Keep at least three pins.'
+            : !keys.length
+              ? 'Enter a keyword to review.'
+              : keys.some((k) => k.length > 200) || keys.length > 10
+                ? 'Use up to 10 keywords, each 200 characters or less.'
+                : total > balance
+                  ? 'Short by ' + num(total - balance) + ' sessions. Reduce pins or keywords.'
+                  : timing === 'later' && (!time || !date)
+                    ? 'Choose a date and time.'
+                    : '';
   const toggle = useCallback(
     (key: string) => exclude((old) => (old.includes(key) ? old.filter((x) => x !== key) : [...old, key])),
     [],
@@ -463,6 +474,7 @@ function LocationBuilder({
                   ))}
                 </select>
               </label>
+              {!site.kgmid && <GoogleIdPrompt workspaceKey={workspaceKey} site={site} saved={onIdentified} />}
               <div className={s.space} />
               <h2>
                 <label htmlFor="pilot-keys">Keywords</label> <small>{keys.length} of 10</small>

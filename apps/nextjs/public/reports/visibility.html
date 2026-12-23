@@ -435,7 +435,7 @@ details.reading-note>summary{color:var(--ink);font-weight:650;padding:1px 0 8px}
       <span class="chip"><span class="dot" style="background:var(--blue)"></span>Google listing cited</span>
       <span class="chip"><span class="dot" style="background:var(--green)"></span>Website cited</span>
     </div>
-    <p style="margin-top:8px">No AI Overview is shown as <b>–</b>. <b>10+</b> means an AI Overview appeared, but the business was not found in the captured answer; it is not a measured rank of #10. Unreadable answers are marked <b>?</b> and excluded from business-in-answer percentages. Older captures retain their <b>earlier reading</b>.</p>
+    <p style="margin-top:8px">No AI Overview is shown as <b>–</b>. <b>×</b> means an AI Overview appeared, but the business was not included in it. Unreadable answers are marked <b>?</b> and excluded from business-in-answer percentages. Older captures retain their <b>earlier reading</b>.</p>
   </details>
 
   
@@ -1227,7 +1227,7 @@ function pinStyle(p) {
   if (p.listing) return { bg: '#244e78', bd: '#7fb1e3', txt: 'GBP', tip: 'Google listing cited as a source', sq: true, small: true };
   if (p.website === 'confirmed') return { bg: '#1f5f4a', bd: '#6fd0ac', txt: 'WEB', tip: 'Website cited', sq: true, small: true };
   if (p.website === 'possible') return { bg: '#2d3943', bd: '#f1c56a', txt: '?', tip: 'AI Overview triggered; possible website citation needs confirmation', dash: true, sq: true };
-  return { bg: '#b6402f', bd: '#e07a68', txt: '10+', tip: 'AI Overview triggered; business not found in the captured answer. Not a measured rank of #10.', sq: true };
+  return { bg: '#b6402f', bd: '#e07a68', txt: '×', tip: 'Not included: an AI Overview showed here, without this business', sq: true };
 }
 function legend() {
   const sw = (bg, bd, t, dash, sq) => `<span><i class="dot" style="width:12px;height:12px;background:${bg};border:2px ${dash ? 'dashed' : 'solid'} ${bd}${sq ? ';border-radius:3px' : ''}"></i>${t}</span>`;

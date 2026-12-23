@@ -47,7 +47,7 @@ export function aiPlaceMarker(pin: AiMapPin, options: { position?: number | null
     detail: 'Business was found in the captured AI answer or its sources; no numbered placement was recorded',
   };
   return {
-    ...base, kind: 'not-found' as const, fill: AI_PLACE_COLORS.notFound, text: '10+',
-    detail: 'Business not found in captured AI answer. 10+ is the not-found marker, not an observed position.',
+    ...base, kind: 'not-found' as const, fill: AI_PLACE_COLORS.notFound, text: '×',
+    detail: 'Not included: an AI Overview showed here, without this business',
   };
 }
