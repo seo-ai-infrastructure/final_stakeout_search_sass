@@ -35,8 +35,9 @@ export function kindLabel(kind: string): string {
   const k = kind.trim();
   const known: [RegExp, string][] = [
     [/^RPA_SURFACE_ERROR location_not_refreshed/, "Location not refreshed"],
-    [/^RPA_SURFACE_ERROR no_scroll/, "Template didn't scroll the results"],
+    [/^RPA_SURFACE_ERROR no_scroll/, "The results page hadn't finished loading"],
     [/^RPA_SURFACE_ERROR finder_not_opened/, 'The full list of businesses never opened'],
+    [/^RPA_SURFACE_ERROR finder_not_loaded/, 'The full list opened before its businesses loaded'],
     [/^RPA_SURFACE_ERROR ai_list_not_read/, "AI answer cites the business but its list wasn't read"],
     [/^RPA_SURFACE_ERROR (surface_error|template)/, 'Template reported a wrong page'],
     [/^RPA_SURFACE_ERROR blocked/, 'Template reported being blocked'],
@@ -60,6 +61,7 @@ export function kindLabel(kind: string): string {
     [/^UNRECOGNIZED_RESULT_LAYOUT/, 'Results page not recognised'],
     [/^FLAG_CAPTCHA_DETECTED/, 'Captcha'],
     [/^FLAG_MAP_DRIFT_OR_CHALLENGE/, 'Map moved or a challenge appeared'],
+    [/^DUOPLUS_POINT_ON_WATER/, 'The grid point is on water'],
     [/^EMPTY_VIDEO/, 'No video recorded'],
     [/^DEVICE_SCRIPT_FAILED/, 'Recorder script failed'],
     [/^DEVICE_BUNDLE_TIMEOUT/, 'Evidence never finished on the phone'],

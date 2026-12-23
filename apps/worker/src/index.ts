@@ -4,7 +4,7 @@ import { mobileCircuitWaiting, beginMobileAttempt, endMobileAttempt } from './mo
 import { circuitReason } from './mobileCircuitState';
 import { meteredOnlyRecovery } from '@stakeout/core/mobileRecovery';
 import {indexChromeVideo,kickIndex,closeIndex} from './chromeRecording';
-import { adbUnreachable, failureCode, phoneInScope } from '@stakeout/core/fleetHealth';
+import { adbUnreachable, failureCode, phoneInScope, refusedOnWater } from '@stakeout/core/fleetHealth';
 import { fleetWhere } from '@stakeout/core/hardware';
 import { evidenceOf, failureKind, parseEntries, refusedRun, refusedSummary, stageSeconds, timingLine, timingSummary, REFUSED_KEEP, REFUSED_KEY, TIMINGS_KEEP, TIMINGS_KEY, type Marks, type RefusedRun, type RunTiming } from '@stakeout/core/runLog';
 import { backfillInsights, backfillPackRanks } from './insightsBackfill';
@@ -436,7 +436,7 @@ async function execute(job: Job, token?: string) {
         await noteRefused(pin, d, e, job.attemptsMade + 1, attemptStart).catch((err) => console.warn('[refused] not listed:', (err as Error).message));
         await job.updateData({ ...job.data, lastPhone: d.imageId }).catch(() => {});
       }
-      if (recovery && e instanceof Error && e.message.includes('Countries in the current geographic location')) {
+      if (recovery && e instanceof Error && refusedOnWater(e.message)) {
         await job.updateData({ ...job.data, lastPhone: d.imageId }).catch(() => {});
       }
       // Can't reach the phone over ADB: our outbound IP may have changed. Re-whitelist it.

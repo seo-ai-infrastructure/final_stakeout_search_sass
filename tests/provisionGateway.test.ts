@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import * as crypto from 'node:crypto';
 import ts from 'typescript';
 import * as hubs from '../apps/worker/src/voidmobHub';
+import * as waterPoint from '../apps/worker/src/waterPoint';
 import * as targets from '../packages/core/mobileTargets';
 import * as wait from '../packages/core/proxyWait';
 import * as gate from '../packages/core/proxyGate';
@@ -113,6 +114,7 @@ async function provisionFlorida(outcomes: string[], carrierAccess = 'customer') 
     './voidmobPlan': { chromeMobilePlan: async () => plan, carrierAccess: async () => carrierAccess },
     './voidmobTransport': { targetTransportFinder: () => async () => { attemptsAtAlternates++; return null; } },
     './voidmobHub': hubs,
+    './waterPoint': waterPoint,
     './duoplus': {
       async duoplusPost(path: string, rec: { user: string }) {
         calls.push(path + ' ' + rec.user.split('_s_')[0]);

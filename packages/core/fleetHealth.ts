@@ -21,6 +21,13 @@ export function isDeviceAttributable(code: string) {
 }
 
 /**
+ * DuoPlus will not place a phone where it finds no country, which is open water: every such refusal so
+ * far was a grid point in a river, bay or harbour (the Hudson, the Potomac, Newark Bay). It says
+ * nothing about the phone, and the same point is often taken when asked again.
+ */
+export const refusedOnWater = (message: string) => /Countries in the current geographic location/i.test(message);
+
+/**
  * A short code for why a point failed. Errors from libraries (e.g. the S3 client's
  * "NoSuchBucket") carry their real type in `name`; our own errors start with a CODE.
  */
