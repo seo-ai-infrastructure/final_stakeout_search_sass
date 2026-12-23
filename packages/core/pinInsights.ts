@@ -1,6 +1,7 @@
 import type { AiPresenceData } from './aiFlags';
 import { isGoogleSource } from './googleSource';
 import { canonicalUrl } from './aioChecklist';
+import { findBusiness } from './locations';
 import { aiNameFor, isLocalFinder, isMapsList, readAiCopy, readAiOverview, readLocalFinder, readMapsList, readResultsPage, sameBusiness, uiLabels } from './serpEvidence';
 import { readOrganicResults, type OrganicObservation } from './organicResults';
 
@@ -100,6 +101,12 @@ export function aiSourcesFromSnapshot(xml: string | null | undefined): string[] 
   return out;
 }
 
+/** The tracked business's own card among the list's (-1: not on it); its ad is not its place. */
+export function youIn(finder: InsightListing[], target: string, targetKgmid?: string | null): number {
+  const organic = finder.map((l, at) => ({ l, at })).filter((x) => !x.l.ad);
+  return organic[findBusiness(organic.map((x) => x.l.name), target, targetKgmid, sameBusiness)]?.at ?? -1;
+}
+
 export function buildPinInsights(input: {
   serp: string | null;
   finder: string | null;
@@ -123,7 +130,7 @@ export function buildPinInsights(input: {
         rating: l.rating ? Number(l.rating) : null,
         reviews: toCount(l.reviews),
       }));
-  const youAt = finder.findIndex((l) => !l.ad && sameBusiness(l.name, input.target));
+  const youAt = youIn(finder, input.target, input.targetKgmid);
   const you = youAt >= 0 ? { pos: finder[youAt].pos, miles: finder[youAt].miles } : { pos: null, miles: null };
 
   const ads: PinInsights['ads'] = [];

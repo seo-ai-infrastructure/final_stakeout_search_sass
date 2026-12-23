@@ -1,6 +1,8 @@
-/** Decode numeric references in captured labels as plain text, once. Preserve raw receipts. */
+import { plainLetters } from './locations';
+
+/** Decode numeric references in captured labels as plain text, once, and decorative letters as plain ones. Preserve raw receipts. */
 export function listingLabel(raw: string): string {
-  if (!raw.includes('&#')) return raw;
+  if (!raw.includes('&#')) return plainLetters(raw);
   return raw.replace(/&#(x[0-9a-f]{1,6}|[0-9]{1,7});/gi, (match, digits: string) => {
     const code = /^x/i.test(digits) ? Number.parseInt(digits.slice(1), 16) : Number(digits);
     if (code < 32 || code > 0x10ffff || (code >= 0x7f && code <= 0x9f) ||

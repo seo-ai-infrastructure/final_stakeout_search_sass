@@ -104,7 +104,7 @@ function sample(base: string) {
     status: 'COMPLETED',
     points: { total: 25, completed: 25, failed: 0 },
     rank: { averageRank: 4.2, averageRankCountingNotFound: 6.1, shareOfLocalVoice: 44, top3Points: 11, foundPoints: 22, notFoundPoints: 3, bestRank: 1 },
-    aiOverview: { status: 'cites_business', shownAtPoints: 9, citesBusinessAtPoints: 4, shownRate: 36, citationRate: 16 },
+    aiOverview: { status: 'cites_business', shownAtPoints: 9, citesBusinessAtPoints: 4, notReadAtPoints: 0, shownRate: 36, citationRate: 16 },
     reportUrl: `${base}/share/example`,
     visibilityReportUrl: `${base}/reports/visibility.html?share=example`,
     startedAt: new Date(Date.now() - 20 * 60000).toISOString(),

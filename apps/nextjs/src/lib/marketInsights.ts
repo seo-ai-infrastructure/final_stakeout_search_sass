@@ -22,6 +22,8 @@ export type InsightPin = BuyingPowerPin & {
 const norm = (s: string) =>
   s.toLowerCase().replace(/&/g, ' and ').replace(/\b(llc|inc|co|corp|company|ltd)\b\.?/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
 const done = (pins: InsightPin[]) => pins.filter((p) => p.status === 'COMPLETED');
+/** A point's list with each business once, at its best place: a chain can have two shops of one name on it. */
+const firstOfEach = (list: string[]) => list.map((name, i) => ({ name, i })).filter(({ name }, at) => list.findIndex((n) => norm(n) === norm(name)) === at);
 
 /** 1. Who owns the valuable ground: each business's share of the grid's buying power where it is top 3. */
 export function groundOwners(pins: InsightPin[], target: string, limit = 8) {
@@ -30,7 +32,7 @@ export function groundOwners(pins: InsightPin[], target: string, limit = 8) {
   const total = ranked.reduce((a, p) => a + (shares.get(p.id) ?? 0), 0);
   const rows = new Map<string, { name: string; top3: number; share: number }>();
   for (const p of ranked)
-    for (const name of p.topCompetitors!.slice(0, 3)) {
+    for (const name of firstOfEach(p.topCompetitors!.slice(0, 3)).map((x) => x.name)) {
       const r = rows.get(norm(name)) ?? { name, top3: 0, share: 0 };
       r.top3++;
       r.share += shares.get(p.id) ?? 0;
@@ -213,7 +215,7 @@ export function packOrder(pins: (InsightPin & { topCompetitors?: string[] | null
   const all = done(pins);
   const rows = new Map<string, { name: string; top3: number; sum: number; found: number }>();
   for (const p of all)
-    (p.topCompetitors ?? []).forEach((name, i) => {
+    firstOfEach(p.topCompetitors ?? []).forEach(({ name, i }) => {
       const k = norm(name);
       const r = rows.get(k) ?? { name, top3: 0, sum: 0, found: 0 };
       if (i < 3) r.top3++;

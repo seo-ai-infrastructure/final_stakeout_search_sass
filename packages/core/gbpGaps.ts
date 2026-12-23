@@ -69,9 +69,12 @@ export function topRivals(pins: { status: string; topCompetitors?: string[] | nu
   const seen = new Map<string, { name: string; points: number }>();
   for (const p of pins) {
     if (p.status !== 'COMPLETED') continue;
+    // (A chain can hold two of the three places: still one point.)
+    const here = new Set<string>();
     for (const name of (p.topCompetitors ?? []).slice(0, 3)) {
       const k = norm(name);
-      if (!k || k === norm(client)) continue;
+      if (!k || k === norm(client) || here.has(k)) continue;
+      here.add(k);
       const r = seen.get(k) ?? { name, points: 0 };
       r.points++;
       seen.set(k, r);

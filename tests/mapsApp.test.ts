@@ -25,6 +25,18 @@ test('Maps app: organic cards rank in list order across screens, each business o
   assert.deepEqual(r.ads.map((a) => a.name), ['Those Guys Painting Co']);
 });
 
+test('Maps app: a name in decorative letters is read in plain ones, and the tracked listing comes before its other shops', async () => {
+  const { readMapsList } = await import('../packages/core/serpEvidence');
+  const coded = (s: string) => [...s].map((c) => (/[A-Z]/.test(c) ? `&#${0x1d400 + c.charCodeAt(0) - 65};` : /[a-z]/.test(c) ? `&#${0x1d41a + c.charCodeAt(0) - 97};` : c)).join('');
+  const card = (name: string, y: number) => `<node class="android.widget.LinearLayout" bounds="[0,${y}][1080,${y + 300}]"><node resource-id="com.google.android.apps.maps:id/title" class="android.widget.TextView" text="${name}" bounds="[60,${y}][900,${y + 60}]"/><node class="android.widget.TextView" text="Repair shop" bounds="[60,${y + 60}][900,${y + 120}]"/></node>`;
+  const xml = `<?xml version="1.0"?><hierarchy><node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]"><node resource-id="com.google.android.apps.maps:id/search_list_layout" class="android.support.v7.widget.RecyclerView" bounds="[0,300][1080,2300]">${card(coded('Riverside Repair') + '- ' + coded('Data Recovery Uptown'), 300)}${card('Other Shop', 700)}${card('Riverside Repair', 1100)}</node></node></hierarchy>`;
+  const names = ['Riverside Repair- Data Recovery Uptown', 'Other Shop', 'Riverside Repair'];
+  assert.deepEqual(readMapsList([xml]).map((c) => c.name), names);
+  const one = parsePinXmlBundle([xml], [], 'Riverside Repair', '/g/11test');
+  assert.deepEqual([one.orderedBusinesses, one.targetRank], [names, 3]);
+  assert.equal(parsePinXmlBundle([xml], [], 'Riverside Repair').targetRank, 1);
+});
+
 test('Maps app: a screen with no card titles (photos, hours) adds nothing and is not an error on its own with ads', () => {
   assert.throws(() => parsePinXmlBundle([scrolled], [], 'x'), /UNRECOGNIZED_RESULT_LAYOUT/);
   assert.doesNotThrow(() => parsePinXmlBundle([top, scrolled], [], 'x'));

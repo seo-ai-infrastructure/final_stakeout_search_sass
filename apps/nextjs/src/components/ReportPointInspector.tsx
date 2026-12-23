@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useMemo, useState } from 'react';
-import { ArrowUpRight, ChevronLeft, ChevronRight, MapPin, Play, Search, Smartphone } from 'lucide-react';
+import { ArrowUpRight, ChevronLeft, ChevronRight, MapPin, Play, RotateCcw, Search, Smartphone } from 'lucide-react';
 import { aiFlagLines, pinAi } from '@stakeout/core/aiFlags';
 import { isLocalPackSurface, noLocalResults, oneBoxOf } from '@stakeout/core/localRank';
 import { reportOneBox, reportPackReading, reportPackStyle } from '@/lib/reportMapStyle';
@@ -21,6 +21,9 @@ export type ReportPointInspectorProps = {
   shared?: boolean;
   shareToken?: string;
   localComparison?: { name: string; rank: number | null };
+  /** Admins: puts this one point back in line, at no charge. A finished point keeps its result until the new one is in. */
+  onSearchAgain?: (id: string) => void;
+  searchingAgain?: boolean;
 };
 
 function localObservation(pin: GridPinData, targetType: string, targetBusiness: string, comparison?: ReportPointInspectorProps['localComparison']) {
@@ -70,7 +73,7 @@ function sourceLink(source: string): { label: string; href: string | null } {
 }
 
 /** A persistent view of one captured point. Local rank, AI appearance and AI placement are independent observations. */
-export function ReportPointInspector({ scan, pin, onSelect, onOpenEvidence, shareToken, localComparison }: ReportPointInspectorProps) {
+export function ReportPointInspector({ scan, pin, onSelect, onOpenEvidence, shareToken, localComparison, onSearchAgain, searchingAgain }: ReportPointInspectorProps) {
   const headingId = useId();
   const tabsId = useId();
   const [tab, setTab] = useState<'answer' | 'sources'>('answer');
@@ -196,6 +199,12 @@ export function ReportPointInspector({ scan, pin, onSelect, onOpenEvidence, shar
             )}
           </div>
           <button type="button" className={styles.receiptButton} onClick={onOpenEvidence}><ArrowUpRight size={18} aria-hidden />Open full receipt</button>
+          {onSearchAgain && (complete || pin.status === 'FAILED') && (
+            <div className={styles.searchAgain}>
+              <button type="button" className={styles.textButton} disabled={searchingAgain} onClick={() => onSearchAgain(pin.id)}><RotateCcw size={14} aria-hidden />{searchingAgain ? 'Starting…' : 'Search this point again'}</button>
+              <small>{complete ? 'No charge. If the new search fails, this result is kept.' : 'No charge.'}</small>
+            </div>
+          )}
         </>
       )}
     </aside>

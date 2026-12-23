@@ -4,6 +4,30 @@ export const CONVERSATION_RERUN_MARKER = 'CONVERSATION_RERUN_REQUESTED';
 /** Older workers only claim PENDING points. Paid Loop retries require generation-aware settlement. */
 export const CONVERSATION_RERUN_PENDING = 'RERUN_PENDING';
 
+/**
+ * A finished point an admin is searching again keeps its result until the new one is in, and for
+ * good if the new search fails or is stopped. `proxyMeta.finishedBefore` marks it, and holds the
+ * evidence behind that result: a refused try links its own to the point.
+ */
+export type FinishedBefore = { bundle: string | null; video: string | null; sha256: string | null };
+export function finishedBefore(meta: unknown): FinishedBefore | null {
+  const kept = (meta as { finishedBefore?: Partial<FinishedBefore> } | null)?.finishedBefore;
+  return kept && typeof kept === 'object' ? { bundle: kept.bundle ?? null, video: kept.video ?? null, sha256: kept.sha256 ?? null } : null;
+}
+/** What to write on such a point when the new search failed: its result as it was, with the reason noted. */
+export function keepResult(meta: unknown, kept: FinishedBefore, error: string) {
+  const { finishedBefore: _marker, ...rest } = (meta ?? {}) as Record<string, unknown>;
+  void _marker;
+  return {
+    status: 'COMPLETED',
+    lastError: null,
+    dumpsTarUrl: kept.bundle,
+    videoUrl: kept.video,
+    evidenceSha256: kept.sha256,
+    proxyMeta: { ...rest, rerunFailed: { at: new Date().toISOString(), reason: error.slice(0, 200) } },
+  };
+}
+
 /** Credits to re-run failed points: the normal price per point, only for points that were refunded. */
 export function rerunCharge(points: { isRefunded: boolean }[], creditsCharged: number, totalPins: number) {
   const perPoint = totalPins > 0 ? creditsCharged / totalPins : 0;

@@ -3,6 +3,7 @@ import { db } from '@stakeout/db';
 import { CONVERSATION_SURFACE } from '@stakeout/core/conversationCapture';
 import { r2, bucket } from '@stakeout/core/r2';
 import { InputError } from '@stakeout/core/grid';
+import { findBusiness } from '@stakeout/core/locations';
 import { untarGz, readResultsPage, readLocalFinder, readAiOverview, readAiCopy, uiLabels, rankIn, sameBusiness, isLocalFinder, isMapsList, readMapsList, readAiOverviewLayout } from '@stakeout/core/serpEvidence';
 import { answerParagraphs, readScreenAnswer } from '@stakeout/core/aioScreen';
 import { getAuthenticatedUser, readScope } from '@/lib/auth';
@@ -28,7 +29,7 @@ export async function GET(req: Request, c: { params: Promise<{ pinId: string }> 
     const scope = me ? readScope(me) : { shareToken: share! };
     const pin = await db.gridPin.findFirst({
       where: { id: (await c.params).pinId, scan: { ...scope, targetType: { not: CONVERSATION_SURFACE } } },
-      include: { scan: { select: { targetBusiness: true } } },
+      include: { scan: { select: { targetBusiness: true, targetKgmid: true } } },
     });
     if (!pin?.dumpsTarUrl) throw new InputError('Evidence unavailable for this point.', 404);
     let key = pin.dumpsTarUrl;
@@ -36,7 +37,7 @@ export async function GET(req: Request, c: { params: Promise<{ pinId: string }> 
     if (!key.startsWith('scans/' + pin.scanId + '/')) throw new InputError('Evidence unavailable for this point.', 404);
 
     // A retry can replace both snapshots under the same pin ID.
-    const cacheKey = JSON.stringify([pin.id, key, pin.scan.targetBusiness]);
+    const cacheKey = JSON.stringify([pin.id, key, pin.scan.targetBusiness, pin.scan.targetKgmid]);
     const hit = cache.get(cacheKey);
     if (hit && Date.now() - hit.at < TTL) return reply(hit.body);
 
@@ -77,7 +78,8 @@ export async function GET(req: Request, c: { params: Promise<{ pinId: string }> 
           finder,
         ])
       : null;
-    const mapsYou = maps?.find((c) => !c.ad && sameBusiness(c.name, pin.scan.targetBusiness)) ?? null;
+    const mapsList = (maps ?? []).filter((c) => !c.ad);
+    const mapsYou = mapsList[findBusiness(mapsList.map((c) => c.name), pin.scan.targetBusiness, pin.scan.targetKgmid, sameBusiness)] ?? null;
     const localFinder = finder && !maps ? readLocalFinder(finder) : [];
     const aiOverview = aio ? readAiOverview(aio) : null;
     // Its words as paragraphs and table rows, not the pieces the page splits them into at every link.
@@ -107,8 +109,8 @@ export async function GET(req: Request, c: { params: Promise<{ pinId: string }> 
       aiCollapsed: Boolean(aio && uiLabels(aio).some((x) => x.label === 'Show more AI Overview')),
       ranks: {
         maps: maps ? (mapsYou?.pos ?? null) : null,
-        pack: resultsPage ? rankIn(resultsPage.pack, target) : null,
-        finder: rankIn(localFinder, target),
+        pack: resultsPage ? rankIn(resultsPage.pack, target, pin.scan.targetKgmid) : null,
+        finder: rankIn(localFinder, target, pin.scan.targetKgmid),
         ai: aiCopy?.verified ? aiCopyRank : aiOverview ? rankIn(aiOverview.businesses, target) : null,
       },
     });

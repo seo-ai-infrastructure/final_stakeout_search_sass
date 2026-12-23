@@ -3,6 +3,7 @@ import { db } from '@stakeout/db';
 import { ACCOUNT_PLANS } from './gbpPlans';
 import { brandForUser, hasOwnDomain } from './brands';
 import { brandInForce, isAdminAccount, paidPlan } from './brandInForce';
+import { aiUnread } from './scanNumbers';
 import { RETRY_AFTER_MS, WEBHOOK_EVENT, postWebhook, webhookBody } from './webhookSend';
 
 export { RETRY_AFTER_MS, WEBHOOK_EVENT, checkWebhookUrl, newWebhookSecret, postWebhook, signWebhook, webhookBody } from './webhookSend';
@@ -38,7 +39,7 @@ export async function scanWebhookPayload(scanId: string, opts: { test?: boolean 
     select: { id: true, userId: true, targetBusiness: true, keyword: true, gridSize: true, spacingKm: true, centerLat: true, centerLng: true, city: true, stateCode: true, status: true, totalPins: true, completedPins: true, failedPins: true, arp: true, atrp: true, solv: true, aioTriggerRate: true, aioCitationRate: true, completedAt: true, createdAt: true, shareToken: true },
   });
   if (!s) return null;
-  const pins = await db.gridPin.findMany({ where: { scanId, status: 'COMPLETED' }, select: { rankFound: true, hasAiOverview: true, targetCitedInAi: true } });
+  const pins = await db.gridPin.findMany({ where: { scanId, status: 'COMPLETED' }, select: { rankFound: true, hasAiOverview: true, targetCitedInAi: true, insights: true } });
   let token = s.shareToken;
   if (!token && !opts.test) {
     await db.gridScan.updateMany({ where: { id: s.id, shareToken: null }, data: { shareToken: randomBytes(24).toString('hex') } });
@@ -46,7 +47,7 @@ export async function scanWebhookPayload(scanId: string, opts: { test?: boolean 
   }
   const base = await reportBase(s.userId);
   const ranks = pins.map((p) => p.rankFound).filter((r): r is number => typeof r === 'number' && r > 0);
-  const shown = pins.filter((p) => p.hasAiOverview).length, cited = pins.filter((p) => p.targetCitedInAi).length;
+  const shown = pins.filter((p) => p.hasAiOverview).length, cited = pins.filter((p) => p.targetCitedInAi).length, unread = pins.filter(aiUnread).length;
   return {
     scanId: s.id,
     businessName: s.targetBusiness,
@@ -65,7 +66,7 @@ export async function scanWebhookPayload(scanId: string, opts: { test?: boolean 
       notFoundPoints: pins.length - ranks.length,
       bestRank: ranks.length ? Math.min(...ranks) : null,
     },
-    aiOverview: { status: cited ? 'cites_business' : shown ? 'shown_without_business' : 'not_shown', shownAtPoints: shown, citesBusinessAtPoints: cited, shownRate: s.aioTriggerRate, citationRate: s.aioCitationRate },
+    aiOverview: { status: cited ? 'cites_business' : !shown ? 'not_shown' : unread === shown ? 'shown_not_read' : 'shown_without_business', shownAtPoints: shown, citesBusinessAtPoints: cited, notReadAtPoints: unread, shownRate: s.aioTriggerRate, citationRate: s.aioCitationRate },
     reportUrl: `${base}/share/${token ?? 'example'}`,
     visibilityReportUrl: `${base}/reports/visibility.html?share=${token ?? 'example'}`,
     startedAt: s.createdAt.toISOString(),

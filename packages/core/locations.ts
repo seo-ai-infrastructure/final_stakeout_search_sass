@@ -48,6 +48,20 @@ export function sameBusinessName(a: string, b: string): boolean {
   return (la === kb && solidKey(kb)) || (lb === ka && solidKey(ka));
 }
 
+/**
+ * Where a business is in a list of names (-1: not in it). Several of its listings can be there
+ * ("Acme Repair", "Acme Repair - Uptown"). A scan made for one Google listing (it carries the
+ * listing's Google ID) is about that one, so the name exactly as tracked comes first. A scan made for
+ * a name alone is about the business: the first of its listings counts.
+ */
+export function findBusiness(names: string[], target: string, listingId?: string | null, same: (name: string, target: string) => boolean = sameBusinessName): number {
+  if (listingId) {
+    const key = businessKey(target), exact = names.findIndex((n) => businessKey(n) === key);
+    if (exact >= 0) return exact;
+  }
+  return names.findIndex((n) => same(n, target));
+}
+
 function km(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
   const r = Math.PI / 180;
   const dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;

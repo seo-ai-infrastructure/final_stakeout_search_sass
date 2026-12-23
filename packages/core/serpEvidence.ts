@@ -5,7 +5,7 @@
  * Pure: no network, no dependencies beyond node:zlib.
  */
 import { gunzipSync } from 'node:zlib';
-import { sameBusinessName } from './locations';
+import { businessKey, findBusiness, plainLetters, sameBusinessName } from './locations';
 import { googleIdsIn } from './businessIds';
 
 /** Files in a .tar.gz evidence bundle, by path. */
@@ -31,7 +31,8 @@ const decode = (s: string) =>
   s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) =>
     e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : +e.slice(1)) : ENT[e] ?? m,
   );
-const clean = (s: string) => s.replace(/[\u2066-\u2069]/g, '').replace(/[\u00a0\s]+/g, ' ').trim();
+/** A label as read: decorative letters as plain ones (names are compared and grouped by their letters all over the app). */
+const clean = (s: string) => plainLetters(s).replace(/[\u2066-\u2069]/g, '').replace(/[\u00a0\s]+/g, ' ').trim();
 
 /** Labelled UI elements in page order (consecutive repeats dropped). */
 export function uiLabels(xml: string): { cls: string; label: string }[] {
@@ -129,6 +130,21 @@ export function parseCard(label: string): (Omit<Listing, 'ad' | 'pos'> & { organ
   };
 }
 
+/**
+ * The card of a business nobody has reviewed yet: there is no rating in it ("Corner Repairs About this
+ * result No ratings or reviews · Phone repair shop Open · Elm Street · 1.6 mi", 23 Dec 2026). In the full
+ * list every unpaid card says "About this result" right after the name; anywhere else only Google's "No
+ * ratings or reviews" tells such a card from other text. These used to be skipped, and everyone below
+ * them in a list ranked one place too high.
+ */
+export function unratedCard(label: string): ReturnType<typeof parseCard> {
+  const m = /^(.+?)\s+(?:(About this result)\s+(No (?:ratings or )?reviews\b)?|(No (?:ratings or )?reviews\b))\s*([\s\S]*)$/.exec(label);
+  if (!m || m[1].length > 120 || /\bRated [0-5]/.test(label) || !(m[3] || m[4] || m[5].includes('·'))) return null;
+  const meta = clean(m[5].replace(/^[\s·,.]+/, ''));
+  const d = /(?:^|·)\s*(\d+(?:[.,]\d+)?) ?(mi|ft|km)\b/.exec(meta);
+  return { name: unletteredName(m[1].trim(), label), rating: null, reviews: null, meta, quote: null, organicMarker: Boolean(m[2]), distance: d ? `${d[1].replace(',', '.')} ${d[2]}` : null };
+}
+
 const norm = (s: string) =>
   s.toLowerCase().replace(/&/g, ' and ').replace(/\b(llc|inc|co|corp|company|ltd)\b\.?/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
 /** Same business, tolerant of LLC/Inc/punctuation/"&" (however the ending is written) and of a descriptor after the name. */
@@ -158,13 +174,17 @@ export function aiNameFor(b: { name: string; kgmid?: string | null }, target: st
 }
 
 const isCardContainer = (cls: string) => cls === 'View' || cls === 'Button';
-/** Numbers organic listings in order; duplicates are removed within ads and within organic, never across. */
-function finish(items: Omit<Listing, 'pos'>[]): Listing[] {
+/**
+ * Numbers organic listings in order; duplicates are removed within ads and within organic, never
+ * across. In a full list (`twins`) two shops of one name are two listings, each with its place: only a
+ * card that is the same in every detail is a repeat.
+ */
+function finish(items: Omit<Listing, 'pos'>[], twins = false): Listing[] {
   const seen = { ad: new Set<string>(), organic: new Set<string>() };
   let n = 0;
   const out: Listing[] = [];
   for (const it of items) {
-    const group = it.ad ? seen.ad : seen.organic, k = norm(it.name);
+    const group = it.ad ? seen.ad : seen.organic, k = twins && !it.ad ? JSON.stringify([it.name, it.rating, it.reviews, it.meta]) : norm(it.name);
     if (group.has(k)) continue;
     group.add(k);
     out.push({ ...it, pos: it.ad ? null : ++n });
@@ -251,7 +271,7 @@ export function readResultsPage(xml: string): ResultsPage {
     if (label === 'Web results') { mode = 'web'; nextIsAd = false; continue; }
     if (label === 'Page Navigation' || label === 'Footer Links') { mode = 'end'; continue; }
     if (label === 'Sponsored' || label === 'Sponsored Result') { nextIsAd = true; continue; }
-    const card = isCardContainer(cls) ? parseCard(label) : null;
+    const card = isCardContainer(cls) ? (parseCard(label) ?? (mode === 'pack' ? unratedCard(label) : null)) : null;
     // The letter when Google gave the card no "reviews for <name>" to check it against.
     if (card && isLettered(L, i) && card.name.startsWith(label.slice(0, 3))) card.name = card.name.slice(3).trim();
     if (mode === 'aio') {
@@ -385,7 +405,8 @@ export function compactLocalFinder(xml: string): { listings: Listing[]; hasNextP
     if (/^(Sponsored(?: Result)?|Ad|Ads|Why this ad\??)$/i.test(label)) { sponsored = true; continue; }
     if (!isCardContainer(cls)) continue;
     const inline = /^(Sponsored(?: Result)?|Ad)\s+(?:[·:]\s*)?/i.exec(label);
-    const c = parseCard(inline ? label.slice(inline[0].length) : label);
+    const shown = inline ? label.slice(inline[0].length) : label;
+    const c = parseCard(shown) ?? unratedCard(shown);
     if (!c) continue;
     // Do not silently reinterpret a mixed, classic or ambiguous ad layout.
     if (c.organicMarker || /(?:\bWhy this ad\b|\bSponsored\b)/i.test(c.meta)) return null;
@@ -393,7 +414,7 @@ export function compactLocalFinder(xml: string): { listings: Listing[]; hasNextP
       ad: sponsored || !!inline, distance: c.distance });
     sponsored = false;
   }
-  return items.length ? { listings: finish(items), hasNextPage } : null;
+  return items.length ? { listings: finish(items, true), hasNextPage } : null;
 }
 
 export function isLocalFinder(xml: string): boolean {
@@ -406,11 +427,11 @@ export function readLocalFinder(xml: string): Listing[] {
   const items: Omit<Listing, 'pos'>[] = [];
   for (const { cls, label } of uiLabels(xml)) {
     if (!isCardContainer(cls)) continue;
-    const c = parseCard(label);
+    const c = parseCard(label) ?? unratedCard(label);
     // In the selected-tab layout every organic card carries "About this result"; ads never do.
     if (c) items.push({ name: c.name, rating: c.rating, reviews: c.reviews, meta: c.meta, quote: c.quote, ad: !c.organicMarker, distance: c.distance });
   }
-  return finish(items);
+  return finish(items, true);
 }
 
 type AiOverview = { paragraphs: string[]; businesses: Listing[]; related: Listing[] };
@@ -429,7 +450,7 @@ export function readAiOverview(xml: string): AiOverview | null {
     // "Related results" is a Button that closes each group of cards (seen on two real pages);
     // it does not start a separate list, so every card in the AI Overview counts, in order.
     if (label === 'Related results') continue;
-    const c = isCardContainer(cls) ? parseCard(label) : null;
+    const c = isCardContainer(cls) ? (parseCard(label) ?? unratedCard(label)) : null;
     if (c) biz.push({ name: c.name, rating: c.rating, reviews: c.reviews, meta: c.meta, quote: c.quote, ad: false });
     else if (cls === 'TextView' && label.length > 2 && paragraphs.length < 80) paragraphs.push(label);
   }
@@ -478,7 +499,10 @@ export function cardsBeforeExpansion(xml: string | null | undefined): string[] |
 }
 
 /** Organic position of the tracked business in a section, or null if absent. */
-export const rankIn =(list: Listing[], business: string) => list.find((l) => !l.ad && sameBusiness(l.name, business))?.pos ?? null;
+export const rankIn = (list: Listing[], business: string, listingId?: string | null) => {
+  const organic = list.filter((l) => !l.ad);
+  return organic[findBusiness(organic.map((l) => l.name), business, listingId, sameBusiness)]?.pos ?? null;
+};
 
 type AiCopyBusiness = {
   pos: number;
@@ -528,7 +552,7 @@ export function readAiCopy(text: string, checkAgainst: string[] = []): AiCopy {
   // details. A plain line after the bullets have begun is therefore the next business: one the
   // answer names without linking a Google listing (so it has no kgmid).
   let bulleted = false;
-  const rawLines = text.replace(/\r/g, '').split('\n');
+  const rawLines = plainLetters(text).replace(/\r/g, '').split('\n');
   const sponsored: string[] = [];
   for (let li = 0; li < rawLines.length; li++) {
     const raw = rawLines[li];
@@ -612,7 +636,7 @@ export function readAiCopy(text: string, checkAgainst: string[] = []): AiCopy {
  */
 export function aiNamesFirst(copy: string | null | undefined, business: string, targetKgmid?: string | null): boolean {
   if (!copy) return false;
-  const opening = copy.replace(/\r/g, '').split(/\n\s*\n/)[0] ?? '';
+  const opening = plainLetters(copy).replace(/\r/g, '').split(/\n\s*\n/)[0] ?? '';
   // An answer that starts straight with a business block has no opening sentence.
   if (BIZ_LINE.test(opening.split('\n')[0].trim()) || /^•/.test(opening.trim())) return false;
   // The opening links the business's own Google listing: named first, however the name is written.
@@ -651,7 +675,7 @@ type MapsCard = {
 };
 
 const xmlText = (v: string) =>
-  v.replace(/[\u00a0\u2009\u202f]/g, ' ').replace(/&#10;/g, ' ').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  plainLetters(v.replace(/&#(\d{3,7});/g, (code, d) => (+d > 127 && +d <= 0x10ffff ? String.fromCodePoint(+d) : code))).replace(/[\u00a0\u2009\u202f]/g, ' ').replace(/&#10;/g, ' ').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 const nodeAttr = (tag: string, k: string) => xmlText((new RegExp(`\\s${k}="([^"]*)"`).exec(tag) ?? [])[1] ?? '');
 
 /** Is this snapshot the native Maps results list? */
@@ -709,7 +733,9 @@ export function readMapsList(screens: (string | null | undefined)[]): MapsCard[]
       // one of the same kind; a card with no "Sponsored" label is joined to an AD of that name only
       // when it is that ad scrolling off the top (first on this screen, the ad on the screen before).
       const sponsored = c.texts.some((t) => /^sponsored$/i.test(t));
-      const same = out.filter((x) => sameBusiness(x.name, c.name!));
+      // (The same card reads the same on every screen. A longer name is another of the business's
+      // listings: two cards, however alike.)
+      const same = out.filter((x) => businessKey(x.name) === businessKey(c.name!));
       const ad = same.find((x) => x.ad),
         listing = same.find((x) => !x.ad);
       let card: MapsCard | undefined = sponsored ? ad : (listing ?? (ad && nth === 0 && screenNo - (lastSeen.get(ad) ?? -9) <= 1 ? ad : undefined));
@@ -862,6 +888,6 @@ export function rankWithoutFinder(
   const copied = pack.length || !aiCopy ? [] : readAiCopy(aiCopy).businesses.map((b) => aiNameFor(b, target, targetKgmid));
   const ai = copied.length >= cards.length ? copied : cards;
   const list = pack.length ? pack : ai;
-  const i = list.findIndex((n) => sameBusiness(n, target));
+  const i = findBusiness(list, target, targetKgmid, sameBusiness);
   return { rank: i >= 0 ? i + 1 : null, list, from: pack.length ? 'map_pack' : ai.length ? 'ai_overview_list' : 'none' };
 }
