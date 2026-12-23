@@ -128,8 +128,8 @@ export function ReportAioTracker({ scan, onSelectPoint, onFocusPoints }: Props) 
               </tr>)}</tbody>
             </table>
           </div>
-          <p className={styles['report-aio-legend']}><span><b>–</b> No AIO</span><span><b>?</b> Unread answer</span><span><b>10+</b> Business not found</span><span><b>Present</b> Found without a numbered position</span></p>
-          <p className={styles['report-aio-footnote']}>10+ is a not-found marker. Only recorded numeric positions enter the average.</p>
+          <p className={styles['report-aio-legend']}><span><b>–</b> No AIO</span><span><b>?</b> Unread answer</span><span><b>Not included</b> An AI Overview without the business</span><span><b>Present</b> Found without a numbered position</span></p>
+          <p className={styles['report-aio-footnote']}>Only numbered positions count toward the average.</p>
         </div>
       </>}
     </section>

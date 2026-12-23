@@ -11,7 +11,7 @@
   const captured = p => capturedPins.find(q => q.row === p.row && q.col === p.col);
   const aiPlace = p => p.aiAnswerPosition ?? captured(p)?.presence?.featured?.card_position;
   const rankText = p => noPack(p) ? 'No pack' : p.rank == null ? 'Not found' : '#' + p.rank;
-  const positionText = p => !p.aiAnswer ? '—' : Number.isInteger(aiPlace(p)) ? '#' + aiPlace(p) : p.citedInAi ? 'Unreported' : '10+';
+  const positionText = p => !p.aiAnswer ? '—' : Number.isInteger(aiPlace(p)) ? '#' + aiPlace(p) : p.citedInAi ? 'Unreported' : 'Not included';
   const gridOf = s => s.gridSize + ' × ' + s.gridSize;
   const scanDate = () => new Intl.DateTimeFormat('en-US', {timeZone:'America/New_York',month:'short',day:'numeric',year:'numeric'}).format(new Date(scan().createdAt));
   const scanTime = () => new Intl.DateTimeFormat('en-US', {timeZone:'America/New_York',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(new Date(scan().createdAt));
@@ -23,7 +23,7 @@
   function mapMarker(p, mode) {
     if (mode === 'ai') {
       if (!p.aiAnswer) return {text:'—', tone:'absent', alt:'no AI Overview'};
-      if (!p.citedInAi && !aiPlace(p)) return {text:'10+', tone:'lost', alt:'business not cited'};
+      if (!p.citedInAi && !aiPlace(p)) return {text:'×', tone:'lost', alt:'business not included'};
       if (aiPlace(p)) return {text:aiPlace(p), tone:aiPlace(p) <= 3 ? 'top' : 'middle', alt:'AI position ' + aiPlace(p)};
       return {text:'Cited', tone:'cited', alt:'business cited, position unreported'};
     }

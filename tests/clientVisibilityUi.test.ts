@@ -283,9 +283,9 @@ test('AI map markers distinguish no AIO, unreadable answers, recorded rank and c
   assert.equal(style(pin({ aiShown: true, state: 'parsed', website: 'possible' })).txt, '?');
   assert.equal(style(pin({ aiShown: true, state: 'parsed', featured: { card: 2 } })).txt, '2');
   const absent = style(pin({ aiShown: true, state: 'parsed' }));
-  assert.equal(absent.txt, '10+');
+  assert.equal(absent.txt, '×');
   assert.equal(absent.bg, '#b6402f');
-  assert.match(absent.tip, /Not a measured rank/);
+  assert.match(absent.tip, /^Not included/);
 });
 
 const snapshotAt = '2026-12-05T12:00:00.000Z';

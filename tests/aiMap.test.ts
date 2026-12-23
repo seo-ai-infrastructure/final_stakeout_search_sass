@@ -13,11 +13,10 @@ const pin = (p: AiPresenceData | null, raw = true, old = false) => ({
   insights: { ai: { shown: raw, ...(p ? { presence: p } : {}) } },
 });
 
-test('AI place: known absence of the business is red 10+, while real positions stay purple even beyond ten', () => {
+test('AI place: known absence of the business is a red cross, while real positions stay purple even beyond ten', () => {
   const missing = aiPlaceMarker(pin(presence()));
-  assert.deepEqual([missing.kind, missing.text, missing.fill, missing.triggered], ['not-found', '10+', AI_PLACE_COLORS.notFound, true]);
-  assert.match(missing.detail, /Business not found in captured AI answer/);
-  assert.match(missing.detail, /not an observed position/);
+  assert.deepEqual([missing.kind, missing.text, missing.fill, missing.triggered], ['not-found', '×', AI_PLACE_COLORS.notFound, true]);
+  assert.match(missing.detail, /^Not included: /);
   for (const position of [1, 3, 9, 12]) {
     const found = aiPlaceMarker(pin(presence({ featured: { kind: 'card', card_position: position, after_expansion: false } })), { position });
     assert.deepEqual([found.text, found.fill, found.standout], ['#' + position, AI_PLACE_COLORS.found, true]);
@@ -44,12 +43,12 @@ test('no AIO, unread AIO and known negative never collapse into the same visual 
   assert.equal(unread.text, '?', 'an unread capture cannot inherit an old positive position');
   const conflicting = aiPlaceMarker(pin(presence({ status: 'no_overview' }), true));
   assert.equal(conflicting.text, '?', 'conflicting presence evidence is not a known negative');
-  assert.equal(aiPlaceMarker(pin(null, true, false)).text, '10+', 'legacy known-negative reading remains distinguishable');
+  assert.equal(aiPlaceMarker(pin(null, true, false)).text, '×', 'legacy known-negative reading remains distinguishable');
 });
 
 test('a projected competitor uses its own presence and number; AIO triggering remains location-wide', () => {
   const target = pin(presence({ named: true }));
-  assert.equal(aiPlaceMarker(target, { projectedVisible: false }).text, '10+');
+  assert.equal(aiPlaceMarker(target, { projectedVisible: false }).text, '×');
   assert.equal(aiPlaceMarker(target, { projectedVisible: true }).text, 'yes');
   assert.equal(aiPlaceMarker(target, { projectedVisible: false, position: 5 }).text, '#5');
   assert.equal(hasAiOverviewEvidence(target), true);
