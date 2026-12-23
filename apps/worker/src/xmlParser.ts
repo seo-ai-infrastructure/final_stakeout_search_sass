@@ -1,7 +1,7 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { businessKey, sameBusinessName as sameName } from '@stakeout/core/locations';
 import { US_STATE_NAMES } from '@stakeout/core/proxySeller';
-import { compactLocalFinder, otherSearch, splitGoogleFooter, uiLabels } from '@stakeout/core/serpEvidence';
+import { compactLocalFinder, otherSearch, splitGoogleFooter, uiLabels, unletteredName } from '@stakeout/core/serpEvidence';
 
 type Node = { node?: Node[]; [attribute: string]: unknown };
 const parser = new XMLParser({
@@ -265,7 +265,7 @@ export function parseWebResults(
       if (compact || !/View$/.test(String(node.class ?? ''))) continue;
       const m = webCard.exec(text);
       if (!m || !(/reviews for/i.test(text) || text.includes('·'))) continue;
-      const name = m[1].trim(),
+      const name = unletteredName(m[1].trim(), text),
         key = normalize(name);
       const seen = m[2] ? seenOrganic : seenAds;
       if (!name || name.length > 180 || seen.has(key)) continue;

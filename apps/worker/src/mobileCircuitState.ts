@@ -1,3 +1,5 @@
+import { refusedOnWater } from '@stakeout/core/fleetHealth';
+
 /** Per-scan protection. No durable scan state, phone state, or billing is changed here. */
 export const CIRCUIT_COOLDOWN_MS = 5 * 60_000;
 export const CIRCUIT_PROBE_MS = 30 * 60_000;
@@ -18,7 +20,8 @@ export function circuitReason(kind: string | null, message = ''): string | null 
   if (/^(CANCELLED|DEVICE_LEASE|DelayedError|RPA_TASK_FAILED cancelled)/i.test(kind) || /^(CANCELLED|ADMIN_STOP)/i.test(message)) return undefined;
   if (/^LOCATION_(GPS_|REFRESH_|SOURCE_|CAPTURE_|FROM_IP|UNVERIFIED)/.test(kind)) return kind;
   if (/^PROXY_(MOBILE_|GATE_REJECTED|SUPPLY_DOWN|EXIT_CHANGED)/.test(kind)) return kind;
-  if (/Countries in the current geographic location/i.test(message)) return 'DUOPLUS_GEOGRAPHIC_REJECTION';
+  // About one point on water, not about the phones or the service: it never holds the rest of the scan.
+  if (refusedOnWater(message)) return 'OTHER';
   if (/^(ADB_CONNECT_FAILED|DEVICE_BUNDLE_TIMEOUT|EMPTY_VIDEO|RPA_TASK_TIMEOUT|POINT_TIME_CAP|WRONG_QUERY|UNRECOGNIZED_RESULT_LAYOUT)$/.test(kind)) return kind;
   return 'OTHER';
 }

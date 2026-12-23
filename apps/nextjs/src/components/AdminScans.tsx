@@ -26,9 +26,11 @@ const MEANING: Record<string, string> = {
   UNRECOGNIZED_RESULT_LAYOUT: 'Google showed a page layout we do not read yet',
   R2_UPLOAD_TIMEOUT: 'The evidence upload timed out',
   LOCATION_UNVERIFIED: 'The phone did not confirm the point location',
-  'RPA_SURFACE_ERROR no_scroll': 'The template never scrolled the page',
+  'RPA_SURFACE_ERROR no_scroll': "The results page hadn't finished loading",
   'RPA_SURFACE_ERROR location_not_refreshed': 'The template did not tap Update location',
   'RPA_SURFACE_ERROR finder_not_opened': 'The full list of businesses never opened',
+  'RPA_SURFACE_ERROR finder_not_loaded': 'The full list opened before its businesses loaded',
+  DUOPLUS_POINT_ON_WATER: 'The grid point is on water: leave it out of the scan',
   WRONG_QUERY: 'The page was for a different search (the keyword was never searched)',
 };
 /** Failures a person caused on purpose: not a quality problem. */

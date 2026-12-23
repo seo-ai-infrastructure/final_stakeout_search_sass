@@ -66,6 +66,18 @@ type Listing = {
 };
 
 const CARD = /^(.*?)\s+(About this result\s+)?Rated ([0-5](?:[.,]\d)?) out of 5,?\s*([\s\S]*)$/;
+
+/**
+ * A card's name without the letter of its map marker: the packs headed "Locations" or "Nearby places"
+ * letter their cards ("A. Riverside Phone Repair Rated 4.8 out of 5 2.1K reviews for Riverside Phone Repair"). The letter comes off
+ * only when Google's own "reviews for <name>" on the same card says the name without it, so a business
+ * whose name starts that way keeps it ("J. Smith Co. Flooring ... 27 reviews for J. Smith Co. Flooring").
+ */
+export function unletteredName(name: string, label: string): string {
+  if (!/^[A-Z]\. \S/.test(name)) return name;
+  const bare = name.slice(3).trim();
+  return new RegExp('\\breviews? for ' + bare.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(label) ? bare : name;
+}
 /** A business card's accessibility label, split into its parts. */
 export function parseCard(label: string): (Omit<Listing, 'ad' | 'pos'> & { organicMarker: boolean }) | null {
   const m = CARD.exec(label);
@@ -78,7 +90,7 @@ export function parseCard(label: string): (Omit<Listing, 'ad' | 'pos'> & { organ
   const meta = clean(rest.replace(/^[\s·,]+/, '').replace(/\s·\s*$/, ''));
   const d = /(?:^|·)\s*(\d+(?:[.,]\d+)?) ?(mi|ft|km)\b/.exec(meta);
   return {
-    name: m[1].trim(),
+    name: unletteredName(m[1].trim(), label),
     rating: m[3].replace(',', '.'),
     reviews: rv ? rv[1] : null,
     meta,
@@ -138,8 +150,10 @@ type ResultsPage = {
   localServicesAds: { title: string | null; listings: Listing[] };
   aiPreview: string | null;
   pack: Listing[];
-  /** The map pack's link to the full list (the Local Finder): "More businesses", "More places" or "See more on Google". */
+  /** The map pack's link to the full list (the Local Finder): "More businesses", "More places", "More locations" or "See more on Google". */
   packMore: string | null;
+  /** Business cards outside every section known here: a map pack Google has headed some new way. Never ranked, only reported. */
+  unplaced: string[];
   peopleAlsoSearch: string[];
   web: WebResult[];
 };
@@ -154,13 +168,39 @@ export function splitGoogleFooter(labels: ReturnType<typeof uiLabels>, i: number
   return { place: previous.label, source: current.label, line: previous.label + ' - ' + current.label };
 }
 
+/** The link under a map pack that opens the full list. */
+const PACK_LINK = /^(More businesses|More places|More locations|See more on Google)$/;
+
+/** A card with its map marker's letter in front: the card itself ("A. Riverside Phone Repair Rated ..."), with the letter alone ("A.") just inside it. */
+const isLettered = (L: ReturnType<typeof uiLabels>, i: number) =>
+  Boolean(L[i]) && isCardContainer(L[i].cls) && /^[A-Z]\. \S/.test(L[i].label) && L.slice(i + 1, i + 5).some((x) => x.label === L[i].label.slice(0, 2));
+
+/**
+ * Whether a map pack starts at this label. Google heads it "Businesses" or "Places"; for a brand's
+ * name ("samsung repair near me", Dec 2026) it is "Locations" or "Nearby places", with lettered cards
+ * and "More locations" under them. Those two are ordinary words as well (an answer can have a
+ * "Locations" part), so they count only when the next card below is a lettered one, before any other
+ * section starts.
+ */
+function startsPack(L: ReturnType<typeof uiLabels>, i: number): boolean {
+  const { label } = L[i];
+  if (label === 'Businesses' || label === 'Places') return true;
+  if (label !== 'Locations' && label !== 'Nearby places') return false;
+  for (let k = i + 1; k < Math.min(L.length, i + 25); k++) {
+    if (isLettered(L, k)) return true;
+    if (/^(Copy text|Good response|Bad response|AI Overview|Businesses|Places|Locations|Nearby places|Web results|People also (ask|search for)|Sponsored.*)$/.test(L[k].label)) return false;
+    if (isCardContainer(L[k].cls) && parseCard(L[k].label)) return false;
+  }
+  return false;
+}
+
 /** The results page, in Google's order. Ads are detected by Google's own markers. */
 export function readResultsPage(xml: string): ResultsPage {
   const L = uiLabels(xml);
-  const page: ResultsPage = { location: null, googleLocation: null, localServicesAds: { title: null, listings: [] }, aiPreview: null, pack: [], packMore: null, peopleAlsoSearch: [], web: [] };
+  const page: ResultsPage = { location: null, googleLocation: null, localServicesAds: { title: null, listings: [] }, aiPreview: null, pack: [], packMore: null, unplaced: [], peopleAlsoSearch: [], web: [] };
   const lsa: Omit<Listing, 'pos'>[] = [], pack: Omit<Listing, 'pos'>[] = [];
   let mode: 'top' | 'lsa' | 'aio' | 'pack' | 'pasf' | 'web' | 'end' = 'top';
-  let nextIsAd = false, aio: string[] = [];
+  let nextIsAd = false, aio: string[] = [], answerOver = false;
   for (let i = 0; i < L.length; i++) {
     const { cls, label } = L[i];
     if (/ - (From your device|Based on your|From your IP address)/i.test(label)) page.googleLocation ??= label;
@@ -176,29 +216,36 @@ export function readResultsPage(xml: string): ResultsPage {
       page.localServicesAds.title = label.replace(/^Sponsored\s+/, '').replace(/\s*Why this ad\?$/, '');
       continue;
     }
-    if (label === 'AI Overview') { mode = 'aio'; continue; }
-    if (label === 'Businesses' || label === 'Places') { mode = 'pack'; nextIsAd = false; continue; }
+    if (label === 'AI Overview') { mode = 'aio'; answerOver = false; continue; }
+    if (startsPack(L, i)) { mode = 'pack'; nextIsAd = false; continue; }
     if (label === 'People also search for') { mode = 'pasf'; continue; }
     if (label === 'Web results') { mode = 'web'; nextIsAd = false; continue; }
     if (label === 'Page Navigation' || label === 'Footer Links') { mode = 'end'; continue; }
     if (label === 'Sponsored' || label === 'Sponsored Result') { nextIsAd = true; continue; }
     const card = isCardContainer(cls) ? parseCard(label) : null;
+    // The letter when Google gave the card no "reviews for <name>" to check it against.
+    if (card && isLettered(L, i) && card.name.startsWith(label.slice(0, 3))) card.name = card.name.slice(3).trim();
     if (mode === 'aio') {
       if (/^Show more|^Ads$|^Businesses$/.test(label)) mode = 'top';
       else if (cls === 'TextView' || cls === 'View') aio.push(label);
+      // The answer's own footer: business cards after it are not the answer's.
+      if (/^(Copy text|Good response|Bad response)$/.test(label)) answerOver = true;
+      if (card && answerOver && !nextIsAd) page.unplaced.push(card.name);
       continue;
     }
     if (mode === 'lsa') {
-      if (label === 'Show more' || label === 'More businesses' || label === 'See more on Google') { mode = 'top'; continue; }
+      if (label === 'Show more' || PACK_LINK.test(label)) { mode = 'top'; continue; }
       if (card) lsa.push({ ...card, ad: true });
       continue;
     }
     if (mode === 'pack') {
-      // The pack ends at its link to the full list: "More businesses", or "See more on Google" since Nov 2026.
-      if (label === 'More businesses' || label === 'More places' || label === 'See more on Google') { page.packMore ??= label; mode = 'top'; continue; }
+      // The pack ends at its link to the full list: "More businesses", "See more on Google" since
+      // Nov 2026, "More locations" under the lettered packs.
+      if (PACK_LINK.test(label)) { page.packMore ??= label; mode = 'top'; continue; }
       if (card) { pack.push({ ...card, ad: nextIsAd }); nextIsAd = false; }
       continue;
     }
+    if (mode === 'top' && card && !nextIsAd) page.unplaced.push(card.name);
     if (mode === 'pasf') {
       if (cls === 'View' && !card && page.peopleAlsoSearch.length < 8) page.peopleAlsoSearch.push(label);
       continue;
@@ -215,7 +262,20 @@ export function readResultsPage(xml: string): ResultsPage {
   page.aiPreview = aio.length ? aio.join('\n').slice(0, 4000) : null;
   page.localServicesAds.listings = finish(lsa);
   page.pack = finish(pack);
+  page.unplaced = [...new Set(page.unplaced)].slice(0, 10);
   return page;
+}
+
+/**
+ * Whether a results page was read to its end: its web results or its footer are in the snapshot
+ * (Chrome's snapshot holds the whole loaded page, on screen or not). On such a page a map pack that
+ * is not there was not shown; a snapshot without them was taken before the page had loaded.
+ */
+export function resultsPageLoaded(xml: string | null | undefined): boolean {
+  if (!xml) return false;
+  const page = readResultsPage(xml);
+  if (page.web.filter((w) => !w.ad).length >= 3 || page.googleLocation) return true;
+  return uiLabels(xml).some(({ label }) => /^(Page Navigation|Footer Links|More search results)$/.test(label));
 }
 
 /**
@@ -285,7 +345,7 @@ export function compactLocalFinder(xml: string): { listings: Listing[]; hasNextP
   if ((args.get('start') ?? '0') !== '0') return null;
   const labels = uiLabels(xml);
   const map = labels.findIndex(x => x.label === 'Map image');
-  if (map === -1 || labels.some(x => /^(More places|More businesses|See more on Google|AI Overview|Web results|Businesses|People also ask)$/i.test(x.label))) return null;
+  if (map === -1 || labels.some(x => /^(More places|More businesses|More locations|See more on Google|AI Overview|Web results|Businesses|People also ask)$/i.test(x.label))) return null;
 
   const items: Omit<Listing, 'pos'>[] = [];
   const body = labels.slice(map + 1);

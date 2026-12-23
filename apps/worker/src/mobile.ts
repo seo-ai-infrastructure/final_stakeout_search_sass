@@ -5,7 +5,7 @@ import { CONVERSATION_SURFACE } from '@stakeout/core/conversationCapture';
 import { runConversationCapture } from './conversationRunner';
 import type { ResidentialComparisonReceipt } from '@stakeout/core/adminResidentialTest';
 import { buildPinInsights, isGoogleSource, type PinInsights } from '@stakeout/core/pinInsights';
-import { searchLocationLine, isLocalFinder, readLocalFinder, readResultsPage, rankWithoutFinder, otherSearch, searchedQuery, sameQuery, aiNamesFirst, cardsBeforeExpansion, uiLabels } from '@stakeout/core/serpEvidence';
+import { searchLocationLine, isLocalFinder, readLocalFinder, readResultsPage, resultsPageLoaded, rankWithoutFinder, otherSearch, searchedQuery, sameQuery, aiNamesFirst, cardsBeforeExpansion, uiLabels } from '@stakeout/core/serpEvidence';
 import { randomBytes, createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { poolDigest, sampleEntries, summarizeAioSources } from '@stakeout/core/aioSources';
@@ -13,6 +13,7 @@ import { aiPresence, buildAioCapture, captureDigest, entityRoster, noPageRead, N
 import { presenceVisible, type AiPresenceData } from '@stakeout/core/aiFlags';
 import { getSettings } from '@stakeout/core/settings';
 import { watchAioSources, type AioWatchResult } from './aioWatch';
+import { placeOnPoint } from './waterPoint';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -140,7 +141,10 @@ async function applyNetworkAndGps(d: LeasedDevice, p: Pin, record: string = d.pr
   // DuoPlus refuses changes while it is still applying the previous one: wait and retry.
   for (let attempt = 0; ; attempt++) {
     try {
-      await updatePhone(item);
+      await placeOnPoint(() => updatePhone(item), async () => {
+        await sleep(4000 + Math.random() * 2000);
+        await d.assertOwned();
+      });
       break;
     } catch (e) {
       if (attempt >= 12 || !stillConfiguring(e)) throw e;
@@ -1944,6 +1948,13 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
         console.info('[finder]', tag, 'organic listings at first view:', readLocalFinder(b.finderTop).filter((x) => !x.ad).length,
           '· after scrolling:', readLocalFinder(b.final).filter((x) => !x.ad).length);
     }
+    // The full list opened, but only its ads had loaded when it was saved, although the map pack on the
+    // results page names businesses: an unfinished page, not a "not found". Searched again. (23 Dec,
+    // "hardwood floor installation near me": the pack's #2 was recorded as not in the list.)
+    if ((surface === 'chrome' || surface === 'google') && b.serp && b.final && isLocalFinder(b.final) && !result.orderedBusinesses.length && readResultsPage(b.serp).pack.some((x) => !x.ad)) {
+      await keepRefusedEvidence();
+      throw new Error('RPA_SURFACE_ERROR finder_not_loaded: the full list of businesses opened without its businesses');
+    }
     // No Local Finder on this page: Google's AI Overview listed the businesses instead of a
     // map pack, so there was no "More businesses". Rank in that list (and record that), rather
     // than recording "0 listings, no rank".
@@ -1953,15 +1964,28 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
       // The page's own map pack first (three listings, or four in Google's newer layout with
       // "See more on Google"), then an AI Overview's business list.
       const r = rankWithoutFinder([b.serp, b.final], [...[...b.ai].reverse(), b.serp, b.final], scan.targetBusiness, b.aiCopy, scan.targetKgmid);
-      // Nothing read at all, and every snapshot is byte-for-byte the same page: the template never
-      // scrolled, so the map pack was never looked for. That is a failed run to retry, not a
-      // "not found" result.
+      // Nothing read at all, and every snapshot is byte-for-byte the same page with an AI Overview left
+      // uncopied: the template may never have scrolled, so the map pack was never looked for. That is a
+      // failed run to retry, not a "no map pack" result - unless the page itself shows it was read to
+      // its end (its web results or footer are in the snapshot). A page without a map pack is saved
+      // once and copied, and Google's copy button can leave nothing on the clipboard, so on 23 Dec
+      // complete pages were refused here on every try. Those are results, kept as what they are.
       const shots = Object.entries(b.fingerprints ?? {}).filter(([name]) => /^(serp|final|dump_\d+)\.xml$/.test(name)).map(([, hash]) => hash);
-      // (Identical snapshots alone prove nothing: a page without a map pack is saved once and copied.
-      // The stuck runs are the ones that also left an AI Overview on the page uncopied.)
       const aiLeft = !('aio_copy.txt' in (b.fingerprints ?? {})) && /"AI Overview"/.test(b.serp ?? b.final ?? '');
-      if (r.from === 'none' && aiLeft && shots.length >= 3 && new Set(shots).size === 1)
+      if (r.from === 'none' && aiLeft && shots.length >= 3 && new Set(shots).size === 1 && ![b.serp, b.final].some((x) => resultsPageLoaded(x))) {
+        await keepRefusedEvidence();
         throw new Error('RPA_SURFACE_ERROR no_scroll: the template finished without scrolling the results page');
+      }
+      // Business cards under a heading this reader does not know (Google renames its map packs:
+      // "Locations" and "Nearby places" were read as "no map pack" for weeks). Kept with the point and
+      // said in the log, so a new one is noticed; never ranked.
+      if (r.from === 'none' || r.from === 'ai_overview_list') {
+        const unplaced = [b.serp, b.final].map((x) => (x ? readResultsPage(x).unplaced : [])).find((l) => l.length >= 2);
+        if (unplaced) {
+          Object.assign(proof, { unknownPack: unplaced });
+          console.warn('[pack]', tag, 'business cards outside any known section:', JSON.stringify(unplaced.slice(0, 5)));
+        }
+      }
       // The map pack offered its full list ("More businesses") but the run never got into it (the
       // Local Finder opened late, or the tap missed). Missing from the pack's three is not "not
       // found": retry the point rather than record a rank the full list might contradict.
