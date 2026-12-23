@@ -58,3 +58,30 @@ test('the business is matched without its company ending: customers rarely type 
   assert.equal(parseWebResults(finder, [], [], 'Champion Plumbing LLC').targetRank, 10, 'typed with an ending Google does not show');
   assert.equal(parseWebResults(finder, [], [], 'Mt Juliet Plumbing & Leak Detection, Inc.').targetRank, 1);
 });
+
+// Some shops write their Google name in decorative letters. The phone saves each one as a number
+// code (up to nine characters), so a 24-letter name used to be over the length limit: the shop was
+// dropped from the list, and everyone under it ranked one place too high.
+const bold = (s: string) => [...s].map((c) => (/[A-Z]/.test(c) ? String.fromCodePoint(0x1d400 + c.charCodeAt(0) - 65) : /[a-z]/.test(c) ? String.fromCodePoint(0x1d41a + c.charCodeAt(0) - 97) : c)).join('');
+const coded = (s: string) => [...s].map((c) => (c.codePointAt(0)! > 0xffff ? `&#${c.codePointAt(0)};` : c)).join('');
+
+test('a shop whose name is in decorative letters keeps its place in the list', () => {
+  const name = 'Music City Plumbing And Solutions', fancy = bold(name);
+  const page = finder.replaceAll(name, coded(fancy));
+  assert.ok(coded(fancy).length > 180 && page.includes('&#1'));
+  const r = parseWebResults(page, [], [], 'Champion Plumbing');
+  assert.equal(r.orderedBusinesses.length, 10);
+  assert.equal(r.orderedBusinesses[3], fancy);
+  assert.equal(r.targetRank, 10);
+  assert.equal(parseWebResults(page, [], [], name).targetRank, 4);
+});
+
+test('the tracked business is found by its decorative name, with or without a descriptor', () => {
+  for (const shown of ['Riverside Repair', 'Riverside Repair - Phones & Computers', 'Riverside Repair- Mobile Phone & Computer Data Recovery'])
+    assert.equal(sameBusinessName(bold(shown), 'Riverside Repair'), true, shown);
+  assert.equal(sameBusinessName(bold('Riverside Cell Repair'), 'Riverside Repair'), false);
+  assert.equal(sameBusinessName('Riverside Repair™', 'Riverside Repair'), true);
+  // A dash inside a name is part of it.
+  assert.equal(sameBusinessName('A-1 Plumbing', 'A'), false);
+  assert.equal(sameBusinessName('Riverside-Repair Group', 'Riverside'), false);
+});

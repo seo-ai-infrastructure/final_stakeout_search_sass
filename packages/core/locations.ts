@@ -10,9 +10,12 @@ export type ScanPlace = { business: string; googleId?: string | null; lat: numbe
 /** Same name this close together: one business (an agency's suburb grids across one metro stay one client). */
 export const SAME_PLACE_KM = 25;
 
+/** Decorative letters (the mathematical ones some shops write their Google name in: "𝗔𝗖𝗠𝗘 𝗥𝗲𝗽𝗮𝗶𝗿") as plain ones. */
+export const plainLetters = (s: string) => s.replace(/[\u{1D400}-\u{1D7FF}]/gu, (c) => c.normalize('NFKC'));
+
 /** A business name as compared: lower case, letters and digits only, without company suffixes. */
 export function businessKey(name: string): string {
-  const k = name
+  const k = plainLetters(name)
     .toLowerCase()
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')
@@ -25,8 +28,8 @@ export function businessKey(name: string): string {
   return k || name.trim().toLowerCase();
 }
 
-/** A listing's name before the descriptor Google lets a business append ("Name - Marketing Agency", "Name | Austin", "Name: Roofing"). */
-const leadName = (name: string) => name.split(/\s+[-–—]\s+|\s*[|•·]\s*|:\s+/)[0];
+/** A listing's name before the descriptor Google lets a business append ("Name - Marketing Agency", "Name- Phone Repair", "Name | Austin", "Name: Roofing"). */
+const leadName = (name: string) => name.split(/\s*[-–—]\s+|\s*[|•·]\s*|:\s+/)[0];
 /** Long enough to stand for a business by itself (never one short word). */
 const solidKey = (k: string) => k.length >= 6 || k.split(' ').length >= 2;
 

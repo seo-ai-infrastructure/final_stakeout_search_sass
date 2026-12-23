@@ -125,7 +125,7 @@ export function placementText(f: AiPlacement | null): string | null {
 
 /** How surely the business found is the tracked one, in words (null when it was found by its Google ID). */
 export function identityNote(i: AiIdentity): string | null {
-  return i === 'name' ? 'matched by its exact name (no Google ID saved)' : i === 'website' ? 'matched by its website' : i === 'website_shared' ? 'its website is shared with another listing here' : null;
+  return i === 'name' ? 'matched by its name, not by its Google ID' : i === 'website' ? 'matched by its website' : i === 'website_shared' ? 'its website is shared with another listing here' : null;
 }
 
 export type AiFlagLine = { key: 'featured' | 'named' | 'listing' | 'website'; label: string; on: boolean; detail: string | null; evidence: AiEvidence[] };

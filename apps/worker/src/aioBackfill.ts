@@ -6,6 +6,7 @@ import { cardsBeforeExpansion, uiLabels, untarGz } from '@stakeout/core/serpEvid
 import { AIO_CAPTURE_VERSION, aiPresence, buildAioCapture, noPageRead, NOT_WATCHED, readCopiedAnswer, type WatcherFacts } from '@stakeout/core/aioCapture';
 import { placementText, presenceVisible, type AiPresenceData } from '@stakeout/core/aiFlags';
 import type { AioDossier } from '@stakeout/core/aioSources';
+import { readScreenAnswer } from '@stakeout/core/aioScreen';
 
 const keyOf = (v: string) => (v.startsWith('https://') ? decodeURIComponent(new URL(v).pathname.slice(1)) : v);
 const fetchR2 = async (key: string) => (await r2().send(new GetObjectCommand({ Bucket: bucket, Key: key }))).Body!.transformToByteArray();
@@ -132,6 +133,7 @@ export async function aioBackfill() {
         mapPackRank: c.rankFound,
         copy,
         copyCheck: shots.flatMap((x) => uiLabels(x).map((l) => l.label)),
+        screen: shots.map((x) => readScreenAnswer(x)).find((x) => x?.whole) ?? null,
         overviewOnScreen: true,
         // The first screen's cards: its own snapshot, else the results page (the same moment, on runs
         // saved before that snapshot was kept). The copy is also checked against the AI Overview's

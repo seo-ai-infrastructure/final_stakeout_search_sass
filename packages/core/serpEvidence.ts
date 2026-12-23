@@ -52,6 +52,35 @@ export function uiLabels(xml: string): { cls: string; label: string }[] {
   return out;
 }
 
+/** An element of a snapshot with what is inside it. `i`: its place among the labelled elements (as uiLabels lists them), or null. */
+export type UiNode = { cls: string; label: string; i: number | null; kids: UiNode[] };
+
+/** The same elements as uiLabels, as Chrome nests them (a paragraph's words, a list's entries, a table's rows). */
+export function uiTree(xml: string): { roots: UiNode[]; flat: UiNode[] } {
+  const roots: UiNode[] = [], flat: UiNode[] = [], open: UiNode[] = [];
+  const re = /<(\/?)node\b((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(xml))) {
+    if (m[1]) {
+      open.pop();
+      continue;
+    }
+    const attr = (k: string) => {
+      const x = new RegExp('\\s' + k + '=(?:"([^"]*)"|\'([^\']*)\')').exec(m![2]);
+      return x ? (x[1] ?? x[2] ?? '') : '';
+    };
+    const label = clean(decode(attr('content-desc') || attr('text')));
+    const node: UiNode = { cls: attr('class').split('.').pop() ?? '', label, i: null, kids: [] };
+    if (label.length >= 2 && label !== flat[flat.length - 1]?.label) {
+      node.i = flat.length;
+      flat.push(node);
+    }
+    (open[open.length - 1]?.kids ?? roots).push(node);
+    if (!m[3]) open.push(node);
+  }
+  return { roots, flat };
+}
+
 type Listing = {
   name: string;
   rating: string | null;
@@ -183,7 +212,7 @@ const isLettered = (L: ReturnType<typeof uiLabels>, i: number) =>
  * section starts.
  */
 function startsPack(L: ReturnType<typeof uiLabels>, i: number): boolean {
-  const { label } = L[i];
+  const label = L[i].label.replace(/[\s.·:]+$/, ''); // "Nearby places ." on some phones
   if (label === 'Businesses' || label === 'Places') return true;
   if (label !== 'Locations' && label !== 'Nearby places') return false;
   for (let k = i + 1; k < Math.min(L.length, i + 25); k++) {
