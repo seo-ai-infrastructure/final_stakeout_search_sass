@@ -20,9 +20,9 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { db, type GridPin, type GridScan } from '@stakeout/db';
 import { listsForPin, normPlace, locationVerified, topLineVerified, proxyPlace, proxyState } from '@stakeout/core/proxyLists';
-import { coordinateBackedLocation, dcMetroLocationProof, describeFixes, settledFixProof, mobileChromeLocationProof, isChromeRefreshFailure } from '@stakeout/core/locationProof';
+import { coordinateBackedLocation, dcMetroLocationProof, describeFixes, mobileChromeLocationProof, isChromeRefreshFailure } from '@stakeout/core/locationProof';
 import { cityCoords } from '@stakeout/core/grid';
-import { checkPlace } from '@stakeout/core/placeCheck';
+import { checkPlace, listElsewhere } from '@stakeout/core/placeCheck';
 import { dataLine, dataUsed, parseIfaceBytes, parseUidBytes, parseUidPackages, type DataUse } from '@stakeout/core/dataUse';
 import { IDLE_MAP_KEY, paidExitKey, pocketIdleKey } from '@stakeout/core/idleProxy';
 import { laneOf, laneSaw, lanesOn, laneWave } from './lane';
@@ -1880,10 +1880,9 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
         const q = searchedQuery(x);
         return q !== null && sameQuery(q, scan.keyword);
       });
-      const strict = mobileChromeLocationProof(p, result.locationSource, b.meta, top, queryConfirmed);
-      const settled = !strict.ok && strict.reason === 'LOCATION_GPS_STALE' ? settledFixProof(p, result.locationSource, b.meta, previousPoint, queryConfirmed) : null;
-      if (settled) console.info('[gps]', tag, 'on', d.imageId, 'accepted: on the point since the phone was moved ·', describeFixes(p, b.meta));
-      const verified = settled ? { ok: true as const, proof: settled } : strict;
+      // An older position is refused even when it is on the point: the results page is then right, but
+      // "More businesses" opened with the place Google still had from the phone's last search (23 Dec 2026).
+      const verified = mobileChromeLocationProof(p, result.locationSource, b.meta, top, queryConfirmed);
       if (!result.locationSource && top && verified.ok) Object.assign(result, { locationSource: top + ' (top of the results)' });
       if (!verified.ok) {
         console.warn('[gps]', tag, 'on', d.imageId, verified.reason, '·', describeFixes(p, b.meta));
@@ -1956,6 +1955,13 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
           throw new Error(`LOCATION_OTHER_PLACE Google named "${place.line!.slice(0, 80)}", ${place.km} km from the point`);
         }
         Object.assign(proof, { placeCheck: { line: place.line, km: place.km, lines: place.lines } });
+      }
+      // The full list is a page of its own, and can be for another place than the results page it was opened from.
+      const away = b.final && isLocalFinder(b.final) ? listElsewhere(p, readLocalFinder(b.final).filter((x) => !x.ad).map((x) => x.meta)) : null;
+      if (away) {
+        console.warn('[place]', tag, 'on', d.imageId, 'the full list is for another place · point', [p.city, p.stateCode, p.zip].join(' '), '·', away.town, '(' + away.km + ' km) ·', away.named, 'address(es)');
+        await keepRefusedEvidence();
+        throw new Error(`LOCATION_OTHER_PLACE The full list is for "${away.town}", ${away.km} km from the point`);
       }
     }
     // The template's own verdict, recorded by the recorder before cleanup: a failure marker
