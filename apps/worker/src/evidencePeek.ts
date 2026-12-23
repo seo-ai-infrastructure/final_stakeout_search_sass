@@ -9,13 +9,13 @@
 import { GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { db } from '@stakeout/db';
 import { r2, bucket } from '@stakeout/core/r2';
-import { aiOverviewFold, uiBoxes, uiLabels, untarGz } from '@stakeout/core/serpEvidence';
+import { aiOverviewFold, aiOverviewStart, uiBoxes, uiLabels, untarGz } from '@stakeout/core/serpEvidence';
 
 /** The overview's cards and its edges (fold button, footer, ads) with their boxes on the screen. */
 const overviewBoxes = (xml: string | null) => {
   if (!xml) return null;
   const L = uiBoxes(xml);
-  const start = L.findIndex((x) => x.label === 'AI Overview');
+  const start = aiOverviewStart(L);
   if (start < 0) return null;
   const screen = /<node\b[^>]*bounds="\[0,0\]\[(\d+),(\d+)\]"/.exec(xml);
   return {
@@ -55,14 +55,13 @@ export async function evidencePeek() {
         return null;
       };
       const names = [...files].map(([path, data]) => path.split('/').pop() + ' ' + data.length);
-      const ai = (l: { label: string }[]) => l.findIndex((x) => x.label === 'AI Overview');
       const value = JSON.stringify({
         key,
         files: names,
         meta: read('meta.txt'),
         aiCopy: read('aio_copy.txt')?.slice(0, 12000) ?? null,
-        aiExpanded: lines(read('aio_expanded.xml'), ai, 260),
-        aiInitial: lines(read('aio_initial.xml'), ai, 80),
+        aiExpanded: lines(read('aio_expanded.xml'), aiOverviewStart, 260),
+        aiInitial: lines(read('aio_initial.xml'), aiOverviewStart, 80),
         aiInitialBoxes: overviewBoxes(read('aio_initial.xml')),
         aiInitialFold: aiOverviewFold(read('aio_initial.xml')),
         aiExpandedBoxes: overviewBoxes(read('aio_expanded.xml')),

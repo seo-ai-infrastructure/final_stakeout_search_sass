@@ -328,6 +328,23 @@ export function resultsPageLoaded(xml: string | null | undefined): boolean {
 }
 
 /**
+ * A full list of businesses saved while it was still loading. Google sends the ads first, then the
+ * businesses a few at a time, and the page's end last (its page links and footer), so a list of fewer
+ * than a page's ten without that end is only its beginning: nobody missing from it was "not found".
+ * (23 Dec 2026: lists of one and three businesses were saved a second after they opened.)
+ */
+export function finderStillLoading(xml: string | null | undefined): boolean {
+  if (!xml || !isLocalFinder(xml)) return false;
+  if (uiLabels(xml).some(({ label }) => /^(Page Navigation|Footer Links|More search results)$/.test(label))) return false;
+  return readLocalFinder(xml).filter((x) => !x.ad).length < 10;
+}
+
+/** Whether a page offers a full list of businesses to open, in whatever section its button stands. */
+export function offersFullList(xml: string | null | undefined): boolean {
+  return Boolean(xml) && uiLabels(xml!).some(({ label }) => PACK_LINK.test(label));
+}
+
+/**
  * The words a Google results page was searched for, from Chrome's title for it ("<words> - Google
  * Search", the same on the Local Finder). Null when the snapshot has no such title (the Maps app,
  * a page that never loaded): then nothing is concluded from it.
@@ -434,11 +451,52 @@ export function readLocalFinder(xml: string): Listing[] {
   return finish(items, true);
 }
 
+/** An AI Overview's own buttons, under its words. */
+const AI_BUTTONS = /^(Copy text|Good response|Bad response|More options for response\b.*)$/;
+/** What only a results page has: its search box, its sections, its footer. */
+const RESULTS_PAGE = /^(Clear Search|Web results|People also search for|People also ask|Page Navigation|Footer Links|More search results)$/;
+
+/**
+ * Whether a snapshot holds an answer alone, with nothing of the results page around it. Since December
+ * 2026 "Show more" can open the AI Overview as a panel over the whole screen, and the page behind it
+ * then leaves Chrome's snapshot: nothing can be concluded from it about the map pack or the results.
+ */
+export function answerAlone(xml: string | null | undefined): boolean {
+  if (!xml) return false;
+  const L = uiLabels(xml);
+  return L.some((x) => AI_BUTTONS.test(x.label)) && !L.some((x) => RESULTS_PAGE.test(x.label));
+}
+
+/**
+ * Where the AI Overview starts among a snapshot's labels (its words come after this one), or -1. That
+ * is its title. A panel holding the answer alone may leave the title out: there it is the last of the
+ * top bar's buttons, under Chrome's title for the page.
+ */
+export function aiOverviewStart(L: { cls: string; label: string }[]): number {
+  const title = L.findIndex((x) => x.label === 'AI Overview');
+  if (title >= 0) return title;
+  const foot = L.findIndex((x) => AI_BUTTONS.test(x.label));
+  if (foot < 1 || L.some((x) => RESULTS_PAGE.test(x.label))) return -1;
+  let at = 0;
+  for (let i = 0; i < foot; i++) if (L[i].cls === 'WebView') at = i;
+  while (at + 1 < foot && /^(Button|ImageButton|Image|ImageView)$/.test(L[at + 1].cls)) at++;
+  return at;
+}
+
+/** The words of an answer that has a page of its own (answerAlone), top bar and buttons left out; none for any other page. */
+export function answerAloneWords(xml: string): string[] {
+  if (!answerAlone(xml)) return [];
+  const L = uiLabels(xml);
+  const from = aiOverviewStart(L) + 1;
+  const end = L.findIndex((x, i) => i >= from && AI_BUTTONS.test(x.label));
+  return L.slice(from, end < 0 ? undefined : end).map((x) => x.label);
+}
+
 type AiOverview = { paragraphs: string[]; businesses: Listing[]; related: Listing[] };
 /** The expanded AI Overview: its text and the businesses it names, in order. */
 export function readAiOverview(xml: string): AiOverview | null {
   const L = uiLabels(xml);
-  const start = L.findIndex((x) => x.label === 'AI Overview');
+  const start = aiOverviewStart(L);
   if (start < 0) return null;
   const paragraphs: string[] = [], biz: Omit<Listing, 'pos'>[] = [], related: Omit<Listing, 'pos'>[] = [];
   for (const { cls, label } of L.slice(start + 1)) {
@@ -488,7 +546,7 @@ export function aiOverviewFold(xml: string | null | undefined): { folded: boolea
   const ai = readAiOverview(xml);
   if (!ai) return null;
   const L = uiLabels(xml);
-  const start = L.findIndex((x) => x.label === 'AI Overview');
+  const start = aiOverviewStart(L);
   const end = L.slice(start + 1).find((x) => /^(Show less|Web results|People also search for|Page Navigation|Footer Links|Copy text|Good response|Bad response|Show more AI Overview|People also ask)$/.test(x.label) || /^More options for response/.test(x.label) || /^Sponsored/.test(x.label));
   return { folded: end?.label === 'Show more AI Overview', cards: ai.businesses.map((b) => b.name) };
 }
@@ -496,6 +554,25 @@ export function aiOverviewFold(xml: string | null | undefined): { folded: boolea
 /** The names of the cards an AI Overview showed before "Show more", from a snapshot taken before it was opened (all of them when it was not folded); null when the snapshot holds no AI Overview. */
 export function cardsBeforeExpansion(xml: string | null | undefined): string[] | null {
   return aiOverviewFold(xml)?.cards ?? null;
+}
+
+/**
+ * Of one search's snapshots, the one holding the most of its AI Overview: open to its end before
+ * folded at "Show more", then the most businesses, then the most words. The opened answer has a
+ * snapshot of its own, and the results page can show it folded again by the time that is saved, with
+ * fewer businesses on a longer page. Null when none holds one.
+ */
+export function fullestAnswerPage(pages: (string | null | undefined)[]): string | null {
+  let best: string | null = null, score: number[] = [];
+  for (const xml of new Set(pages)) {
+    const ai = xml ? readAiOverview(xml) : null;
+    if (!xml || !ai) continue;
+    const open = uiLabels(xml).some((x) => AI_BUTTONS.test(x.label)) && !aiOverviewFold(xml)?.folded;
+    const s = [open ? 1 : 0, ai.businesses.length, ai.paragraphs.length];
+    const k = s.findIndex((v, i) => v !== score[i]);
+    if (!best || (k >= 0 && s[k] > score[k])) [best, score] = [xml, s];
+  }
+  return best;
 }
 
 /** Organic position of the tracked business in a section, or null if absent. */
@@ -784,7 +861,7 @@ const joinText = (a: string, b: string) => (!a ? b : /^[,.;:!?)%]/.test(b) ? a +
 export function readAiOverviewLayout(xml: string | null | undefined): AiLayout | null {
   if (!xml) return null;
   const L = uiLabels(xml);
-  const start = L.findIndex((x) => x.label === 'AI Overview');
+  const start = aiOverviewStart(L);
   if (start < 0) return null;
   const span: string[] = [];
   for (const { label } of L.slice(start + 1)) {
@@ -880,7 +957,8 @@ export function rankWithoutFinder(
   // No pack: a single-business panel is Google's local answer for this spot, and comes before an AI Overview's list.
   const solo = pack.length ? null : (pages.map((x) => readSoloPanel(x)).find(Boolean) ?? null);
   if (solo) return { rank: sameBusiness(solo.name, target) ? 1 : null, list: [solo.name], from: 'single_business' };
-  const cards = pack.length ? [] : (aiSnapshots.filter((x): x is string => !!x).map((x) => names(readAiOverview(x)?.businesses)).find((l) => l.length) ?? []);
+  // (From the snapshot that holds the most of the answer: a folded one shows only its first cards.)
+  const cards = pack.length ? [] : ([fullestAnswerPage(aiSnapshots), ...aiSnapshots].filter((x): x is string => !!x).map((x) => names(readAiOverview(x)?.businesses)).find((l) => l.length) ?? []);
   // The screen snapshot only shows business cards. The copied answer also has businesses the
   // answer wrote out in a section of its own, so it is the fuller list whenever it has one.
   // Each copied entry links its Google listing: kept under the business's own name when it is the

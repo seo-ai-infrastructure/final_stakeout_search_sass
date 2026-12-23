@@ -2,7 +2,7 @@ import type { AiPresenceData } from './aiFlags';
 import { isGoogleSource } from './googleSource';
 import { canonicalUrl } from './aioChecklist';
 import { findBusiness } from './locations';
-import { aiNameFor, isLocalFinder, isMapsList, readAiCopy, readAiOverview, readLocalFinder, readMapsList, readResultsPage, sameBusiness, uiLabels } from './serpEvidence';
+import { aiNameFor, aiOverviewStart, isLocalFinder, isMapsList, readAiCopy, readAiOverview, readLocalFinder, readMapsList, readResultsPage, sameBusiness, uiLabels } from './serpEvidence';
 import { readOrganicResults, type OrganicObservation } from './organicResults';
 
 /**
@@ -81,7 +81,7 @@ function domainOf(url: string): string | null {
 export function aiSourcesFromSnapshot(xml: string | null | undefined): string[] {
   if (!xml) return [];
   const L = uiLabels(xml);
-  const start = L.findIndex((x) => x.label === 'AI Overview');
+  const start = aiOverviewStart(L);
   if (start < 0) return [];
   const span: string[] = [];
   for (const { label } of L.slice(start + 1)) {

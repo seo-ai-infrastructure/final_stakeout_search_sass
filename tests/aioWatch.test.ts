@@ -117,7 +117,7 @@ test('aio watch: the results page found behind another DevTools socket is follow
   let over = false;
   at(200, () => p.add('.rec'));
   at(300, () => (webview.targets = [page('car accident lawyer tulsa', 'w1')]));
-  at(900, () => p.add('_aio_copy.txt'));
+  at(900, () => p.add('_aio.xml'));
   at(2600, () => {
     p.add('.done');
     over = true;
@@ -127,6 +127,7 @@ test('aio watch: the results page found behind another DevTools socket is follow
   webview.server.close();
   assert.equal(r.note, 'followed the results page to webview_devtools_remote_999');
   assert.ok(r.probes > 0, 'looked at the results page on the other socket');
+  assert.ok(r.trace?.some((l) => l.includes('the template saved the opened overview')));
   const copied = r.snapshots!.find((s) => s.why === 'copied')!;
   assert.ok(copied.lists.some((l) => l.socket === 'webview_devtools_remote_999' && l.app === 'com.google.android.googlequicksearchbox'));
 });

@@ -17,8 +17,8 @@ import { adbForward, adbForwardRemove, shell } from './deviceShell';
  * Chrome is looked at during the template's warm-up searches. One wait on the phone at a time holds
  * until the template marks that it is typing the keyword (<run>.rec); only then is Chrome's socket
  * forwarded and its page list followed. The phone is snapshotted three times: as the keyword is
- * typed, when this search's results page leaves Chrome's page list, and when the template copies
- * the overview (<run>_aio_copy.txt). A snapshot holds the app in front, every DevTools socket on
+ * typed, when this search's results page leaves Chrome's page list, and when the template saves the
+ * opened overview (<run>_aio.xml; before v3.45-fast6 it copied it, <run>_aio_copy.txt). A snapshot holds the app in front, every DevTools socket on
  * the phone, and everything each socket lists. A socket other than Chrome's that lists this
  * search's results page is followed: the page is looked at and read there.
  *
@@ -36,7 +36,7 @@ type Target = { id: string; type: string; url: string; title?: string };
 export type PhoneSnapshot = {
   /** Seconds from the watch's start. */
   at: number;
-  /** typing: the template marked the keyword; gone: this search's results page left Chrome's page list; copied: the template copied the overview. */
+  /** typing: the template marked the keyword; gone: this search's results page left Chrome's page list; copied: the template had the overview open, and saved or copied it. */
   why: 'typing' | 'gone' | 'copied';
   /** The focused window, the resumed activity, and the Chrome and Google app processes, as the phone reports them. */
   front: string[];
@@ -227,7 +227,7 @@ export async function watchAioSources(opts: {
   const phoneNow = await deps.phoneSeconds().catch(() => NaN);
   const since = Number.isFinite(phoneNow) && phoneNow > 0 ? phoneNow * 1000 - 3000 : Date.now() - 3000;
   const files = opts.run
-    ? { typing: `/sdcard/stakeout/${opts.run}.rec`, copied: `/sdcard/stakeout/${opts.run}_aio_copy.txt`, done: `/sdcard/stakeout/${opts.run}.done` }
+    ? { typing: `/sdcard/stakeout/${opts.run}.rec`, copied: `/sdcard/stakeout/${opts.run}_aio_copy.txt`, saved: `/sdcard/stakeout/${opts.run}_aio.xml`, done: `/sdcard/stakeout/${opts.run}.done` }
     : null;
 
   // The warm-up searches: Chrome is left alone. One wait on the phone at a time (up to 10 s, so
@@ -318,15 +318,15 @@ export async function watchAioSources(opts: {
     over = true;
   };
 
-  // The moment the template copies the overview, the phone is snapshotted (one wait at a time, as
-  // above), and the overview is read again at the next look: it is fully expanded then.
+  // The moment the template saves or copies the overview, the phone is snapshotted (one wait at a time,
+  // as above), and the overview is read again at the next look: it is fully expanded then.
   let forceRead = false;
   const copyWatch = files
     ? (async () => {
         while (!done() && Date.now() < until) {
-          const hit = await deps.waitForFile([files.copied, files.done], Math.min(10000, Math.max(1000, until - Date.now()))).catch(() => null);
-          if (hit === files.copied) {
-            step('the template copied the overview');
+          const hit = await deps.waitForFile([files.saved, files.copied, files.done], Math.min(10000, Math.max(1000, until - Date.now()))).catch(() => null);
+          if (hit === files.saved || hit === files.copied) {
+            step(hit === files.saved ? 'the template saved the opened overview' : 'the template copied the overview');
             forceRead = true;
             takeSnapshot('copied');
             return;

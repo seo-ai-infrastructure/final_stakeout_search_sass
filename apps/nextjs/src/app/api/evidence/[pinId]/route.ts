@@ -4,7 +4,7 @@ import { CONVERSATION_SURFACE } from '@stakeout/core/conversationCapture';
 import { r2, bucket } from '@stakeout/core/r2';
 import { InputError } from '@stakeout/core/grid';
 import { findBusiness } from '@stakeout/core/locations';
-import { untarGz, readResultsPage, readLocalFinder, readAiOverview, readAiCopy, uiLabels, rankIn, sameBusiness, isLocalFinder, isMapsList, readMapsList, readAiOverviewLayout } from '@stakeout/core/serpEvidence';
+import { untarGz, readResultsPage, readLocalFinder, readAiOverview, readAiCopy, uiLabels, rankIn, sameBusiness, isLocalFinder, isMapsList, readMapsList, readAiOverviewLayout, fullestAnswerPage } from '@stakeout/core/serpEvidence';
 import { answerParagraphs, readScreenAnswer } from '@stakeout/core/aioScreen';
 import { getAuthenticatedUser, readScope } from '@/lib/auth';
 import { errorResponse } from '@/lib/api';
@@ -48,9 +48,12 @@ export async function GET(req: Request, c: { params: Promise<{ pinId: string }> 
       return null;
     };
     const serp = read('serp.xml'), finder = read('final.xml');
-    // The opened AI Overview: its own snapshot, or the results page's, which holds all of it once it was opened.
-    const opened = readScreenAnswer(read('aio_expanded.xml') ?? serp);
-    const aio = read('aio_expanded.xml') ?? (opened?.whole ? serp : null);
+    // The opened AI Overview: its own snapshot, or the results page's, whichever holds more of it (the
+    // page's holds all of it once it was opened there, and only its first part when it was folded again).
+    const ownPage = read('aio_expanded.xml');
+    const fullest = fullestAnswerPage([ownPage, serp]);
+    const opened = readScreenAnswer(fullest);
+    const aio = ownPage || opened?.whole ? fullest : null;
     const resultsPage = serp ? readResultsPage(serp) : null;
     // Capture-only template extras: the first screen, its manifest and its timestamped event log.
     const first = read('first_screen.xml');

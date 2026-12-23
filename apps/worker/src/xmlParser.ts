@@ -1,7 +1,7 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { businessKey, findBusiness, plainLetters, sameBusinessName as sameName } from '@stakeout/core/locations';
 import { US_STATE_NAMES } from '@stakeout/core/proxySeller';
-import { compactLocalFinder, otherSearch, splitGoogleFooter, uiLabels, unletteredName, unratedCard } from '@stakeout/core/serpEvidence';
+import { answerAloneWords, compactLocalFinder, otherSearch, splitGoogleFooter, uiLabels, unletteredName, unratedCard } from '@stakeout/core/serpEvidence';
 
 type Node = { node?: Node[]; [attribute: string]: unknown };
 const parser = new XMLParser({
@@ -201,10 +201,11 @@ function parseAiPanels(ai: string[], target: string) {
   const citations = new Set<string>(),
     texts = new Set<string>();
   let hasAiOverview = false;
-  for (const xml of ai)
+  for (const xml of ai) {
+    let titled = false;
     for (const root of trees(xml)) {
       for (const panel of aiPanels(root)) {
-        hasAiOverview = true;
+        hasAiOverview = titled = true;
         for (const node of walk(panel)) {
           const text = label(node);
           if (!text || aiTitle.test(text) || /^show more$/i.test(text))
@@ -220,6 +221,14 @@ function parseAiPanels(ai: string[], target: string) {
         }
       }
     }
+    // Google opened the answer over the whole screen, on a page without the title a panel is known by.
+    if (!titled)
+      for (const text of answerAloneWords(xml)) {
+        hasAiOverview = true;
+        texts.add(text);
+        if (/^(?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/\S*)?$/i.test(text)) citations.add(text);
+      }
+  }
   const aiOverviewText = [...texts].join('\n').slice(0, 16000);
   const targetKey = normalize(target);
   return {

@@ -5,12 +5,12 @@ import { CONVERSATION_SURFACE } from '@stakeout/core/conversationCapture';
 import { runConversationCapture } from './conversationRunner';
 import type { ResidentialComparisonReceipt } from '@stakeout/core/adminResidentialTest';
 import { buildPinInsights, isGoogleSource, type PinInsights } from '@stakeout/core/pinInsights';
-import { searchLocationLine, isLocalFinder, readLocalFinder, readResultsPage, resultsPageLoaded, rankWithoutFinder, otherSearch, searchedQuery, sameQuery, aiNamesFirst, cardsBeforeExpansion, uiLabels } from '@stakeout/core/serpEvidence';
+import { searchLocationLine, isLocalFinder, readLocalFinder, readResultsPage, resultsPageLoaded, rankWithoutFinder, otherSearch, searchedQuery, sameQuery, aiNamesFirst, answerAlone, cardsBeforeExpansion, finderStillLoading, fullestAnswerPage, offersFullList, uiLabels } from '@stakeout/core/serpEvidence';
 import { randomBytes, createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { poolDigest, sampleEntries, summarizeAioSources } from '@stakeout/core/aioSources';
 import { aiPresence, buildAioCapture, captureDigest, entityRoster, noPageRead, NOT_WATCHED } from '@stakeout/core/aioCapture';
-import { readScreenAnswer } from '@stakeout/core/aioScreen';
+import { openingWords, readScreenAnswer } from '@stakeout/core/aioScreen';
 import { presenceVisible, type AiPresenceData } from '@stakeout/core/aiFlags';
 import { getSettings } from '@stakeout/core/settings';
 import { watchAioSources, type AioWatchResult } from './aioWatch';
@@ -1951,10 +1951,12 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
     }
     // The full list opened, but only its ads had loaded when it was saved, although the map pack on the
     // results page names businesses: an unfinished page, not a "not found". Searched again. (23 Dec,
-    // "hardwood floor installation near me": the pack's #2 was recorded as not in the list.)
-    if ((surface === 'chrome' || surface === 'google') && b.serp && b.final && isLocalFinder(b.final) && !result.orderedBusinesses.length && readResultsPage(b.serp).pack.some((x) => !x.ad)) {
+    // "hardwood floor installation near me": the pack's #2 was recorded as not in the list.) The same
+    // when only its first businesses had (one and three of them, a second after it opened).
+    if ((surface === 'chrome' || surface === 'google') && b.serp && b.final && isLocalFinder(b.final) &&
+      ((!result.orderedBusinesses.length && readResultsPage(b.serp).pack.some((x) => !x.ad)) || (result.targetRank === null && finderStillLoading(b.final)))) {
       await keepRefusedEvidence();
-      throw new Error('RPA_SURFACE_ERROR finder_not_loaded: the full list of businesses opened without its businesses');
+      throw new Error('RPA_SURFACE_ERROR finder_not_loaded: the full list of businesses was saved before it had loaded');
     }
     // No Local Finder on this page: Google's AI Overview listed the businesses instead of a
     // map pack, so there was no "More businesses". Rank in that list (and record that), rather
@@ -1962,6 +1964,12 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
     let aiList: { rank: number | null; list: string[] } | null = null;
     let aiRankOnly = false;
     if ((surface === 'chrome' || surface === 'google') && b.final && !isLocalFinder(b.final)) {
+      // Google can open its AI answer over the whole screen. One left open hides the results page, so
+      // nothing is known about its map pack: searched again, never "no map pack".
+      if ([b.serp, b.final].every((x) => !x || answerAlone(x))) {
+        await keepRefusedEvidence();
+        throw new Error("RPA_SURFACE_ERROR answer_left_open: Google's AI answer covered the results page");
+      }
       // The page's own map pack first (three listings, or four in Google's newer layout with
       // "See more on Google"), then an AI Overview's business list.
       const r = rankWithoutFinder([b.serp, b.final], [...[...b.ai].reverse(), b.serp, b.final], scan.targetBusiness, b.aiCopy, scan.targetKgmid);
@@ -1996,18 +2004,24 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
       }
       // Google's AI answer names the business, yet no list of businesses was read from the page
       // (its list stayed folded, or was not captured): searched once more rather than saved as
-      // "no rank". Once only: an answer that really is plain text is kept the second time.
-      if (r.from === 'none' && result.hasAiOverview && result.targetCitedInAi) {
+      // "no rank". Once only: an answer that really is plain text is kept the second time. The same for
+      // a page that offers the full list outside the map packs this reader knows, when it never opened.
+      const missedList = r.from !== 'map_pack' && r.from !== 'single_business' && [b.serp, b.final].some((x) => offersFullList(x));
+      if (missedList || (r.from === 'none' && result.hasAiOverview && result.targetCitedInAi)) {
         const row = await db.gridPin.findUnique({ where: { id: p.id }, select: { proxyMeta: true } }).catch(() => null);
         // A deferred hub may have genuine proxy failures but no search attempt.
         const earlier = (row?.proxyMeta as { attempts?: { reason?: string; kind?: string }[] } | null)?.attempts
           ?.filter(a => a?.kind !== 'PROXY_HUB_PARTIAL') ?? [];
+        if (missedList && earlier.length < 2 && !earlier.some((a) => /finder_not_opened/.test(a?.reason ?? ''))) {
+          await keepRefusedEvidence();
+          throw new Error('RPA_SURFACE_ERROR finder_not_opened: the full list of businesses never opened');
+        }
         // (Not when the point has already failed twice for other reasons: its tries are nearly used up.)
-        if (earlier.length < 2 && !earlier.some((a) => /ai_list_not_read/.test(a?.reason ?? ''))) {
+        if (!missedList && earlier.length < 2 && !earlier.some((a) => /ai_list_not_read/.test(a?.reason ?? ''))) {
           await keepRefusedEvidence();
           throw new Error("RPA_SURFACE_ERROR ai_list_not_read: Google's AI answer cites the business but its list of businesses was not read");
         }
-        Object.assign(proof, { aiListRetried: true });
+        Object.assign(proof, missedList ? { fullListRetried: true } : { aiListRetried: true });
       }
       aiList = { rank: r.rank, list: r.list };
       aiRankOnly = r.from === 'ai_overview_list';
@@ -2045,7 +2059,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
       pinInsights = buildPinInsights({
         serp: b.serp,
         finder: b.final,
-        aiExpanded: b.ai.reduce<string | null>((a, x) => (x.length > (a?.length ?? 0) ? x : a), null),
+        aiExpanded: fullestAnswerPage([...b.ai, b.serp]),
         aiCopy: b.aiCopy,
         mapsScreens: surface === 'maps' ? [...b.scroll, b.final] : undefined,
         target: scan.targetBusiness,
@@ -2067,8 +2081,10 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
         localPack: { onPage: pages.some((x) => x.pack.length > 0), moreButton: pages.some((x) => Boolean(x.packMore)), opened: !aiList,
           ...('finderPage' in result && result.finderPage ? { page: result.finderPage } : {}) },
       });
-      // "Position zero": named in the answer's opening sentences, ahead of any list.
-      if (b.aiCopy) Object.assign(proof, { aiLead: aiNamesFirst(b.aiCopy, scan.targetBusiness, scan.targetKgmid) });
+      // "Position zero": named in the answer's opening sentences, ahead of any list. From the copied
+      // answer where there is one, else from the answer as the phone saved it.
+      const opening = b.aiCopy ?? openingWords(readScreenAnswer(fullestAnswerPage([...b.ai, b.serp])));
+      if (opening) Object.assign(proof, { aiLead: aiNamesFirst(opening, scan.targetBusiness, scan.targetKgmid) });
     } else if (!appleHomepageSearch(prep.proof)) Object.assign(proof, { rankSource: runner.rankSource ?? 'maps_list' });
     // The capture of the AI Overview (capture schema): its sentences and their citations, each
     // business by where it was matched (featured, with its placement: a card or a sentence
@@ -2085,6 +2101,12 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
     if (tracksAi && (watched?.dossier || b.aiCopy || result.hasAiOverview)) {
       try {
         const shots = [b.aiInitial, ...b.ai, b.serp].filter((x): x is string => Boolean(x));
+        // What an answer opened over the whole screen looks like, said in the log: Google is still changing it.
+        const alone = b.ai.find((x) => answerAlone(x));
+        if (alone) {
+          const L = uiLabels(alone).map((l) => l.cls + ':' + l.label.slice(0, 40));
+          console.info('[aio-page]', tag, 'the answer has a page of its own ·', L.length, 'labels ·', JSON.stringify(L.slice(0, 16)), '…', JSON.stringify(L.slice(-8)));
+        }
         const capture = buildAioCapture(watched?.dossier ?? noPageRead(scan.keyword), {
           keyword: scan.keyword,
           targetDomain: scan.targetDomain,
