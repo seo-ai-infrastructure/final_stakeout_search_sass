@@ -238,6 +238,12 @@ test('mobile Chrome: matching keyword-start fix no longer requires refresh or fo
   assert.equal(mobileChromeLocationProof(point, null, searchMeta+'\ndone_status=failed',null,true).ok,false);
   assert.equal(mobileChromeLocationProof(point, null, searchMeta.replace('rec_trigger=marker','rec_trigger=timeout'),null,true).ok,false);
 });
+test('mobile Chrome: a search Google placed from past activity is refused even with a matching GPS fix', () => {
+  // Seen on a real point: the phone's fix was in Apollo, PA and Google answered for Spring Valley, NV.
+  for (const line of ['89147, Spring Valley, NV  - Based on your past activity', 'Hartford, CT - Based on your places (Home)'])
+    assert.deepEqual(mobileChromeLocationProof(point, line, searchMeta, null, true), {ok:false,reason:'LOCATION_SOURCE_UNVERIFIED'});
+  assert.equal(mobileChromeLocationProof(point, footer, searchMeta, null, true).ok, true);
+});
 test('mobile Chrome: hAcc is diagnostic for a very close independent search-time fix; wrong and stale fixes still fail', () => {
   const coarse = searchMeta.replace('hAcc=15.0','hAcc=500.0');
   const result = mobileChromeLocationProof(point,null,coarse,null,true);

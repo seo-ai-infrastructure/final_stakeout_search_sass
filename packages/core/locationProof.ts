@@ -166,6 +166,9 @@ export function assessSearchTimeFix(point: Coordinate, meta: string) {
 export function mobileChromeLocationProof(point: Coordinate, footer: string | null | undefined, meta: string, verifiedTop?: string | null, queryConfirmed = false) {
   const line = (footer ?? '').trim();
   if (/IP address/i.test(line)) return { ok: false, reason: 'LOCATION_FROM_IP' } as const;
+  // "Based on your past activity" (or "your places"): Google says it did not use the phone's
+  // location, so a correct GPS fix proves nothing about where this search was answered.
+  if (/[-–—]\s+Based on your\b/i.test(line)) return { ok: false, reason: 'LOCATION_SOURCE_UNVERIFIED' } as const;
   if (/^(?:surface_error|blocked)=.+$|^done_status=failed$/m.test(meta))
     return { ok: false, reason: 'LOCATION_CAPTURE_FAILED' } as const;
   const source = /^(.+?)\s+[-–—]\s+From your device$/i.exec(line);
