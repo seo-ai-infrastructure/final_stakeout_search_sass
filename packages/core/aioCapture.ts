@@ -344,7 +344,7 @@ const seen = (x: { phase?: FirstSeenPhase; firstSeenMs?: number; lastSeenMs?: nu
 });
 
 const ACTION: Record<string, AioCardActionType> = { card_photo: 'photo', card_directions: 'directions', card_call: 'call', card_website: 'website', listing: 'listing' };
-const letters = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
+const letters = (s: string) => plainLetters(s).toLowerCase().replace(/[^a-z0-9]+/g, '');
 const domainOf = (v: string | null | undefined) => registrableDomain(realAddress(v) ?? v);
 /** A site's home page, no path or query: the form in which the page keeps a source's title. */
 const isRoot = (url: string | null | undefined) => {
@@ -508,7 +508,7 @@ export function readCopiedAnswer(text: string, screen: string[] = []): CopiedAns
   let ads = false;
   // The card whose description is still to come: the first citing line under a card's name.
   let open: number | null = null;
-  const lines = text.replace(/\r/g, '').split('\n');
+  const lines = plainLetters(text).replace(/\r/g, '').split('\n');
   const listed = listCards(lines, screen);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();

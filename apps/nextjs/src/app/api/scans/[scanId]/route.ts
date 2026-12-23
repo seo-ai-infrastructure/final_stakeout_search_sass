@@ -69,12 +69,13 @@ export async function POST(req: Request, c: C) {
       return Response.json({ stopped: await stopScan(id, 'CANCELLED: stopped by the user') });
     }
     // Re-run failed points: the owner at the usual price; an admin re-runs any scan's failed points at
-    // no charge (quality control after a fault on our side): the owner keeps what they gave back.
+    // no charge (quality control after a fault on our side): the owner keeps what they gave back. An
+    // admin can also name finished points to search again: each keeps its result until the new one is in.
     if (action === 'rerun') {
       const scan = await db.gridScan.findFirst({ where: { id, ...(me.role === 'ADMIN' ? {} : { userId }) }, select: { userId: true } });
       if (!scan) throw new InputError('Scan unavailable.', 404);
       const free = me.role === 'ADMIN';
-      const rerun = await requestRerun(id, scan.userId, Array.isArray(pinIds) ? pinIds.filter((x: unknown) => typeof x === 'string') : undefined, { free });
+      const rerun = await requestRerun(id, scan.userId, Array.isArray(pinIds) ? pinIds.filter((x: unknown) => typeof x === 'string') : undefined, { free, finished: free });
       if (free) console.log('[rerun] admin', userId, 're-ran', rerun.points, 'point(s) of scan', id, 'at no charge');
       await wakeWorker('re-run');
       return Response.json(rerun);

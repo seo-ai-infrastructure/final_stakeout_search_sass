@@ -15,7 +15,7 @@
 import { KNOWN_SITES } from './citeSites';
 import { registrableDomain } from './aioSources';
 import { plainLetters as plain } from './locations';
-import { parseCard, uiTree, type UiNode } from './serpEvidence';
+import { parseCard, uiTree, unratedCard, type UiNode } from './serpEvidence';
 
 export type ScreenSource = {
   title: string;
@@ -123,7 +123,7 @@ export function readScreenAnswer(xml: string | null | undefined): ScreenAnswer |
       return;
     }
     if (n.label) {
-      const c = n.cls === 'View' || n.cls === 'Button' ? parseCard(n.label) : null;
+      const c = n.cls === 'View' || n.cls === 'Button' ? (parseCard(n.label) ?? unratedCard(n.label)) : null;
       const chip = CHIP.exec(n.label);
       if (c) {
         flush();

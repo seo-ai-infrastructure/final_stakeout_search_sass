@@ -73,6 +73,9 @@ button.videoPlaceholder:hover { background: radial-gradient(ellipse at 50% 30%, 
 .textButton { display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding: 6px 0; margin-top: 4px; border: 0; background: transparent; color: var(--report-accent-ink, #f1787b); cursor: pointer; font-size: 12px; }
 .receiptButton { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 42px; padding: 9px 12px; border: 1px solid var(--report-accent, #DE2529); border-radius: 4px; background: transparent; color: #fff; cursor: pointer; font-size: 13px; font-weight: 600; }
 .receiptButton:hover { background: rgba(222, 37, 41, .15); color: #fff; }
+.searchAgain { margin-top: 8px; padding-top: 6px; border-top: 1px solid #30383c; }
+.searchAgain small { display: block; color: #9eacb2; font-size: 11px; line-height: 1.5; }
+.textButton:disabled { opacity: .5; cursor: default; }
 .empty { display: flex; flex-direction: column; align-items: center; padding: 45px 5px 26px; text-align: center; color: #aebbc1; }
 .empty h3 { margin: 16px 0 8px; color: #edf0ef; font-size: 18px; font-weight: 600; }
 .empty p { margin: 0 0 25px; max-width: 31ch; font-size: 13px; line-height: 1.7; }

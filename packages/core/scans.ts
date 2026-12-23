@@ -2,19 +2,18 @@ import { randomBytes } from 'node:crypto';
 import { CONVERSATION_SURFACE, conversationRetryKey } from './conversationCapture';
 import { conversationRetryAmount, conversationRetryRefundReason, labConversationScanHold } from './conversationRerunBilling';
 import { conversationPilotCount, paidConversationCount } from './conversationPilot';
-import { excludeLocalRank } from './localRank';
+import { scanNumbers } from './scanNumbers';
 import { db, Prisma } from '@stakeout/db';
 import {
   buildGrid,
   campaignId,
   InputError,
-  metrics,
   parseSpec,
   scheduleCron,
   type ScanSpec,
 } from './grid';
 import { ispForPin } from './proxyGeo';
-import { RERUN_MARKER, CONVERSATION_RERUN_PENDING, rerunCharge, rerunIsp } from './rerun';
+import { RERUN_MARKER, CONVERSATION_RERUN_PENDING, finishedBefore, keepResult, rerunCharge, rerunIsp } from './rerun';
 import { nudgeAlerts, pushAlert, scanAlert, nudgePocket } from './alerts';
 import { creditsPerPoint, getSettings } from './settings';
 import { chooseNetwork } from './networkChoice';
@@ -194,11 +193,13 @@ export async function settlePin(
         include: { scan: true },
       });
       const failed = 'error' in result;
+      // A finished point an admin searched again keeps its earlier result when the new search fails.
+      const kept = failed ? finishedBefore(pin.proxyMeta) : null;
       const retryKey = pin.scan.targetType===CONVERSATION_SURFACE ? conversationRetryKey(pin.insights) : null;
       if (pin.status!==pendingStatus || (retryKey && fence?.conversationRetryKey!==retryKey)) return;
       // A failed point gives back what it cost (in a mixed network, mobile and home-internet points differ).
       // A point re-run at no charge kept its first refund, so failing again gives nothing back twice.
-      const refund = !failed || pin.isRefunded
+      const refund = !failed || kept || pin.isRefunded
         ? 0
         : retryKey ? await conversationRetryAmount(tx,pin.scanId,pin.id,pin.scan.userId,retryKey)
         : pin.scan.network === 'mix'
@@ -206,7 +207,9 @@ export async function settlePin(
           : pin.scan.creditsCharged / pin.scan.totalPins;
       const update = await tx.gridPin.updateMany({
         where: { id: pinId, status: pendingStatus },
-        data: failed
+        data: failed && kept
+          ? (keepResult(pin.proxyMeta, kept, result.error) as Prisma.GridPinUpdateManyMutationInput)
+          : failed
           ? {
               status: 'FAILED',
               lastError: result.error.slice(0, 200),
@@ -217,7 +220,7 @@ export async function settlePin(
       if (!update.count) return;
       const scan = await tx.gridScan.update({
         where: { id: pin.scanId },
-        data: failed
+        data: failed && !kept
           ? {
               failedPins: { increment: 1 },
               creditsRefunded: { increment: refund },
@@ -256,12 +259,13 @@ export async function settlePin(
             hasAiOverview: true,
             targetCitedInAi: true,
             proxyMeta: true,
+            insights: true,
           },
         });
         const finalizedScan = await tx.gridScan.update({
           where: { id: scan.id },
           data: {
-            ...metrics(completed.map((c) => ({ ...c, noLocal: excludeLocalRank(c.proxyMeta, c.rankFound) }))),
+            ...scanNumbers(completed),
             completedAt: new Date(),
             status: !completed.length
               ? 'FAILED'
@@ -408,8 +412,11 @@ export { RERUN_MARKER } from './rerun';
  * (an admin re-running a customer's scan after a fault on our side) nothing is charged and each
  * point keeps its first refund, so a point that fails again is not refunded twice. The scan
  * reopens in its owner's queue, and retries lead the grid once it has a slot.
+ *
+ * With `finished` (an admin, for the points they chose) a finished point is searched again too: one
+ * saved wrong. Its result stays on it until the new one is in, and for good if the new search fails.
  */
-export async function requestRerun(scanId: string, userId: string, pinIds?: string[], opts: { free?: boolean } = {}) {
+export async function requestRerun(scanId: string, userId: string, pinIds?: string[], opts: { free?: boolean; finished?: boolean } = {}) {
   return db.$transaction(
     async (tx) => {
       const scan = await tx.gridScan.findFirst({
@@ -422,7 +429,11 @@ export async function requestRerun(scanId: string, userId: string, pinIds?: stri
         where: { scanId, status: 'FAILED', ...(pinIds?.length ? { id: { in: pinIds } } : {}) },
         select: { id: true, isRefunded: true, isp: true, lastError: true, rowIdx: true, colIdx: true },
       });
-      if (!points.length) throw new InputError('There are no failed points to re-run.', 400);
+      const done =
+        opts.free && opts.finished && pinIds?.length
+          ? await tx.gridPin.findMany({ where: { scanId, status: 'COMPLETED', id: { in: pinIds } }, select: { id: true } })
+          : [];
+      if (!points.length && !done.length) throw new InputError('There are no failed points to re-run.', 400);
       // Each refunded point costs what it cost the first time (mixed networks: mobile and home points differ).
       const price =
         scan.network === 'mix'
@@ -450,6 +461,12 @@ export async function requestRerun(scanId: string, userId: string, pinIds?: stri
         where: { id: { in: points.map((p) => p.id) }, status: 'FAILED' },
         data: { status: 'PENDING', lastError: RERUN_MARKER, ...(opts.free ? {} : { isRefunded: false }) },
       });
+      if (done.length)
+        await tx.$executeRaw`
+          UPDATE "GridPin" SET status = 'PENDING', "lastError" = ${RERUN_MARKER}, "updatedAt" = now(),
+            "proxyMeta" = jsonb_set(CASE WHEN jsonb_typeof("proxyMeta") = 'object' THEN "proxyMeta" ELSE '{}'::jsonb END, '{finishedBefore}',
+              jsonb_build_object('bundle', "dumpsTarUrl", 'video', "videoUrl", 'sha256', "evidenceSha256"))
+          WHERE id IN (${Prisma.join(done.map((p) => p.id))}) AND status = 'COMPLETED'`;
       // A point that failed for want of a working proxy moves to another ISP of the mix.
       for (const p of points) {
         const isp = rerunIsp(p.isp, scan.ispMode, scan.isps, p.lastError);
@@ -457,10 +474,10 @@ export async function requestRerun(scanId: string, userId: string, pinIds?: stri
       }
       await tx.gridScan.update({
         where: { id: scanId },
-        data: { failedPins: { decrement: points.length }, creditsRefunded: { decrement: credits },
+        data: { failedPins: { decrement: points.length }, completedPins: { decrement: done.length }, creditsRefunded: { decrement: credits },
           status: scan.status === 'RUNNING' ? 'RUNNING' : 'QUEUED', completedAt: null },
       });
-      return { points: points.length, credits, free: Boolean(opts.free) };
+      return { points: points.length + done.length, credits, free: Boolean(opts.free) };
     },
     { timeout: 20000 },
   );

@@ -1827,10 +1827,10 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
     const aiDumps = scan.trackAiOverviews ? [...b.ai, ...(b.serp && surface !== 'maps' ? [b.serp] : [])] : [];
     const result =
       (surface === 'chrome' || surface === 'google') && b.final
-        ? parseWebResults(b.final, b.scroll, aiDumps, scan.targetBusiness)
+        ? parseWebResults(b.final, b.scroll, aiDumps, scan.targetBusiness, scan.targetKgmid)
         : runner.read
           ? { ...runner.read(b.final ? [...b.scroll, b.final] : b.scroll, scan, tag, { appleQuery: b.appleQuery, proof: prep.proof }), locationSource: null, locationFromIp: false }
-          : { ...parsePinXmlBundle(b.final ? [...b.scroll, b.final] : b.scroll, aiDumps, scan.targetBusiness), locationSource: null, locationFromIp: false };
+          : { ...parsePinXmlBundle(b.final ? [...b.scroll, b.final] : b.scroll, aiDumps, scan.targetBusiness, scan.targetKgmid), locationSource: null, locationFromIp: false };
     if (recoverMaps && !recoveryListCovered(b.scroll, result.orderedBusinesses)) {
       throw new Error('MAPS_INCOMPLETE_LIST');
     }

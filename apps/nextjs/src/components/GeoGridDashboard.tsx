@@ -730,7 +730,10 @@ export function GeoGridDashboard({
       setError((e as Error).message);
     }
   }
-  /** Re-runs failed points (all of them, or the ones given): charged per point, refunded if they fail again; free when an admin re-runs them. */
+  /**
+   * Re-runs failed points (all of them, or the ones given): charged per point, refunded if they fail again; free when an
+   * admin re-runs them. An admin can also give finished points: each keeps its result until the new one is in.
+   */
   async function rerun(pinIds?: string[]) {
     setRerunBusy(true);
     setRerunNote('');
@@ -792,6 +795,9 @@ export function GeoGridDashboard({
     />
   );
   const pin = scan.pins.find((p) => p.id === selected);
+  const admin = !shared && Boolean(scan.viewingFor || scan.rerunFree);
+  // Finished points whose page had local results that were not read far enough to know the rank.
+  const rankUnknown = admin ? scan.pins.filter((p) => p.status === 'COMPLETED' && p.packRank?.kind === 'unknown').map((p) => p.id) : [];
   const rankOf = (p: { id: string; rankFound: number | null }) =>
     projected ? ((projected.pinRanks as Record<string, number | null | undefined>)[p.id] ?? null) : p.rankFound;
   const bp = buyingPower(scan.pins, bpFilters, rankOf);
@@ -938,6 +944,17 @@ export function GeoGridDashboard({
               : scan.creditsCharged && scan.totalPins
                 ? ((n: number) => ` (${n} phone session${n === 1 ? '' : 's'})`)((scan.creditsCharged / scan.totalPins) * scan.failedPins)
                 : ''}
+          </button>
+        )}
+        {rankUnknown.length > 0 && (
+          <button
+            type="button"
+            disabled={rerunBusy}
+            onClick={() => rerun(rankUnknown)}
+            title="Google showed local results at these points, but the full list was not opened. A point whose new search fails keeps what it has."
+            className="rounded-lg border border-slate-500/60 px-3 py-1 font-semibold text-slate-200 hover:bg-slate-500/10 disabled:opacity-50"
+          >
+            {rerunBusy ? 'Starting…' : `Search ${rankUnknown.length === 1 ? '1 point' : `${rankUnknown.length} points`} with an unknown rank again at no charge`}
           </button>
         )}
         {rerunNote && <p className="text-xs text-slate-300">{rerunNote}</p>}
@@ -1166,7 +1183,8 @@ export function GeoGridDashboard({
           {mapWarning && <p className="report-map-warning" role="status">{mapWarning} Use the point receipt and evidence views to review this scan.</p>}
             </section>
             <div className="report-map-inspector">
-              <ReportPointInspector scan={scan} pin={pin ?? null} localComparison={packMap && projected && pin ? { name: projected.businessName, rank: projected.pinRanks[pin.id] ?? null } : undefined} onSelect={(id) => { if (!includesMapPin(mapFocus, id)) restoreAllPoints(); select(id); }} onOpenEvidence={() => { openView('evidence'); requestAnimationFrame(() => document.querySelector('.report-content')?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }} shared={shared} shareToken={shared ? identifier : undefined} />
+              <ReportPointInspector scan={scan} pin={pin ?? null} localComparison={packMap && projected && pin ? { name: projected.businessName, rank: projected.pinRanks[pin.id] ?? null } : undefined} onSelect={(id) => { if (!includesMapPin(mapFocus, id)) restoreAllPoints(); select(id); }} onOpenEvidence={() => { openView('evidence'); requestAnimationFrame(() => document.querySelector('.report-content')?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }} shared={shared} shareToken={shared ? identifier : undefined}
+                onSearchAgain={admin ? (id) => { void rerun([id]); } : undefined} searchingAgain={rerunBusy} />
             </div>
             {tab === 'tracker' && <div className="report-map-tracker">
               <ReportAioTracker scan={scan} onSelectPoint={(id) => { select(id); document.querySelector('.report-map-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} onFocusPoints={(ids) => { focusPoints({ kind: 'ai', key: 'appeared', ids: new Set(ids) }); setMapMode('ai'); setRankBand(null); setLegendBand(null); project(null); document.querySelector('.report-map-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} />

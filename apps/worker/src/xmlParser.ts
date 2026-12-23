@@ -1,7 +1,7 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
-import { businessKey, sameBusinessName as sameName } from '@stakeout/core/locations';
+import { businessKey, findBusiness, plainLetters, sameBusinessName as sameName } from '@stakeout/core/locations';
 import { US_STATE_NAMES } from '@stakeout/core/proxySeller';
-import { compactLocalFinder, otherSearch, splitGoogleFooter, uiLabels, unletteredName } from '@stakeout/core/serpEvidence';
+import { compactLocalFinder, otherSearch, splitGoogleFooter, uiLabels, unletteredName, unratedCard } from '@stakeout/core/serpEvidence';
 
 type Node = { node?: Node[]; [attribute: string]: unknown };
 const parser = new XMLParser({
@@ -14,12 +14,14 @@ const parser = new XMLParser({
  * A label's text. The phone writes letters outside the basic set (the decorative
  * ones some shops write their Google name in, and emoji) as number codes, one per letter, which the XML
  * parser leaves alone: read as they stand, a 24-letter name was over 200 characters long, so the
- * shop was dropped from the list and everyone under it ranked one place too high.
+ * shop was dropped from the list and everyone under it ranked one place too high. The decorative
+ * letters are kept as plain ones.
  */
 const label = (n: Node) =>
-  String(n.text || n['content-desc'] || '')
-    .replace(/&#(\d{3,7});/g, (code, d) => (+d > 127 && +d <= 0x10ffff ? String.fromCodePoint(+d) : code))
-    .trim();
+  plainLetters(
+    String(n.text || n['content-desc'] || '')
+      .replace(/&#(\d{3,7});/g, (code, d) => (+d > 127 && +d <= 0x10ffff ? String.fromCodePoint(+d) : code)),
+  ).trim();
 const rid = (n: Node) =>
   String(n['resource-id'] ?? '')
     .split('/')
@@ -119,13 +121,16 @@ export function parsePinXmlBundle(
   scroll: string[],
   ai: string[],
   target: string,
+  /** The scan's Google ID for the listing, when it was made for one (see findBusiness). */
+  listingId?: string | null,
 ) {
   if (!scroll.length) throw new Error('NO_RESULT_DUMPS');
   const names: string[] = [],
+    /** The screen each name was first on. */
+    seenOn: number[] = [],
     seen = new Set<string>(),
     ads: { name: string; kind: 'sponsored' | 'local_services'; position: number }[] = [];
-  let matchedDumpIndex: number | null = null,
-    hasAiOverview = false,
+  let hasAiOverview = false,
     noResults = false,
     mapsList = false;
   scroll.forEach((xml, index) => {
@@ -140,7 +145,7 @@ export function parsePinXmlBundle(
           } else if (!seen.has(normalize(c.name)) && names.length < 20) {
             seen.add(normalize(c.name));
             names.push(c.name);
-            if (sameBusinessName(c.name, target)) matchedDumpIndex = index;
+            seenOn.push(index);
           }
         }
       }
@@ -172,7 +177,7 @@ export function parsePinXmlBundle(
           continue;
         seen.add(normalize(name));
         names.push(name);
-        if (sameBusinessName(name, target)) matchedDumpIndex = index;
+        seenOn.push(index);
       }
     }
   });
@@ -181,11 +186,11 @@ export function parsePinXmlBundle(
   // A recognised Maps results list is a result even when only ads were on screen.
   if (!names.length && !noResults && !hasAiOverview && !(mapsList && ads.length))
     throw new Error('UNRECOGNIZED_RESULT_LAYOUT');
-  const rank = names.findIndex((n) => sameBusinessName(n, target));
+  const rank = findBusiness(names, target, listingId, sameBusinessName);
   return {
     orderedBusinesses: names,
     targetRank: rank < 0 ? null : rank + 1,
-    matchedDumpIndex,
+    matchedDumpIndex: rank < 0 ? null : seenOn[rank],
     ads,
     ...aiResult,
   };
@@ -246,10 +251,13 @@ export function parseWebResults(
   positional: string[],
   ai: string[],
   target: string,
+  /** The scan's Google ID for the listing, when it was made for one (see findBusiness). */
+  listingId?: string | null,
 ) {
   const organic: string[] = [],
     ads: WebAd[] = [],
-    // An advertiser can also rank organically: de-duplicate within each group, never across.
+    // An advertiser can also rank organically: de-duplicate within each group, never across. Two shops
+    // of one name are two listings, so an organic card is a repeat only when all of it is the same.
     seenOrganic = new Set<string>(),
     seenAds = new Set<string>();
   let locationSource: string | null = null,
@@ -272,18 +280,19 @@ export function parseWebResults(
         else otherLine ??= text;
       }
       if (compact || !/View$/.test(String(node.class ?? ''))) continue;
-      const m = webCard.exec(text);
-      if (!m || !(/reviews for/i.test(text) || text.includes('·'))) continue;
-      const name = unletteredName(m[1].trim(), text),
-        key = normalize(name);
-      const seen = m[2] ? seenOrganic : seenAds;
+      const m = webCard.exec(text), unrated = m ? null : unratedCard(text);
+      if (m ? !(/reviews for/i.test(text) || text.includes('·')) : !unrated) continue;
+      const name = m ? unletteredName(m[1].trim(), text) : unrated!.name,
+        isOrganic = m ? Boolean(m[2]) : unrated!.organicMarker,
+        key = normalize(isOrganic ? text : name);
+      const seen = isOrganic ? seenOrganic : seenAds;
       if (!name || name.length > 180 || seen.has(key)) continue;
       seen.add(key);
       cards++;
-      if (m[2]) {
+      if (isOrganic) {
         if (organic.length < 20) organic.push(name);
       } else {
-        ads.push({ name, kind: m[4] === ',' ? 'local_services' : 'sponsored', position: cards });
+        ads.push({ name, kind: m?.[4] === ',' ? 'local_services' : 'sponsored', position: cards });
       }
     }
   if (compact) {
@@ -298,7 +307,7 @@ export function parseWebResults(
   // ("no local results"), not an error. Only an unrecognisable page is rejected.
   if (!organic.length && !ads.length && !noResults && !locationSource)
     throw new Error('UNRECOGNIZED_RESULT_LAYOUT');
-  const rank = organic.findIndex((n) => sameBusinessName(n, target));
+  const rank = findBusiness(organic, target, listingId, sameBusinessName);
   // First positional dump in which the target was actually on screen.
   let matchedDumpIndex: number | null = null;
   if (rank >= 0)

@@ -78,7 +78,7 @@ export async function POST(req: Request, c: C) {
       if (!asked.length) throw new InputError('None of those pages was cited in this scan.');
       // The rivals looked for: the five businesses that most often ranked in the top three here.
       const seen = new Map<string, number>();
-      for (const p of pins) for (const n of (p.topCompetitors ?? []).slice(0, 3)) if (businessKey(n) !== business) seen.set(n, (seen.get(n) ?? 0) + 1);
+      for (const p of pins) for (const n of new Set((p.topCompetitors ?? []).slice(0, 3))) if (businessKey(n) !== business) seen.set(n, (seen.get(n) ?? 0) + 1);
       const rivals = [...seen].sort((x, y) => y[1] - x[1]).slice(0, 5).map(([n]) => n);
 
       let next = 0;

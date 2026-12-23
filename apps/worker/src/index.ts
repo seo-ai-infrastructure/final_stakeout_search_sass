@@ -4,6 +4,7 @@ import { mobileCircuitWaiting, beginMobileAttempt, endMobileAttempt } from './mo
 import { circuitReason } from './mobileCircuitState';
 import { meteredOnlyRecovery } from '@stakeout/core/mobileRecovery';
 import {indexChromeVideo,kickIndex,closeIndex} from './chromeRecording';
+import { repairSavedPoints } from './repairSaved';
 import { adbUnreachable, failureCode, phoneInScope, refusedOnWater } from '@stakeout/core/fleetHealth';
 import { fleetWhere } from '@stakeout/core/hardware';
 import { evidenceOf, failureKind, parseEntries, refusedRun, refusedSummary, stageSeconds, timingLine, timingSummary, REFUSED_KEEP, REFUSED_KEY, TIMINGS_KEEP, TIMINGS_KEY, type Marks, type RefusedRun, type RunTiming } from '@stakeout/core/runLog';
@@ -1394,6 +1395,8 @@ setTimeout(() => void replayAioCaptures().catch((e) => console.warn('[aio-replay
 // Every point with an AI Overview read again by the four flags from what it kept: a dry run (nothing
 // on the points changes; what would, and why, goes to the Kept table), once per capture version.
 setTimeout(() => void aioBackfill().catch((e) => console.warn('[aio-backfill] skipped:', (e as Error).message)), 120_000);
+// Points saved while the reader skipped or could not read something, put right once from their own files.
+setTimeout(() => void repairSavedPoints(() => closing).catch((e) => console.warn('[repair] stopped:', (e as Error).message)), 180_000);
 // A one-off: a scan run again around a different centre (RESCAN).
 setTimeout(() => void rescanAt().catch((e) => console.warn('[rescan] not started:', (e as Error).message)), 25_000);
 // What the phones themselves recorded about their data use (the last hours, by app): logged once.

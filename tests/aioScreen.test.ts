@@ -134,3 +134,22 @@ test('the first screen\'s cards still vouch only for a copy', () => {
   // Older snapshots of a folded answer keep giving the cards shown before "Show more".
   assert.deepEqual(cardsBeforeExpansion(page(answer.slice(0, 3), [button('Show more AI Overview')])), ['Harbor Mobile Fix - Phone and Computer Repair', 'Brand Service Center', 'Riverside Phone Repair']);
 });
+
+test('an AI Overview shows as many businesses as Google likes: the place is out of however many there are', () => {
+  const names = ['Ash Repair', 'Birch Repair', 'Cedar Repair', 'Dogwood Repair', 'Elder Repair', 'Fir Repair', 'Ginkgo Repair', 'Hazel Repair', 'Ivy Repair', 'Juniper Repair'];
+  // (One of them has no reviews yet: it holds its place too.)
+  const shown = (n: number) => page([box(text('Shops near you that repair phones:')), list(...names.slice(0, n).map((x, i) =>
+    i === 1 ? box(button(`${x} No ratings or reviews ·Electronics repair shop Open ·1.6 mi`), text('Opened this year.')) : card(x, text('Fast screen repairs.'))))]);
+  for (const n of [3, 5, 10]) {
+    assert.deepEqual(readScreenAnswer(shown(n))!.cards.map((c) => c.name), names.slice(0, n));
+    const last = read(shown(n), names[n - 1]).target_featured_placement;
+    assert.deepEqual([last?.kind, last?.kind === 'card' && [last.card_position, last.card_count]], ['card', [n, n]]);
+    const third = flags(read(shown(n), 'Cedar Repair'));
+    assert.deepEqual([third.featured?.kind === 'card' && third.featured.card_position, third.visible], [3, true]);
+    const absent = flags(read(shown(n), 'Willow Repair'));
+    assert.deepEqual([absent.state, absent.visible, absent.featured], ['parsed', false, null], 'read, and not in it');
+  }
+  // Words only, no list of businesses: named, with no place.
+  const words = flags(read(page([box(text('For quick repairs, locals often use'), link('Cedar Repair'), text('near the station, which takes walk-ins.'))]), 'Cedar Repair'));
+  assert.deepEqual([words.state, words.visible, words.featured?.kind === 'card'], ['parsed', true, false]);
+});
