@@ -24,6 +24,7 @@ const MEANING: Record<string, string> = {
   NO_BOOTSTRAPPED_MATCHING_PHONE: 'No set-up phone matched the scan',
   NO_COMPATIBLE_DEVICE: 'No phone could take the point',
   ADB_COMMAND_FAILED: 'The phone could not be reached',
+  CHROME_BLOCKED: 'Chrome never got past its start page: check the phone for a popup',
   UNRECOGNIZED_RESULT_LAYOUT: 'Google showed a page layout we do not read yet',
   R2_UPLOAD_TIMEOUT: 'The evidence upload timed out',
   LOCATION_UNVERIFIED: 'The phone did not confirm the point location',

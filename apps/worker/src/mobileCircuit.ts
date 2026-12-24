@@ -1,10 +1,10 @@
 import { redis } from '@stakeout/core/redis';
+import { scanHoldKey as key } from '@stakeout/core/scanHold';
 import { pushAlert, nudgeAlerts } from '@stakeout/core/alerts';
 import { kindLabel } from '@stakeout/core/runLog';
 import { createHash } from 'node:crypto';
 import { emptyCircuit, circuitBlocked, claimCircuit, finishCircuit, type CircuitState } from './mobileCircuitState';
 
-const key = (scanId: string) => 'stakeout:mobile-circuit:' + scanId;
 const TTL = 86400;
 // Atomic compare/write: concurrent worker replicas cannot double-claim a probe or lose
 // one another's completed attempts. TTL prevents abandoned state from living forever.
