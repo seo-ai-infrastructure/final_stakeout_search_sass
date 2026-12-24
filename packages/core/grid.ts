@@ -147,7 +147,7 @@ export function cityCoords(city: string, stateCode: string): { lat: number; lng:
   return cities.get(normPlace(city)) ?? null;
 }
 
-/** Where a scan was centred, near enough to tell two branches of one city apart: "Springfield, IL 62701". */
+/** Where a scan was centred, near enough to tell two branches of one city apart: "Springfield, IL 62701". Reads every ZIP code (about 4 ms): once for a branch, never for each scan of a list. */
 export function scanPlace(s: { city: string; stateCode: string; centerLat: number; centerLng: number }): string {
   const zip = zipcodes.lookupByCoords(s.centerLat, s.centerLng)?.zip;
   return [[s.city, s.stateCode].filter(Boolean).join(', '), zip].filter(Boolean).join(' ');

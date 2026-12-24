@@ -48,6 +48,13 @@ export async function GET() {
     // The client each scan belongs to: its business name, after this account's merges.
     const [merges, known] = await Promise.all([clientMerges(user.id), accountListings(user.id)]);
     const branchOf = branchReader(known, merges);
+    // Only branches that share a name are told apart by place: looked up once each, where last scanned.
+    const places = new Map<string, string>();
+    const placed = (scan: Parameters<typeof scanPlace>[0], listing: Parameters<typeof branchOf>[0]) => {
+      const { shared, ...branch } = branchOf(listing);
+      if (shared && !places.has(branch.key)) places.set(branch.key, scanPlace(scan));
+      return { ...branch, place: places.get(branch.key) ?? '' };
+    };
     const bindings = await platformScanBindings(user.id, scans.map((scan) => scan.id));
     return Response.json({
       merges,
@@ -57,7 +64,7 @@ export async function GET() {
           ? { studio: true } : {}),
         ...s,
         client: clientName(s.targetBusiness, merges),
-        branch: { ...branchOf({ targetBusiness: s.targetBusiness, targetKgmid }), place: scanPlace({ city, stateCode, centerLat, centerLng }) },
+        branch: placed({ city, stateCode, centerLat, centerLng }, { targetBusiness: s.targetBusiness, targetKgmid }),
         clientId: bindings[s.id]?.clientId ?? null,
         locationId: bindings[s.id]?.locationId ?? null,
         prevScanId:

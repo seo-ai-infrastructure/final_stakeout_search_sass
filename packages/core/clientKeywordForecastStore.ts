@@ -49,11 +49,14 @@ export async function listClientKeywordForecastOptions(userId: string) {
     accountListings(userId),
   ]);
   const groups = new Map<string, ClientKeywordForecastOption>();
-  const branchOf = branchReader(known, merges), placeOf = new Map(scans.map(scan => [scan.id, scanPlace(scan)]));
+  const branchOf = branchReader(known, merges), places = new Map<string, string>();
   for (const scan of scans.slice(0, MAX_DISCOVERY_SCANS)) {
     if (!scan.completedAt || scan.completedPins !== scan.totalPins || !scan.totalPins) continue;
     // One selector entry per listing and normalized keyword: a merged client has one for each branch.
-    const branch = branchOf(scan), name = branch.name, key = branchKey(branch);
+    const branch = branchOf(scan), key = branchKey(branch);
+    // Branches of one name are told apart by where they were last scanned (looked up once each).
+    if (branch.shared && !places.has(key)) places.set(key, scanPlace(scan));
+    const name = [branch.name, places.get(key)].filter(Boolean).join(' · ');
     const group = [key, clientKey(scan.keyword)].join('\u0000');
     if (!groups.has(group)) groups.set(group, {
       scanId: scan.id, clientKey: key, clientName: name, keyword: scan.keyword, city: scan.city,
@@ -61,14 +64,8 @@ export async function listClientKeywordForecastOptions(userId: string) {
       gridSize: scan.gridSize, completedAt: scan.completedAt.toISOString(),
     });
   }
-  // Branches of one name are told apart by where they were last scanned.
-  const keysOf = new Map<string, Set<string>>();
-  for (const option of groups.values()) keysOf.set(clientKey(option.clientName), (keysOf.get(clientKey(option.clientName)) ?? new Set()).add(option.clientKey));
-  const places = new Map<string, string>();
-  for (const option of groups.values()) if (!places.has(option.clientKey)) places.set(option.clientKey, placeOf.get(option.scanId)!);
   return {
-    options: [...groups.values()].map(option => keysOf.get(clientKey(option.clientName))!.size > 1
-      ? { ...option, clientName: [option.clientName, places.get(option.clientKey)].filter(Boolean).join(' · ') } : option),
+    options: [...groups.values()],
     notices: scans.length > MAX_DISCOVERY_SCANS ? ['The selector shows the latest 5,000 completed scans. A direct scan link can open an older client and keyword.'] : [],
   };
 }
