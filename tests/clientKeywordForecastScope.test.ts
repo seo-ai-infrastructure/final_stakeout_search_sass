@@ -14,7 +14,9 @@ const eligible = (changes: Partial<ForecastScopeScan>, merges: Record<string, st
 
 test('client and keyword pool across grid sizes and spacing, with explicit client merges', () => {
   assert.equal(eligible({ id: 'small', gridSize: 3, totalPins: 9, completedPins: 9, spacingKm: 2, keyword: ' PERSONAL  INJURY ATTORNEY NEAR ME ' }), true);
-  assert.equal(eligible({ targetBusiness: 'Old Firm Name' }, { 'old firm name': 'Example Law' }), true);
+  // Merged names share a market when they are one listing, not when they are two branches (clientBranches.test.ts).
+  assert.equal(eligible({ targetBusiness: 'Law, Example' }, { 'law, example': 'Example Law' }), true);
+  assert.equal(eligible({ targetBusiness: 'Old Firm Name' }, { 'old firm name': 'Example Law' }), false);
   assert.equal(eligible({ targetBusiness: 'Another Firm' }), false);
 });
 

@@ -3,8 +3,9 @@ import { customerStudioEnabled, privateReportConfiguration, studioScanEligible }
 import { isAgent } from '@/lib/acting';
 import { getAuthenticatedUser, getSignedInUser } from '@/lib/auth';
 import { errorResponse } from '@/lib/api';
-import { clientMerges } from '@stakeout/core/clients';
-import { clientName } from '@stakeout/core/clientNames';
+import { accountListings, clientMerges } from '@stakeout/core/clients';
+import { branchReader, clientName } from '@stakeout/core/clientNames';
+import { scanPlace } from '@stakeout/core/grid';
 import { platformScanBindings } from '@stakeout/core/platformClients';
 export async function GET() {
   try {
@@ -21,6 +22,11 @@ export async function GET() {
         targetType: true,
         keyword: true,
         targetBusiness: true,
+        targetKgmid: true,
+        city: true,
+        stateCode: true,
+        centerLat: true,
+        centerLng: true,
         campaignId: true,
         status: true,
         totalPins: true,
@@ -40,16 +46,18 @@ export async function GET() {
       take: 200,
     });
     // The client each scan belongs to: its business name, after this account's merges.
-    const merges = await clientMerges(user.id);
+    const [merges, known] = await Promise.all([clientMerges(user.id), accountListings(user.id)]);
+    const branchOf = branchReader(known, merges);
     const bindings = await platformScanBindings(user.id, scans.map((scan) => scan.id));
     return Response.json({
       merges,
       ...(privateWorkspace ? { privateWorkspace: true } : {}),
-      scans: scans.map(({targetType, ...s}, i) => ({
+      scans: scans.map(({targetType, targetKgmid, city, stateCode, centerLat, centerLng, ...s}, i) => ({
         ...(studioEnabled && studioScanEligible({targetType, ...s})
           ? { studio: true } : {}),
         ...s,
         client: clientName(s.targetBusiness, merges),
+        branch: { ...branchOf({ targetBusiness: s.targetBusiness, targetKgmid }), place: scanPlace({ city, stateCode, centerLat, centerLng }) },
         clientId: bindings[s.id]?.clientId ?? null,
         locationId: bindings[s.id]?.locationId ?? null,
         prevScanId:
