@@ -1,10 +1,16 @@
 import { db } from '@stakeout/db';
 import { carrierFallbackMode, planChromeMarket, skipUnavailableHubs, withCarrierFallback, type MobilePoint } from '@stakeout/core/mobileTargets';
 import { redis } from '@stakeout/core/redis';
+import { planLive } from '@stakeout/core/mobileInventory';
 import { voidmobGeo } from './voidmobGeo';
+import { voidmobInventory } from './voidmobInventory';
 
-const planForPin = (pin: MobilePoint, grid: () => Promise<MobilePoint[]>) =>
-  planChromeMarket(pin, grid, voidmobGeo, process.env.MOBILE_CROSS_STATE !== 'false');
+const crossState = () => process.env.MOBILE_CROSS_STATE !== 'false';
+/** From VoidMob's list of phones online; the older plan only while that list has never been read. */
+async function planForPin(pin: MobilePoint, grid: () => Promise<MobilePoint[]>) {
+  const live = await voidmobInventory();
+  return live ? planLive(pin, live, { crossState: crossState() }) : planChromeMarket(pin, grid, voidmobGeo, crossState());
+}
 
 // The grid is immutable. Share one read across concurrent phone leases and discard old grids.
 const grids = new Map<string, { until: number; points: Promise<MobilePoint[]> }>();
@@ -58,6 +64,8 @@ export async function carrierAccess(pin: Pick<MobilePoint, 'stateCode'> & { scan
 }
 
 export async function chromeMobilePlan(pin: MobilePoint & { scanId: string }, allowCarrier = true) {
+  const online = await voidmobInventory();
+  if (online) return planLive(pin, online, { crossState: crossState(), carriers: allowCarrier ? await carrierAccess(pin) : 'off' });
   const plan = await planForPin(pin, () => prepareMobileGrid(pin.scanId));
   if (!allowCarrier) return plan;
   const mode = await carrierAccess(pin);

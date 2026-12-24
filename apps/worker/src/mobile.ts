@@ -39,6 +39,8 @@ import { carrierAccess, chromeMobilePlan } from './voidmobPlan';
 import { availabilityRefused, pendingHubError, updateHub } from './voidmobHub';
 import { deviceGetCommand, readExitLookups } from './exitLookups';
 import { carrierAttemptAllowed, flexUser, mobileAttempts, mobileRejections } from '@stakeout/core/mobileTargets';
+import { EMPTY_SECONDS, emptyKey, gatewayAnswer } from '@stakeout/core/mobileInventory';
+import { checkTunnel } from './voidmobCheck';
 import { internalScan } from './internal';
 import { clearProxyOutage } from './proxyOutage';
 import { OBSERVE_SH } from '@stakeout/core/observer';
@@ -270,7 +272,7 @@ async function googleProbe(d: LeasedDevice): Promise<string> {
 const IP_API_URL = 'http://ip-api.com/json/?fields=status,countryCode,region,regionName,city,isp,org,as,hosting,proxy,query,lat,lon,mobile';
 
 /** Binds the proxy and GPS, then checks the exit through it: two geolocation services and Google itself. */
-async function preflightExit(d: LeasedDevice, p: Pin, isp: string, stateCode = proxyState(p), lane = false, record?: string, dcMetro = false, mobileChrome = false, requiredAsn?: number, requireState = false) {
+async function preflightExit(d: LeasedDevice, p: Pin, isp: string, stateCode = proxyState(p), lane = false, record?: string, dcMetro = false, mobileChrome = false, requiredAsn?: number, requireState = false, altStates: string[] = []) {
   await applyNetworkAndGps(d, p, record);
   await sleep(6000);
   let bindingStatus: ReturnType<typeof phoneProxyBindingStatus> | undefined;
@@ -315,7 +317,7 @@ async function preflightExit(d: LeasedDevice, p: Pin, isp: string, stateCode = p
   // networks, and anything outside the US, are still refused.
   const evidence = { ipinfo, ipapi, google };
   const verdict = mobileChrome && !lane
-    ? judgeMobileCarrierExit(evidence, { provider: 'voidmob', stateCode, point: p, dcMetro: !requireState && dcMetro, isp, extraAsns: extraAsns(), anyState: !requireState, requiredAsn }, cityCoords)
+    ? judgeMobileCarrierExit(evidence, { provider: 'voidmob', stateCode, altStates, point: p, dcMetro: !requireState && dcMetro, isp, extraAsns: extraAsns(), anyState: !requireState, requiredAsn }, cityCoords)
     : dcMetro && !lane
     ? judgeDcMetroExit(evidence, { point: p, isp, policy: gatePolicy(), extraAsns: extraAsns() }, cityCoords)
     : judgeExit(evidence, { stateCode, isp, policy: lane && gatePolicy() !== 'off' ? 'deny' : gatePolicy(), extraAsns: extraAsns(), anyState: lane });
@@ -458,6 +460,8 @@ type GatewayTarget = {
   requiredAsn?: number;
   /** One city or subdivision request, verified against the pin's state. */
   proximity?: boolean;
+  /** From VoidMob's list of phones online: the gateway is asked first, and its 503 and 504 are told apart. */
+  live?: boolean;
   customerOnly?: boolean;
   /** A shared mobile lane: judged without the state rule. */
   lane?: boolean;
@@ -516,11 +520,32 @@ async function provisionGateway(
       if (!carrierAttemptAllowed(await carrierAccess(p), hubPending, g0.targets)) continue;
       console.info('[voidmob-carriers]', p.id, 'requested ASN', target.requiredAsn);
     }
-    const attempts = target.proximity ? 1 : g0.tries;
+    // A place that had no phone a moment ago is left alone; a phone that did not answer never marks it.
+    if (target.live && chromeFlex && await redis().get(emptyKey(target)).catch(() => null)) {
+      tried.push(target.rung + '::NO_EXIT_NODE_RECENT');
+      continue;
+    }
+    // A live target is asked once, and again with a new session only when its phone did not answer.
+    const attempts = target.live ? 3 : target.proximity ? 1 : g0.tries;
     for (let t = 0; t < attempts; t++) {
       await device.assertOwned();
       const session = randomBytes(6).toString('hex');
       const rec: ProxyRecord = { host: g0.host, port: g0.port, user: target.user(session), password: g0.password, protocol: transport.protocol };
+      if (target.live && chromeFlex) {
+        const status = await checkTunnel({ proxyId: '', host: g0.host, port: g0.port, username: rec.user, password: g0.password }, rec.user);
+        const answer = gatewayAnswer(status);
+        if (answer !== 'ok') console.info('[voidmob-gateway]', p.id, target.rung, target.place, status);
+        if (answer === 'none') {
+          await redis().set(emptyKey(target), '1', 'EX', EMPTY_SECONDS).catch(() => null);
+          tried.push(target.rung + ':' + session + ':NO_EXIT_NODE');
+          break;
+        }
+        if (answer === 'slow') {
+          tried.push(target.rung + ':' + session + ':NODE_TIMEOUT');
+          continue;
+        }
+        await device.assertOwned();
+      }
       let superseded: string | null = null;
       let shared: string | undefined;
       if (g0.sharedRecord) {
@@ -544,7 +569,7 @@ async function provisionGateway(
           } catch (err) {
             // Don't turn a single location probe into multiple transport checks.
             // Nationwide sessions keep their normal transport recovery.
-            if (target.proximity || !chromeFlex || !availabilityRefused(err)) throw err;
+            if (target.live || target.proximity || !chromeFlex || !availabilityRefused(err)) throw err;
             const alternate = await findAlternative(target, rec, transport, verifyLease);
             if (!alternate) throw err;
             await verifyLease();
@@ -553,7 +578,7 @@ async function provisionGateway(
             rec.protocol = alternate.protocol;
           }
         };
-        if (chromeFlex && g0.network === 'mobile' && !target.lane && !p.scan.laneOnly &&
+        if (!target.live && chromeFlex && g0.network === 'mobile' && !target.lane && !p.scan.laneOnly &&
             usesMobileChromeProof(p, device) && target.rung !== 'MOBILE_CARRIER_FALLBACK') {
           const status = await updateHub(redis(), target, hasCarrier, async () => {
             await verifyLease();
@@ -581,6 +606,10 @@ async function provisionGateway(
           tried.push(target.rung + ':' + session + ':UPDATE_FAILED');
           continue;
         }
+        if (target.live) {
+          tried.push(target.rung + ':' + session + ':UPDATE_FAILED');
+          break;
+        }
         if (target.proximity) {
           // A transient API failure is not an availability refusal. Move to
           // the next tier without issuing a second request for this location.
@@ -600,9 +629,10 @@ async function provisionGateway(
       // "Mix of ISPs": the ISP is a preference, so a residential IP in the right state will do.
       // VoidMob mobile Chrome verifies the actual carrier on the phone.
       const mobileChrome = g0.source === 'voidmob' && g0.network === 'mobile' && !target.lane && usesMobileChromeProof(p, device);
-      const gateState = target.proximity ? p.stateCode : target.state ?? proxyState(p);
+      const gateState = target.proximity && !target.live ? p.stateCode : target.state ?? proxyState(p);
+      const altStates = target.live && gateState !== p.stateCode ? [p.stateCode] : [];
       const g = await preflightExit(device, p, p.scan.ispMode === 'mix' ? '' : g0.isp, gateState, Boolean(target.lane), shared,
-        g0.network === 'mobile' && !target.lane && transportFor(device) === 'adb' && usesDcMetro(p), mobileChrome, target.requiredAsn, target.proximity);
+        g0.network === 'mobile' && !target.lane && transportFor(device) === 'adb' && usesDcMetro(p), mobileChrome, target.requiredAsn, target.proximity, altStates);
       if (superseded) await duoplusPost('/api/v1/proxy/delete', { ids: [superseded] }).catch((e) => console.warn('[duoplus] old proxy record', superseded, 'not deleted -', errText(e)));
       if (!g.verdict.ok) {
         if (chromeFlex && g.verdict.reasons.includes('MOBILE_CARRIER_UNVERIFIED')) {
@@ -612,6 +642,7 @@ async function provisionGateway(
         tried.push(target.rung + ':' + session + ':' + g.verdict.reasons.join('+'));
         // A shared mobile port can be dark for a minute while its modem takes a new address:
         // the point waits here and asks again, staying in its wave, instead of giving up.
+        if (target.live) break;
         if (g0.retryPauseMs && t < g0.tries - 1) await sleep(g0.retryPauseMs);
         continue;
       }
@@ -634,7 +665,7 @@ async function provisionGateway(
         proxySource: g0.source,
         ...(g0.packageLogin ? { packageLogin: g0.packageLogin } : {}),
         ...(mobileChrome ? { phoneProxyBindingVerified: g.bindingStatus === 'verified', phoneProxyBindingStatus: g.bindingStatus ?? 'unavailable' } : {}),
-        ...(mobileChrome ? { mobileChromePolicy: { provider: 'voidmob', stateCode: gateState, dcMetro: !target.proximity && usesDcMetro(p), anyState: !target.proximity, isp: p.scan.ispMode === 'mix' ? '' : g0.isp,
+        ...(mobileChrome ? { mobileChromePolicy: { provider: 'voidmob', stateCode: gateState, ...(altStates.length ? { altStates } : {}), dcMetro: !target.proximity && usesDcMetro(p), anyState: !target.proximity, isp: p.scan.ispMode === 'mix' ? '' : g0.isp,
           ...(target.requiredAsn ? { requiredAsn: target.requiredAsn } : {}) } } : {}),
         network: g0.network,
         listId: null,
@@ -651,7 +682,7 @@ async function provisionGateway(
         ispRuleApplied: false,
         ispObserved: v.network || null,
         ispMatched: g0.isp ? ispMatches(g0.isp, v.network) : null,
-        stateMatched: v.stateMatched ?? (!v.nearbyMetro && (target.state ?? proxyState(p)).toUpperCase() === proxyState(p).toUpperCase()),
+        stateMatched: v.stateMatched ?? (target.live ? regionMatchesState(g.ipapi?.regionName || g.ipinfo?.region || '', p.stateCode) : !v.nearbyMetro && (target.state ?? proxyState(p)).toUpperCase() === proxyState(p).toUpperCase()),
         cityMatched: cityMatches(city, p.city),
         port: g0.port,
         portReused: false,
@@ -714,7 +745,7 @@ async function provisionVoidmob(device: LeasedDevice, p: Pin) {
     const plan = await chromeMobilePlan(p, !p.scan.laneOnly && usesMobileChromeProof(p, device));
     if (!plan.length) throw new Error('PROXY_MARKET_UNAVAILABLE no usable VoidMob city or region');
     targets = mobileAttempts(plan, tries).map(t => ({
-      rung: t.rung, state: t.state, place: t.place, targetDistanceKm: t.targetDistanceKm, proximity: t.proximity,
+      rung: t.rung, state: t.state, place: t.place, targetDistanceKm: t.targetDistanceKm, proximity: t.proximity, live: t.live,
       requiredAsn: t.rung === 'MOBILE_CARRIER_FALLBACK' ? t.requiredAsn : undefined,
       customerOnly: t.rung === 'MOBILE_CARRIER_FALLBACK' && t.customerOnly,
       user: session => flexUser(t, base, session, minutes),
@@ -1409,7 +1440,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
   const rpaMode = !recoverMaps && (searchMode() === 'rpa' || Boolean(runner.execute)) && pullEvidence;
   const rpaSecs = Math.max(120, Number(process.env.RPA_TIMEOUT_SECONDS ?? 420));
   const surface = runner.surface;
-  const mobilePolicy = (proof as { mobileChromePolicy?: { provider?: 'voidmob'; stateCode: string; dcMetro: boolean; anyState?: boolean; isp?: string; requiredAsn?: number } }).mobileChromePolicy;
+  const mobilePolicy = (proof as { mobileChromePolicy?: { provider?: 'voidmob'; stateCode: string; altStates?: string[]; dcMetro: boolean; anyState?: boolean; isp?: string; requiredAsn?: number } }).mobileChromePolicy;
   const appleRpa = rpaMode && surface === 'apple' && !runner.execute;
   const tpl = rpaMode && !runner.execute ? await rpaTemplate(surface).catch(() => null) : null;
   // The AI Overview watch's result, kept for the capture built at the end of the point.

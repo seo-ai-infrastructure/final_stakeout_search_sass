@@ -1,7 +1,7 @@
 import zipcodes from 'zipcodes';
 import { cityCoords } from './grid';
 import { normPlace } from './proxyGeo';
-import { closestMobileHubs, mobileDistanceKm, mobileHubs, voidmobCarrierUser, voidmobCity, voidmobRegionUser, voidmobUser, voidmobZipUser } from './voidmob';
+import { closestMobileHubs, mobileDistanceKm, mobileHubs, voidmobCarrierUser, voidmobCity, voidmobCityUser, voidmobRegionUser, voidmobUser, voidmobZipUser } from './voidmob';
 import { dcMetroPoint, possibleMobileAsn } from './proxyGate';
 import { US_STATE_NAMES } from './proxySeller';
 
@@ -11,7 +11,8 @@ export type MobileArea = {
   cities: { name: string; count: number }[] | null;
 };
 type Hub = ReturnType<typeof closestMobileHubs>[number];
-type Choice = { state: string; place: string; targetDistanceKm?: number; asns?: number[]; proximity?: boolean } & (
+export type Choice = { state: string; place: string; targetDistanceKm?: number; asns?: number[]; proximity?: boolean; /** From VoidMob's list of phones online (mobileInventory.ts). */ live?: true } & (
+  | { rung: 'MOBILE_LIVE_CITY'; city: string; /** The state's number, for a city name found in more than one state. */ regionId?: number }
   | { rung: 'MOBILE_GRID_CITY' | 'MOBILE_GRID_FALLBACK' | 'MOBILE_NEARBY_CITY' | 'MOBILE_HUB' | 'MOBILE_HUB_NEARBY_STATE' | 'MOBILE_NEAREST_US_CITY'; city: string }
   | { rung: 'MOBILE_ZIP'; zip: string }
   | { rung: 'MOBILE_STATE_FALLBACK'; sdId: number }
@@ -278,6 +279,7 @@ export async function skipUnavailableHubs(plan: Choice[], read: (keys:string[]) 
 
 export function flexUser(target: Choice, base: string, session: string, minutes: number) {
   if (target.rung === 'MOBILE_CARRIER_FALLBACK') return voidmobCarrierUser(base, target.requiredAsn, session, minutes);
+  if (target.rung === 'MOBILE_LIVE_CITY' && target.regionId) return voidmobCityUser(base, target.regionId, target.city, session, minutes);
   const asn = target.asns?.[0];
   if ('zip' in target) return voidmobZipUser(base, target.zip, session, minutes, asn);
   if ('sdId' in target) return voidmobRegionUser(base, target.sdId, session, minutes, asn);

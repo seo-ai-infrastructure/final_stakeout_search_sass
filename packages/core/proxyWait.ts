@@ -14,13 +14,14 @@ export function isProxyProblem(message: string) {
 /**
  * Whether the ports tried for a point show that proxies are down altogether (the provider is out
  * of traffic, or not answering), rather than that these ports were unsuitable. Every port tried
- * either was refused by DuoPlus's availability check (UPDATE_FAILED), gave no exit (NO_EXIT), or
+ * either was refused by DuoPlus's availability check (UPDATE_FAILED), gave no exit (NO_EXIT, or the
+ * gateway had no phone or none that answered: NO_EXIT_NODE, NODE_TIMEOUT), or
  * could not reach anything through it (NO_GEOLOCATION). A port that answered from the wrong place,
  * a busy IP or an exhausted list says the proxies are working.
  */
 export function supplyDown(tried: string[]) {
   const ports = tried.filter((t) => !t.endsWith(':NO_FREE_PORT'));
-  return ports.length >= 2 && ports.every((t) => /:(UPDATE_FAILED|NO_EXIT)$/.test(t) || /:NO_GEOLOCATION(\+|$)/.test(t));
+  return ports.length >= 2 && ports.every((t) => /:(UPDATE_FAILED|NO_EXIT|NO_EXIT_NODE|NO_EXIT_NODE_RECENT|NODE_TIMEOUT)$/.test(t) || /:NO_GEOLOCATION(\+|$)/.test(t));
 }
 
 /**
