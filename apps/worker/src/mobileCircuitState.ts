@@ -22,7 +22,7 @@ export function circuitReason(kind: string | null, message = ''): string | null 
   if (/^PROXY_(MOBILE_|GATE_REJECTED|SUPPLY_DOWN|EXIT_CHANGED)/.test(kind)) return kind;
   // About one point on water, not about the phones or the service: it never holds the rest of the scan.
   if (refusedOnWater(message)) return 'OTHER';
-  if (/^(ADB_CONNECT_FAILED|DEVICE_BUNDLE_TIMEOUT|EMPTY_VIDEO|RPA_TASK_TIMEOUT|POINT_TIME_CAP|WRONG_QUERY|UNRECOGNIZED_RESULT_LAYOUT)$/.test(kind)) return kind;
+  if (/^(ADB_CONNECT_FAILED|DEVICE_BUNDLE_TIMEOUT|EMPTY_VIDEO|RPA_TASK_TIMEOUT|POINT_TIME_CAP|WRONG_QUERY|UNRECOGNIZED_RESULT_LAYOUT|CHROME_BLOCKED)$/.test(kind)) return kind;
   return 'OTHER';
 }
 

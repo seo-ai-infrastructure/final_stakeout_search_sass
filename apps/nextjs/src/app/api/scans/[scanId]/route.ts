@@ -15,6 +15,7 @@ import { sellsAddon } from '@/lib/gbpBilling';
 import { assertLocationRoom } from '@/lib/locationLimits';
 import { gbpOpen, paidLocations } from '@/lib/gbpAccess';
 import { requestRerun, stopScan } from '@stakeout/core/scans';
+import { releaseScanHold } from '@stakeout/core/scanHold';
 import { deleteScanFiles } from '@stakeout/core/r2';
 import { removeStakeoutSchedule } from '@stakeout/core/scheduleHelper';
 type C = { params: Promise<{ scanId: string }> };
@@ -77,6 +78,8 @@ export async function POST(req: Request, c: C) {
       const free = me.role === 'ADMIN';
       const rerun = await requestRerun(id, scan.userId, Array.isArray(pinIds) ? pinIds.filter((x: unknown) => typeof x === 'string') : undefined, { free, finished: free });
       if (free) console.log('[rerun] admin', userId, 're-ran', rerun.points, 'point(s) of scan', id, 'at no charge');
+      // A person decided to go on: the scan's own hold ends. Phones set aside for their own faults stay aside.
+      await releaseScanHold(id);
       await wakeWorker('re-run');
       return Response.json(rerun);
     }

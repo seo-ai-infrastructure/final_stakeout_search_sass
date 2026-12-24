@@ -5,7 +5,7 @@ import { CONVERSATION_SURFACE } from '@stakeout/core/conversationCapture';
 import { runConversationCapture } from './conversationRunner';
 import type { ResidentialComparisonReceipt } from '@stakeout/core/adminResidentialTest';
 import { buildPinInsights, isGoogleSource, type PinInsights } from '@stakeout/core/pinInsights';
-import { searchLocationLine, isLocalFinder, readLocalFinder, readResultsPage, resultsPageLoaded, rankWithoutFinder, otherSearch, searchedQuery, sameQuery, aiNamesFirst, answerAlone, cardsBeforeExpansion, finderStillLoading, fullestAnswerPage, offersFullList, uiLabels } from '@stakeout/core/serpEvidence';
+import { chromeBlocked, searchLocationLine, isLocalFinder, readLocalFinder, readResultsPage, resultsPageLoaded, rankWithoutFinder, otherSearch, searchedQuery, sameQuery, aiNamesFirst, answerAlone, cardsBeforeExpansion, finderStillLoading, fullestAnswerPage, offersFullList, uiLabels } from '@stakeout/core/serpEvidence';
 import { randomBytes, createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { poolDigest, sampleEntries, summarizeAioSources } from '@stakeout/core/aioSources';
@@ -1826,7 +1826,8 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
   const keepRefusedEvidence = async () => {
     await keepVideo();
     if (appleRpa && ev.bundle) await linkAppleFailureReceipt(b.fingerprints['raw.tar.gz']);
-    else if (ev.video) await db.gridPin.update({ where: { id: p.id }, data: { dumpsTarUrl: tarKey, videoUrl: ev.video } }).catch(() => {});
+    // (Not on a finished point: one that was stopped while searched again has its earlier result, and its evidence, back.)
+    else if (ev.video) await db.gridPin.updateMany({ where: { id: p.id, status: { not: 'COMPLETED' } }, data: { dumpsTarUrl: tarKey, videoUrl: ev.video } }).catch(() => {});
   };
   // The observer may have moved the on-phone failure marker into the archive
   // before the worker inspected it. Its verdict still owns this Apple attempt.
@@ -1853,6 +1854,11 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
       if (wrong) {
         await keepRefusedEvidence();
         throw new Error('WRONG_QUERY the page was a search for "' + wrong.slice(0, 80) + '", not the keyword');
+      }
+      const blocked = surface === 'chrome' && !appleRpa ? chromeBlocked([b.serp, b.final]) : null;
+      if (blocked) {
+        console.warn('[blocked]', tag, 'on', d.imageId, blocked.popup ? 'a popup covers Chrome: "' + blocked.popup + '"' : 'Chrome is still on its start page');
+        throw new Error(blocked.popup ? 'CHROME_BLOCKED a popup covered Chrome: "' + blocked.popup + '"' : 'CHROME_BLOCKED Chrome never left its start page');
       }
     }
 
@@ -2244,8 +2250,8 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
       evidenceSha256: b.fingerprints['raw.tar.gz'],
     };
   } catch (e) {
-    if (appleRpa) await keepRefusedEvidence();
-    else await keepVideo();
+    // Whatever refused the run: its recording is linked, so the point shows what the phone saw.
+    await keepRefusedEvidence();
     throw e;
   }
   } finally {

@@ -384,6 +384,28 @@ export function otherSearch(xml: string | null | undefined, keyword: string): st
   return kept ? null : q;
 }
 
+const POPUP_BUTTON = /^(no thanks|not now|no, thanks|maybe later|later|skip|dismiss|close|got it|ok|continue|accept|accept & continue|allow|don[’']t allow|while using the app|only this time|turn on|update|yes, i[’']m in|use without an account|stay signed out)$/i;
+
+/**
+ * Chrome never searched: no page of the run is a Google search, and what is on the screen is a popup
+ * or Chrome's own start page. The popup's headline when there is one (24 Dec 2026, on five phones after
+ * an update: "Chrome notifications make things easier"). Null when the run reached any search page, or
+ * when the screen is neither: that stays a layout this reader does not know.
+ */
+export function chromeBlocked(dumps: (string | null | undefined)[]): { popup: string | null } | null {
+  const pages = dumps.filter((x): x is string => Boolean(x && x.includes('<node')));
+  if (!pages.length || pages.some((x) => searchedQuery(x) !== null || readResultsPage(x).googleLocation !== null)) return null;
+  for (const page of [...pages].reverse()) {
+    const labels = uiLabels(page).filter(({ cls }) => cls === 'Button' || cls === 'TextView');
+    const at = labels.findIndex(({ cls, label }) => cls === 'Button' && POPUP_BUTTON.test(label.trim()));
+    if (at < 0) continue;
+    // A dialog reads headline, text, buttons: its headline is the first line that is neither a button nor the address bar.
+    const headline = labels.slice(0, at).find(({ cls, label }) => cls === 'TextView' && label.trim().length >= 8 && !/^Search (Google )?or type/i.test(label));
+    if (headline) return { popup: headline.label.replace(/\s+/g, ' ').trim().slice(0, 100) };
+  }
+  return pages.some((x) => /Search (Google )?or type|resource-id="com\.android\.chrome:id\/(search_box|url_bar|ntp)/i.test(x)) ? { popup: null } : null;
+}
+
 /** The older Finder selects the Places tab. Keep its ad rules independent. */
 function selectedPlacesTab(xml: string): boolean {
   for (const m of xml.matchAll(/<node\b[^>]*>/g))

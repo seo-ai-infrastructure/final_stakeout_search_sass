@@ -60,6 +60,7 @@ export function kindLabel(kind: string): string {
     [/^LOCATION_UNVERIFIED/, "Google's location line didn't match the point"],
     [/^WRONG_QUERY/, 'The page was for a different search'],
     [/^LOCATION_FROM_IP/, 'Google used the IP address, not the GPS'],
+    [/^CHROME_BLOCKED/, 'Chrome never got past its start page: check the phone for a popup'],
     [/^UNRECOGNIZED_RESULT_LAYOUT/, 'Results page not recognised'],
     [/^FLAG_CAPTCHA_DETECTED/, 'Captcha'],
     [/^FLAG_MAP_DRIFT_OR_CHALLENGE/, 'Map moved or a challenge appeared'],
