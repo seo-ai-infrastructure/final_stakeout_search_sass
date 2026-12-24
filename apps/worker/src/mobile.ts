@@ -1804,6 +1804,8 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
     if (warm !== null || search !== null)
       console.log('[script] point', `${p.rowIdx + 1},${p.colIdx + 1}`, 'on', d.imageId, '· ' + (runner.execute ? ev.template : 'v' + (tpl?.vars.find((v) => v.key === 'template_version')?.value ?? '?')), '· before the keyword', (warm ?? '?') + 's', '· the search', (search ?? '?') + 's', '· location', ev.locationPath ?? 'none');
   }
+  // The phone's recorder ended by itself during the search, and was started again.
+  for (const m of b.meta.matchAll(/^rec_ended_\d=(.*)$/gm)) console.warn('[recording] point', `${p.rowIdx + 1},${p.colIdx + 1}`, 'on', d.imageId, 'the recorder ended by itself after', m[1].slice(0, 160).replace(/^(\d+)/, '$1s ·'));
   if (ev.locationPath) Object.assign(proof, { locationPath: ev.locationPath });
   if (knowsSkip) {
     const skipped = hunt.skip && /^hunt_skipped=1/m.test(b.meta);

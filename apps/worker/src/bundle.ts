@@ -1,9 +1,36 @@
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { writeFile, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { x as unpack } from 'tar';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { r2, bucket } from '@stakeout/core/r2';
+
+/**
+ * The recording, whole: when the phone's recorder ended by itself and went on in another file
+ * (observe.sh), the parts are joined as they are, without encoding them again. The first part alone
+ * when they cannot be joined: a shorter video never costs a point its result.
+ */
+async function wholeVideo(folder: string, entries: string[], tag: string) {
+  const first = await readFile(join(folder, 'video.mp4'));
+  const parts = ['video.mp4', ...entries.filter((f) => /^video_[2-4]\.mp4$/.test(f)).sort()];
+  if (parts.length === 1) return first;
+  try {
+    const list = join(folder, 'parts.txt'), out = join(folder, 'whole.mp4');
+    const sizes = await Promise.all(parts.map(async (f) => (await readFile(join(folder, f))).length));
+    await writeFile(list, parts.filter((_, i) => sizes[i]).map((f) => `file '${f}'\n`).join(''));
+    await new Promise<void>((resolve, reject) => execFile('ffmpeg',
+      ['-v', 'error', '-y', '-f', 'concat', '-i', list, '-map', '0:v:0', '-c', 'copy', '-movflags', '+faststart', out],
+      { timeout: 20_000, killSignal: 'SIGKILL' }, (e) => (e ? reject(e) : resolve())));
+    const whole = await readFile(out);
+    if (whole.length < first.length / 2) throw new Error('the joined file is too short');
+    console.log('[recording]', tag, 'joined', parts.length, 'parts');
+    return whole;
+  } catch (e) {
+    console.warn('[recording]', tag, 'parts not joined, the first one is kept:', (e as Error).message.slice(0, 160));
+    return first;
+  }
+}
 
 /** Downloads a bundle the phone uploaded to R2 (phone-upload mode), then reads it. */
 export async function readBundle(key: string, tag: string, dir: string) {
@@ -35,12 +62,12 @@ export async function readBundleFile(tgzPath: string, tag: string, dir: string) 
       if (!name.startsWith(tag + '/') || entry.type !== 'File') return false;
       const leaf = name.slice(tag.length + 1);
       if (
-        !/^(video\.mp4|dump_\d{1,2}\.xml|final\.xml|serp\.xml|aio_(initial|expanded)\.xml|shot_(top|ai|pack|finder)\.png|first_screen\.xml|aio_copy\.txt|pack\.xml|apple_query\.xml|location\.xml|error\.xml|rpa_status\.json|rpa_events\.tsv|finder_top\.xml|capture\.json|events\.tsv|captures\.tsv|flags\.txt|meta\.txt)$/.test(
+        !/^(video(_[2-4])?\.mp4|dump_\d{1,2}\.xml|final\.xml|serp\.xml|aio_(initial|expanded)\.xml|shot_(top|ai|pack|finder)\.png|first_screen\.xml|aio_copy\.txt|pack\.xml|apple_query\.xml|location\.xml|error\.xml|rpa_status\.json|rpa_events\.tsv|finder_top\.xml|capture\.json|events\.tsv|captures\.tsv|flags\.txt|meta\.txt)$/.test(
           leaf,
         )
       )
         return false;
-      const allowed = leaf === 'video.mp4' ? 40 * 1024 ** 2 : 4000000;
+      const allowed = leaf.startsWith('video') ? 40 * 1024 ** 2 : 4000000;
       bytes += entry.size;
       files++;
       return entry.size <= allowed && bytes <= 64 * 1024 ** 2 && files <= 24;
@@ -85,7 +112,7 @@ export async function readBundleFile(tgzPath: string, tag: string, dir: string) 
     /** The AI Overview as first shown, before "Show more". */
     aiInitial: entries.includes('aio_initial.xml') ? await readFile(join(folder, 'aio_initial.xml'), 'utf8') : null,
     flags: entries.includes('flags.txt') ? await readFile(join(folder, 'flags.txt'), 'utf8') : '',
-    video: xmlOnlyFailure ? Buffer.alloc(0) : await readFile(join(folder, 'video.mp4')),
+    video: xmlOnlyFailure ? Buffer.alloc(0) : await wholeVideo(folder, entries, tag),
   };
 }
 

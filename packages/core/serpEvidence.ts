@@ -391,6 +391,28 @@ function selectedPlacesTab(xml: string): boolean {
   return false;
 }
 
+/** What a results page has and a full list never does. */
+const NOT_A_LIST = /^(More places|More businesses|More locations|See more on Google|AI Overview|Web results|Businesses|Places|Locations|People also ask|People also search for)$/i;
+
+/**
+ * The same list as under the Places tab, opened with no such tab in the row of tabs (24 Dec 2026, "More
+ * places"): the same map, the same cards, "About this result" on every organic one and on no ad. The
+ * tab was all that told it from a results page, so every other sign is asked for: Google's title for
+ * the search, the map, no section or button of a results page, and either four organic cards or the
+ * page's end (a shorter list that is complete).
+ */
+function untabbedFinder(xml: string): boolean {
+  if (!xml.includes('About this result') || searchedQuery(xml) === null) return false;
+  const labels = uiLabels(xml);
+  const map = labels.findIndex(({ cls, label }) => cls === 'Image' && /^Map of /.test(label));
+  if (map === -1 || labels.some(({ label }) => NOT_A_LIST.test(label))) return false;
+  const organic = labels.slice(map + 1).filter(({ cls, label }) => isCardContainer(cls) && (parseCard(label) ?? unratedCard(label))?.organicMarker).length;
+  return organic >= 4 || (organic > 0 && labels.some(({ label }) => /^(Page Navigation|Footer Links|More search results)$/.test(label)));
+}
+
+/** A list whose organic cards carry "About this result" and whose ads do not. */
+const markedFinder = (xml: string) => selectedPlacesTab(xml) || untabbedFinder(xml);
+
 /**
  * Mobile Chrome can open a paged list under All instead of the Places tab.
  * Scope this to the browser's local-results URL AND the matching page, never
@@ -435,12 +457,12 @@ export function compactLocalFinder(xml: string): { listings: Listing[]; hasNextP
 }
 
 export function isLocalFinder(xml: string): boolean {
-  return selectedPlacesTab(xml) || compactLocalFinder(xml) !== null;
+  return markedFinder(xml) || compactLocalFinder(xml) !== null;
 }
 
 /** The Local Finder list, in Google's order: ads (labelled, unranked) and organic listings. */
 export function readLocalFinder(xml: string): Listing[] {
-  if (!selectedPlacesTab(xml)) return compactLocalFinder(xml)?.listings ?? [];
+  if (!markedFinder(xml)) return compactLocalFinder(xml)?.listings ?? [];
   const items: Omit<Listing, 'pos'>[] = [];
   for (const { cls, label } of uiLabels(xml)) {
     if (!isCardContainer(cls)) continue;
