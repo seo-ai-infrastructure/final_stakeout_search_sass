@@ -462,6 +462,8 @@ type GatewayTarget = {
   proximity?: boolean;
   /** From VoidMob's list of phones online: the gateway is asked first, and its 503 and 504 are told apart. */
   live?: boolean;
+  /** Neighbouring states a phone in that city may be filed under. */
+  nearStates?: string[];
   customerOnly?: boolean;
   /** A shared mobile lane: judged without the state rule. */
   lane?: boolean;
@@ -630,7 +632,7 @@ async function provisionGateway(
       // VoidMob mobile Chrome verifies the actual carrier on the phone.
       const mobileChrome = g0.source === 'voidmob' && g0.network === 'mobile' && !target.lane && usesMobileChromeProof(p, device);
       const gateState = target.proximity && !target.live ? p.stateCode : target.state ?? proxyState(p);
-      const altStates = target.live && gateState !== p.stateCode ? [p.stateCode] : [];
+      const altStates = target.live ? [...new Set([p.stateCode, ...(target.nearStates ?? [])])].filter((s) => s !== gateState) : [];
       const g = await preflightExit(device, p, p.scan.ispMode === 'mix' ? '' : g0.isp, gateState, Boolean(target.lane), shared,
         g0.network === 'mobile' && !target.lane && transportFor(device) === 'adb' && usesDcMetro(p), mobileChrome, target.requiredAsn, target.proximity, altStates);
       if (superseded) await duoplusPost('/api/v1/proxy/delete', { ids: [superseded] }).catch((e) => console.warn('[duoplus] old proxy record', superseded, 'not deleted -', errText(e)));
@@ -745,7 +747,7 @@ async function provisionVoidmob(device: LeasedDevice, p: Pin) {
     const plan = await chromeMobilePlan(p, !p.scan.laneOnly && usesMobileChromeProof(p, device));
     if (!plan.length) throw new Error('PROXY_MARKET_UNAVAILABLE no usable VoidMob city or region');
     targets = mobileAttempts(plan, tries).map(t => ({
-      rung: t.rung, state: t.state, place: t.place, targetDistanceKm: t.targetDistanceKm, proximity: t.proximity, live: t.live,
+      rung: t.rung, state: t.state, place: t.place, targetDistanceKm: t.targetDistanceKm, proximity: t.proximity, live: t.live, nearStates: t.nearStates,
       requiredAsn: t.rung === 'MOBILE_CARRIER_FALLBACK' ? t.requiredAsn : undefined,
       customerOnly: t.rung === 'MOBILE_CARRIER_FALLBACK' && t.customerOnly,
       user: session => flexUser(t, base, session, minutes),

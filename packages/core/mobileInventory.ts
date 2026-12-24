@@ -91,8 +91,10 @@ export function planLive(
   opts: { crossState?: boolean; carriers?: 'off' | 'scan' | 'customer' } = {},
 ): Choice[] {
   const home = live.states[pin.stateCode];
-  const near = live.cities
-    .flatMap((c) => (c.at ? [{ ...c, km: mobileDistanceKm(pin, c.at) }] : []))
+  const placed = live.cities.flatMap((c) => (c.at ? [{ ...c, km: mobileDistanceKm(pin, c.at) }] : []));
+  // Around a border, a phone in the city asked for is often filed under the state across it.
+  const nearStates = opts.crossState === false ? [] : [...new Set(placed.filter((c) => c.km <= NEXT_CITY_KM).map((c) => c.state))].sort();
+  const near = placed
     .filter((c) => c.km <= FIRST_CITY_KM && (opts.crossState !== false || c.state === pin.stateCode))
     // A shared name with no state number could land in the other place.
     .filter((c) => !c.ambiguous || live.states[c.state]?.sdId)
@@ -102,6 +104,7 @@ export function planLive(
   const plan: Choice[] = near.map((c) => ({
     rung: 'MOBILE_LIVE_CITY', live: true, proximity: true, state: c.state, city: c.name, place: c.name + ', ' + c.state,
     targetDistanceKm: Math.round(c.km), ...(c.ambiguous ? { regionId: live.states[c.state].sdId! } : {}),
+    ...(c.km <= NEXT_CITY_KM && nearStates.some((s) => s !== c.state) ? { nearStates: nearStates.filter((s) => s !== c.state) } : {}),
   }));
   if (home?.sdId && home.phones >= MIN_PHONES) {
     plan.push({ rung: 'MOBILE_STATE_FALLBACK', live: true, proximity: true, state: pin.stateCode, place: pin.stateCode, sdId: home.sdId });

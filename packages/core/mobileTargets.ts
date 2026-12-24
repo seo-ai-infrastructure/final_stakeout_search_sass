@@ -11,7 +11,7 @@ export type MobileArea = {
   cities: { name: string; count: number }[] | null;
 };
 type Hub = ReturnType<typeof closestMobileHubs>[number];
-export type Choice = { state: string; place: string; targetDistanceKm?: number; asns?: number[]; proximity?: boolean; /** From VoidMob's list of phones online (mobileInventory.ts). */ live?: true } & (
+export type Choice = { state: string; place: string; targetDistanceKm?: number; asns?: number[]; proximity?: boolean; /** From VoidMob's list of phones online (mobileInventory.ts). */ live?: true; /** States whose cities are as near to the point: a phone filed under one of them will do. */ nearStates?: string[] } & (
   | { rung: 'MOBILE_LIVE_CITY'; city: string; /** The state's number, for a city name found in more than one state. */ regionId?: number }
   | { rung: 'MOBILE_GRID_CITY' | 'MOBILE_GRID_FALLBACK' | 'MOBILE_NEARBY_CITY' | 'MOBILE_HUB' | 'MOBILE_HUB_NEARBY_STATE' | 'MOBILE_NEAREST_US_CITY'; city: string }
   | { rung: 'MOBILE_ZIP'; zip: string }
