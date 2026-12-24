@@ -1,4 +1,4 @@
-import { clientKey, clientName } from './clientNames';
+import { clientKey, clientName, listingKeys, type NamedListing } from './clientNames';
 
 export const FORECAST_SURFACES = ['mobile_chrome', 'mobile_google', 'mobile_maps'] as const;
 export const MARKET_RADIUS_KM = [10, 25, 50] as const;
@@ -9,7 +9,7 @@ export type ForecastScopeScan = {
   id: string; userId: string; keyword: string; targetBusiness: string; targetType: string;
   network: string; centerLat: number; centerLng: number; gridSize: number; spacingKm: number;
   status: string; totalPins: number; completedPins: number; failedPins: number;
-  completedAt: Date | null;
+  completedAt: Date | null; targetKgmid?: string | null;
 };
 
 export function parseMarketForecastOptions(params: URLSearchParams): MarketForecastOptions | null {
@@ -32,6 +32,8 @@ export const forecastClientKey = (name: string, merges: Record<string, string>) 
 
 /** Admission deliberately has no campaign, grid-size, spacing or exact-coordinate equality.
  * Location, capture network and supported search surface do not partition the client/keyword cohort.
+ * The listing does: branches merged into one client keep a market each (listingKeys; the caller passes
+ * the one made from all the client's scans).
  * The caller's verified owner is required even when the input came from an owner-scoped query.
  */
 export function belongsToForecastMarket(
@@ -41,9 +43,11 @@ export function belongsToForecastMarket(
   merges: Record<string, string>,
   options: MarketForecastOptions,
   asOf: Date,
+  listing: (scan: NamedListing) => string = listingKeys([anchor, candidate]),
 ) {
   if (anchor.userId !== userId || candidate.userId !== userId
     || forecastClientKey(candidate.targetBusiness, merges) !== forecastClientKey(anchor.targetBusiness, merges)
+    || listing(candidate) !== listing(anchor)
     || clientKey(candidate.keyword) !== clientKey(anchor.keyword)
     || !(FORECAST_SURFACES as readonly string[]).includes(candidate.targetType)
     || candidate.status !== 'COMPLETED' || !candidate.completedAt || candidate.failedPins !== 0

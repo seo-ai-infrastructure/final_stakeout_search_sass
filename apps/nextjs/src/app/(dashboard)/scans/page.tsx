@@ -10,6 +10,8 @@ type Run = {
   targetBusiness: string;
   /** The client this scan is filed under: its business name, after any merges. */
   client: string;
+  /** The Google listing it counts for: branches merged into one client keep their own numbers. */
+  branch: { key: string; name: string; /** Where this scan was centred. */ place: string };
   keyword: string;
   createdAt: string;
   status: string;
@@ -114,11 +116,21 @@ export default function ScanList() {
   const q = query.trim().toLowerCase();
   const shown = clients.filter((c) => !q || c.name.toLowerCase().includes(q));
   const list = current ? current.scans : runs;
-  // One card per keyword: its latest scan, and the latest finished one for the score and the change.
+  // The client's branches (its separate Google listings), each with a label: its name, and its place when two share one.
+  const branches = useMemo(() => {
+    const found = new Map<string, { name: string; place: string }>();
+    for (const s of current?.scans ?? []) if (!found.has(s.branch.key)) found.set(s.branch.key, { name: s.branch.name, place: s.branch.place });
+    const all = [...found.values()];
+    return new Map([...found].map(([key, b]) => [key, all.filter((x) => clientKey(x.name) === clientKey(b.name)).length > 1 && b.place ? b.name + ' · ' + b.place : b.name]));
+  }, [current]);
+  // One card per keyword and branch: its latest scan, and the latest finished one for the score and the change.
   const keywords = useMemo(() => {
     if (!current) return [];
     const byKeyword = new Map<string, Run[]>();
-    for (const s of current.scans) byKeyword.set(clientKey(s.keyword), [...(byKeyword.get(clientKey(s.keyword)) ?? []), s]);
+    for (const s of current.scans) {
+      const card = clientKey(s.keyword) + '\u0000' + s.branch.key;
+      byKeyword.set(card, [...(byKeyword.get(card) ?? []), s]);
+    }
     return [...byKeyword.values()].map((scans) => {
       const latest = scans[0];
       const finished = scans.filter((s) => DONE.includes(s.status) && s.solv != null);
@@ -173,7 +185,7 @@ export default function ScanList() {
             <h1 className="truncate text-2xl font-bold">{current ? current.name : 'Scans & schedules'}</h1>
             <p className="text-sm text-slate-400">
               {current
-                ? `${keywords.length} keyword${keywords.length === 1 ? '' : 's'} · ${current.scans.length} scan${current.scans.length === 1 ? '' : 's'}`
+                ? `${branches.size > 1 ? branches.size + ' branches, counted separately · ' : ''}${new Set(current.scans.map((s) => clientKey(s.keyword))).size} keyword${new Set(current.scans.map((s) => clientKey(s.keyword))).size === 1 ? '' : 's'} · ${current.scans.length} scan${current.scans.length === 1 ? '' : 's'}`
                 : `${clients.length} client${clients.length === 1 ? '' : 's'} · ${runs.length} scan${runs.length === 1 ? '' : 's'}, newest first`}
             </p>
           </div>
@@ -190,7 +202,7 @@ export default function ScanList() {
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {keywords.map(({ latest, now, before, change, repeats }) => (
                 <div key={latest.id} className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
-                  <p className="text-sm font-semibold text-white">{latest.keyword}</p>
+                  <p className="text-sm font-semibold text-white">{latest.keyword}{branches.size > 1 && <span className="block text-xs font-normal text-slate-300">{branches.get(latest.branch.key)}</span>}</p>
                   <p className="flex items-baseline gap-2.5">
                     <span className="text-3xl font-extrabold text-white">{now ? now.solv + '%' : statusText[latest.status] ?? latest.status}</span>
                     {change != null && (
@@ -243,7 +255,7 @@ export default function ScanList() {
                             {s.keyword}
                           </>
                         )}
-                        <span className="block text-xs text-slate-500">{s.gridSize}×{s.gridSize}{clientKey(s.targetBusiness) !== clientKey(s.client) ? ' · scanned as ' + s.targetBusiness : ''}</span>
+                        <span className="block text-xs text-slate-500">{s.gridSize}×{s.gridSize}{current && branches.size > 1 ? ' · ' + branches.get(s.branch.key) : clientKey(s.targetBusiness) !== clientKey(s.client) ? ' · scanned as ' + s.targetBusiness : ''}</span>
                       </td>
                       <td className="px-4 py-3 text-slate-300">{when(s.createdAt)}</td>
                       <td className="px-4 py-3">
@@ -311,7 +323,7 @@ export default function ScanList() {
                 <button type="button" className="underline" onClick={() => separate(from)}>Separate</button>
               </p>
             ))}
-            <p className="text-xs text-slate-500">Merging groups these names as one client for scan lists and client + keyword forecasts. Original scans and receipts remain unchanged, and you can separate the names again.</p>
+            <p className="text-xs text-slate-500">Merging lists these names under one client. Two branches (two Google listings) stay counted separately: each keeps its own scores, changes and forecasts. One listing under two spellings keeps one history when both scans have its Google ID. You can separate the names again.</p>
           </div>
         )}
       </div>
