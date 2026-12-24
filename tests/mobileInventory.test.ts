@@ -166,6 +166,21 @@ test('a border city’s phone may be filed under the point’s state, never unde
   assert.deepEqual(texas.bound, ['city_New-York-City', 'city_Newark'], 'the wrong place is not asked twice');
 });
 
+test('a point beside a border accepts a phone filed across it, and nothing further away', async () => {
+  const chelsea = { lat: 40.75015, lng: -74.008388, stateCode: 'NY' };
+  assert.deepEqual(inventory.planLive(chelsea, live)[0].nearStates, ['NJ']);
+  // The city asked for is New York's; one lookup files its phone under New Jersey.
+  const across = await provision([], ['NJ/NY'], [], chelsea);
+  assert.deepEqual(across.bound, ['city_New-York-City'], 'kept, not asked for again elsewhere');
+  assert.deepEqual(across.proof.mobileChromePolicy.altStates, ['NJ']);
+  assert.equal((await provision([], ['TX/TX', 'NY/NY'], [], chelsea)).bound.length, 2, 'a third state is still refused');
+  // Far from any border, or with neighbouring states switched off: only the point's own state.
+  assert.equal(inventory.planLive({ lat: 43.1566, lng: -77.6088, stateCode: 'NY' }, live)[0].nearStates, undefined);
+  assert.ok(inventory.planLive(chelsea, live, { crossState: false }).every((t) => !t.nearStates));
+  // A city beyond 100 km is a stand-in, not a neighbour: it brings no other states with it.
+  assert.equal(inventory.planLive({ lat: 44.4759, lng: -73.2121, stateCode: 'VT' }, live)[0].nearStates, undefined);
+});
+
 test('no phone anywhere is an outage, not a failed point', async () => {
   const r = await provision(Array(20).fill('CONNECT_503'), []);
   assert.match(String(r.proof), /PROXY_SUPPLY_DOWN .*NO_EXIT_NODE=5/);
