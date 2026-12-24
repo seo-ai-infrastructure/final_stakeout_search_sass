@@ -243,6 +243,12 @@ export function voidmobRegionUser(base: string, sdId: number, session: string, m
   return base.trim() + '_c_US_sd_' + sdId + flexSession(session, minutes, asn);
 }
 
+/** A city in one state, for a name found in several: selectors can be combined in any order. */
+export function voidmobCityUser(base: string, sdId: number, city: string, session: string, minutes = 30) {
+  if (!Number.isSafeInteger(sdId) || sdId <= 0) throw new Error('PROXY_REGION_ID_INVALID');
+  return base.trim() + '_c_US_sd_' + sdId + '_city_' + voidmobCity(city) + flexSession(session, minutes);
+}
+
 /** Data left on the VoidMob package (VOIDMOB_API_KEY + VOIDMOB_PROXY_ID), for the admin page. */
 export async function voidmobUsage(env: Env = process.env) {
   const key = env.VOIDMOB_API_KEY?.trim(),

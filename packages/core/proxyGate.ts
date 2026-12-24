@@ -120,13 +120,14 @@ type GateVerdict = {
  */
 export function judgeExit(
   ev: ExitEvidence,
-  opts: { stateCode: string; isp?: string | null; policy?: GatePolicy; extraAsns?: number[]; /** A shared mobile port sits wherever its modem is: the state rule is skipped (US still required). */ anyState?: boolean },
+  opts: { stateCode: string; /** Other states that will do: a border city's phones are often filed under its neighbour. */ altStates?: string[]; isp?: string | null; policy?: GatePolicy; extraAsns?: number[]; /** A shared mobile port sits wherever its modem is: the state rule is skipped (US still required). */ anyState?: boolean },
 ): GateVerdict {
   return evaluateExit(ev, opts, false);
 }
 
 function evaluateExit(ev: ExitEvidence, opts: Parameters<typeof judgeExit>[1], boost: boolean): GateVerdict {
   const policy = opts.policy ?? 'strict';
+  const inState = (region: string, code: string | null) => [opts.stateCode, ...(opts.altStates ?? [])].some((s) => stateMatches(region, code, s));
   const reasons: string[] = [];
   const { ipinfo, ipapi, google } = ev;
   const ip = ipapi?.ip || ipinfo?.ip || null;
@@ -138,11 +139,11 @@ function evaluateExit(ev: ExitEvidence, opts: Parameters<typeof judgeExit>[1], b
   // 1. Every geolocation source must say US and the point's state.
   if (ipinfo) {
     if (!/^(us|usa|united states)$/i.test(ipinfo.country.trim())) reasons.push('IPINFO_COUNTRY_' + (ipinfo.country || '?'));
-    else if (!opts.anyState && !stateMatches(ipinfo.region, null, opts.stateCode)) reasons.push('IPINFO_STATE_' + squash(ipinfo.region || '?'));
+    else if (!opts.anyState && !inState(ipinfo.region, null)) reasons.push('IPINFO_STATE_' + squash(ipinfo.region || '?'));
   }
   if (ipapi) {
     if (ipapi.countryCode.toUpperCase() !== 'US') reasons.push('IPAPI_COUNTRY_' + (ipapi.countryCode || '?'));
-    else if (!opts.anyState && !stateMatches(ipapi.regionName, ipapi.region, opts.stateCode)) reasons.push('IPAPI_STATE_' + (ipapi.region || '?'));
+    else if (!opts.anyState && !inState(ipapi.regionName, ipapi.region)) reasons.push('IPAPI_STATE_' + (ipapi.region || '?'));
     // 2. Datacenter / leased ranges masquerading as residential.
     if (ipapi.hosting) reasons.push('HOSTING_RANGE');
   }
@@ -208,7 +209,7 @@ export function possibleMobileAsn(asn: number) {
  * A mixed-use ASN (e.g. AT&T 7018) requires the provider's positive cellular classification. */
 export function judgeMobileCarrierExit(
   ev: ExitEvidence,
-  opts: { stateCode: string; point: Coordinate; dcMetro?: boolean; isp?: string | null; extraAsns?: number[]; anyState?: boolean; requiredAsn?: number; provider?: 'voidmob' },
+  opts: { stateCode: string; altStates?: string[]; point: Coordinate; dcMetro?: boolean; isp?: string | null; extraAsns?: number[]; anyState?: boolean; requiredAsn?: number; provider?: 'voidmob' },
   cityCoords: (city: string, state: string) => Coordinate | null,
 ): GateVerdict {
   const asns = [...(ev.ipinfo ? [asnOf(ev.ipinfo.org)] : []), ...(ev.ipapi ? [asnOf(ev.ipapi.as)] : [])];
