@@ -58,13 +58,17 @@ export function listingKeys(scans: NamedListing[]): (scan: NamedListing) => stri
 /**
  * The branch a scan counts for: its listing's key, and the name it goes by (the client's own name for
  * the client's own listing, else the name it was scanned as). `known`: every name and Google ID on the
- * account's scans, so that each page tells the same branches apart.
+ * account's scans, so that each page tells the same branches apart. `shared`: another branch goes by
+ * the same name, so a label needs its place too.
  */
-export function branchReader(known: NamedListing[], merges: Record<string, string>): (scan: NamedListing) => { key: string; name: string } {
+export function branchReader(known: NamedListing[], merges: Record<string, string>): (scan: NamedListing) => { key: string; name: string; shared: boolean } {
   const listing = listingKeys(known), tidy = (name: string) => name.trim().replace(/\s+/g, ' ');
   const own = new Set(known.filter((s) => clientKey(clientName(s.targetBusiness, merges)) === clientKey(s.targetBusiness)).map((s) => clientKey(s.targetBusiness) + '\u0000' + listing(s)));
-  return (s) => {
+  const read = (s: NamedListing) => {
     const client = clientName(s.targetBusiness, merges), key = listing(s);
     return { key, name: own.has(clientKey(client) + '\u0000' + key) ? client : tidy(s.targetBusiness) };
   };
+  const named = new Map<string, Set<string>>();
+  for (const s of known) { const b = read(s), name = clientKey(b.name); named.set(name, (named.get(name) ?? new Set()).add(b.key)); }
+  return (s) => { const b = read(s); return { ...b, shared: (named.get(clientKey(b.name))?.size ?? 0) > 1 }; };
 }

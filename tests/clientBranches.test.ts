@@ -56,3 +56,14 @@ test('two branches in one city are labelled by their ZIP code', () => {
   assert.match(at(36.1086, -115.18), /^Las Vegas, NV \d{5}$/);
   assert.notEqual(at(36.1086, -115.18), at(36.2623, -115.2093));
 });
+
+test('only branches that share a name need their place, and the lists look it up once for each', () => {
+  const known = [scan('Acme', '/g/1'), scan('Acme', '/g/2'), scan('Other')], of = branchReader(known, {});
+  assert.deepEqual(known.map((s) => of(s).shared), [true, true, false]);
+  assert.equal(branchReader([scan('Acme', '/g/1'), scan('Acme')], {})(scan('Acme')).shared, false, 'one branch, scanned before and after it had its ID');
+  for (const file of ['../apps/nextjs/src/app/api/scans/route.ts', '../packages/core/clientKeywordForecastStore.ts']) {
+    const code = readFileSync(new URL(file, import.meta.url), 'utf8');
+    assert.match(code, /shared && !places\.has\([\w.]+\)\) places\.set\([\w.]+, scanPlace\(scan\)\)/);
+    assert.equal(code.match(/scanPlace\(/g)?.length, 1, file);
+  }
+});

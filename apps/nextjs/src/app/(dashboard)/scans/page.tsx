@@ -11,7 +11,7 @@ type Run = {
   /** The client this scan is filed under: its business name, after any merges. */
   client: string;
   /** The Google listing it counts for: branches merged into one client keep their own numbers. */
-  branch: { key: string; name: string; /** Where this scan was centred. */ place: string };
+  branch: { key: string; name: string; /** Where it was last scanned, when two branches share the name. */ place: string };
   keyword: string;
   createdAt: string;
   status: string;
@@ -120,8 +120,7 @@ export default function ScanList() {
   const branches = useMemo(() => {
     const found = new Map<string, { name: string; place: string }>();
     for (const s of current?.scans ?? []) if (!found.has(s.branch.key)) found.set(s.branch.key, { name: s.branch.name, place: s.branch.place });
-    const all = [...found.values()];
-    return new Map([...found].map(([key, b]) => [key, all.filter((x) => clientKey(x.name) === clientKey(b.name)).length > 1 && b.place ? b.name + ' · ' + b.place : b.name]));
+    return new Map([...found].map(([key, b]) => [key, b.place ? b.name + ' · ' + b.place : b.name]));
   }, [current]);
   // One card per keyword and branch: its latest scan, and the latest finished one for the score and the change.
   const keywords = useMemo(() => {
