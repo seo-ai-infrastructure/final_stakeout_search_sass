@@ -9,7 +9,7 @@
  * (the template failed or timed out), only the screen as it is now is kept, without scrolling.
  */
 export const OBSERVE_SH = `#!/system/bin/sh
-# observe v19
+# observe v20
 SCAN=$1; PIN=$2; MAXS=$3; RUN=$4; WAITREC=\${5:-0}; CAPTUREMODE=\${6:-rpa}; MOBILEGPS=\${7:-0}
 [ -n "$MAXS" ] || MAXS=420
 TS=$(date +%s)
@@ -58,10 +58,24 @@ echo "rec_trigger=$TRIG" >> "$D/meta.txt"; echo "rec_wait=$(( $(date +%s) - TS )
 REC=
 T0=$(date +%s)
 if [ "$APPLE_MARKED" = 0 ] || [ "$TRIG" = marker ]; then
-  screenrecord --size "$SW"x"$SH" --bit-rate 1200000 --time-limit 180 "$D/video.mp4" >/dev/null 2>&1 &
+  screenrecord --size "$SW"x"$SH" --bit-rate 1200000 --time-limit 180 "$D/video.mp4" >"$D/rec.log" 2>&1 &
   REC=$!
   echo "rec_start=$T0" >> "$D/meta.txt"
 fi
+# Android's recorder can end by itself in the middle of a search (24 Dec 2026: 10 seconds before the
+# full list was opened). What it said is noted, and it goes on in a new file; the worker joins them.
+PART=1
+keep_recording() {
+  [ "$CAPTUREMODE" = rpa ] && [ -n "$REC" ] && [ $PART -lt 4 ] || return
+  kill -0 "$REC" 2>/dev/null && return
+  AT=$(( $(date +%s) - T0 ))
+  [ $AT -lt 170 ] || return
+  wait "$REC" 2>/dev/null
+  echo "rec_ended_$PART=$AT exit $? $(tail -n 1 "$D/rec.log" 2>/dev/null | cut -c 1-120)" >> "$D/meta.txt"
+  PART=$((PART+1))
+  screenrecord --size "$SW"x"$SH" --bit-rate 1200000 --time-limit $((180-AT)) "$D/video_$PART.mp4" >"$D/rec.log" 2>&1 &
+  REC=$!
+}
 # Read Android's own location around the keyword marker while recording continues.
 # No UI automation, permissions, settings or configured coordinates are used.
 record_search_fix() {
@@ -87,6 +101,7 @@ while [ ! -f "$D/stop" ] && [ ! -f "$T/$RUN.done" ]; do
     echo "gps_search_marker_late=1" >> "$D/meta.txt"
     record_search_fix
   fi
+  keep_recording
   sleep 1
 done
 echo "rpa_end_t=$(( $(date +%s) - T0 ))" >> "$D/meta.txt"
@@ -208,6 +223,7 @@ done
 fi
 [ -n "$RUN" ] && rm -rf "$T/$RUN"_* "$T/$RUN".*
 if [ -n "$REC" ]; then kill -INT "$REC" 2>/dev/null; wait "$REC" 2>/dev/null; fi
+[ $PART -gt 1 ] && [ ! -s "$D/video.mp4" ] && for k in 2 3 4; do [ -s "$D/video_$k.mp4" ] && mv "$D/video_$k.mp4" "$D/video.mp4" && break; done
 L=$((n-1))
 [ $L -ge 0 ] && cp "$D/dump_$L.xml" "$D/final.xml"
 [ -f "$D/dump_0.xml" ] && cp "$D/dump_0.xml" "$D/serp.xml"
