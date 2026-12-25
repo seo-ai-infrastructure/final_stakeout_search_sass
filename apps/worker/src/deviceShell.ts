@@ -111,6 +111,18 @@ export async function adbForward(d: ShellTarget, remote: string): Promise<number
   return port;
 }
 
+/**
+ * One command that only looks, for logging beside a running search. A failure or a timeout is thrown
+ * and that is all: unlike `shell` it never reconnects, which would drop every other ADB stream open
+ * to that phone, the search's own included.
+ */
+export async function adbPeek(d: ShellTarget, command: string, timeoutMs: number): Promise<string> {
+  if (transportFor(d) !== 'adb') throw new Error('ADB_ONLY');
+  await ensureConnected(d.adbAddr!);
+  const { stdout } = await run('adb', ['-s', d.adbAddr!, 'shell', command], { timeout: timeoutMs, maxBuffer: 64 * 1024 });
+  return String(stdout);
+}
+
 /** Removes a forward made by adbForward. Never throws. */
 export async function adbForwardRemove(d: ShellTarget, port: number) {
   if (!d.adbAddr) return;

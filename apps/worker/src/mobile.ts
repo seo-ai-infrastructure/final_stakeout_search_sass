@@ -14,6 +14,8 @@ import { openingWords, readScreenAnswer } from '@stakeout/core/aioScreen';
 import { presenceVisible, type AiPresenceData } from '@stakeout/core/aiFlags';
 import { getSettings } from '@stakeout/core/settings';
 import { watchAioSources, type AioWatchResult } from './aioWatch';
+import { watchLocationCookie } from './locationCookieWatch';
+import { describeCookieLooks } from '@stakeout/core/locationCookie';
 import { placeOnPoint } from './waterPoint';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -1204,6 +1206,29 @@ async function noteLocationRun(imageId: string, run: LocationRun) {
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** Where each phone last ran a search, finished or not: a refused run moves Google's position too. */
+const lastSearchedAt = new Map<string, { lat: number; lng: number }>();
+
+/**
+ * Logs what Google's own location cookie held during a point's search ([location-cookie]). For the
+ * log only: the search never waits for it and nothing reads it back. LOCATION_COOKIE_LOG=off stops it.
+ */
+function logLocationCookie(p: Pin, d: LeasedDevice, run: string, done: () => boolean, until: number) {
+  if ((process.env.LOCATION_COOKIE_LOG ?? 'on').trim().toLowerCase() === 'off') return;
+  const point = { lat: p.lat, lng: p.lng };
+  const known = lastSearchedAt.get(d.imageId);
+  lastSearchedAt.set(d.imageId, point);
+  void (async () => {
+    // After a restart of the worker: the phone's last finished point.
+    const last = known ?? (await db.gridPin.findFirst({
+      where: { assignedDeviceId: d.imageId, status: 'COMPLETED', id: { not: p.id }, startedAt: { not: null } },
+      orderBy: { startedAt: 'desc' }, select: { lat: true, lng: true },
+    }).catch(() => null));
+    const { looks, startMs, refreshedMs } = await watchLocationCookie({ phone: d, run, done, until });
+    console.log('[location-cookie]', run, 'on', d.imageId, '·', looks.length ? describeCookieLooks(looks, point, last, startMs, refreshedMs) : 'not looked at');
+  })().catch((e) => console.warn('[location-cookie]', run, 'not read:', errMsg(e).slice(0, 140)));
+}
+
 /**
  * Whether a point reads the AI Overview's sources from Chrome: Chrome searches over ADB with AI
  * Overview tracking on. AIO_SOURCES: "admin" (default) for scans by admin accounts only, "all" for
@@ -1610,6 +1635,8 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
           (e): AioWatchResult => ({ status: 'error', probes: 0, reads: 0, loads: 0, seen: [], note: errMsg(e).slice(0, 120) }),
         )
       : null;
+    if (surface === 'chrome' && scan.targetType === 'mobile_chrome' && marksKeyword && !runner.execute && transportFor(d) === 'adb')
+      logLocationCookie(p, d, tag, () => templateOver, Date.now() + rpaSecs * 1000);
     try {
       if (runner.execute) {
         // Leave the observer time to stop and keep the original evidence before POINT_CAP can
