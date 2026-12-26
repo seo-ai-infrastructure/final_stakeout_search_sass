@@ -6,8 +6,8 @@
  * words, its business cards in order, its tables, and the source cards under it.
  *
  * What a snapshot does not hold: the sources' full addresses and Google's business IDs. A source's
- * website is known only when its card shows an address ("www.example.com") or a site known by name
- * ("Yelp"); a source from Google itself is a business's Google listing, under that business's name.
+ * website is known only when its card shows an address ("www.example.com"), names a site known by
+ * name ("Yelp"), or names one the same page's web results give an address for; a source from Google itself is a business's Google listing, under that business's name.
  * And a source chip names one site and counts the rest ("samsung.com (+2)"). So what is not seen
  * here among the sources is unknown, never "not cited".
  * Pure: no I/O.
@@ -15,7 +15,7 @@
 import { KNOWN_SITES } from './citeSites';
 import { registrableDomain } from './aioSources';
 import { plainLetters as plain } from './locations';
-import { aiOverviewStart, parseCard, uiTree, unratedCard, type UiNode } from './serpEvidence';
+import { aiOverviewStart, parseCard, readResultsPage, uiTree, unratedCard, type UiNode } from './serpEvidence';
 
 export type ScreenSource = {
   title: string;
@@ -62,6 +62,30 @@ function siteDomain(site: string): string | null {
   return byName.get(site.split(/\s+[·•]\s+/)[0].trim().toLowerCase()) ?? null;
 }
 
+const letters = (name: string) => plain(name).toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
+
+/**
+ * The website of a source card that shows only a name ("Example Clinics"), from the same page's web
+ * results: Google prints a site's name beside its address there ("Example Clinics
+ * https://www.exampleclinics.co.uk › treatments"). The same name, else an address that is the name
+ * ("The Example Depot", exampledepot.com). Two websites that fit settle nothing: null.
+ */
+function namedOnPage(site: string, web: { site: string; domain: string | null }[]): string | null {
+  const name = letters(site.split(/\s+[·•]\s+/)[0]);
+  if (name.length < 4) return null;
+  const only = (rows: typeof web) => {
+    const found = [...new Set(rows.flatMap((w) => (w.domain ? [w.domain] : [])))];
+    return found.length === 1 ? found[0] : null;
+  };
+  const same = web.filter((w) => letters(w.site) === name);
+  if (same.length) return only(same);
+  const bare = name.replace(/^the/, '');
+  return only(web.filter((w) => {
+    const own = letters((w.domain ?? '').split('.')[0]);
+    return own.length >= 4 && (own === name || own === bare);
+  }));
+}
+
 /** The AI Overview in a results page snapshot; null when it holds none. */
 export function readScreenAnswer(xml: string | null | undefined): ScreenAnswer | null {
   if (!xml) return null;
@@ -84,6 +108,11 @@ export function readScreenAnswer(xml: string | null | undefined): ScreenAnswer |
     const title = plain(flat[i - 2].label), site = plain(flat[i - 1].label);
     words = Math.min(words, i - 2);
     if (!sources.some((s) => s.title === title && s.site === site)) sources.push({ title, site, listing: site === 'Google', domain: site === 'Google' ? null : siteDomain(site) });
+  }
+
+  if (sources.some((x) => !x.listing && !x.domain)) {
+    const web = readResultsPage(xml).web.filter((w) => !w.ad && w.url).map((w) => ({ site: w.site, domain: siteDomain(w.url.split(/[/?#\s]/)[0]) }));
+    for (const x of sources) if (!x.listing && !x.domain) x.domain = namedOnPage(x.site, web);
   }
 
   const cards: ScreenAnswer['cards'] = [];

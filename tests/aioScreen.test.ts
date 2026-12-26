@@ -168,3 +168,27 @@ test('two shops of one brand under the same name: each card counts, so the place
   const f = aiPresence(read(xml, 'Riverside Phone Repair')).featured;
   assert.deepEqual(f?.kind === 'card' && [f.card_position, f.card_count], [3, 4]);
 });
+
+// The web results under the answer: Google prints each site's name beside its address.
+const web = (...rows: [site: string, address: string, title: string][]) => rows.map(([site, address, title]) => el('view.View', `${site} https://${address} ${title}`));
+const withWeb = (sources: N[], results: N[]) =>
+  page([box(text('Two clinics near you offer this.')), ...sources]).replace(link('Riverside Phone Repair and others'), results.join(''));
+const domains = (xml: string) => readScreenAnswer(xml)!.sources.map((x) => [x.site, x.domain]);
+
+test('a source card that shows only a name gets the address the same page gives that name', () => {
+  const xml = withWeb(
+    [source('Treatments - ex:l Clinics', 'ex:l Clinics', 'Doctor led.'), source('Storage | The Example Depot', 'The Example Depot', 'Units.'), source('Corner & Sons', 'Corner & Sons', 'Since 1980.'), source('Markets', 'Example Finance', 'News.'), source('Riverside Clinic', 'Google', '1 Main St')],
+    web(['ex:l Clinics', 'www.exlclinics.co.uk', 'Treatments in Springfield'], ['Big Blue Boxes', 'www.exampledepot.com', 'Storage units'], ['Family firm', 'cornerandsons.com', 'Corner & Sons'], ['Other News', 'www.othernews.com', 'Example Finance today']),
+  );
+  assert.deepEqual(domains(xml), [['ex:l Clinics', 'exlclinics.co.uk'], ['The Example Depot', 'exampledepot.com'], ['Corner & Sons', 'cornerandsons.com'], ['Example Finance', null], ['Google', null]]);
+  // And from there to the websites the point says the answer cited.
+  assert.deepEqual(aiPresence(read(xml, 'Riverside Clinic')).citedSites.sort(), ['cornerandsons.com', 'exampledepot.com', 'exlclinics.co.uk']);
+});
+
+test('a name two websites share, or a short one, is left without an address', () => {
+  const xml = withWeb(
+    [source('Repairs', 'Harbor Repairs', 'Open today.'), source('News', 'ABC', 'Local news.')],
+    web(['Harbor Repairs', 'www.harborrepairs.com', 'Springfield'], ['Harbor Repairs', 'www.harbor-repairs-nj.com', 'Newark'], ['ABC', 'abc.example.com', 'News']),
+  );
+  assert.deepEqual(domains(xml), [['Harbor Repairs', null], ['ABC', null]]);
+});
