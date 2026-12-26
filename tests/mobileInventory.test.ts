@@ -1,3 +1,4 @@
+import * as ukPlaces from '../packages/core/ukPlaces';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -108,6 +109,7 @@ async function provision(answers: string[], exits: string[], empty: string[] = [
     '@stakeout/core/redis': { redis: () => store },
     './deviceShell': { transportFor: () => 'adb' }, './proxyOutage': { clearProxyOutage: async () => {} },
     './voidmobLogin': { voidmobLogin: async () => ({ from: 'fixture', username: 'base', password: 'x', host: 'proxy.voidmob.com', port: 10092 }) },
+    '@stakeout/core/ukPlaces': ukPlaces,
     './voidmobPlan': { chromeMobilePlan: async () => inventory.planLive(pinAt, live, { carriers: 'customer' }), carrierAccess: async () => 'customer' },
     './voidmobTransport': { targetTransportFinder: () => async () => { throw new Error('no other transport is tried for a live place'); } },
     './voidmobHub': { ...hubs, updateHub: async () => { throw new Error('a live place has no shared lock'); } },

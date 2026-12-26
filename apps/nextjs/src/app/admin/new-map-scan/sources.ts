@@ -15,6 +15,7 @@ import {
   type Origin,
   type Mask,
 } from './geometry';
+import { ukPlace } from '@stakeout/core/ukPlaces';
 import { minutes, type LL, type Snapshot, type Selection, type Site } from './plan';
 
 async function features(url: URL, source: string) {
@@ -48,8 +49,9 @@ function geo(path: string, params: Record<string, string>) {
   url.search = new URLSearchParams({ ...params, apiKey: key }).toString();
   return features(url, 'Geoapify');
 }
-export async function searchAddresses(text: string) {
-  const fs = await geo('geocode/search', { text, limit: '5', filter: 'countrycode:us' });
+/** `uk` also finds UK addresses: only for accounts that can scan there (createScan). */
+export async function searchAddresses(text: string, uk = false) {
+  const fs = await geo('geocode/search', { text, limit: '5', filter: uk ? 'countrycode:us,gb' : 'countrycode:us' });
   return fs
     .map(({ properties: p }) => ({
       lat: Number(p.lat),
@@ -86,7 +88,7 @@ async function locate(c: Origin, text: string) {
   const [f] = await geo('geocode/search', {
     text,
     limit: '1',
-    filter: 'countrycode:us',
+    filter: ukPlace(c.lat, c.lng) ? 'countrycode:gb' : 'countrycode:us',
     bias: 'proximity:' + c.lng + ',' + c.lat,
   });
   check(f, 'No address found. Include the city and state.');
@@ -164,6 +166,7 @@ async function competitor(owner: string, site: Site, c: Origin, o: Selection) {
 export async function generate(owner: string, site: Site, c: Origin, o: Selection): Promise<Snapshot> {
   const { ll, xy } = project(c),
     mode = o.mode;
+  check((mode !== 'density' && mode !== 'boundaries') || !ukPlace(c.lat, c.lng), 'That coverage uses US Census data. For a UK business choose a grid or driving time.');
   let masks: Mask[] = [],
     detail = '';
   const extra: Partial<Snapshot> = {};

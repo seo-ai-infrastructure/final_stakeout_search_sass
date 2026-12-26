@@ -4,11 +4,14 @@ import { redis } from '@stakeout/core/redis';
 import { planLive } from '@stakeout/core/mobileInventory';
 import { voidmobGeo } from './voidmobGeo';
 import { voidmobInventory } from './voidmobInventory';
+import { isUk } from '@stakeout/core/ukPlaces';
 
 const crossState = () => process.env.MOBILE_CROSS_STATE !== 'false';
 /** From VoidMob's list of phones online; the older plan only while that list has never been read. */
 async function planForPin(pin: MobilePoint, grid: () => Promise<MobilePoint[]>) {
-  const live = await voidmobInventory();
+  const live = await voidmobInventory(pin.stateCode);
+  // The older plan knows US cities only: without the UK list, nothing is asked for.
+  if (!live && isUk(pin.stateCode)) return [];
   return live ? planLive(pin, live, { crossState: crossState() }) : planChromeMarket(pin, grid, voidmobGeo, crossState());
 }
 
@@ -64,10 +67,10 @@ export async function carrierAccess(pin: Pick<MobilePoint, 'stateCode'> & { scan
 }
 
 export async function chromeMobilePlan(pin: MobilePoint & { scanId: string }, allowCarrier = true) {
-  const online = await voidmobInventory();
+  const online = await voidmobInventory(pin.stateCode);
   if (online) return planLive(pin, online, { crossState: crossState(), carriers: allowCarrier ? await carrierAccess(pin) : 'off' });
   const plan = await planForPin(pin, () => prepareMobileGrid(pin.scanId));
-  if (!allowCarrier) return plan;
+  if (!allowCarrier || isUk(pin.stateCode)) return plan;
   const mode = await carrierAccess(pin);
   if (mode === 'off') return plan;
   const [live, sdId] = await Promise.all([

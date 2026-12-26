@@ -1,3 +1,4 @@
+import * as ukPlaces from '../packages/core/ukPlaces';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -29,6 +30,7 @@ function gateway(cityState: string) {
     'node:crypto': crypto,
     '@stakeout/core/runner': { RUN_PIN_SH_V2: '' },
     '@stakeout/core/observer': { OBSERVE_SH: '' },
+    '@stakeout/core/ukPlaces': ukPlaces,
     '@stakeout/core/mobileTargets': targets,
     '@stakeout/core/proxyWait': wait,
     '@stakeout/core/redis': { redis: () => store },
@@ -100,6 +102,7 @@ async function provisionFlorida(outcomes: string[], carrierAccess = 'customer') 
     'node:crypto': crypto,
     '@stakeout/core/runner': { RUN_PIN_SH_V2: '' },
     '@stakeout/core/observer': { OBSERVE_SH: '' },
+    '@stakeout/core/ukPlaces': ukPlaces,
     '@stakeout/core/mobileTargets': targets,
     '@stakeout/core/proxyWait': wait,
     '@stakeout/core/proxyGate': gate,

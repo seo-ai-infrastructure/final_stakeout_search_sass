@@ -2,6 +2,7 @@
  * Per-phone health rules. Pure functions so the worker and the admin API agree
  * and the rules can be unit-tested.
  */
+import { isUk, UK_TIME_ZONE } from './ukPlaces';
 
 /** Window of recent outcomes kept per phone: "S" success, "F" failure, newest last. */
 const OUTCOME_WINDOW = 20;
@@ -134,6 +135,7 @@ const STATE_TZ: Record<string, string> = {
   WV: 'America/New_York', WI: 'America/Chicago', WY: 'America/Denver', PR: 'America/Puerto_Rico',
 };
 export function stateTimezone(stateCode: string) {
+  if (isUk(stateCode)) return UK_TIME_ZONE;
   return STATE_TZ[stateCode.toUpperCase()] ?? 'America/New_York';
 }
 
