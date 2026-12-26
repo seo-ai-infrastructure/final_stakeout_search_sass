@@ -108,7 +108,7 @@ export async function POST(req: Request, c: C) {
     // Which report the share link opens: Reporting 2.0 or the classic one.
     if (action === 'share_view') {
       if (view !== 'v2' && view !== 'classic') throw new InputError('Choose Reporting 2.0 or Classic.');
-      if (view === 'v2' && !(await canShareStudio(s))) throw new InputError('Reporting 2.0 is not available for this scan’s link.', 409);
+      if (view === 'v2' && !canShareStudio(s)) throw new InputError('Reporting 2.0 is not available for this scan’s link.', 409);
       await setShareView(id, view);
       return Response.json({ shareView: view });
     }

@@ -5,7 +5,8 @@ import {Summary,Highlights,MobileBar} from './Highlights';
 import {near,canUseLayer,suggested,preference,remember as savePreference,swipe} from './insights';
 import {BookOpen as StoryIcon,Target} from 'lucide-react';
 import {input, hasAI, completeAI, historyScans, reviewed} from './input';
-import {Share,readBrand,defaults} from './Share';
+import {Share,readBrand} from './Share';
+import {logoTile} from './brand.mjs';
 import ShareLink from './ShareLink';
 import {Rail,ReplayInspector,stages,chapter,seek,FirstScreens,Pair} from './Replay';
 import {Presentation as DeckIcon, Clapperboard, Palette, Play, MessageCircleQuestion, ScanLine, Link2} from 'lucide-react';
@@ -22,7 +23,7 @@ import Studio from './Studio';
 import { Conversion, Inference, Coverage, Brief, AI, Rivals, Evidence } from './Tabs';
 import { ChartNoAxesCombined, UserRound, ChartSpline } from 'lucide-react';
 const metrics = [[1, MapPin, 'green', 'The business ranked first, second or third in local results.'], [2, Sparkles, 'purple', 'Google included the business in an AI Overview, in the answer or a business card.'], [3, Layers3, 'cyan', 'The business appeared in the local top three, the AI Overview or both. Each location counts once.'], [4, ScanSearch, 'red', 'The business was missing from both the local top three and the AI Overview.']];
-document.title = business + ' · Chrome report | Stakeout Search';
+document.title = business + ' · Chrome report | ' + (input.brand?.name || 'Stakeout Search');
 const reelReady=total>0;
 const homeLayer=suggested;
 const tabs = [['Overview', LayoutGrid, 0], ['AI visibility', Sparkles, 1], ['Conversion', Phone, 4], ['Competitors', UsersRound, 2], ['Evidence', Video, 3], ['History', ChartSpline, 5]];
@@ -34,7 +35,7 @@ function Header({show,
 }) {
   const menu = (input.shared ? tabs : client ? [tabs[0], ['Brief', BookOpen, 6], tabs[2], tabs[4]] : tabs).filter(x=>hasAI||x[2]!==1);
   return <><header><div className="container navbar">
-  <button className="brand" aria-label="Report overview" onClick={() => go(0)}><img src={input.logo} alt="Stakeout Search" /></button>
+  <button className="brand" aria-label="Report overview" onClick={() => go(0)}>{input.brand?input.brand.logo?<img className="account-logo" src={input.brand.logo} alt={input.brand.name} />:<strong>{input.brand.name}</strong>:<img src={input.logo} alt="Stakeout Search" />}</button>
   <nav aria-label="Report">{menu.map(([label, Icon, i]) => <button key={i} aria-current={tab === i ? 'page' : undefined} onClick={() => go(i)}><Icon size={16} />{label}</button>)}
  {(!client||input.shared) && <Menu kind="overflowNav" label={<>{[2, 3, 5].includes(tab) ? tabs.find(x => x[2] === tab)[0] : 'More'}</>}>{tabs.slice(3).map(([label, I, i]) => <button key={i} onClick={() => go(i)}><I size={16} />{label}</button>)}</Menu>}</nav>
   <div className="actions">{!input.shared&&<Menu kind="mode" label={client ? <><UserRound size={16} />Client</> : <><ChartNoAxesCombined size={16} />Analyst</>}>
@@ -96,7 +97,7 @@ function Report(){
  function power(){setLayer('local');tilt(true);focusMap()}
  const [tab,page]=state(0),[clientMode,mode]=state(false),[point,pick]=state(all.find(p=>p.featured===1&&p.phone&&p.local>3)||all[0]),[filter,filterBy]=state(filters[0]),[layer,paint]=state(()=>{const saved=preference('layer','auto');return location.hash==='#power'?'local':canUseLayer(saved)?saved:homeLayer}),[opponent,oppose]=state('');
  const client=input.shared||clientMode;
- const [big,expand]=state(false),[detail,inspect]=state(null),[subset,narrow]=state(null),[second,duet]=state(null),[overlay,modal]=state(''),[brand,save]=state(()=>input.shared?defaults:readBrand());
+ const [big,expand]=state(false),[detail,inspect]=state(null),[subset,narrow]=state(null),[second,duet]=state(null),[overlay,modal]=state(''),[brand,save]=state(readBrand);
  const [step,stepTo]=state(-1),[playing,run]=state(false),[speed,rate]=state(1),[atStage,remember]=state(null);
  const m=ref(),manual=ref(false);
  const [showPin,showSelected]=state(false);
@@ -234,7 +235,7 @@ function Report(){
  {([3,4].includes(tab)||(tab===0&&input.analysis?.pending>0))&&<RecordingStatus status={input.analysis}/>}
  <div className="rep-tools">
  {tab===0&&localFirst&&intel.screen.length?<button className="rep-story" onClick={()=>go(4)}><ScanLine size={17}/><span><b>{intel.top.length} ranked top 3</b> · {intel.visible.length} detected on the first results screen</span><ArrowUpRight size={14}/></button>:tab===0&&count(filters[30].fn)?<button className="rep-story" onClick={()=>go(4)}><ScanLine size={17}/><span><b>{pct(count(filters[3].fn))}</b> combined reach <i/> <b>{pct(count(filters[31].fn))}</b> showed the phone number before scrolling</span><ArrowUpRight size={14}/></button>:<span className="rep-filler"/>}
- <div>{tab===0&&<button aria-pressed={layer==='opportunity'} onClick={opportunity}><Target size={16}/>Opportunity map</button>}<button className="tell" onClick={()=>show('story')}><StoryIcon size={16}/>Tell the story</button><button onClick={()=>show('ask')}><MessageCircleQuestion size={16}/>Ask Stakeout</button><button onClick={()=>show('present')}><DeckIcon size={16}/>Present</button>{reelReady&&<button onClick={()=>show('film')}><Clapperboard size={16}/>Reel Maker</button>}</div>
+ <div>{tab===0&&<button aria-pressed={layer==='opportunity'} onClick={opportunity}><Target size={16}/>Opportunity map</button>}<button className="tell" onClick={()=>show('story')}><StoryIcon size={16}/>Tell the story</button><button onClick={()=>show('ask')}><MessageCircleQuestion size={16}/>{input.brand?'Ask this report':'Ask Stakeout'}</button><button onClick={()=>show('present')}><DeckIcon size={16}/>Present</button>{reelReady&&<button onClick={()=>show('film')}><Clapperboard size={16}/>Reel Maker</button>}</div>
  </div>
  {tab===0&&total>1&&<RealityBar {...{layer,go}} reality={()=>{setLayer(layer==='reality'?'local':'reality');focusMap()}} leaders={()=>{setLayer(layer==='territory'?'local':'territory');focusMap()}}/>}
  {tab===0?<><div className={'workspace '+(big?'big ':'')+(step>=0?'replaying':'')+(overviewMode?' ov-layout':'')} ref={m}>
@@ -255,4 +256,8 @@ function Report(){
  {overlay==='link'&&<ShareLink close={dismiss}/>}
  {detail!=null&&<Studio p={point} move={move} number={group.length} close={close} initial={detail} opponent={vs} brand={brand} secondPin={second}/>}</div>
 }
-createRoot(document.getElementById('root')).render(total ? <Report /> : <main className="container content"><h1>{business}</h1><p>No completed locations to display for this scan.</p></main>);
+async function start(){
+ if(input.brand?.logo)input.brand.logo=await logoTile(input.brand.logo).catch(()=>input.brand.logo);
+ createRoot(document.getElementById('root')).render(total ? <Report /> : <main className="container content"><h1>{business}</h1><p>No completed locations to display for this scan.</p></main>);
+}
+start();

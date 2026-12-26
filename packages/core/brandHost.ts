@@ -23,6 +23,8 @@ export function isPrimaryHost(host: string, appUrl: string | undefined = process
 export function allowedOnCustomDomain(pathname: string): boolean {
   return (
     /^\/share\/[^/]+\/?$/.test(pathname) ||
+    // The same link's Reporting 2.0 view.
+    /^\/share\/[^/]+\/report-v2\/?$/.test(pathname) ||
     // A live report embed (an iframe on the agency's client dashboards).
     /^\/embed\/[^/]+\/?$/.test(pathname) ||
     // The visibility report page (its data comes from /api/share/…/visibility).

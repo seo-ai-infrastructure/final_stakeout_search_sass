@@ -21,7 +21,7 @@ export function sharePreview(scan: { targetBusiness: string; keyword: string; ci
   };
 }
 
-const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** The same tags as HTML, for a shared report that is not a page of the app (Reporting 2.0). */
 export function previewHead(scan: Parameters<typeof sharePreview>[0], brandName: string | null): string {

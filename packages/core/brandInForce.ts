@@ -13,6 +13,13 @@ export async function isAdminAccount(userId: string): Promise<boolean> {
   return (await db.user.findUnique({ where: { id: userId }, select: { role: true } }).catch(() => null))?.role === 'ADMIN';
 }
 
+/** Whether an account may put its own brand on reports: its plan includes white label, we set its brand up, or it is ours. */
+export async function hasWhiteLabel(userId: string, brand: Brand | null): Promise<boolean> {
+  if (brand && !brand.self) return true;
+  const plan = await paidPlan(userId);
+  return Boolean(plan && ACCOUNT_PLANS[plan].whiteLabel) || isAdminAccount(userId);
+}
+
 /**
  * Whether a brand shows now: one we set up always does; one an account set up itself (self-serve,
  * Agency and up) only while its plan includes white label, so a move down to Scout brings our badge back.

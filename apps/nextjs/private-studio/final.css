@@ -231,3 +231,7 @@
  .share-link span{display:none}
  .rep-link legend{width:100%}
 }
+.brand .account-logo{width:auto;max-width:min(170px,34vw);height:42px;object-fit:contain;object-position:left center}
+.brand strong{display:block;max-width:min(230px,34vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:18px;color:#f6f8fc}
+@media(max-width:600px){.brand .account-logo{height:34px}.brand strong{font-size:15px}}
+.rep-share p a{color:#8dddf3}
