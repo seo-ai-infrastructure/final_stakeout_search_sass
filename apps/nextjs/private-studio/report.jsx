@@ -6,8 +6,9 @@ import {near,canUseLayer,suggested,preference,remember as savePreference,swipe} 
 import {BookOpen as StoryIcon,Target} from 'lucide-react';
 import {input, hasAI, completeAI, historyScans, reviewed} from './input';
 import {Share,readBrand,defaults} from './Share';
+import ShareLink from './ShareLink';
 import {Rail,ReplayInspector,stages,chapter,seek,FirstScreens,Pair} from './Replay';
-import {Presentation as DeckIcon, Clapperboard, Palette, Play, MessageCircleQuestion, ScanLine} from 'lucide-react';
+import {Presentation as DeckIcon, Clapperboard, Palette, Play, MessageCircleQuestion, ScanLine, Link2} from 'lucide-react';
 import Ask from './Ask';
 import Presentation from './Presentation';
 import React, { useState as state, useRef as ref, useEffect as effect } from 'react';
@@ -41,6 +42,7 @@ function Header({show,
     <button onClick={() => switchMode(true)}><UserRound size={16} />Client view{client && <Check size={14} />}</button>
     {input.classicId&&<a href={'/scans/'+input.classicId}><LayoutGrid size={16}/>Switch to Classic</a>}
    </Menu>}
+   {input.classicId&&<button className="trigger share-link" aria-label="Share with a client" onClick={()=>show('link')}><Link2 size={15}/><span>Share</span></button>}
    <Menu kind="export" label={<><Download size={15} />Export</>}>
     {reelReady&&<button onClick={()=>show('film')}><Clapperboard size={16}/>Generate highlight reel</button>}
     <button onClick={()=>show('present')}><DeckIcon size={16}/>Present &amp; export slides</button>
@@ -250,6 +252,7 @@ function Report(){
  {['story','present'].includes(overlay)&&<Presentation storyMode={overlay==='story'} {...{brand,open,compare,jump}} close={dismiss}/>}
  {overlay==='ask'&&<Ask {...{open,compare,jump,client,go}} selected={point} close={dismiss}/>}
  {['film','brand'].includes(overlay)&&<Share type={overlay} {...{brand,save}} viewHistory={()=>{mode(false);go(5,false,false)}} close={dismiss}/>}
+ {overlay==='link'&&<ShareLink close={dismiss}/>}
  {detail!=null&&<Studio p={point} move={move} number={group.length} close={close} initial={detail} opponent={vs} brand={brand} secondPin={second}/>}</div>
 }
 createRoot(document.getElementById('root')).render(total ? <Report /> : <main className="container content"><h1>{business}</h1><p>No completed locations to display for this scan.</p></main>);

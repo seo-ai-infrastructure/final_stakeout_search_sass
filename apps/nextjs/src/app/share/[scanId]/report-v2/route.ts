@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { hostOf } from '@stakeout/core/brandHost';
-import { chromeShare } from '@/lib/chromeShare';
+import { chromeShare, linkIsLive } from '@/lib/chromeShare';
 import { privateHeaders, studioDocumentHeaders } from '@/lib/privateReportAccess';
 import { recordingFrame } from '@/lib/private-reports/recordingIndex';
 import { renderAdaptiveStudio } from '@/lib/private-reports/renderAdaptiveStudio';
@@ -15,8 +15,14 @@ export async function GET(req: Request, context: { params: Promise<{ scanId: str
     const { scanId: token } = await context.params;
     const host = hostOf(req.headers);
     const scope = await chromeShare(token, host);
-    if (!scope) return deny();
     const params = new URL(req.url).searchParams;
+    if (!scope) {
+      if (params.has('asset') || params.has('recording') || !(await linkIsLive(token))) return deny();
+      // The owner switched this link to the classic report: an address saved while it was 2.0 follows.
+      const headers = privateHeaders();
+      headers.set('Location', '/share/' + token);
+      return new Response(null, { status: 307, headers });
+    }
     if (params.has('recording')) return deny();
     const asset = params.get('asset');
     if (asset !== null) {

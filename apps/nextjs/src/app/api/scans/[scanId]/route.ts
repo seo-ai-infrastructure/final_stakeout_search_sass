@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { db } from '@stakeout/db';
 import { scanPageReport } from '@/lib/reports';
 import { setShareGoogle, shareGoogleOn } from '@/lib/visibilityReport';
+import { canShareStudio, setShareView, shareViewOf, startShareView } from '@/lib/shareView';
 import { getAuthenticatedUser, readScope } from '@/lib/auth';
 import { errorResponse } from '@/lib/api';
 import { InputError, scheduleCron } from '@stakeout/core/grid';
@@ -58,7 +59,7 @@ export async function POST(req: Request, c: C) {
     const id = (await c.params).scanId,
       me = await getAuthenticatedUser(),
       userId = me.id;
-    const { action, pinIds, on, google } = await req.json();
+    const { action, pinIds, on, google, view } = await req.json();
     // Stop: the owner, or an admin for any scan. Finished points are kept; every point still
     // pending is settled and refunded, and the worker cancels a phone task that is under way.
     if (action === 'stop') {
@@ -89,6 +90,8 @@ export async function POST(req: Request, c: C) {
     if (action === 'share') {
       // Chosen when the link is made: whether its visibility report carries Google's numbers.
       if (typeof google === 'boolean') await setShareGoogle(id, google);
+      // Before the link exists, so it never opens the wrong report first.
+      await startShareView(s);
       await db.gridScan.updateMany({
         where: { id, userId, shareToken: null },
         data: { shareToken: randomBytes(24).toString('hex') },
@@ -100,7 +103,14 @@ export async function POST(req: Request, c: C) {
       // An account with a white-label domain shares on that domain.
       const brand = await brandForUser(userId).catch(() => null);
       const path = '/share/' + record.shareToken;
-      return Response.json({ path, url: brand ? 'https://' + brand.domain + path : null });
+      return Response.json({ path, url: brand ? 'https://' + brand.domain + path : null, shareView: await shareViewOf(s) });
+    }
+    // Which report the share link opens: Reporting 2.0 or the classic one.
+    if (action === 'share_view') {
+      if (view !== 'v2' && view !== 'classic') throw new InputError('Choose Reporting 2.0 or Classic.');
+      if (view === 'v2' && !(await canShareStudio(s))) throw new InputError('Reporting 2.0 is not available for this scan’s link.', 409);
+      await setShareView(id, view);
+      return Response.json({ shareView: view });
     }
     // Whether the share link's visibility report carries Google's numbers (on unless turned off).
     if (action === 'share_google') {
