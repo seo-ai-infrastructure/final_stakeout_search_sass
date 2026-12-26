@@ -8,13 +8,12 @@ import { previewHead } from '../apps/nextjs/src/lib/sharePreview';
 
 type View = typeof import('../apps/nextjs/src/lib/shareView');
 
-function setup(options: { branded?: boolean; offered?: boolean } = {}) {
+function setup(options: { offered?: boolean } = {}) {
   const rows = new Map<string, string>();
   const source = readFileSync(join(__dirname, '../apps/nextjs/src/lib/shareView.ts'), 'utf8');
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const deps: Record<string, unknown> = {
     'server-only': {},
-    './brandShare': { ownerBrand: async () => (options.branded ? { name: 'Agency' } : null) },
     './privateReportAccess': { ...access, customerStudioEnabled: () => options.offered !== false },
     '@stakeout/db': { db: { kept: {
       findUnique: async ({ where }: any) => (rows.has(where.scope_key.key) ? { value: rows.get(where.scope_key.key) } : null),
@@ -50,8 +49,8 @@ test('the owner’s choice is kept, also when the link is turned off and made ag
   assert.equal(await x.shareViewOf(scan), 'v2');
 });
 
-test('Maps scans, white-label accounts and accounts without Reporting 2.0 have only the classic link', async () => {
-  for (const [options, s] of [[{}, { ...scan, targetType: 'mobile_maps' }], [{ branded: true }, scan], [{ offered: false }, scan]] as const) {
+test('Maps scans and accounts without Reporting 2.0 have only the classic link', async () => {
+  for (const [options, s] of [[{}, { ...scan, targetType: 'mobile_maps' }], [{ offered: false }, scan]] as const) {
     const x = setup(options);
     await x.startShareView(s);
     assert.equal(x.rows.size, 0);

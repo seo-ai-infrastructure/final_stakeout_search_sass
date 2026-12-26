@@ -13,7 +13,9 @@ import {mapPrivateChromeReport, privateReportJson} from './mapChromeReport';
 import {chromeReportAsset,assetDataUrl} from './chromeReportAssets';
 import {clientScan,premiumModel,matchingGrid,historyIdentity,type PremiumScan} from './premiumModel';
 import {reviewedEvidence} from './premiumBundle';
-import {previewHead} from '../sharePreview';
+import {previewHead,escapeHtml} from '../sharePreview';
+import {brandForUser,brandLogo} from '@stakeout/core/brands';
+import {brandInForce,hasWhiteLabel} from '@stakeout/core/brandInForce';
 
 const owner=(scope:PrivateReportConfig)=>({id:scope.scanId,userId:scope.ownerId,targetType:'mobile_chrome'});
 const localVideo=()=>Boolean(process.env.R2_ACCESS_KEY_ID&&process.env.R2_SECRET_ACCESS_KEY);
@@ -73,13 +75,22 @@ async function history(scope:PrivateReportConfig,model:ReturnType<typeof premium
   return {results:results.reverse(),match:change?.correctionScan===scope.scanId?{former:change.former}:undefined};
 }
 
+/** The account's white label, only while its plan includes it. The logo travels inside the page, so slides and reels can draw it. */
+async function whiteLabel(ownerId:string){
+  const saved=await brandForUser(ownerId).catch(()=>null);
+  const [brand,allowed]=await Promise.all([brandInForce(saved),hasWhiteLabel(ownerId,saved)]);
+  const logo=brand?.hasLogo?await brandLogo(brand.domain).catch(()=>null):null;
+  return {allowed,brand:brand?{name:brand.name,color:brand.accent,logo:logo?assetDataUrl(logo.data,logo.type):''}:null};
+}
+
 export async function renderAdaptiveStudio(scope:PrivateReportConfig,nonce:string,shareToken?:string){
   const client=Boolean(shareToken);
-  const [report,css,js,logo,regular,bold,shared,review]=await Promise.all([
+  const [report,css,js,logo,regular,bold,shared,review,label]=await Promise.all([
     loadPrivateChromeReport(scope,true,shareToken),chromeReportAsset('premium.css'),chromeReportAsset('premium.js'),
     chromeReportAsset('brand.svg'),chromeReportAsset('regular.woff'),chromeReportAsset('bold.woff'),
     client?null:db.gridScan.findFirst({where:{...owner(scope),shareToken:{not:null}},select:{id:true}}),
-    client?null:reviewedEvidence(scope)
+    client?null:reviewedEvidence(scope),
+    whiteLabel(scope.ownerId)
   ]);
   const model=premiumModel(report,report.detailRows,client||localVideo()?'private':shared?'shared':'external');
   const reviewed=review?.createdAt===model.scan.createdAt?review:null;
@@ -105,18 +116,19 @@ export async function renderAdaptiveStudio(scope:PrivateReportConfig,nonce:strin
   })),{lat:model.scan.centerLat,lng:model.scan.centerLng})?.radius;
   const audience=shareToken
     ? {shared:true,scan:clientScan(model.scan,shareToken)}
-    : {classicId:scope.scanId,linked:Boolean(shared),listingMatch:historyRows?.match,reviewed};
-  const payload={...model,...indexed,...audience,history:historyRows?.results??null,logo:assetDataUrl(logo,'image/svg+xml'),fonts,
+    : {classicId:scope.scanId,whiteLabel:label.allowed,linked:Boolean(shared),listingMatch:historyRows?.match,reviewed};
+  const payload={...model,...indexed,...audience,history:historyRows?.results??null,brand:label.brand,logo:label.brand?'':assetDataUrl(logo,'image/svg+xml'),fonts,
     map:{...model.projection,viewport:report.projection,radius,
       vintage:/^acs\d{4}$/.test(CENSUS_VINTAGE)?CENSUS_VINTAGE:null,
       credit:status==='available'?attribution:'Coordinates only · map imagery unavailable',
       surround:report.basemap.surround,image:status==='available'?dataUrl:null}};
   const style=css.toString().replaceAll('__REGULAR__',()=>fonts[0]).replaceAll('__BOLD__',()=>fonts[1]);
   // A pasted client link previews with the business and the search, like the classic one.
-  const head=shareToken?previewHead({...model.scan,network:/mobile/i.test(String(model.scan.network))?'mobile':'other'},null)
-    :'<title>Reporting 2.0 · Stakeout Search</title>';
+  const head=shareToken?previewHead({...model.scan,network:/mobile/i.test(String(model.scan.network))?'mobile':'other'},label.brand?.name??null)
+    :`<title>Reporting 2.0 · ${escapeHtml(label.brand?.name??'Stakeout Search')}</title>`;
+  const loading=label.brand?escapeHtml(label.brand.name):'<b>Stakeout</b> Search';
   const html=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  ${head}<style>${style}</style></head><body><div id="root"><div role="status" class="studio-loading"><b>Stakeout</b> Search<small>Loading your Chrome report…</small><i></i><i></i></div></div>
+  ${head}<style>${style}</style></head><body><div id="root"><div role="status" class="studio-loading">${loading}<small>Loading your Chrome report…</small><i></i><i></i></div></div>
   <script nonce="${nonce}" type="application/json" id="report-payload">${privateReportJson(payload)}</script>
   <script nonce="${nonce}">${js.toString().replace(/<\/script/gi,'<\\/script')}</script></body></html>`;
   return {body:html,type:'text/html; charset=utf-8'};

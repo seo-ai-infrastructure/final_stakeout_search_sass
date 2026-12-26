@@ -1,13 +1,12 @@
 import 'server-only';
 import { db } from '@stakeout/db';
-import { isPrimaryHost } from '@stakeout/core/brandHost';
 import { brandForShare } from './brandShare';
 import { studioScanEligible, type PrivateReportConfig } from './privateReportAccess';
 import { SHARE_VIEW_SCOPE } from './shareView';
 
 /** A presentation preference on an existing bearer grant. The preference never grants access. */
 export async function chromeShare(token: string, host: string): Promise<PrivateReportConfig | null> {
-  if (!/^[a-f0-9]{48}$/.test(token) || !isPrimaryHost(host) || process.env.REPORTING_V2_ENABLED === 'false') return null;
+  if (!/^[a-f0-9]{48}$/.test(token) || process.env.REPORTING_V2_ENABLED === 'false') return null;
   const scan = await db.gridScan.findFirst({
     where: { shareToken: token },
     select: { id: true, userId: true, targetType: true, status: true, completedPins: true },
@@ -17,9 +16,9 @@ export async function chromeShare(token: string, host: string): Promise<PrivateR
     where: { scope_key: { scope: SHARE_VIEW_SCOPE, key: scan.id } }, select: { value: true },
   });
   if (setting?.value !== 'on') return null;
-  const { allowed, brand } = await brandForShare(token, host);
-  // Preserve the existing white-label renderer on both custom and primary domains.
-  return allowed && !brand ? { ownerId: scan.userId, scanId: scan.id } : null;
+  // A customer's own domain opens only that account's reports, and only while its plan has white label.
+  const { allowed } = await brandForShare(token, host);
+  return allowed ? { ownerId: scan.userId, scanId: scan.id } : null;
 }
 
 /** Whether the link still works at all: one switched to the classic report sends an old Reporting 2.0 address there. */

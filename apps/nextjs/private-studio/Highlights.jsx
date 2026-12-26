@@ -9,7 +9,7 @@ export function Summary({show,classic}){
  return <div className="insight-strip">
   <div><TrendingUp size={17}/><span>{localFirst?intro:summary}</span></div>
   <div>{classic&&<a href={'/scans/'+classic}>Switch to Classic</a>}
-   <a aria-label="Send feedback by email" href={'mailto:support@stakeoutsearch.com?subject='+encodeURIComponent('Reporting 2.0 feedback')}><MessageSquare size={14}/>Feedback</a>
+   {!input.brand&&<a aria-label="Send feedback by email" href={'mailto:support@stakeoutsearch.com?subject='+encodeURIComponent('Reporting 2.0 feedback')}><MessageSquare size={14}/>Feedback</a>}
   </div>
  </div>
 }

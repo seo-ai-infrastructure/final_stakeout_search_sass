@@ -20,13 +20,12 @@ function load(path:string, deps:Record<string,unknown>) {
 const token='ab'.repeat(24);
 const scope={ownerId:'owner',scanId:'scan'};
 
-test('Only an active, opted-in Chrome grant on the primary host enters the unbranded studio',async()=>{
+test('Only an active, opted-in Chrome grant that this host may show enters the studio, with or without a brand',async()=>{
   const scan={id:'scan',userId:'owner',status:'PARTIAL',targetType:'mobile_chrome',completedPins:1};
   let value='on',allowed=true,branded=false;
-  const host='example.org';
+  const host='example.org',own='reports.example.com';
   const {chromeShare}=load('lib/chromeShare.ts',{
-    'server-only':{},'./privateReportAccess':access,'@stakeout/core/brandHost':{isPrimaryHost:(h:string)=>h===host},
-    './brandShare':{brandForShare:async()=>({allowed,brand:branded?{}:null})},'./shareView':{SHARE_VIEW_SCOPE:'share-chrome-v2'},
+    'server-only':{},'./privateReportAccess':access,'./brandShare':{brandForShare:async(_t:string,h:string)=>({allowed:allowed&&(h===host||(h===own&&branded)),brand:branded?{}:null})},'./shareView':{SHARE_VIEW_SCOPE:'share-chrome-v2'},
     '@stakeout/db':{db:{
       gridScan:{findFirst:async({where}:any)=>where.shareToken===token?scan:null},
       kept:{findUnique:async({where}:any)=>{
@@ -39,8 +38,10 @@ test('Only an active, opted-in Chrome grant on the primary host enters the unbra
   for (const invalid of ['scan','',token+'0','1'.repeat(48)]) assert.equal(await chromeShare(invalid,host),null);
   assert.equal(await chromeShare(token,'other.example'),null);
   allowed=false; assert.equal(await chromeShare(token,host),null);
-  allowed=true; branded=true; assert.equal(await chromeShare(token,host),null);
-  branded=false; value='off'; assert.equal(await chromeShare(token,host),null);
+  allowed=true; branded=true; assert.deepEqual(await chromeShare(token,host),scope); assert.deepEqual(await chromeShare(token,own),scope);
+  // Without a white label in force, the account's own domain shows nothing.
+  branded=false; assert.equal(await chromeShare(token,own),null);
+  value='off'; assert.equal(await chromeShare(token,host),null);
   value='on'; scan.completedPins=0; assert.equal(await chromeShare(token,host),null);
   scan.completedPins=1; scan.targetType='mobile_maps'; assert.equal(await chromeShare(token,host),null);
 });

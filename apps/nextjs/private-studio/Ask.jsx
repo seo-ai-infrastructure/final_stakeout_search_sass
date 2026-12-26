@@ -236,7 +236,7 @@ function Response({result,open,jump,compare,go,client}){
   const extras=pins.length-5
   const canRoute=tab&&(!client||[3,4].includes(tab))
   return <div className="ask-response">
-    <div className="ask-sig"><Sparkles size={14}/> Stakeout <span>{context||'Scan analysis'}</span></div>
+    <div className="ask-sig"><Sparkles size={14}/> {input.brand?.name||'Stakeout'} <span>{context||'Scan analysis'}</span></div>
     <h3>{title}</h3>
     <p>{text}</p>
     {notes?.length>0&&<ul>{notes.map((note,i)=><li key={i}>{note}</li>)}</ul>}
@@ -278,13 +278,13 @@ export default function Ask({close,jump,open,compare,selected,client,go}){
     if(matchMedia('(pointer:fine)').matches)entry.current.focus({preventScroll:true})
     else entry.current.blur()
   }
-  return <dialog className="ask-panel" ref={holder} aria-label="Ask Stakeout" onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.target===holder.current)close()}}>
+  return <dialog className="ask-panel" ref={holder} aria-label={askName} onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.target===holder.current)close()}}>
     <div className="ask-shell" onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight')e.stopPropagation()}}>
       <div className="ask-head">
         <div className="ask-icon"><Sparkles size={19}/></div>
-        <div><h2>Ask Stakeout</h2><span>{date()} · {all.length} locations</span></div>
+        <div><h2>{askName}</h2><span>{date()} · {all.length} locations</span></div>
         {!!history.length&&<button aria-label="Clear conversation" title="Start over" onClick={()=>{set([]);edit('')}}><RotateCcw size={16}/></button>}
-        <button title="Close" aria-label="Close Ask Stakeout" onClick={close}><X size={20}/></button>
+        <button title="Close" aria-label={'Close: '+askName} onClick={close}><X size={20}/></button>
       </div>
       <div className="ask-scroll" ref={transcript} role="log" aria-live="polite">
         {!history.length?<div className="ask-intro">
