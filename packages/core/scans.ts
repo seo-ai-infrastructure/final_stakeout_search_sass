@@ -1,3 +1,4 @@
+import { isUk } from './ukPlaces';
 import { randomBytes } from 'node:crypto';
 import { CONVERSATION_SURFACE, conversationRetryKey } from './conversationCapture';
 import { conversationRetryAmount, conversationRetryRefundReason, labConversationScanHold } from './conversationRerunBilling';
@@ -70,6 +71,13 @@ export async function createScan(
     mid = (s.gridSize - 1) / 2,
     middle = (s.targetType === CONVERSATION_SURFACE ? pins.find((p) => p.lat === s.centerLat && p.lng === s.centerLng) : undefined)
       ?? pins.find((p) => p.rowIdx === mid && p.colIdx === mid) ?? pins[Math.floor((pins.length - 1) / 2)];
+  // UK scans are being tried out: an admin's own, on mobile Chrome, however the scan is started.
+  if (pins.some((p) => isUk(p.stateCode))) {
+    const owner = await db.user.findUnique({ where: { id: userId }, select: { role: true } });
+    if (owner?.role !== 'ADMIN') throw new InputError('Scans run in the United States only for now.');
+    if (s.targetType !== 'mobile_chrome' || s.network === 'residential') throw new InputError('UK scans run on Google Chrome over mobile data only.');
+    if (pins.some((p) => !isUk(p.stateCode))) throw new InputError('Part of this grid is outside the UK. Move it or choose a smaller one.');
+  }
   // One phone session per grid point, Scan Now or scheduled; a mobile-data point costs the admin
   // setting's price (1 by default). AI Overview tracking is part of every Chrome scan, not an add-on.
   const speed: Speed = opts?.speed === 'scheduled' ? 'scheduled' : 'now';

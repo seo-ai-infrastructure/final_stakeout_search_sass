@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import zipcodes from 'zipcodes';
 import { ANY_PHONE } from './hardware';
 import { normPlace } from './proxyGeo';
+import { ukPlace } from './ukPlaces';
 
 export class InputError extends Error {
   constructor(
@@ -153,9 +154,16 @@ export function scanPlace(s: { city: string; stateCode: string; centerLat: numbe
   return [[s.city, s.stateCode].filter(Boolean).join(', '), zip].filter(Boolean).join(' ');
 }
 
+/** Mail for US forces abroad is filed under these: their "ZIP codes" are bases in England, Germany, Japan … */
+const ABROAD = new Set(['AE', 'AP', 'AA']);
+
+/** The place a point is in: its US ZIP code, town and state, or its UK town (createScan says who may scan there). */
 export function market(lat: number, lng: number) {
+  const uk = ukPlace(lat, lng);
+  if (uk) return uk;
   const z = zipcodes.lookupByCoords(lat, lng);
-  if (!z || z.country !== 'US')
+  const inLower48 = lat > 24 && lat < 50 && lng > -125 && lng < -66;
+  if (!z || z.country !== 'US' || (ABROAD.has(z.state) && !inLower48))
     throw new InputError('Choose a location near a US postal area.');
   const km = Math.hypot(
     (lat - z.latitude) * 111.2,

@@ -8,6 +8,7 @@ import * as conversation from '../packages/core/conversationCapture';
 import * as pilot from '../packages/core/conversationPilot';
 import { scanCost } from '../packages/core/network';
 import { speedFactor } from '../packages/core/speed';
+import * as ukPlaces from '../packages/core/ukPlaces';
 import { requestKeyValid } from '../packages/core/requestKey';
 import { sameOfficeOrigin } from '../packages/core/platformIdentity';
 
@@ -48,7 +49,7 @@ function setup() {
   const core=load<typeof import('../packages/core/scans')>('packages/core/scans.ts',{
     'node:crypto':crypto,'./conversationCapture':conversation,'./conversationPilot':pilot,'./conversationRerunBilling':billing,
     '@stakeout/db':{db,Prisma:{PrismaClientKnownRequestError:class extends Error {}}},'./grid':grid,
-    './settings':settings,'./network':{scanCost},'./speed':{speedFactor},'./proxyGeo':{ispForPin:()=>null},
+    './settings':settings,'./network':{scanCost},'./speed':{speedFactor},'./proxyGeo':{ispForPin:()=>null},'./ukPlaces':ukPlaces,
   },['./scanNumbers','./googleListing','./rerun','./alerts','./networkChoice','./webhooks','./overflowTown','./officeScanEvents','./forecastQueue']);
   const readiness={
     conversationWorkerReadiness:async()=>({ready:true,version:conversation.FINAL_XML_VERSION,supportedPointCounts:[1,9,16],labMemberScans:state.worker}),

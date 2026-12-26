@@ -1,6 +1,6 @@
 /**
  * Where a mobile point's proxy is asked for, from VoidMob's own list of phones that are online
- * (GET /v1/geo/tree?country=us) instead of a fixed list of cities.
+ * (GET /v1/geo/tree?country=us, or gb for a UK point) instead of a fixed list of cities.
  * Pure: the worker fetches the list (apps/worker/src/voidmobInventory.ts).
  */
 import { cityCoords } from './grid';
@@ -9,6 +9,7 @@ import { mobileDistanceKm, voidmobCity } from './voidmob';
 import { possibleMobileAsn } from './proxyGate';
 import { regionMatchesState, US_STATE_NAMES } from './proxySeller';
 import type { Choice, MobilePoint } from './mobileTargets';
+import { isUk, UK, ukTown } from './ukPlaces';
 
 /** VoidMob: "We suggest hiding anything under 5" phones. */
 export const MIN_PHONES = 5;
@@ -18,7 +19,8 @@ const CITY_TRIES = 3;
 const FIRST_CITY_KM = 400;
 const NEXT_CITY_KM = 100;
 
-type LiveCity = { name: string; state: string; phones: number; ambiguous: boolean; at: { lat: number; lng: number } | null };
+/** `region` is a UK city's own region: there the whole country is one "state". */
+type LiveCity = { name: string; state: string; phones: number; ambiguous: boolean; at: { lat: number; lng: number } | null; region?: { name: string; sdId: number | null; phones: number } };
 export type Inventory = {
   updatedAt: string | null;
   /** Every city with enough phones, on a carrier we accept. */
@@ -55,7 +57,7 @@ function carriersOf(rows: unknown) {
 }
 
 /** Null when the reply is not a usable list (the older plan is used then, never an empty one). */
-export function parseInventory(body: unknown): Inventory | null {
+export function parseInventory(body: unknown, country: 'us' | 'gb' = 'us'): Inventory | null {
   const envelope = body as { success?: unknown; data?: Record<string, unknown> } | null;
   const data = envelope?.data;
   if (envelope?.success === false || !data || !Array.isArray(data.regions) || !Array.isArray(data.carriers)) return null;
@@ -66,15 +68,19 @@ export function parseInventory(body: unknown): Inventory | null {
     const regionName = typeof region.name === 'string' ? region.name.trim() : '';
     // A name found in two places needs its state in the login, whether or not both have phones to spare.
     for (const c of list(region.cities)) if (typeof c.name === 'string') seen.set(placeKey(c.name), (seen.get(placeKey(c.name)) ?? 0) + 1);
-    const state = Object.keys(US_STATE_NAMES).find((s) => regionMatchesState(regionName, s) || regionName.toUpperCase() === 'US-' + s);
+    const sdId = whole(region.sd_id) || null, regionPhones = whole(region.available_nodes) ?? 0;
+    const state = country === 'gb' ? UK : Object.keys(US_STATE_NAMES).find((s) => regionMatchesState(regionName, s) || regionName.toUpperCase() === 'US-' + s);
     if (!state) continue;
-    states[state] = { sdId: whole(region.sd_id) || null, phones: whole(region.available_nodes) ?? 0 };
+    // No number targets the whole UK: a region's own does (planLive).
+    states[state] = country === 'gb' ? { sdId: null, phones: (states[state]?.phones ?? 0) + regionPhones } : { sdId, phones: regionPhones };
     for (const c of list(region.cities)) {
       const name = typeof c.name === 'string' ? c.name.trim() : '';
       const phones = whole(c.available_nodes) ?? 0;
       if (phones < MIN_PHONES || !/^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/.test(voidmobCity(name))) continue;
       if (Array.isArray(c.carriers) && !carriersOf(c.carriers).length) continue;
-      cities.push({ name, state, phones, ambiguous: false, at: CENTRES[state + ':' + placeKey(name)] ?? cityCoords(name, state) });
+      cities.push(country === 'gb'
+        ? { name, state, phones, ambiguous: false, at: ukTown(name, regionName), region: { name: regionName, sdId, phones: regionPhones } }
+        : { name, state, phones, ambiguous: false, at: CENTRES[state + ':' + placeKey(name)] ?? cityCoords(name, state) });
     }
   }
   if (!cities.length || !Object.keys(states).length) return null;
@@ -91,24 +97,28 @@ export function planLive(
   opts: { crossState?: boolean; carriers?: 'off' | 'scan' | 'customer' } = {},
 ): Choice[] {
   const home = live.states[pin.stateCode];
+  const numberOf = (c: LiveCity) => (c.region ? c.region.sdId : live.states[c.state]?.sdId);
   const placed = live.cities.flatMap((c) => (c.at ? [{ ...c, km: mobileDistanceKm(pin, c.at) }] : []));
   // Around a border, a phone in the city asked for is often filed under the state across it.
   const nearStates = opts.crossState === false ? [] : [...new Set(placed.filter((c) => c.km <= NEXT_CITY_KM).map((c) => c.state))].sort();
   const near = placed
     .filter((c) => c.km <= FIRST_CITY_KM && (opts.crossState !== false || c.state === pin.stateCode))
     // A shared name with no state number could land in the other place.
-    .filter((c) => !c.ambiguous || live.states[c.state]?.sdId)
+    .filter((c) => !c.ambiguous || numberOf(c))
     .sort((a, b) => a.km - b.km || b.phones - a.phones)
     .filter((c, i) => !i || c.km <= NEXT_CITY_KM)
     .slice(0, CITY_TRIES);
   const plan: Choice[] = near.map((c) => ({
     rung: 'MOBILE_LIVE_CITY', live: true, proximity: true, state: c.state, city: c.name, place: c.name + ', ' + c.state,
-    targetDistanceKm: Math.round(c.km), ...(c.ambiguous ? { regionId: live.states[c.state].sdId! } : {}),
+    targetDistanceKm: Math.round(c.km), ...(c.ambiguous ? { regionId: numberOf(c)! } : {}),
     ...(c.km <= NEXT_CITY_KM && nearStates.some((s) => s !== c.state) ? { nearStates: nearStates.filter((s) => s !== c.state) } : {}),
   }));
   if (home?.sdId && home.phones >= MIN_PHONES) {
     plan.push({ rung: 'MOBILE_STATE_FALLBACK', live: true, proximity: true, state: pin.stateCode, place: pin.stateCode, sdId: home.sdId });
   }
+  // The UK has no number for the whole country: the region of the closest city that has one.
+  const region = isUk(pin.stateCode) ? near.find((c) => c.region?.sdId && c.region.phones >= MIN_PHONES)?.region : undefined;
+  if (region?.sdId) plan.push({ rung: 'MOBILE_STATE_FALLBACK', live: true, proximity: true, state: UK, place: region.name + ', ' + UK, sdId: region.sdId });
   if (opts.carriers && opts.carriers !== 'off') {
     plan.push(...live.carriers.map(({ asn }): Choice => ({
       rung: 'MOBILE_CARRIER_FALLBACK', live: true, state: pin.stateCode, place: 'US AS' + asn, requiredAsn: asn,

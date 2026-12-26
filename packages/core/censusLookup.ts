@@ -1,3 +1,4 @@
+import { isUk } from './ukPlaces';
 import { deserialize } from 'flatgeobuf/geojson';
 import { signedRead } from './r2';
 
@@ -84,7 +85,9 @@ export async function lookupCensus(
   const jobs: Promise<void>[] = [];
   for (const [fips, pts] of byState)
     for (const level of ['bg', 'tract'] as const) jobs.push(match(`census/${vintage}/lookup/${level}/${fips}.fgb`, level, pts));
-  if (points.length) jobs.push(match(`census/${vintage}/lookup/zcta.fgb`, 'zcta', points));
+  // (US Census areas only: a UK point has none.)
+  const inUs = points.filter((p) => !isUk(p.stateCode));
+  if (inUs.length) jobs.push(match(`census/${vintage}/lookup/zcta.fgb`, 'zcta', inUs));
   await Promise.all(jobs);
   return { byPin, failedFiles };
 

@@ -47,7 +47,7 @@ export async function workspace() {
   const key = createHash('sha256')
     .update('map-workspace:' + owner)
     .digest('hex');
-  return { owner, key, balance: user.creditBalance, ...override(user) };
+  return { owner, key, uk: user.role === 'ADMIN', balance: user.creditBalance, ...override(user) };
 }
 export type Workspace = NonNullable<Awaited<ReturnType<typeof workspace>>>;
 export async function savedSite(data: Workspace, id: unknown) {

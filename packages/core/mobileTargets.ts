@@ -4,6 +4,7 @@ import { normPlace } from './proxyGeo';
 import { closestMobileHubs, mobileDistanceKm, mobileHubs, voidmobCarrierUser, voidmobCity, voidmobCityUser, voidmobRegionUser, voidmobUser, voidmobZipUser } from './voidmob';
 import { dcMetroPoint, possibleMobileAsn } from './proxyGate';
 import { US_STATE_NAMES } from './proxySeller';
+import { isUk } from './ukPlaces';
 
 export type MobilePoint = { lat: number; lng: number; stateCode: string; city: string; zip: string };
 export type MobileArea = {
@@ -278,12 +279,13 @@ export async function skipUnavailableHubs(plan: Choice[], read: (keys:string[]) 
 }
 
 export function flexUser(target: Choice, base: string, session: string, minutes: number) {
-  if (target.rung === 'MOBILE_CARRIER_FALLBACK') return voidmobCarrierUser(base, target.requiredAsn, session, minutes);
-  if (target.rung === 'MOBILE_LIVE_CITY' && target.regionId) return voidmobCityUser(base, target.regionId, target.city, session, minutes);
+  const country = isUk(target.state) ? 'GB' as const : 'US' as const;
+  if (target.rung === 'MOBILE_CARRIER_FALLBACK') return voidmobCarrierUser(base, target.requiredAsn, session, minutes, country);
+  if (target.rung === 'MOBILE_LIVE_CITY' && target.regionId) return voidmobCityUser(base, target.regionId, target.city, session, minutes, country);
   const asn = target.asns?.[0];
   if ('zip' in target) return voidmobZipUser(base, target.zip, session, minutes, asn);
-  if ('sdId' in target) return voidmobRegionUser(base, target.sdId, session, minutes, asn);
-  return voidmobUser(base, target.city, session, minutes, asn);
+  if ('sdId' in target) return voidmobRegionUser(base, target.sdId, session, minutes, asn, country);
+  return voidmobUser(base, target.city, session, minutes, asn, country);
 }
 
 /** Prefer another area before reusing a target. Keep the previous five-target attempt budget. */

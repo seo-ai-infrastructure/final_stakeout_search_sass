@@ -6,6 +6,7 @@
  * in use when the capture ends. All rules here are pure so they can be unit-tested.
  */
 import { US_STATE_NAMES } from './proxySeller';
+import { isUk } from './ukPlaces';
 
 type Coordinate = { lat: number; lng: number };
 type IpinfoExit = { ip: string; country: string; region: string; city: string; org: string; coordinates?: Coordinate };
@@ -136,14 +137,17 @@ function evaluateExit(ev: ExitEvidence, opts: Parameters<typeof judgeExit>[1], b
   let sourcesAgree: boolean | null = null;
 
   if (!ipinfo && !ipapi) reasons.push('NO_GEOLOCATION');
-  // 1. Every geolocation source must say US and the point's state.
+  // 1. Every geolocation source must say US and the point's state. For a UK point: the UK, anywhere in
+  // it (databases place its mobile networks in a handful of cities whatever the phone's own).
+  const uk = isUk(opts.stateCode);
+  const anyState = opts.anyState || uk;
   if (ipinfo) {
-    if (!/^(us|usa|united states)$/i.test(ipinfo.country.trim())) reasons.push('IPINFO_COUNTRY_' + (ipinfo.country || '?'));
-    else if (!opts.anyState && !inState(ipinfo.region, null)) reasons.push('IPINFO_STATE_' + squash(ipinfo.region || '?'));
+    if (!(uk ? /^(gb|uk|united kingdom)$/i : /^(us|usa|united states)$/i).test(ipinfo.country.trim())) reasons.push('IPINFO_COUNTRY_' + (ipinfo.country || '?'));
+    else if (!anyState && !inState(ipinfo.region, null)) reasons.push('IPINFO_STATE_' + squash(ipinfo.region || '?'));
   }
   if (ipapi) {
-    if (ipapi.countryCode.toUpperCase() !== 'US') reasons.push('IPAPI_COUNTRY_' + (ipapi.countryCode || '?'));
-    else if (!opts.anyState && !inState(ipapi.regionName, ipapi.region)) reasons.push('IPAPI_STATE_' + (ipapi.region || '?'));
+    if (ipapi.countryCode.toUpperCase() !== (uk ? 'GB' : 'US')) reasons.push('IPAPI_COUNTRY_' + (ipapi.countryCode || '?'));
+    else if (!anyState && !inState(ipapi.regionName, ipapi.region)) reasons.push('IPAPI_STATE_' + (ipapi.region || '?'));
     // 2. Datacenter / leased ranges masquerading as residential.
     if (ipapi.hosting) reasons.push('HOSTING_RANGE');
   }
@@ -167,8 +171,8 @@ function evaluateExit(ev: ExitEvidence, opts: Parameters<typeof judgeExit>[1], b
   // 4. What Google itself serves this exit: English, on google.com, and US when it says.
   if (google) {
     if (google.lang && !/^en\b/i.test(google.lang)) reasons.push('GOOGLE_LANG_' + google.lang);
-    if (google.host && !/(^|\.)google\.com$/i.test(google.host)) reasons.push('GOOGLE_REDIRECT_' + google.host);
-    if (google.usFooter === false) reasons.push('GOOGLE_NOT_US');
+    if (google.host && !(uk ? /(^|\.)google\.(com|co\.uk)$/i : /(^|\.)google\.com$/i).test(google.host)) reasons.push('GOOGLE_REDIRECT_' + google.host);
+    if (!uk && google.usFooter === false) reasons.push('GOOGLE_NOT_US');
   }
   return {
     ok: reasons.length === 0,

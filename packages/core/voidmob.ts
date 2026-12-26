@@ -153,15 +153,18 @@ function flexSession(session: string, minutes: number, asn?: number) {
   return (asn === undefined ? '' : '_asn_' + asn) + '_s_' + session + '_ttl_' + Math.min(1440, Math.max(1, Math.round(minutes))) + 'm';
 }
 
+/** The countries phones are asked for in, as a Flex login writes them. */
+export type FlexCountry = 'US' | 'GB';
+
 /** Never issue a country-only login if the carrier selector is missing. */
-export function voidmobCarrierUser(base: string, asn: number, session: string, minutes = 30) {
+export function voidmobCarrierUser(base: string, asn: number, session: string, minutes = 30, country: FlexCountry = 'US') {
   if (!possibleMobileAsn(asn)) throw new Error('PROXY_ASN_INVALID');
-  return base.trim() + '_c_US' + flexSession(session, minutes, asn);
+  return base.trim() + '_c_' + country + flexSession(session, minutes, asn);
 }
 
-/** The Flex username for one try: US, the hub city, and a sticky session for the whole point. */
-export function voidmobUser(base: string, city: string, session: string, minutes = 30, asn?: number) {
-  return base.trim() + '_c_US_city_' + voidmobCity(city) + flexSession(session, minutes, asn);
+/** The Flex username for one try: the country, the hub city, and a sticky session for the whole point. */
+export function voidmobUser(base: string, city: string, session: string, minutes = 30, asn?: number, country: FlexCountry = 'US') {
+  return base.trim() + '_c_' + country + '_city_' + voidmobCity(city) + flexSession(session, minutes, asn);
 }
 
 export const mobileDistanceKm = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
@@ -238,15 +241,15 @@ export function voidmobZipUser(base: string, zip: string, session: string, minut
 }
 
 /** A documented subdivision selector, using only numeric IDs returned by VoidMob's geo API. */
-export function voidmobRegionUser(base: string, sdId: number, session: string, minutes = 30, asn?: number) {
+export function voidmobRegionUser(base: string, sdId: number, session: string, minutes = 30, asn?: number, country: FlexCountry = 'US') {
   if (!Number.isSafeInteger(sdId) || sdId <= 0) throw new Error('PROXY_REGION_ID_INVALID');
-  return base.trim() + '_c_US_sd_' + sdId + flexSession(session, minutes, asn);
+  return base.trim() + '_c_' + country + '_sd_' + sdId + flexSession(session, minutes, asn);
 }
 
 /** A city in one state, for a name found in several: selectors can be combined in any order. */
-export function voidmobCityUser(base: string, sdId: number, city: string, session: string, minutes = 30) {
+export function voidmobCityUser(base: string, sdId: number, city: string, session: string, minutes = 30, country: FlexCountry = 'US') {
   if (!Number.isSafeInteger(sdId) || sdId <= 0) throw new Error('PROXY_REGION_ID_INVALID');
-  return base.trim() + '_c_US_sd_' + sdId + '_city_' + voidmobCity(city) + flexSession(session, minutes);
+  return base.trim() + '_c_' + country + '_sd_' + sdId + '_city_' + voidmobCity(city) + flexSession(session, minutes);
 }
 
 /** Data left on the VoidMob package (VOIDMOB_API_KEY + VOIDMOB_PROXY_ID), for the admin page. */

@@ -1,6 +1,7 @@
 import { reserveLookup } from '@/app/admin/new-map-scan/lookupLimit';
 import { POST as saveBusiness } from '@/app/api/businesses/route';
 import { market, InputError } from '@stakeout/core/grid';
+import { isUk } from '@stakeout/core/ukPlaces';
 import { GOOGLE_ID_NEEDED, GOOGLE_ID_NOT_FOUND } from '@stakeout/core/businessIds';
 import { giveGoogleId } from '@stakeout/core/googleIds';
 import { resolveGoogleId } from '@/lib/googleId';
@@ -31,9 +32,9 @@ export async function POST(req: Request) {
     }
     if (body?.action === 'search') {
       const text = typeof body.query === 'string' ? body.query.trim() : '';
-      if (text.length < 3 || text.length > 250) return reply({ error: 'Enter a US address, city or ZIP.' }, 400);
+      if (text.length < 3 || text.length > 250) return reply({ error: data.uk ? 'Enter a US or UK address, town or postcode.' : 'Enter a US address, city or ZIP.' }, 400);
       await reserveLookup(data.owner);
-      return reply({ places: await searchAddresses(text) });
+      return reply({ places: await searchAddresses(text, data.uk) });
     }
     if (body?.action === 'identify') {
       // A business saved before the ID was required gets it here, and so do its earlier scans.
@@ -58,7 +59,7 @@ export async function POST(req: Request) {
       !centerLabel.trim()
     )
       return reply({ error: 'Choose a location for this business.' }, 400);
-    market(centerLat, centerLng);
+    if (isUk(market(centerLat, centerLng).stateCode) && !data.uk) return reply({ error: 'Scans run in the United States only for now.' }, 400);
     // Reuse canonical name, site, share-link, keyword and account-limit validation.
     return saveBusiness(
       new Request(new URL('/api/businesses', req.url), {

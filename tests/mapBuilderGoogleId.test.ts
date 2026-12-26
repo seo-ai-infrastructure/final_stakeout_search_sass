@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { GOOGLE_ID_NEEDED, GOOGLE_ID_NOT_FOUND, googleIdOf } from '../packages/core/businessIds';
 import * as businessIds from '../packages/core/businessIds';
+import * as ukPlaces from '../packages/core/ukPlaces';
 import * as requestKey from '../packages/core/requestKey';
 import * as gridSizes from '../packages/core/gridSizes';
 import * as plan from '../apps/nextjs/src/app/admin/new-map-scan/plan';
@@ -31,7 +32,7 @@ function setup(kgmid: string | null = null) {
   const business = route('business/route.ts', {
     '@stakeout/core/businessIds': businessIds,
     '@stakeout/core/googleIds': { giveGoogleId: async (...a: unknown[]) => { given.push(a); site.kgmid = a[1]; return { saved: 1, scans: 2, ranks: 0 }; } },
-    '@stakeout/core/grid': { InputError, market: () => ({}) },
+    '@stakeout/core/grid': { InputError, market: () => ({}) }, '@stakeout/core/ukPlaces': ukPlaces,
     '@/lib/googleId': { resolveGoogleId: async (v: string) => (v === 'https://maps.app.goo.gl/abc' ? '/g/11c5wk8bxd' : googleIdOf(v)) },
     '@/app/api/businesses/route': { POST: async (req: Request) => { created.push(await req.json()); return Response.json({ business: { id: 'new' } }, { status: 201 }); } },
     '@/app/admin/new-map-scan/workspace': workspace,

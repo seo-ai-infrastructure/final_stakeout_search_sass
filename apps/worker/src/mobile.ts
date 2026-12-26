@@ -55,6 +55,7 @@ import { pull, push, shell, transportFor } from './deviceShell';
 import { readBundle, readBundleFile } from './bundle';
 import { recoverAppleFailureBundle } from './appleFailureBundle';
 import { stateTimezone } from '@stakeout/core/fleetHealth';
+import { isUk } from '@stakeout/core/ukPlaces';
 import { HUNT_FOOTER, SKIP_FOOTER_HUNT, locationKey, locationPathOf, nextLocationRuns, skipFooterHunt, verifiedMobileFooterHunt, withEvidence, type Evidence, type LocationRun, type Marks } from '@stakeout/core/runLog';
 import { parsePinXmlBundle, parseWebResults, mobileChromeLocationLine, screenDigest, verifiedMapsSearch, recoveryListCovered } from './xmlParser';
 import { shellQuote, RUN_PIN_SH_V2 } from '@stakeout/core/runner';
@@ -686,7 +687,7 @@ async function provisionGateway(
         ispRuleApplied: false,
         ispObserved: v.network || null,
         ispMatched: g0.isp ? ispMatches(g0.isp, v.network) : null,
-        stateMatched: v.stateMatched ?? (target.live ? regionMatchesState(g.ipapi?.regionName || g.ipinfo?.region || '', p.stateCode) : !v.nearbyMetro && (target.state ?? proxyState(p)).toUpperCase() === proxyState(p).toUpperCase()),
+        stateMatched: v.stateMatched ?? (isUk(p.stateCode) ? true : target.live ? regionMatchesState(g.ipapi?.regionName || g.ipinfo?.region || '', p.stateCode) : !v.nearbyMetro && (target.state ?? proxyState(p)).toUpperCase() === proxyState(p).toUpperCase()),
         cityMatched: cityMatches(city, p.city),
         port: g0.port,
         portReused: false,
