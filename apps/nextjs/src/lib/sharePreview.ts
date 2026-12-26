@@ -20,3 +20,15 @@ export function sharePreview(scan: { targetBusiness: string; keyword: string; ci
     twitter: { card: 'summary', title: ogTitle, description },
   };
 }
+
+const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** The same tags as HTML, for a shared report that is not a page of the app (Reporting 2.0). */
+export function previewHead(scan: Parameters<typeof sharePreview>[0], brandName: string | null): string {
+  const p = sharePreview(scan, brandName);
+  const title = escapeHtml((p.title as { absolute: string }).absolute);
+  const og = p.openGraph as { title: string; siteName: string };
+  const description = escapeHtml(String(p.description));
+  const social = escapeHtml(og.title);
+  return `<title>${title}</title><meta name="description" content="${description}"><meta property="og:type" content="article"><meta property="og:site_name" content="${escapeHtml(og.siteName)}"><meta property="og:title" content="${social}"><meta property="og:description" content="${description}"><meta name="twitter:card" content="summary">`;
+}

@@ -263,6 +263,9 @@ export function GeoGridDashboard({
     [selected, select] = useState<string | null>(initialPin),
     [error, setError] = useState(''),
     [share, setShare] = useState(''),
+    // Which report the link opens (null: this scan has only the classic one).
+    [shareView, setShareView] = useState<'v2' | 'classic' | null>(null),
+    [copied, setCopied] = useState(false),
     // The live embed panel (Agency and up: an iframe for client dashboards).
     [embedOpen, setEmbedOpen] = useState(false),
     // Whether the share link's visibility report carries Google's numbers (null: as the scan says).
@@ -715,9 +718,34 @@ export function GeoGridDashboard({
         v = await r.json();
       if (!r.ok) throw Error(v.error);
       setShare(v.url ?? (v.path ? window.location.origin + v.path : ''));
+      setShareView(v.shareView ?? null);
+      setCopied(false);
       setError('');
     } catch (e) {
       setError((e as Error).message);
+    }
+  }
+  /** Which report the share link opens. */
+  async function changeShareView(view: 'v2' | 'classic') {
+    const before = shareView;
+    setShareView(view);
+    try {
+      const r = await fetch('/api/scans/' + identifier, { method: 'POST', body: JSON.stringify({ action: 'share_view', view }) });
+      const v = await r.json();
+      if (!r.ok) throw Error(v.error);
+      setError('');
+    } catch (e) {
+      setShareView(before);
+      setError((e as Error).message);
+    }
+  }
+  async function copyShare() {
+    try {
+      await navigator.clipboard.writeText(share);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      setError('Copying is blocked in this browser. Select the link and copy it.');
     }
   }
   /** Whether the shared visibility report carries Google's numbers (listing activity, Search Console, Analytics). */
@@ -880,6 +908,30 @@ export function GeoGridDashboard({
       <div className="report-account-panels">
       {share && (
         <div>
+          <label className="block" htmlFor="scan-share-link">{shareView === 'v2' ? 'Reporting 2.0 link · this scan' : 'Report link · this scan'}</label>
+          <div className="flex gap-2">
+            <input
+              id="scan-share-link"
+              className="w-full min-w-0 bg-slate-800 p-2"
+              readOnly
+              value={share}
+              onFocus={(e) => e.target.select()}
+            />
+            <button type="button" onClick={() => { void copyShare(); }} className="report-button shrink-0">{copied ? 'Copied' : 'Copy link'}</button>
+          </div>
+          {shareView && (
+            <fieldset className="mb-3 mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-300">
+              <legend className="sr-only">Report this link opens</legend>
+              <span>This link opens</span>
+              {([['v2', 'Reporting 2.0'], ['classic', 'Classic report']] as const).map(([value, label]) => (
+                <label key={value} className="flex items-center gap-2">
+                  <input type="radio" name="share-view" className="h-4 w-4" checked={shareView === value} onChange={() => { void changeShareView(value); }} />
+                  {label}
+                </label>
+              ))}
+              {shareView === 'v2' && !['COMPLETED', 'PARTIAL'].includes(scan.status) && <span className="text-xs text-slate-400">Shows the classic report until the scan finishes.</span>}
+            </fieldset>
+          )}
           {/\/share\/[^/?#]+/.test(share) && (
             <>
               <label className="block">
@@ -903,15 +955,6 @@ export function GeoGridDashboard({
               </label>
             </>
           )}
-          <label className="mt-3 block">
-            Single-scan evidence link{' '}
-            <input
-              className="w-full bg-slate-800 p-2"
-              readOnly
-              value={share}
-              onFocus={(e) => e.target.select()}
-            />
-          </label>
           <label className="mt-2 flex items-center gap-2 text-sm text-slate-300">
             <input type="checkbox" className="h-4 w-4" checked={googleOnShare ?? scan.shareGoogle ?? true} onChange={(e) => changeShareGoogle(e.target.checked)} />
             Include Google data in the shared report: the listing&rsquo;s activity, Search Console and Analytics (where connected)

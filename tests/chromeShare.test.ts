@@ -26,7 +26,7 @@ test('Only an active, opted-in Chrome grant on the primary host enters the unbra
   const host='example.org';
   const {chromeShare}=load('lib/chromeShare.ts',{
     'server-only':{},'./privateReportAccess':access,'@stakeout/core/brandHost':{isPrimaryHost:(h:string)=>h===host},
-    './brandShare':{brandForShare:async()=>({allowed,brand:branded?{}:null})},
+    './brandShare':{brandForShare:async()=>({allowed,brand:branded?{}:null})},'./shareView':{SHARE_VIEW_SCOPE:'share-chrome-v2'},
     '@stakeout/db':{db:{
       gridScan:{findFirst:async({where}:any)=>where.shareToken===token?scan:null},
       kept:{findUnique:async({where}:any)=>{
@@ -58,12 +58,12 @@ test('The client model replaces owner links and only accepts local video proofs'
 });
 
 test('Signed-out studio guards HTML and chapters and never serves private assets or stale grants',async()=>{
-  let enabled=false,revoke=false,reads=0;
+  let enabled=false,revoke=false,live=false,reads=0;
   const route=load('app/share/[scanId]/report-v2/route.ts',{
     'node:crypto':{randomBytes:()=>Buffer.from('nonce')},
     '@stakeout/core/brandHost':{hostOf:()=> 'example.org'},
     '@/lib/privateReportAccess':access,
-    '@/lib/chromeShare':{chromeShare:async(t:string)=>enabled&&t===token?scope:null},
+    '@/lib/chromeShare':{chromeShare:async(t:string)=>enabled&&t===token?scope:null,linkIsLive:async()=>live},
     '@/lib/private-reports/recordingIndex':{recordingFrame:async(s:any,asset:string)=>{
       assert.deepEqual(s,scope); reads++;
       return asset==='chapters/R1C1-1.webp'?{body:new Uint8Array([1]),type:'image/webp'}:null;
@@ -78,6 +78,14 @@ test('Signed-out studio guards HTML and chapters and never serves private assets
   const frame='?asset=chapters/R1C1-1.webp';
   for (const q of ['',frame])assert.equal((await get(q)).status,404);
   assert.equal(reads,0);
+  // Switched to the classic report: a saved 2.0 address follows the link, its files do not.
+  live=true;
+  const moved=await get();
+  assert.equal(moved.status,307);
+  assert.equal(moved.headers.get('location'),'/share/'+token);
+  assert.equal((await get(frame)).status,404);
+  assert.equal(reads,0);
+  live=false;
   enabled=true;
   for (const q of ['?asset=report.pdf','?asset=frames/R1C1.webp','?recording=R1C1',frame+'&asset=bad'])assert.equal((await get(q)).status,404);
   assert.equal(reads,0);

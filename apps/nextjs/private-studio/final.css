@@ -217,3 +217,17 @@
  .workspace.big .rep-clean .mapview .pin{z-index:1}
  .workspace.big .rep-clean .mapview .pin:is(:hover,[aria-pressed=true]){z-index:3}
 }
+.share-link{display:flex;align-items:center;gap:7px;border:1px solid #323a47;border-radius:8px;background:#1c232e;color:#d1d9e5;padding:0 13px;font-size:13px;font-weight:500;white-space:nowrap}
+.share-link:hover{background:#243044}
+.rep-link fieldset{border:0;padding:0;margin:14px 0 0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px;font-size:13px}
+.rep-link legend{float:left;padding:0;margin-right:2px;color:var(--mid)}
+.rep-link fieldset label{justify-content:flex-start;margin:0;cursor:pointer}
+.rep-link input[type=radio]{width:16px;height:16px;padding:0;margin:0;accent-color:#77e8bd}
+.rep-link [role=status]{display:flex;align-items:center;gap:7px}
+@media(max-width:600px){
+ .actions:has(.share-link){gap:6px}
+ .actions .share-link{width:36px;padding:0;justify-content:center}
+ .actions .share-link>svg:first-child{display:block}
+ .share-link span{display:none}
+ .rep-link legend{width:100%}
+}

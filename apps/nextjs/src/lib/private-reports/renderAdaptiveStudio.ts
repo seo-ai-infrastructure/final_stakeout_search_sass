@@ -13,6 +13,7 @@ import {mapPrivateChromeReport, privateReportJson} from './mapChromeReport';
 import {chromeReportAsset,assetDataUrl} from './chromeReportAssets';
 import {clientScan,premiumModel,matchingGrid,historyIdentity,type PremiumScan} from './premiumModel';
 import {reviewedEvidence} from './premiumBundle';
+import {previewHead} from '../sharePreview';
 
 const owner=(scope:PrivateReportConfig)=>({id:scope.scanId,userId:scope.ownerId,targetType:'mobile_chrome'});
 const localVideo=()=>Boolean(process.env.R2_ACCESS_KEY_ID&&process.env.R2_SECRET_ACCESS_KEY);
@@ -104,15 +105,18 @@ export async function renderAdaptiveStudio(scope:PrivateReportConfig,nonce:strin
   })),{lat:model.scan.centerLat,lng:model.scan.centerLng})?.radius;
   const audience=shareToken
     ? {shared:true,scan:clientScan(model.scan,shareToken)}
-    : {classicId:scope.scanId,listingMatch:historyRows?.match,reviewed};
+    : {classicId:scope.scanId,linked:Boolean(shared),listingMatch:historyRows?.match,reviewed};
   const payload={...model,...indexed,...audience,history:historyRows?.results??null,logo:assetDataUrl(logo,'image/svg+xml'),fonts,
     map:{...model.projection,viewport:report.projection,radius,
       vintage:/^acs\d{4}$/.test(CENSUS_VINTAGE)?CENSUS_VINTAGE:null,
       credit:status==='available'?attribution:'Coordinates only · map imagery unavailable',
       surround:report.basemap.surround,image:status==='available'?dataUrl:null}};
   const style=css.toString().replaceAll('__REGULAR__',()=>fonts[0]).replaceAll('__BOLD__',()=>fonts[1]);
+  // A pasted client link previews with the business and the search, like the classic one.
+  const head=shareToken?previewHead({...model.scan,network:/mobile/i.test(String(model.scan.network))?'mobile':'other'},null)
+    :'<title>Reporting 2.0 · Stakeout Search</title>';
   const html=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Reporting 2.0 · Stakeout Search</title><style>${style}</style></head><body><div id="root"><div role="status" class="studio-loading"><b>Stakeout</b> Search<small>Loading your Chrome report…</small><i></i><i></i></div></div>
+  ${head}<style>${style}</style></head><body><div id="root"><div role="status" class="studio-loading"><b>Stakeout</b> Search<small>Loading your Chrome report…</small><i></i><i></i></div></div>
   <script nonce="${nonce}" type="application/json" id="report-payload">${privateReportJson(payload)}</script>
   <script nonce="${nonce}">${js.toString().replace(/<\/script/gi,'<\\/script')}</script></body></html>`;
   return {body:html,type:'text/html; charset=utf-8'};
