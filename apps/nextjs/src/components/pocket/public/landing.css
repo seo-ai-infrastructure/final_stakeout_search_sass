@@ -1,5 +1,5 @@
 @font-face{font-family:PTDM;font-weight:400;src:url(/pocket-assets/dm-regular.woff) format('woff');font-display:swap}@font-face{font-family:PTDM;font-weight:700;src:url(/pocket-assets/dm-bold.woff) format('woff');font-display:swap}@font-face{font-family:PTS;font-weight:700;src:url(/pocket-assets/space-bold.woff) format('woff');font-display:swap}@font-face{font-family:PTM;font-weight:400;src:url(/pocket-assets/mono.woff) format('woff');font-display:swap}
-/*
+/*!
 Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
@@ -188,7 +188,7 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
-Copyright 2020 The PTDM Mono Project Authors (https://www.github.com/googlefonts/dm-mono)
+Copyright 2020 The DM Mono Project Authors (https://www.github.com/googlefonts/dm-mono)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
