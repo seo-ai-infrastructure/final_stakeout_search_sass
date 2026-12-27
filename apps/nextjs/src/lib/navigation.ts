@@ -8,6 +8,7 @@ export type NavigationUser = {
 
 export type NavigationProps = {
   isAdmin: boolean;
+  researchLibrary?: boolean;
   prospecting: boolean;
   profilesOpen: boolean;
   connected: boolean;
