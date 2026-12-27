@@ -36,7 +36,7 @@ const safePath = (v: unknown) => (typeof v === 'string' && /^\/[A-Za-z0-9\-._~/?
 export async function POST(req: Request) {
   try {
     const u = await getAuthenticatedUser(),
-      { item: key, credits, returnTo, portal } = await req.json(),
+      { item: key, credits, returnTo, portal, pocketEmail } = await req.json(),
       catalog = await catalogFor(u),
       // By its key; a page loaded before keys were sent names its points instead, which only counts when one item has that many.
       byCredits = catalog.filter((p) => p.credits === credits),
@@ -50,6 +50,11 @@ export async function POST(req: Request) {
       return Response.json({ url: await planPortal(u.id, back) });
     }
     if (!item) throw new InputError('That is not available for this account.');
+    if (safePath(returnTo) === '/pocket-test/audit') {
+      await assertAccountOwner();
+      if (pocketEmail !== u.email || item.key !== 'closer' || item.cents !== 1900 || item.credits !== 50 || item.briefs !== 1)
+        throw new InputError('The account or offer changed. Reopen the audit and review your checkout.', 409);
+    }
     const briefs = item.briefs ? ` and ${item.briefs === 1 ? '1 Revenue Report' : item.briefs + ' Revenue Reports'}` : '';
     const what = item.credits ? `${item.credits.toLocaleString('en-US')} phone sessions${briefs}${item.validityDays ? `, valid for ${item.validityDays} days` : ''}. 1 phone session = 1 real phone run at 1 grid point.` : item.blurb;
     const session = await stripe<{ id: string; url: string }>(

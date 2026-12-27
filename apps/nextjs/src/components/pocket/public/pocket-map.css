@@ -1,0 +1,50 @@
+.ptm {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: 100%;
+  height: 310px;
+  border-radius: 15px;
+  border: 1px solid #394150;
+  background: radial-gradient(#354152 0.85px, transparent 1px) 0 0 / 15px 15px, #131922;
+  color: #f1f6fa;
+}
+.ptm .ptm-view, .ptm .ptm-layer { position: absolute; inset: 0; user-select: none; }
+.ptm .ptm-edit { cursor: grab; touch-action: none; }
+.ptm .ptm-edit:active { cursor: grabbing; }
+.ptm .ptm-edit:focus-visible { outline: 3px solid #8cf0ce; outline-offset: -3px; }
+.ptm .ptm-layer { pointer-events: none; filter: saturate(0.58) brightness(0.95); }
+.ptm .ptm-layer img { position: absolute; display: block; width: 256px; height: 256px; max-width: none; border-radius: 0; }
+.ptm .ptm-pin, .ptm .ptm-center {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  pointer-events: none;
+  box-shadow: 0 1px 6px #00102260;
+}
+.ptm .ptm-pin { width: 17px; height: 17px; border: 1px solid #abb5c4; background: #1c2637ed; }
+.ptm .ptm-pin::before { content: ''; border-radius: 50%; width: 4px; height: 4px; background: #acb4c0; }
+.ptm .ptm-center {
+  top: 50%; left: 50%; min-width: 38px; height: 38px; padding: 0 4px;
+  color: #06271e; background: #8df5cf; border: 2px solid #173d37;
+  font: 800 15px/1 system-ui, sans-serif; letter-spacing: -0.5px;
+  box-shadow: 0 0 0 6px #64f5ce30, 0 2px 12px #071d23a0;
+}
+.ptm .ptm-tools { position: absolute; top: 7px; right: 7px; display: grid; gap: 4px; }
+.ptm .ptm-tools button {
+  display: grid; place-items: center; width: 34px; height: 34px;
+  min-height: 0; padding: 0; color: white; background: #101823ed; border: 1px solid #526274;
+  border-radius: 9px; font: 500 21px/1 system-ui, sans-serif; cursor: pointer;
+}
+.ptm .ptm-tools button:hover, .ptm .ptm-tools button:focus-visible { border-color: #89efcd; color: #89efcd; }
+.ptm .ptm-tools button:disabled { opacity: 0.55; cursor: default; }
+.ptm .ptm-note, .ptm .ptm-credit {
+  position: absolute; margin: 0; padding: 3px 7px; background: #101823e8; color: #edf2f8;
+  font: 500 11px/1.35 system-ui, sans-serif; letter-spacing: normal;
+}
+.ptm .ptm-note { top: 7px; left: 7px; border-radius: 5px; pointer-events: none; }
+.ptm .ptm-note:empty { display: none; }
+.ptm .ptm-credit { bottom: 0; right: 0; border-radius: 6px 0 0; text-decoration: underline; }
+@media (max-width: 620px) { .ptm { height: 255px; } }

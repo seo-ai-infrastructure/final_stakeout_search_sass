@@ -1,0 +1,36 @@
+.pocketApp .ptaIntro {max-width: 740px; margin: 12px 0 30px}
+.pocketApp .ptaIntro h1, .pocketApp .ptaMessage h1 {margin: 13px 0; font-size: clamp(32px, 5.5vw, 60px); line-height: 1.04; letter-spacing: -.05em}
+.pocketApp .ptaIntro p, .pocketApp .ptaMessage p {color: var(--mut); font-size: clamp(16px, 1.8vw, 19px); line-height: 1.5; margin: 0}
+.pocketApp .ptaMessage {max-width: 700px; margin: clamp(16px, 5vh, 60px) auto; overflow-wrap: anywhere}
+.pocketApp .ptaMessage h1 {font-size: clamp(30px, 4.6vw, 46px)}
+.pocketApp .pta .ptSplit {align-items: start}
+.pocketApp .pta .ptPane {min-width: 0; overflow-wrap: anywhere}
+.pocketApp .pta .mainButton {width: 100%; white-space: normal}
+.pocketApp .pta button:disabled {cursor: default; opacity: .55; transform: none; box-shadow: none}
+.pocketApp .pta .ptUnder, .pocketApp .ptaMessage .ptUnder {color: var(--green); text-align: left}
+.pocketApp .ptaMapHeading {display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 16px}
+.pocketApp .ptaMapHeading span {color: var(--green); font: 13px M, monospace}
+.pocketApp .ptaFacts {margin: 14px 0 0}
+.pocketApp .ptaFacts div {display: grid; grid-template-columns: 1fr minmax(0, 2fr); column-gap: 14px; padding: 12px 0; line-height: 1.4; font-size: 15px}
+.pocketApp .ptaFacts div + div {border-top: 1px solid var(--line)}
+.pocketApp .ptaFacts dt {color: var(--mut)}
+.pocketApp .ptaFacts dd {margin: 0; text-align: right; font-weight: 650; color: var(--txt)}
+.pocketApp h2.ptaCount {display: flex; align-items: center; margin: 16px 0; gap: 14px; font-size: 19px; font-weight: 600; letter-spacing: -.02em; line-height: 1.2}
+.pocketApp .ptaCount span {color: var(--green); font-size: clamp(49px, 6vw, 68px); line-height: .94; letter-spacing: -.05em}
+.pocketApp p.ptaNote {font-size: 15px; color: var(--mut); line-height: 1.55; margin: 16px 0 0}
+.pocketApp .ptaList {padding: 0; margin: 18px 0 22px; list-style: none; border-bottom: 1px solid var(--line)}
+.pocketApp .ptaList li {display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; border-top: 1px solid var(--line); padding: 18px 0; font-size: 16px; line-height: 1.4}
+.pocketApp .ptaList li div {flex: 1 1 170px}
+.pocketApp .ptaList small {display: block; font-size: 13px; color: var(--mut); margin-top: 4px}
+.pocketApp .ptaNum {color: var(--green); font: 13px M, monospace}
+.pocketApp .ptaDone, .pocketApp .ptaConfirm, .pocketApp .ptaError {padding: 16px; border-radius: 14px; background: #95f1cc0c; border: 1px solid #95f1cc40; font-size: 16px; line-height: 1.45}
+.pocketApp .ptaConfirm label {display: flex; align-items: start; gap: 11px; margin: 0 0 16px; cursor: pointer}
+.pocketApp .ptaConfirm input {flex: none; height: 19px; width: 19px; margin: 2px 0 0; accent-color: var(--green)}
+.pocketApp .ptaConfirm .ptUnder {margin-top: 12px}
+.pocketApp .ptaError {margin-top: 15px; border-color: #ff695e70; background: #ff695e0c}
+.pocketApp .ptaActions {display: flex; align-items: center; flex-wrap: wrap; gap: 14px 22px; margin-top: 22px}
+@media (max-width: 520px) {
+  .pocketApp .ptaMessage .mainButton, .pocketApp .ptaConfirm .mainButton {font-size: 16px; padding: 15px 11px}
+  .pocketApp .ptaFacts div {column-gap: 9px; font-size: 14px}
+  .pocketApp .pta .ptaActions, .pocketApp .ptaMessage .ptaActions {align-items: flex-start; flex-direction: column}
+}

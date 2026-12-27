@@ -27,6 +27,7 @@ export const GTM_OFF = ['/share', '/prospect', '/embed', '/set-password', '/oaut
 /** Google's snippet as given, loaded only on our own address and off the private paths. */
 export const gtmInline = () =>
   `(function(){var h=location.hostname,p=location.pathname,off=${JSON.stringify(GTM_OFF)};` +
+  `if(/^\\/pocket-test\\/[A-Za-z0-9_-]{20,64}\\/?$/.test(p)||(p==='/pocket-test/audit'&&location.search.indexOf('paid=')>=0))return;` +
   `if(!/(^|\\.)stakeoutsearch\\.com$/.test(h))return;for(var i=0;i<off.length;i++)if(p.indexOf(off[i])===0)return;` +
   `window.dataLayer=window.dataLayer||[];(function(){dataLayer.push(arguments);})('set','allow_ad_personalization_signals',false);` +
   `var s=document.createElement('script');s.async=true;s.src='https://www.googletagmanager.com/gtm.js?id=${GTM_ID}';document.head.appendChild(s);` +

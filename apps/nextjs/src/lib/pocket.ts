@@ -1,4 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { packRankReading } from '@stakeout/core/localRank';
+import { pinAi } from '@stakeout/core/aiFlags';
 import { db } from '@stakeout/db';
 import { InputError, buildGrid, parseSpec } from '@stakeout/core/grid';
 import { createScan } from '@stakeout/core/scans';
@@ -241,13 +243,15 @@ export async function pocketState(token: string, viewer: string | null) {
   let row = await db.pocketTest.findUnique({ where: { token } });
   if (!row) return null;
   const scan = row.scanId ? await db.gridScan.findUnique({ where: { id: row.scanId }, select: { id: true, status: true, shareToken: true, createdAt: true, completedAt: true } }) : null;
-  const pin = scan ? await db.gridPin.findFirst({ where: { scanId: scan.id }, select: { id: true, status: true, startedAt: true, rankFound: true, topCompetitors: true, hasAiOverview: true, targetCitedInAi: true, videoUrl: true, proxyMeta: true, city: true, stateCode: true, zip: true } }) : null;
+  const pin = scan ? await db.gridPin.findFirst({ where: { scanId: scan.id }, select: { id: true, status: true, startedAt: true, rankFound: true, insights: true, topCompetitors: true, hasAiOverview: true, targetCitedInAi: true, videoUrl: true, proxyMeta: true, city: true, stateCode: true, zip: true } }) : null;
   let stage = pocketStage({ paid: Boolean(row.paidAt), refunded: Boolean(row.refundedAt), scan, pin });
   // Over (the worker normally says so itself, see settlePockets): the buyer is emailed, and a search that ended without a result is refunded.
   if ((stage === 'refunded' || stage === 'done') && !row.notifiedAt) row = await closePocket(row, stage === 'done').catch((e) => (console.error('[pocket] not closed:', (e as Error).message), row!));
   if (stage === 'refunded' && !row.refundedAt) stage = 'searching';
   const meta = (pin?.proxyMeta ?? {}) as { locationText?: string; org?: string };
   const top = Array.isArray(pin?.topCompetitors) ? (pin!.topCompetitors as unknown[]).filter((n): n is string => typeof n === 'string').slice(0, 10) : [];
+  const ai = pin ? pinAi(pin) : null;
+  const facts = pin?.insights as {ads?: unknown; adsAboveYou?: unknown} | null;
   const owner = row.userId ? await db.user.findUnique({ where: { id: row.userId }, select: { id: true, passwordHash: true } }) : null;
   const sub = row.userId ? await db.gbpSub.findUnique({ where: { userId: row.userId }, select: { subscriptionId: true, accountPlan: true } }) : null;
   return {
@@ -265,6 +269,12 @@ export async function pocketState(token: string, viewer: string | null) {
     result:
       stage === 'done' && pin && scan
         ? {
+            // The private capture metadata stays on the server.
+            pack: packRankReading(pin, row.business || undefined),
+            featured: Boolean(ai?.featured),
+            included: ai?.visible ?? null,
+            ads: Array.isArray(facts?.ads) ? facts.ads.length : null,
+            adsAbove: typeof facts?.adsAboveYou === 'number' ? facts.adsAboveYou : null,
             rank: pin.rankFound ?? null,
             top,
             aiOverview: Boolean(pin.hasAiOverview),
