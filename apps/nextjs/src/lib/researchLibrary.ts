@@ -5,8 +5,8 @@ import { privateHeaders } from './privateReportAccess';
 // Only metadata belongs in the repository. The account-scoped archive is private.
 // Pin exact reviewed bytes before giving a stored HTML document a script nonce.
 const files = {
-  html: ['Stakeout-Search-Intelligence-Library-V3.html', 'text/html; charset=utf-8', '50b3aacc595d95c92fc11c6b7051aee1b95f453f3890faa02b12663b7db079d0'],
-  csv: ['Stakeout-SEO-Source-Index-V3.csv', 'text/csv; charset=utf-8', 'bfbfafd369879b4ab3f56e23c6cfdece1941563c5dc981fcb12b5fe457492d80'],
+  html: ['Stakeout-Search-Intelligence-Library-V3.html', 'text/html; charset=utf-8', 'baa4a89b447684ef771185362a9dd5fd1e9244825fc5cee7a692e76bfee70ee4'],
+  csv: ['Stakeout-SEO-Source-Index-V3.csv', 'text/csv; charset=utf-8', 'a441ffb979c52b7b371b59297ecde81b318bd73498e95c57a79351f75d55da79'],
   pdf: ['Stakeout-Field-Playbooks-V3.pdf', 'application/pdf', '937004c1a096f3172b1ce1be1413f769ed108f2d25cb3826dff16e6a40801f2c'],
 } as const;
 
