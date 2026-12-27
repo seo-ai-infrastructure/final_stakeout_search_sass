@@ -43,6 +43,7 @@ export function loginDestination(requested: unknown): string {
     if (
       destination.origin !== INTERNAL_ORIGIN ||
       destination.pathname !== '/private/chrome-reports' &&
+      destination.pathname !== '/pocket-test/audit' &&
       !ALLOWED_PATHS.some((path) => destination.pathname === path || destination.pathname.startsWith(path + '/'))
     ) return DEFAULT_DESTINATION;
 

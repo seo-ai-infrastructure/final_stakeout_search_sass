@@ -1,0 +1,74 @@
+.pocketApp .ptrReceipt { overflow-wrap: anywhere; }
+.pocketApp .ptrReceipt b { color: var(--txt); }
+.pocketApp .ptrReceipt .ptrLead { margin: 30px 0 26px; }
+.pocketApp .ptrLead h1 { font-size: clamp(32px, 4.7vw, 61px); margin: 14px 0 12px; max-width: 940px; }
+.pocketApp .ptrLead p { font-size: clamp(17px, 2vw, 20px); color: var(--mut); }
+.pocketApp .ptrEvidence, .pocketApp .ptrOffer { display: grid; grid-template-columns: minmax(300px, .79fr) minmax(0, 1.21fr); gap: clamp(18px, 3vw, 36px); align-items: start; }
+.pocketApp .ptrEvidence > *, .pocketApp .ptrOffer > *, .pocketApp .ptrReadout > * { min-width: 0; }
+.pocketApp .ptrReceipt .ptPane { padding: clamp(18px, 2.3vw, 27px); }
+.pocketApp .ptrLine { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; font: 12px/1.4 PTM, monospace; color: var(--mut); }
+.pocketApp .ptrLine strong { color: var(--green); font-weight: 400; }
+.pocketApp .ptrDevice video { background: #06070a; display: block; width: 100%; height: clamp(380px, 68vh, 680px); object-fit: contain; border-radius: 13px; }
+.pocketApp .ptrDevice small, .pocketApp .ptrOffer .ptPane > small { margin-top: 12px; display: block; }
+.pocketApp .ptrDevice { text-align: center; }
+.pocketApp .ptrDevice .ptUnder { font-size: 14px; margin-top: 4px; }
+.pocketApp .ptrReadout { display: grid; gap: 17px; }
+.pocketApp .ptrReadout h2 { font-size: clamp(23px, 2.2vw, 28px); }
+.pocketApp .ptrReadout p, .pocketApp .ptrSupport p, .pocketApp .ptrOffer p { font-size: 16px; color: var(--mut); line-height: 1.5; margin: 12px 0 16px; }
+.pocketApp .ptrReceipt .ptrFine { margin: 15px 0 12px; font-size: 14px; color: var(--mut); line-height: 1.6; }
+.pocketApp .ptrReceipt .ptrFine:empty { margin: 0; }
+.pocketApp .ptrFigures { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; margin: 0; padding: 16px 0; border-block: 1px solid var(--line); }
+.pocketApp .ptrFigures dt { color: var(--mut); font-size: 13px; }
+.pocketApp .ptrFigures dd { color: var(--txt); margin: 5px 0 0; font: 700 clamp(17px, 1.7vw, 23px)/1.15 PTS, Arial, sans-serif; letter-spacing: -.04em; }
+.pocketApp .ptrFigures > :first-child dd { color: var(--green); }
+.pocketApp .ptrReceipt summary { cursor: pointer; font-size: 15px; line-height: 1.5; color: var(--txt); font-weight: 700; padding: 9px 0; }
+.pocketApp .ptrReceipt summary:hover { color: var(--green); }
+.pocketApp .ptrReceipt summary::marker { color: var(--mut); }
+.pocketApp .ptrList { margin: 4px 0 6px; }
+.pocketApp .ptrList ul { list-style: disc; padding-left: 20px; margin: 0 0 15px; font-size: 15px; line-height: 1.65; color: var(--mut); }
+.pocketApp .ptrList li::marker { color: var(--green); }
+.pocketApp .ptrStatus { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; border: 1px solid #36574d; border-radius: 12px; margin-top: 15px; padding: 13px 15px; background: #112521; color: var(--green); font-size: 15px; line-height: 1.45; }
+.pocketApp .ptrStatus .ptUnder { font-size: 15px; }
+.pocketApp .ptrChoices, .pocketApp .ptrPlans { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.pocketApp .ptrChoices .ptAlt, .pocketApp .ptrPlans .ptAlt { flex: 1 0 auto; font-size: 15px; min-height: 44px; padding: 10px 12px; }
+.pocketApp .ptrReceipt button[aria-pressed=true] { background: #183c32; border-color: var(--green); color: var(--green); }
+.pocketApp .ptrHelp { border-top: 1px solid var(--line); padding-top: 7px; margin-top: 15px; }
+.pocketApp .ptrHelp p { font-size: 15px; margin-top: 3px; }
+.pocketApp .ptrNext { border-top: 1px solid var(--line); margin: 34px 0; padding-top: 35px; scroll-margin-top: 20px; outline: none; }
+.pocketApp .ptrOffer { grid-template-columns: minmax(0,1.07fr) minmax(0,.93fr); gap: 5%; align-items: center; }
+.pocketApp .ptrOffer h2 { font-size: clamp(31px, 3.8vw, 48px); margin-top: 12px; }
+.pocketApp .ptrOffer p { font-size: 17px; margin: 17px 0; }
+.pocketApp .ptrActions { display: grid; justify-items: start; gap: 14px; margin: 20px 0 10px; }
+.pocketApp .ptrActions .mainButton { font-size: 17px; min-height: 52px; }
+.pocketApp .ptrSupport { max-width: 660px; }
+.pocketApp .ptrSupport h2 { font-size: 27px; }
+.pocketApp .ptrMonthly summary { color: var(--green); text-decoration: underline; text-underline-offset: 4px; }
+.pocketApp .ptrMonthly[open] { border-top: 1px solid var(--line); padding-block: 10px; }
+.pocketApp .ptrMonthly p { font-size: 15px; margin: 6px 0 12px; }
+.pocketApp .ptrPlans small, .pocketApp .ptrMonthly .ptUnder { display: block; margin-top: 7px; }
+.pocketApp .ptrMonthly p[role=alert] { color: var(--orange); }
+@media (max-width: 860px) {
+  .pocketApp .ptrEvidence { grid-template-columns: minmax(255px,.8fr) minmax(0,1.2fr); }
+  .pocketApp .ptrFigures { gap: 7px; }
+  .pocketApp .ptrChoices .ptAlt { font-size: 14px; padding-inline: 9px; }
+  .pocketApp .ptrFigures dd { font-size: 16px; }
+}
+@media (max-width: 730px) {
+  .pocketApp .ptrEvidence, .pocketApp .ptrOffer { grid-template-columns: minmax(0,1fr); gap: 20px; }
+  .pocketApp .ptrLead h1 { font-size: clamp(32px, 8vw, 43px); }
+  .pocketApp .ptrDevice video { height: clamp(330px, 53vh, 550px); }
+  .pocketApp .ptrActions .mainButton { width: 100%; font-size: 16px; padding: 15px 10px; }
+  .pocketApp .ptrOffer p { font-size: 16px; }
+  .pocketApp .ptrOffer .ptPane { grid-row: auto; }
+}
+@media (max-width: 390px) {
+  .pocketApp .ptrFigures dt { font-size: 12px; }
+  .pocketApp .ptrFigures dd { font-size: 14px; }
+  .pocketApp .ptrChoices { gap: 7px; }
+  .pocketApp .ptrChoices .ptAlt { font-size: 13px; padding: 8px 7px; }
+}
+@media (max-width: 365px) {
+  .pocketApp .ptrFigures { grid-template-columns: 1fr; }
+  .pocketApp .ptrFigures > div { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; }
+  .pocketApp .ptrFigures dd { margin: 0; }
+}

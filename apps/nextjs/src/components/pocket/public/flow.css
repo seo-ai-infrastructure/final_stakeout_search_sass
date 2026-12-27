@@ -1,0 +1,48 @@
+.pocketApp button:disabled{opacity:.6;cursor:wait}
+.pocketApp .ptResume{text-align:center;padding:12px;background:#18362e;color:var(--green);font-size:15px}
+.pocketApp .ptSteps{font:13px PTM,monospace;color:#959da9}.pocketApp .ptMobile{display:none}
+.pocketApp .ptSteps .active{color:var(--green);border-bottom:2px solid;padding:8px 0}.pocketApp .ptSteps .past{color:#d3d9df}
+.pocketApp .ptFlow{padding:49px 0 90px;overflow-wrap:anywhere}.ptFlow *{min-width:0}
+.pocketApp .ptIntro{margin-bottom:32px;max-width:760px}
+.pocketApp .ptFlow h1{font-size:clamp(36px,5.2vw,64px);line-height:1.05;letter-spacing:-.055em;margin:16px 0 14px}
+.pocketApp .ptFlow h2{font-size:clamp(29px,3.6vw,47px)}
+.pocketApp .ptFlow p{color:#c6ccd5;line-height:1.55}
+.pocketApp .ptIntro>p{font-size:19px}.pocketApp .ptSplit{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px;align-items:start}
+.pocketApp .ptPane{background:linear-gradient(135deg,#1d212c,#14171e);padding:clamp(18px,2.5vw,34px);border:1px solid #343944;border-radius:22px;box-shadow:0 15px 32px #0002}
+.pocketApp .ptPane>small,.pocketApp .ptPane>p{display:block;margin:16px 0}
+.pocketApp .ptPane>:last-child{margin-bottom:0}.pocketApp .ptPane>:first-child{margin-top:0}
+.pocketApp .ptFlow .ptAlt,.pocketApp .ptFlow .ptUnder,.pocketApp .ptHit{display:inline-flex;align-items:center;justify-content:center;padding:13px 18px;font-size:15px;font-weight:700;background:#252934;border:1px solid #424754;border-radius:10px;gap:6px;min-height:45px;text-decoration:none}
+.pocketApp .ptFlow .ptAlt:hover{border-color:var(--green)}
+.pocketApp .ptFlow .ptUnder{color:var(--green);padding:8px 0;background:none;border:none;text-align:left;text-decoration:underline;text-underline-offset:4px}
+.pocketApp .ptFlow .ptActions{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0}
+.pocketApp .ptFlow .mainButton{text-decoration:none;text-align:center;max-width:100%}
+.pocketApp .ptLine{display:flex;justify-content:space-between;align-items:center;gap:12px;color:#d7dde3;font:14px PTM,monospace;margin-bottom:15px}
+.pocketApp .ptLine b{color:var(--green)}
+.pocketApp .ptForm label{display:block;font-size:16px;font-weight:700;margin:20px 0 9px}
+.pocketApp .ptForm label small{font-weight:400;margin-left:5px}
+.pocketApp .ptForm input,.pocketApp .ptForm select{background:#0e1118;color:#fff;font:400 16px PTDM,Arial,sans-serif;padding:14px;border:1px solid #474e5d;border-radius:10px;width:100%;display:block;margin-top:8px;color-scheme:dark}
+.pocketApp .ptForm input:focus,.pocketApp .ptForm select:focus{outline:2px solid var(--green);outline-offset:2px}
+.pocketApp .ptForm input::placeholder{color:#9da3ae}.pocketApp .ptLocate{display:flex;gap:10px;margin-bottom:8px}.pocketApp .ptLocate input{margin:0}
+.pocketApp .ptHit{margin:6px 0;display:block;width:100%;color:white;text-align:left}
+.pocketApp .ptEmpty{text-align:center;display:grid;justify-items:center;place-content:center;min-height:220px;padding:26px;color:#adb7c5;border-radius:16px;border:1px dashed #555d68;background:radial-gradient(#ffffff16 1px,transparent 1.8px) 0 0/19px 19px #10151c}
+.pocketApp .ptEmpty span{font-size:42px;color:var(--green)}
+.pocketApp .ptPoint p small{display:block;font-family:PTM,monospace}
+.pocketApp .ptPoint .mainButton,.pocketApp .ptOffer .mainButton{width:100%}
+.pocketApp .ptFlow .ptPane .ptNotice,.pocketApp .ptNote{color:#ffcb9c;font-size:15px}
+.pocketApp .ptNotice:empty{display:none}.pocketApp .ptNote{padding:12px 16px;border:1px solid #e6af674d;background:#ef9d401a;border-radius:10px;margin:12px auto}
+.pocketApp .ptFacts{margin:0 0 20px}.ptFacts>div{border-bottom:1px solid var(--line);padding:15px 0;display:flex;gap:15px;justify-content:space-between}
+.ptFacts dt{color:var(--mut);min-width:6em}.ptFacts dd{text-align:right;margin:0;font-weight:700}
+.pocketApp .ptOffer h2{font-size:55px;margin-top:16px}.pocketApp .ptOffer h2 small{font:500 16px PTDM;letter-spacing:normal}
+.pocketApp .ptOffer ul,.pocketApp .ptProgress{list-style:none;padding:0;margin:16px 0}.pocketApp .ptOffer li{padding:5px 0;font-size:16px}
+.pocketApp .ptOffer li::before{content:'✓';margin-right:10px;color:var(--green)}.pocketApp .ptOffer .ptLine{border-top:1px solid #414651;padding-top:20px;font:700 18px PTDM}
+.pocketApp .ptOffer .ptUnder{margin-top:5px}.pocketApp .ptProgress li,.pocketApp .ptPhrase{display:flex;gap:13px;align-items:center;margin:14px 0;color:#a4adbb}
+.pocketApp .ptProgress span{display:grid;place-items:center;width:33px;height:33px;border:1px solid #505664;border-radius:50%;font:14px PTM;flex:none}
+.ptProgress .done span{background:#16493a;color:#abffde}.pocketApp .ptProgress .now{color:var(--green)}.pocketApp .ptProgress .now span{background:var(--green);color:#153226}
+.pocketApp .ptPhrase{background:#101318;padding:12px 17px;border-radius:13px;justify-content:space-between;color:#fff}.pocketApp .ptProblem{max-width:720px;margin:30px auto}.pocketApp .ptProblem a{margin-right:20px}
+.pocketApp .ptProblem button{display:block;margin:14px 0}
+@media(max-width:820px){.pocketApp .ptMobile{display:block;color:var(--green);font:12px PTM}.pocketApp .ptSteps{display:none}.pocketApp .ptSplit{grid-template-columns:minmax(0,1fr);gap:17px}.pocketApp .ptIntro>p{font-size:17px}.pocketApp .ptFlow{padding:24px 0 65px}.pocketApp .ptFlow.wrap{max-width:560px}.pocketApp .ptIntro{margin-bottom:24px}.pocketApp .ptFacts>div{font-size:15px}.pocketApp .ptLine{font-size:13px}}
+@media(max-width:360px){.pocketApp .ptForm .ptLocate .ptAlt{padding:10px}.pocketApp .ptFlow .mainButton{font-size:15px}.pocketApp .ptFlow h1{font-size:32px}}
+@media(prefers-reduced-motion:reduce){.pocketApp *{transition:none!important;scroll-behavior:auto!important}}
+.pocketApp .ptLocate .ptAlt,.pocketApp .ptPhrase .ptAlt{flex:none;white-space:nowrap}
+.pocketApp .ptFlow .ptForm label:first-child{margin-top:0}
+.pocketApp .ptFlow [hidden]{display:none!important}

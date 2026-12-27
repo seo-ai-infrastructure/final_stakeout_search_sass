@@ -58,6 +58,8 @@ export async function POST(req: Request, c: { params: Promise<{ token: string }>
       if (!isAccountPlan(b.plan) || !['P_SCOUT', 'P_AGENCY'].includes(b.plan)) throw new InputError('Unknown plan.');
       const u = await getAuthenticatedUser().catch(() => null);
       if (!u || u.id !== row.userId) throw new InputError('Sign in with the email you used for this test to start a plan.', 401);
+      const existing = await db.gbpSub.findUnique({ where: { userId: u.id }, select: { subscriptionId: true } });
+      if (existing?.subscriptionId) throw new InputError('Manage your current subscription on the plans page.', 409);
       const r = await setAccountPlan({ id: u.id, email: u.email, role: u.role }, b.plan, new URL(req.url).origin, 'month');
       return Response.json(r);
     }
