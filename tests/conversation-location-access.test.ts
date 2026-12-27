@@ -1,3 +1,4 @@
+import { asScanned } from '../packages/core/clientNames';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -237,7 +238,7 @@ test('creating and resolving customer embeds both exclude the conversation scan 
     async findFirst(query:{where: {targetType:unknown}}) { filters.push(query.where.targetType); return null; },
   };
   const embeds = moduleWith('apps/nextjs/src/lib/embeds.ts', {
-    'node:crypto': {}, '@stakeout/db': { db: { gridScan: scans } }, '@stakeout/core/brandInForce': {},
+    'node:crypto': {}, '@stakeout/db': { db: { gridScan: scans } }, '@stakeout/core/brandInForce': {}, '@stakeout/core/clients': { accountNames: async () => asScanned },
     '@stakeout/core/gbpPlans': {}, '@stakeout/core/grid': { InputError }, '@stakeout/core/webhooks': {},
     '@stakeout/core/conversationCapture': { CONVERSATION_SURFACE: 'mobile_conversation' },
   });

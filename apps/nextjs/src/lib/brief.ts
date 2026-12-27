@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { InputError } from '@stakeout/core/grid';
 import { redis } from '@stakeout/core/redis';
+import type { NamedListing, ReportNames } from '@stakeout/core/clientNames';
 import type { VisibilityData as Full } from './visibilityReport';
 
 /** The visibility report's data; a share link may carry no Google numbers. */
@@ -78,6 +79,16 @@ export const defaultsFor = (keywords: string[]): Assumptions =>
     ? { qualified: 0.35, close: 0.2, value: 16500, tap: 0.1, cpc: null }
     : { qualified: 0.6, close: 0.5, value: 450, tap: 0.1, cpc: null };
 export const assumptionsKey = (owner: string, business: string) => 'stakeout:brief:assume:' + owner + ':' + brandSearch(business);
+
+/** Every key a business's own inputs may be kept under: its name in reports first, then the names merged into it. */
+export const assumptionsKeys = (owner: string, scan: NamedListing, names: ReportNames) =>
+  [...new Set([names.name(scan), ...names.aliases(scan)].map((name) => assumptionsKey(owner, name)))];
+
+/** The business's own inputs, or null: the ones saved under its present name, else under an earlier one. */
+export async function keptAssumptions(owner: string, scan: NamedListing, names: ReportNames): Promise<string | null> {
+  const kept = await redis().mget(assumptionsKeys(owner, scan, names)).catch(() => []);
+  return kept.find((x) => typeof x === 'string') ?? null;
+}
 export function cleanAssumptions(v: unknown, base: Assumptions): Assumptions {
   const o = (v ?? {}) as Record<string, unknown>;
   const num = (x: unknown, lo: number, hi: number, d: number) => (typeof x === 'number' && Number.isFinite(x) && x >= lo && x <= hi ? x : d);

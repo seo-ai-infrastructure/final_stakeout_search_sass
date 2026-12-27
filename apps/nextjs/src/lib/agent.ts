@@ -1,3 +1,5 @@
+import { accountNames } from '@stakeout/core/clients';
+import { underReportName } from '@stakeout/core/clientNames';
 import { db } from '@stakeout/db';
 import { aiPositionOf, finderTruncated, localRankOf, noLocalResults } from '@stakeout/core/localRank';
 import { InputError } from '@stakeout/core/grid';
@@ -103,12 +105,14 @@ async function compare(user: ActingUser, b: { a: string; b: string; timezone: st
 
 /** One scan, small enough for an agent to read: the rank at each point and which other businesses are seen most among the first three. */
 async function scanSummary(user: ActingUser, id: string) {
-  const scan = await db.gridScan.findFirst({
+  const scanned = await db.gridScan.findFirst({
     where: { id, ...(user.role === 'ADMIN' ? {} : { userId: user.id }) },
-    select: { id: true, userId: true, targetType: true, scheduleType: true, scheduleCron: true, keyword: true, targetBusiness: true, targetDomain: true, centerLat: true, centerLng: true, status: true, solv: true, gridSize: true, spacingKm: true, city: true, stateCode: true, totalPins: true, completedPins: true, failedPins: true, createdAt: true, trackAiOverviews: true },
+    select: { id: true, userId: true, targetType: true, scheduleType: true, scheduleCron: true, keyword: true, targetBusiness: true, targetKgmid: true, targetDomain: true, centerLat: true, centerLng: true, status: true, solv: true, gridSize: true, spacingKm: true, city: true, stateCode: true, totalPins: true, completedPins: true, failedPins: true, createdAt: true, trackAiOverviews: true },
   });
-  if (!scan) throw new InputError('Unknown scan.', 404);
-  const rawPins = await db.gridPin.findMany({ where: { scanId: id }, orderBy: [{ rowIdx: 'asc' }, { colIdx: 'asc' }], select: { lat: true, lng: true, rowIdx: true, colIdx: true, city: true, status: true, rankFound: true, topCompetitors: true, hasAiOverview: true, targetCitedInAi: true, aiCitations: true, proxyMeta: true } });
+  if (!scanned) throw new InputError('Unknown scan.', 404);
+  const readPins = await db.gridPin.findMany({ where: { scanId: id }, orderBy: [{ rowIdx: 'asc' }, { colIdx: 'asc' }], select: { lat: true, lng: true, rowIdx: true, colIdx: true, city: true, status: true, rankFound: true, topCompetitors: true, hasAiOverview: true, targetCitedInAi: true, aiCitations: true, proxyMeta: true } });
+  // Under the name the account's reports use.
+  const { pins: rawPins, ...scan } = underReportName({ ...scanned, pins: readPins }, await accountNames(scanned.userId));
   // A page with no map pack has no local rank: its stored rank, if any, is the place in the AI answer.
   const pins = rawPins.map((p) => ({ ...p, rankFound: localRankOf(p.proxyMeta, p.rankFound), noLocal: noLocalResults(p.proxyMeta), aiPosition: aiPositionOf(p.proxyMeta, p.rankFound) }));
   const done = pins.filter((p) => p.status === 'COMPLETED');
@@ -122,7 +126,7 @@ async function scanSummary(user: ActingUser, id: string) {
   const answered = done.filter((p) => p.hasAiOverview);
   const maps = scan.targetType === 'mobile_maps';
   const repeats = scheduleText(scan.scheduleType, scan.scheduleCron);
-  const { userId: _owner, targetDomain: _site, targetType: _type, trackAiOverviews: _ai, centerLat: _lat, centerLng: _lng, scheduleType: _kind, scheduleCron: _cron, ...shown } = scan;
+  const { userId: _owner, targetKgmid: _listing, targetDomain: _site, targetType: _type, trackAiOverviews: _ai, centerLat: _lat, centerLng: _lng, scheduleType: _kind, scheduleCron: _cron, ...shown } = scan;
   // A scan with no website of its own borrows the one from the account's other scans of the same business.
   const website = scan.targetDomain ?? (await siteFromScans(scan.userId, scan.targetBusiness).catch(() => null));
   const cited = getListed(done, website);
@@ -225,7 +229,8 @@ async function briefing(user: ActingUser, invoke: Invoke) {
       };
     }),
     part(async () => {
-      const rows = await db.gridScan.findMany({ where: { userId: user.id }, orderBy: { createdAt: 'desc' }, take: 40, select: { id: true, keyword: true, targetBusiness: true, status: true, solv: true, createdAt: true } });
+      const names = await accountNames(user.id);
+      const rows = (await db.gridScan.findMany({ where: { userId: user.id }, orderBy: { createdAt: 'desc' }, take: 40, select: { id: true, keyword: true, targetBusiness: true, targetKgmid: true, status: true, solv: true, createdAt: true } })).map((s) => ({ ...s, targetBusiness: names.name(s) }));
       const same = (a: (typeof rows)[number], b: (typeof rows)[number]) => a.keyword.toLowerCase() === b.keyword.toLowerCase() && a.targetBusiness.toLowerCase() === b.targetBusiness.toLowerCase();
       return rows.slice(0, 6).map((s, i) => {
         const before = rows.slice(i + 1).find((x) => x.status === 'COMPLETED' && same(x, s));
@@ -376,12 +381,13 @@ async function aiFigures(scanId: string) {
 async function clientReport(user: ActingUser, a: Record<string, unknown>, invoke: Invoke) {
   const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
   const days = Math.min(120, Math.max(7, Math.round(Number(a.days)) || 30));
-  const fields = { id: true, keyword: true, targetBusiness: true, gridSize: true, spacingKm: true, centerLat: true, centerLng: true, targetType: true, createdAt: true, trackAiOverviews: true } as const;
+  const fields = { id: true, keyword: true, targetBusiness: true, targetKgmid: true, gridSize: true, spacingKm: true, centerLat: true, centerLng: true, targetType: true, createdAt: true, trackAiOverviews: true } as const;
   const finished = { status: { in: ['COMPLETED', 'PARTIAL'] } };
+  const names = await accountNames(user.id);
   const after = str(a.scanId)
     ? await db.gridScan.findFirst({ where: { id: str(a.scanId), ...own(user) }, select: fields })
     : str(a.business)
-      ? await db.gridScan.findFirst({ where: { ...own(user), ...finished, targetBusiness: { equals: str(a.business), mode: 'insensitive' } }, orderBy: { createdAt: 'desc' }, select: fields })
+      ? await db.gridScan.findFirst({ where: { ...own(user), ...finished, targetBusiness: { in: names.aliases({ targetBusiness: str(a.business) }), mode: 'insensitive' } }, orderBy: { createdAt: 'desc' }, select: fields })
       : null;
   if (!after) throw new InputError(str(a.scanId) ? 'Unknown scan.' : str(a.business) ? 'No finished scan of that business on this account. list_scans shows the names as scanned.' : 'Give the scan’s id or the business name.', 404);
   // The "before": the one asked for, or the scan of the same grid closest to `days` earlier (at least a week back).
@@ -390,7 +396,7 @@ async function clientReport(user: ActingUser, a: Record<string, unknown>, invoke
   if (!before) {
     const want = after.createdAt.getTime() - days * 86400000;
     const earlier = await db.gridScan.findMany({
-      where: { ...own(user), ...finished, id: { not: after.id }, targetBusiness: after.targetBusiness, keyword: after.keyword, gridSize: after.gridSize, targetType: after.targetType, createdAt: { lt: new Date(after.createdAt.getTime() - 7 * 86400000) } },
+      where: { ...own(user), ...finished, id: { not: after.id }, targetBusiness: { in: names.aliases(after) }, keyword: after.keyword, gridSize: after.gridSize, targetType: after.targetType, createdAt: { lt: new Date(after.createdAt.getTime() - 7 * 86400000) } },
       orderBy: { createdAt: 'desc' }, take: 60, select: fields,
     });
     before = earlier.filter((e) => Math.abs(e.spacingKm - after.spacingKm) < 0.01 && miles({ lat: e.centerLat, lng: e.centerLng }, { lat: after.centerLat, lng: after.centerLng }) < 0.09).sort((x, y) => Math.abs(x.createdAt.getTime() - want) - Math.abs(y.createdAt.getTime() - want))[0] ?? null;
@@ -399,7 +405,7 @@ async function clientReport(user: ActingUser, a: Record<string, unknown>, invoke
   const agency = brand ? { name: brand.name, accentColour: brand.accent, hasLogo: brand.hasLogo, note: 'Put this agency’s name on the report, not Stakeout’s.' } : { note: 'No agency brand is set on this account (Plan and billing has it). Leave the report unbranded rather than putting Stakeout’s name on it.' };
   const latest = { ...(await scanSummary(user, after.id)) } as Record<string, unknown>;
   delete latest.points;
-  const out: Record<string, unknown> = { agency, business: after.targetBusiness, keyword: after.keyword, latestScan: { id: after.id, ranAt: after.createdAt, ...latest } };
+  const out: Record<string, unknown> = { agency, business: names.name(after), keyword: after.keyword, latestScan: { id: after.id, ranAt: after.createdAt, ...latest } };
   if (before) {
     const compared = await compare(user, { a: before.id, b: after.id, timezone: str(a.timezone) || 'UTC' }).catch((e) => ({ problem: (e as Error).message }));
     out.before = { id: before.id, ranAt: before.createdAt, daysEarlier: Math.round((after.createdAt.getTime() - before.createdAt.getTime()) / 86400000) };

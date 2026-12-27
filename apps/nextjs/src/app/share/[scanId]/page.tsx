@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { accountNames } from '@stakeout/core/clients';
 import { redirect } from 'next/navigation';
 import { chromeShare } from '@/lib/chromeShare';
 import { headers } from 'next/headers';
@@ -19,10 +20,11 @@ export async function generateMetadata({ params }: { params: Promise<{ scanId: s
     const token = (await params).scanId;
     const { allowed, brand } = await brandForShare(token, hostOf(await headers()));
     if (!allowed) return {};
-    const scan = await db.gridScan.findFirst({ where: { shareToken: token }, select: { targetBusiness: true, keyword: true, city: true, stateCode: true, totalPins: true, network: true, targetType: true } });
+    const scan = await db.gridScan.findFirst({ where: { shareToken: token }, select: { userId: true, targetBusiness: true, targetKgmid: true, keyword: true, city: true, stateCode: true, totalPins: true, network: true, targetType: true } });
     const branded: Metadata = brand ? { ...(brand.logo ? { icons: { icon: brand.logo } } : {}), robots: { index: false, follow: false } } : {};
     if (!scan) return brand ? { title: `${brand.name} · Local visibility report`, description: `Local search visibility report from ${brand.name}.`, ...branded } : {};
-    return { ...sharePreview(scan, brand?.name ?? null), ...branded };
+    const names = await accountNames(scan.userId);
+    return { ...sharePreview({ ...scan, targetBusiness: names.name(scan) }, brand?.name ?? null), ...branded };
   } catch {
     return {};
   }

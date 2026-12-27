@@ -1,3 +1,5 @@
+import { accountNames } from '@stakeout/core/clients';
+import { underReportName } from '@stakeout/core/clientNames';
 import { db } from '@stakeout/db';
 import { hostOf } from '@stakeout/core/brandHost';
 import { brandForEmbed } from '@/lib/brandShare';
@@ -25,11 +27,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ token: s
   if (e.revokedAt) return embedPage(410, `${embedTop(brand)}<p class="note">This live report was turned off.</p>`, dark);
   const scanId = await embedScan(e);
   if (!scanId) return embedPage(200, `${embedTop(brand)}<h1>${esc(e.business)}</h1><p class="sub">“${esc(e.keyword)}”</p><p class="note">The first scan is still running. This report fills in when it finishes.</p>`, dark, e.business);
-  const [s, rows] = await Promise.all([
-    db.gridScan.findUnique({ where: { id: scanId }, select: { targetBusiness: true, keyword: true, gridSize: true, completedAt: true, arp: true, solv: true, city: true, stateCode: true, shareToken: true, centerLat: true, centerLng: true, spacingKm: true } }),
+  const [scanned, raw] = await Promise.all([
+    db.gridScan.findUnique({ where: { id: scanId }, select: { targetBusiness: true, targetKgmid: true, keyword: true, gridSize: true, completedAt: true, arp: true, solv: true, city: true, stateCode: true, shareToken: true, centerLat: true, centerLng: true, spacingKm: true } }),
     db.gridPin.findMany({ where: { scanId }, select: { rowIdx: true, colIdx: true, rankFound: true, status: true, targetCitedInAi: true, hasAiOverview: true, lat: true, lng: true, proxyMeta: true, topCompetitors: true, insights: true }, orderBy: [{ rowIdx: 'asc' }, { colIdx: 'asc' }] }),
   ]);
-  if (!s) return embedPage(404, GONE, dark);
+  if (!scanned) return embedPage(404, GONE, dark);
+  const { pins: rows, ...s } = underReportName({ ...scanned, pins: raw }, await accountNames(e.userId));
   const pins = rows.map(({ proxyMeta, topCompetitors, insights, ...point }) => ({
     ...point, ...embedLocalResult({ ...point, proxyMeta, topCompetitors, insights }, s.targetBusiness),
   }));

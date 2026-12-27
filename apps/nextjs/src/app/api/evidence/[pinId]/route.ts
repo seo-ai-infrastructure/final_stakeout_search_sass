@@ -1,3 +1,5 @@
+import { accountNames } from '@stakeout/core/clients';
+import { swapName } from '@stakeout/core/clientNames';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { db } from '@stakeout/db';
 import { CONVERSATION_SURFACE } from '@stakeout/core/conversationCapture';
@@ -25,17 +27,26 @@ export async function GET(req: Request, c: { params: Promise<{ pinId: string }> 
     const share = new URL(req.url).searchParams.get('share');
     const me = share ? null : await getAuthenticatedUser();
     // The run's own step log and manifest describe how a search is carried out: admins only.
-    const reply = (body: string) => respond(me?.role === 'ADMIN' ? body : JSON.stringify({ ...JSON.parse(body), capture: null, events: [] }));
+    // Names the owner merged read as one here too (its own words in the AI answer stay as Google wrote them).
+    let former: string | null = null, now = '';
+    const reply = (body: string) => {
+      if (me?.role === 'ADMIN' && !former) return respond(body);
+      const full = JSON.parse(body);
+      const shown = me?.role === 'ADMIN' ? full : { ...full, capture: null, events: [] };
+      return respond(JSON.stringify(former ? swapName(shown, former, now) : shown));
+    };
     const scope = me ? readScope(me) : { shareToken: share! };
     const pin = await db.gridPin.findFirst({
       where: { id: (await c.params).pinId, scan: { ...scope, targetType: { not: CONVERSATION_SURFACE } } },
-      include: { scan: { select: { targetBusiness: true, targetKgmid: true } } },
+      include: { scan: { select: { userId: true, targetBusiness: true, targetKgmid: true } } },
     });
     if (!pin?.dumpsTarUrl) throw new InputError('Evidence unavailable for this point.', 404);
     let key = pin.dumpsTarUrl;
     if (key.startsWith('https://')) key = decodeURIComponent(new URL(key).pathname.slice(1));
     if (!key.startsWith('scans/' + pin.scanId + '/')) throw new InputError('Evidence unavailable for this point.', 404);
 
+    now = (await accountNames(pin.scan.userId)).name(pin.scan);
+    if (now !== pin.scan.targetBusiness) former = pin.scan.targetBusiness;
     // A retry can replace both snapshots under the same pin ID.
     const cacheKey = JSON.stringify([pin.id, key, pin.scan.targetBusiness, pin.scan.targetKgmid]);
     const hit = cache.get(cacheKey);

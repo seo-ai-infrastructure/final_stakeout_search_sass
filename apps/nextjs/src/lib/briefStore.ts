@@ -1,10 +1,11 @@
+import { accountNames } from '@stakeout/core/clients';
 import { brandOnHost, ownerBrand } from './brandShare';
 import { randomBytes } from 'node:crypto';
 import { db } from '@stakeout/db';
 import { InputError } from '@stakeout/core/grid';
 import { redis } from '@stakeout/core/redis';
 import { shareGoogleOn, visibilityForScan } from '@/lib/visibilityReport';
-import { assumptionsKey, buildBrief, cleanAssumptions, defaultsFor } from '@/lib/brief';
+import { assumptionsKey, keptAssumptions, buildBrief, cleanAssumptions, defaultsFor } from '@/lib/brief';
 import { briefSource, briefsLeft, type BriefSource } from '@stakeout/core/briefWallet';
 import { getSettings, newPlansFor } from '@stakeout/core/settings';
 
@@ -80,10 +81,11 @@ export async function compilesBriefs(me: Me) {
 
 /** For an account that compiles: what the live brief's address shows instead, a prompt to compile and the briefs already compiled. */
 export async function compilePrompt(scanId: string, me: Me) {
-  const s = await db.gridScan.findUnique({ where: { id: scanId }, select: { userId: true, targetBusiness: true, keyword: true } });
+  const s = await db.gridScan.findUnique({ where: { id: scanId }, select: { userId: true, targetBusiness: true, targetKgmid: true, keyword: true } });
   if (!s || (s.userId !== me.id && me.role !== 'ADMIN')) throw new InputError('Scan not found.', 404);
-  const [wallet, done] = await Promise.all([walletOf(me.id), db.brief.findMany({ where: { userId: s.userId, business: s.targetBusiness }, orderBy: { createdAt: 'desc' }, take: 20, select: { id: true, createdAt: true, scanId: true } })]);
-  return { needsCompile: true, business: s.targetBusiness, keyword: s.keyword, wallet, compiled: done.map((d) => ({ id: d.id, at: d.createdAt.toISOString(), thisScan: d.scanId === scanId })) };
+  const names = await accountNames(s.userId);
+  const [wallet, done] = await Promise.all([walletOf(me.id), db.brief.findMany({ where: { userId: s.userId, business: { in: names.aliases(s) } }, orderBy: { createdAt: 'desc' }, take: 20, select: { id: true, createdAt: true, scanId: true } })]);
+  return { needsCompile: true, business: names.name(s), keyword: s.keyword, wallet, compiled: done.map((d) => ({ id: d.id, at: d.createdAt.toISOString(), thisScan: d.scanId === scanId })) };
 }
 
 const shareUrl = (token: string) => '/reports/brief.html?b=' + encodeURIComponent(token);
@@ -125,13 +127,14 @@ async function withoutGoogle(v: Awaited<ReturnType<typeof visibilityForScan>>, a
 /** Compiles the brief for a scan: built now (a first look-up of local prices may be paid for), then kept as it is. */
 export async function compileBrief(scanId: string, me: Me) {
   if (!canCompile(me) && !(await compilesBriefs(me))) throw new InputError('Compiling a brief comes with the new plans.', 403);
-  const s = await db.gridScan.findUnique({ where: { id: scanId }, select: { userId: true, targetBusiness: true } });
+  const s = await db.gridScan.findUnique({ where: { id: scanId }, select: { userId: true, targetBusiness: true, targetKgmid: true } });
   if (!s || (s.userId !== me.id && me.role !== 'ADMIN')) throw new InputError('Scan not found.', 404);
   // No credit, no paid lookup.
   await needsCredit(me);
   return oneAtATime('scan:' + scanId, 'This brief is already being compiled. It opens when it’s ready.', async () => {
     const v = await visibilityForScan(scanId, me);
-    const kept = await redis().get(assumptionsKey(s.userId, s.targetBusiness)).catch(() => null);
+    const names = await accountNames(s.userId);
+    const kept = await keptAssumptions(s.userId, s, names);
     const own = kept ? (JSON.parse(kept) as Record<string, unknown>) : null;
     // Built before any credit is spent: if the market prices can't be had, it stops here (PricingUnavailable) and nothing is used.
     const brief = await buildBrief(v, { lookUp: true, strict: true, assumptions: own, link: { report: '/reports/visibility.html?scan=' + encodeURIComponent(scanId) } });
@@ -143,7 +146,7 @@ export async function compileBrief(scanId: string, me: Me) {
       const just = await tx.brief.findFirst({ where: { userId: s.userId, scanId, createdAt: { gte: new Date(Date.now() - SAME_REQUEST_MS) } }, orderBy: { createdAt: 'desc' }, select: { id: true } });
       if (just) return just;
       const paidBy = await spend(tx, me);
-      return tx.brief.create({ data: { userId: s.userId, scanId, business: s.targetBusiness, version: brief.version, paidBy, data: JSON.parse(JSON.stringify(bare ? { ...brief, withoutGoogle: bare } : brief)), ...(own ? { assumptions: JSON.parse(JSON.stringify(own)) } : {}) } });
+      return tx.brief.create({ data: { userId: s.userId, scanId, business: names.name(s), version: brief.version, paidBy, data: JSON.parse(JSON.stringify(bare ? { ...brief, withoutGoogle: bare } : brief)), ...(own ? { assumptions: JSON.parse(JSON.stringify(own)) } : {}) } });
     });
     return { id: row.id };
   });
@@ -154,7 +157,7 @@ async function newestFor(row: { userId: string; scanId: string; business: string
   const cur = await db.gridScan.findUnique({ where: { id: row.scanId }, select: { id: true, keyword: true, createdAt: true } });
   const next = cur
     ? await db.gridScan.findFirst({
-        where: { userId: row.userId, targetBusiness: { equals: row.business, mode: 'insensitive' }, keyword: { equals: cur.keyword, mode: 'insensitive' }, status: { in: ['COMPLETED', 'PARTIAL'] }, completedPins: { gt: 0 }, createdAt: { gte: cur.createdAt } },
+        where: { userId: row.userId, targetBusiness: { in: (await accountNames(row.userId)).aliases({ targetBusiness: row.business }), mode: 'insensitive' }, keyword: { equals: cur.keyword, mode: 'insensitive' }, status: { in: ['COMPLETED', 'PARTIAL'] }, completedPins: { gt: 0 }, createdAt: { gte: cur.createdAt } },
         orderBy: { createdAt: 'desc' },
         select: { id: true, keyword: true, createdAt: true },
       })
@@ -180,7 +183,7 @@ export async function refreshBrief(id: string, me: Me, scanId?: unknown) {
   if (!canCompile(me) && !(await compilesBriefs(me))) throw new InputError('Updating a brief comes with the new plans.', 403);
   let target: string | null = null;
   if (typeof scanId === 'string' && scanId) {
-    const s = await db.gridScan.findFirst({ where: { id: scanId, userId: row.userId, targetBusiness: { equals: row.business, mode: 'insensitive' }, status: { in: ['COMPLETED', 'PARTIAL'] }, completedPins: { gt: 0 } }, select: { id: true } });
+    const s = await db.gridScan.findFirst({ where: { id: scanId, userId: row.userId, targetBusiness: { in: (await accountNames(row.userId)).aliases({ targetBusiness: row.business }), mode: 'insensitive' }, status: { in: ['COMPLETED', 'PARTIAL'] }, completedPins: { gt: 0 } }, select: { id: true } });
     if (!s) throw new InputError('That scan can’t update this brief: it must be a finished scan of the same business.', 400);
     target = s.id;
   } else target = (await newestFor(row))?.id ?? null;

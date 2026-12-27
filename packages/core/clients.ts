@@ -1,6 +1,6 @@
 import { keptHash } from './kept';
 import { db } from '@stakeout/db';
-import { addMerge, clientKey, type NamedListing } from './clientNames';
+import { addMerge, asScanned, clientKey, reportNames, type NamedListing, type ReportNames } from './clientNames';
 
 /** Each account's merged client names: key of the name → name it joins. The lasting copy is in Postgres; Redis is the one that is read (see kept.ts). */
 const kept = (userId: string) => keptHash('client-merges:' + userId, 'stakeout:client-merges:' + userId);
@@ -23,4 +23,14 @@ export async function separateClient(userId: string, from: string): Promise<void
 /** Every business name and Google ID on an account's scans: what its branches are told apart by. */
 export function accountListings(userId: string): Promise<NamedListing[]> {
   return db.gridScan.findMany({ where: { userId }, distinct: ['targetBusiness', 'targetKgmid'], orderBy: { createdAt: 'desc' }, select: { targetBusiness: true, targetKgmid: true } });
+}
+
+/** How this account's reports name its businesses. Without the merges, a report still opens, under the names as scanned. */
+export async function accountNames(userId: string): Promise<ReportNames> {
+  try {
+    const merges = await clientMerges(userId);
+    return Object.keys(merges).length ? reportNames(await accountListings(userId), merges) : asScanned;
+  } catch {
+    return asScanned;
+  }
 }

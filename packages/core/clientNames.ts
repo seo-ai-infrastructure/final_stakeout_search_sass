@@ -72,3 +72,78 @@ export function branchReader(known: NamedListing[], merges: Record<string, strin
   for (const s of known) { const b = read(s), name = clientKey(b.name); named.set(name, (named.get(name) ?? new Set()).add(b.key)); }
   return (s) => { const b = read(s); return { ...b, shared: (named.get(clientKey(b.name))?.size ?? 0) > 1 }; };
 }
+
+export type ReportNames = {
+  /** The name every report shows for this scan. */
+  name(scan: NamedListing): string;
+  /** The Google ID the account knows this listing by, for a merged scan saved without one. */
+  id(scan: NamedListing): string | null;
+  /** Whether two scans are the same listing under one client. */
+  same(a: NamedListing, b: NamedListing): boolean;
+  /** Every name this scan's listing was scanned as, its own first. */
+  aliases(scan: NamedListing): string[];
+};
+
+/** The names as scanned: an account with no merges, or one whose merges can't be read. */
+export const asScanned: ReportNames = {
+  name: (s) => s.targetBusiness,
+  id: (s) => s.targetKgmid ?? null,
+  same: (a, b) => clientKey(a.targetBusiness) === clientKey(b.targetBusiness),
+  aliases: (s) => [s.targetBusiness],
+};
+
+/**
+ * One name in every report once the owner has merged two names of a client. Only the same Google
+ * listing takes the new name (see listingKeys): another branch filed under that client keeps its own
+ * name, and its ranks are never joined.
+ */
+export function reportNames(known: NamedListing[], merges: Record<string, string>): ReportNames {
+  if (!Object.keys(merges).length) return asScanned;
+  const branch = branchReader(known, merges);
+  const client = (s: NamedListing) => clientKey(clientName(s.targetBusiness, merges));
+  const name = (s: NamedListing) => {
+    if (client(s) === clientKey(s.targetBusiness)) return s.targetBusiness;
+    const now = branch(s).name;
+    return clientKey(now) === clientKey(s.targetBusiness) ? s.targetBusiness : now;
+  };
+  const same = (a: NamedListing, b: NamedListing) => client(a) === client(b) && branch(a).key === branch(b).key;
+  return {
+    name,
+    same,
+    id: (s) => {
+      if (s.targetKgmid || name(s) === s.targetBusiness) return s.targetKgmid ?? null;
+      const key = branch(s).key;
+      return key.startsWith('name:') ? null : key;
+    },
+    aliases: (s) => [...new Set([s.targetBusiness, ...known.filter((k) => same(k, s)).map((k) => k.targetBusiness)])],
+  };
+}
+
+/** Replaces a business's former name wherever it stands on its own (a list entry, a card's name). Sentences Google wrote stay as they were. */
+export function swapName<T>(value: T, from: string, to: string): T {
+  const old = clientKey(from);
+  const walk = (v: unknown): unknown => {
+    if (typeof v === 'string') return v.length <= from.length + 20 && clientKey(v) === old ? to : v;
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && Object.getPrototypeOf(v) === Object.prototype) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    return v;
+  };
+  return walk(value) as T;
+}
+
+type NamedScan = NamedListing & { pins?: unknown[] };
+/** A scan as reports show it. `recordedBusiness`: the name it was scanned as, only when that differs. */
+export function underReportName<T extends NamedScan>(scan: T, names: ReportNames): T & { recordedBusiness?: string } {
+  const now = names.name(scan);
+  if (now === scan.targetBusiness) return scan;
+  const swap = (p: unknown) => {
+    const pin = p as Record<string, unknown>, out = { ...pin };
+    for (const k of ['topCompetitors', 'aiCitations', 'insights', 'proxyMeta']) if (pin[k]) out[k] = swapName(pin[k], scan.targetBusiness, now);
+    return out;
+  };
+  return {
+    ...scan, targetBusiness: now, recordedBusiness: scan.targetBusiness,
+    ...('targetKgmid' in scan ? { targetKgmid: names.id(scan) } : {}),
+    ...(scan.pins ? { pins: scan.pins.map(swap) } : {}),
+  };
+}

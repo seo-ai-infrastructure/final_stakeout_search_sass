@@ -48,7 +48,7 @@ export function optionsFor(c){
    const answers=pairs.filter(x=>aiRead(x.p)&&aiRead(x.was));
    add('ai','AI visibility',60,answers,answers.filter(x=>x.p.ai&&!x.was.ai),p=>p.ai,'AI inclusions');
  }
- const aliases=new Set([c.now.targetBusiness,c.old.recordedBusiness].filter(Boolean).map(normalize));
+ const aliases=new Set([c.now.targetBusiness,c.now.recordedBusiness,c.old.recordedBusiness].filter(Boolean).map(normalize));
  for(const rival of signals(c).rivals){
    if(aliases.has(normalize(rival.name)))continue;
    const wins=rival.wins.filter(x=>ranks.includes(x)).sort(prioritise);
@@ -93,7 +93,7 @@ const fold=s=>String(s||'').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N
 export function project(c,choice,pair,privacy,brand){
  const {hideName,hideKeyword}=privacy;
  const masked=hideName||hideKeyword;
- const forbidden=[...(hideName?[c.now.targetBusiness,c.old.recordedBusiness,c.old.targetBusiness,c.now.targetDomain]:[]),
+ const forbidden=[...(hideName?[c.now.targetBusiness,c.now.recordedBusiness,c.old.recordedBusiness,c.old.targetBusiness,c.now.targetDomain]:[]),
    hideKeyword?c.now.keyword:null].map(fold).filter(Boolean);
  const clean=s=>forbidden.some(x=>fold(s).includes(x))?'':s||'';
  const name=hideName?'':clean(c.now.targetBusiness);

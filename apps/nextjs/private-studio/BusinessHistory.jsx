@@ -17,7 +17,7 @@ export default function BusinessHistory(){
     return ()=>controller.abort();
   },[url,retry]);
   if(data?.locked)return null;
-  const former=data?.former,selected=data?.options?.find(o=>o.id===choice);
+  const merged=data?.merged||[],former=data?.former,selected=data?.options?.find(o=>o.id===choice);
   async function save(){
     if(!confirm||busy||(!former&&!selected))return;
     wait(true);fail('');
@@ -32,10 +32,11 @@ export default function BusinessHistory(){
   }
   return <details className="name-link panel">
     <summary><Link2 size={17}/>Business name history
-      <span>{former?'Linked to '+former:'Link a previous business name'}</span></summary>
+      <span>{former?'Linked to '+former:merged.length?'Includes '+merged.join(' and '):'Link a previous business name'}</span></summary>
     <div>
       <p>Current name <strong>{s.targetBusiness}</strong> · {s.keyword} · {s.city}, {s.stateCode}</p>
       <p>Compare the same listing across a rename. Each scan keeps its original name, rankings and recordings. This applies to this search and grid only.</p>
+      {merged.length>0&&<p>Names you merged on the Scans page are already included: <strong>{merged.join(', ')}</strong>.</p>}
       {!data&&!error&&<p role="status">Checking earlier scans…</p>}
       {data?.options?.length>0&&<label>Previous name
         <select value={choice} disabled={busy} onChange={e=>{select(e.target.value);check(false);fail('')}}>
@@ -43,7 +44,7 @@ export default function BusinessHistory(){
           {data.options.map(o=><option key={o.id} value={o.id}>{o.name} · {date(o.at)}</option>)}
         </select>
       </label>}
-      {data?.options?.length===0&&<p>No eligible earlier name found. After scanning under the new name, open History on that report. The search, location, pin coordinates and capture settings must match.</p>}
+      {data?.options?.length===0&&!merged.length&&<p>No eligible earlier name found. After scanning under the new name, open History on that report. The search, location, pin coordinates and capture settings must match.</p>}
       {(former||selected)&&<>
         <label><input type="checkbox" checked={confirm} disabled={busy} onChange={e=>check(e.target.checked)}/>
           {former?'Remove “'+former+'” and its earlier comparisons from this series.':'“'+selected.name+'” and “'+s.targetBusiness+'” are the same business at the same location.'}</label>

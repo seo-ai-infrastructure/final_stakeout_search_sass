@@ -14,6 +14,7 @@ import {chromeReportAsset,assetDataUrl} from './chromeReportAssets';
 import {clientScan,premiumModel,matchingGrid,historyIdentity,type PremiumScan} from './premiumModel';
 import {reviewedEvidence} from './premiumBundle';
 import {previewHead,escapeHtml} from '../sharePreview';
+import {accountNames} from '@stakeout/core/clients';
 import {brandForUser,brandLogo} from '@stakeout/core/brands';
 import {brandInForce,hasWhiteLabel} from '@stakeout/core/brandInForce';
 
@@ -31,21 +32,27 @@ async function history(scope:PrivateReportConfig,model:ReturnType<typeof premium
   if(!identity)return {results:[],match:undefined};
   const {createdAt,targetKgmid,...criteria}=identity;
   const {campaignId,targetBusiness,...grid}=criteria;
+  const names=await accountNames(scope.ownerId);
+  const self={targetBusiness,targetKgmid};
+  const aliases=names.aliases(self);
   const links=await nameChain({targetBusiness,campaignId},async key=>
     (await db.kept.findUnique({where:{scope_key:{scope:nameScope(scope.ownerId),key}},select:{value:true}}))?.value);
   const change=links[0];
   const campaigns=[{campaignId,targetBusiness},...links.map(l=>({campaignId:l.priorCampaign,targetBusiness:l.former}))];
-  const where={...grid,AND:[{OR:campaigns}],status:'COMPLETED',createdAt:{lt:createdAt}};
+  const base={...grid,status:'COMPLETED',createdAt:{lt:createdAt}};
+  const where={...base,AND:[{OR:campaigns}]};
   const known=criteria.campaignId&&criteria.targetDomain ? await db.gridScan.findMany({
     where:{...where,targetKgmid:{not:null}},select:{targetKgmid:true},distinct:['targetKgmid'],take:2,
   }):[];
   const business=historyIdentity(targetKgmid,known.map(r=>r.targetKgmid),criteria.campaignId,criteria.targetDomain);
+  // Names the owner merged into one client also belong here, for the same Google listing only.
+  const included={...base,OR:[{AND:[{OR:campaigns},business]},...(aliases.length>1?[{targetBusiness:{in:aliases}}]:[])]};
   // Keep each query small even for dense grids. No storage keys or raw readings go to the browser.
   const results=[];
   let cursor:string|undefined;
   do {
     const batch=await db.gridScan.findMany({
-      where:{...where,...business,...(client?{shareToken:{not:null}}:{})},orderBy:[{createdAt:'desc'},{id:'desc'}],
+      where:{...included,...(client?{shareToken:{not:null}}:{})},orderBy:[{createdAt:'desc'},{id:'desc'}],
       ...(cursor?{cursor:{id:cursor},skip:1}:{}),take:5,
       select:{id:true,shareToken:true,createdAt:true,targetKgmid:true,targetBusiness:true,campaignId:true,pins:{select:{id:true,rowIdx:true,colIdx:true,lat:true,lng:true,city:true,status:true,
         rankFound:true,videoUrl:true,proxyMeta:true,topCompetitors:true,hasAiOverview:true,targetCitedInAi:true,insights:true}}}
@@ -53,10 +60,15 @@ async function history(scope:PrivateReportConfig,model:ReturnType<typeof premium
     cursor=batch.length===5?batch[4].id:undefined;
     for(const {shareToken:priorToken,...row} of batch){
       if(!row.pins.length||row.pins.length!==current.totalPins)continue;
+      const linked=campaigns.some(c=>c.campaignId===row.campaignId&&c.targetBusiness===row.targetBusiness);
+      // Another branch can go by one of the merged names: it stays out.
+      if(aliases.length>1&&!names.same(row,self)&&!(linked&&row.targetKgmid===targetKgmid))continue;
       const pins=row.pins.map(p=>({...(flags?p:withoutFlags(p)),packRank:packRankReading(p,row.targetBusiness)}));
       const raw={...criteria,...row,pins,status:'COMPLETED',failedPins:0,completedPins:pins.length};
-      const prior=links.find(l=>l.priorCampaign===row.campaignId);
-      const old=historicalName(premiumModel(mapPrivateChromeReport(raw,pins),pins,!client&&localVideo()?'private':'external').scan,row.campaignId,prior?{...prior,name:targetBusiness}:null);
+      const old={...historicalName(premiumModel(mapPrivateChromeReport(raw,pins),pins,!client&&localVideo()?'private':'external').scan,row.campaignId,
+        row.targetBusiness!==current.targetBusiness?{name:current.targetBusiness,former:row.targetBusiness,priorCampaign:row.campaignId}:null),
+        // The query matched the saved website; a report may show one borrowed from the account's other scans.
+        targetDomain:current.targetDomain,...(names.same(row,self)?{oneName:true}:{})};
       if(!matchingGrid(current,old))continue;
       // Mint only after the same owner, business, keyword and full grid match.
       const clips=new Map<string,string>();
@@ -67,7 +79,7 @@ async function history(scope:PrivateReportConfig,model:ReturnType<typeof premium
             '/api/proof/'+encodeURIComponent(pin.id)+'/reel?share='+shareToken+'&clip='+grant);
         }
       }
-      results.push({...old,...(client?{share:''}:{}),identityFallback:row.targetKgmid!==targetKgmid,
+      results.push({...old,...(client?{share:''}:{}),identityFallback:(names.id(row)??null)!==(names.id(self)??null),
         pins:old.pins.map(({key,row,col,lat,lng,status,kind,local,shown,ai,above,competitors,video})=>
           ({key,row,col,lat,lng,status,kind,local,shown,ai,above,competitors,...(video?{video}:{}),...(clips.has(key)?{reel:clips.get(key)}:{})}))});
     }
@@ -107,6 +119,7 @@ export async function renderAdaptiveStudio(scope:PrivateReportConfig,nonce:strin
       for(const key of ['visible','at','listing','depth','hours'])delete j[key];
     }
   }
+  const scanned=report.recordedBusiness?{recordedBusiness:report.recordedBusiness}:{};
   const {status,attribution,dataUrl}=report.basemap;
   const fonts=[assetDataUrl(regular,'font/woff'),assetDataUrl(bold,'font/woff')];
   const details=new Map(report.detailRows.map(p=>['R'+(p.rowIdx+1)+'C'+(p.colIdx+1),p]));
@@ -115,8 +128,8 @@ export async function renderAdaptiveStudio(scope:PrivateReportConfig,nonce:strin
     insights:details.get(p.key)?.insights as InsightPin['insights']
   })),{lat:model.scan.centerLat,lng:model.scan.centerLng})?.radius;
   const audience=shareToken
-    ? {shared:true,scan:clientScan(model.scan,shareToken)}
-    : {classicId:scope.scanId,whiteLabel:label.allowed,linked:Boolean(shared),listingMatch:historyRows?.match,reviewed};
+    ? {shared:true,scan:{...clientScan(model.scan,shareToken),...scanned}}
+    : {scan:{...model.scan,...scanned},classicId:scope.scanId,whiteLabel:label.allowed,linked:Boolean(shared),listingMatch:historyRows?.match,reviewed};
   const payload={...model,...indexed,...audience,history:historyRows?.results??null,brand:label.brand,logo:label.brand?'':assetDataUrl(logo,'image/svg+xml'),fonts,
     map:{...model.projection,viewport:report.projection,radius,
       vintage:/^acs\d{4}$/.test(CENSUS_VINTAGE)?CENSUS_VINTAGE:null,

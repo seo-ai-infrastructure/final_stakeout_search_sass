@@ -4,14 +4,15 @@ import { redis } from '@stakeout/core/redis';
 import { getAuthenticatedUser } from '@/lib/auth';
 import { errorResponse } from '@/lib/api';
 import { visibilityForScan } from '@/lib/visibilityReport';
-import { assumptionsKey, buildBrief, cleanAssumptions, defaultsFor } from '@/lib/brief';
+import { accountNames } from '@stakeout/core/clients';
+import { assumptionsKeys, buildBrief, cleanAssumptions, defaultsFor, keptAssumptions } from '@/lib/brief';
 import { canCompile, compilePrompt, compilesBriefs } from '@/lib/briefStore';
 
 export const maxDuration = 60;
 type C = { params: Promise<{ scanId: string }> };
 
 async function ownerOf(id: string, me: { id: string; role: string }) {
-  const s = await db.gridScan.findUnique({ where: { id }, select: { userId: true, targetBusiness: true, keyword: true } });
+  const s = await db.gridScan.findUnique({ where: { id }, select: { userId: true, targetBusiness: true, targetKgmid: true, keyword: true } });
   if (!s || (s.userId !== me.id && me.role !== 'ADMIN')) throw new InputError('Scan not found.', 404);
   return s;
 }
@@ -29,7 +30,7 @@ export async function GET(_: Request, c: C) {
     // With the account plans a brief is compiled, not read live: the page asks first.
     if (await compilesBriefs(me)) return Response.json(await compilePrompt(id, me), { headers: { 'Cache-Control': 'private, no-store' } });
     const v = await visibilityForScan(id, me);
-    const kept = await redis().get(assumptionsKey(s.userId, s.targetBusiness)).catch(() => null);
+    const kept = await keptAssumptions(s.userId, s, await accountNames(s.userId));
     const brief = await buildBrief(v, { lookUp: true, assumptions: kept ? JSON.parse(kept) : null, link: { report: '/reports/visibility.html?scan=' + encodeURIComponent(id) } });
     return Response.json({ ...brief, canEdit: true, canCompile: canCompile(me) }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (e) {
@@ -44,13 +45,13 @@ export async function POST(req: Request, c: C) {
     const me = await getAuthenticatedUser();
     const s = await ownerOf(id, me);
     const b = (await req.json().catch(() => ({}))) as { assumptions?: unknown; reset?: unknown };
-    const key = assumptionsKey(s.userId, s.targetBusiness);
+    const keys = assumptionsKeys(s.userId, s, await accountNames(s.userId));
     if (b.reset === true) {
-      await redis().del(key);
+      await redis().del(...keys);
       return Response.json({ ok: true, assumptions: null });
     }
     const a = cleanAssumptions(b.assumptions, defaultsFor([s.keyword]));
-    await redis().set(key, JSON.stringify(a));
+    await redis().set(keys[0], JSON.stringify(a));
     return Response.json({ ok: true, assumptions: a });
   } catch (e) {
     return errorResponse(e);

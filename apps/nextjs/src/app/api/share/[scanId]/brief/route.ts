@@ -1,11 +1,11 @@
 import { db } from '@stakeout/db';
 import { InputError } from '@stakeout/core/grid';
 import { hostOf } from '@stakeout/core/brandHost';
-import { redis } from '@stakeout/core/redis';
 import { errorResponse } from '@/lib/api';
 import { brandForShare } from '@/lib/brandShare';
 import { visibilityForShare } from '@/lib/visibilityReport';
-import { assumptionsKey, buildBrief } from '@/lib/brief';
+import { accountNames } from '@stakeout/core/clients';
+import { buildBrief, keptAssumptions } from '@/lib/brief';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -20,10 +20,10 @@ export async function GET(req: Request, c: { params: Promise<{ scanId: string }>
     const token = (await c.params).scanId;
     const { allowed, brand } = await brandForShare(token, hostOf(req.headers));
     if (!allowed) throw new InputError('Report unavailable.', 404);
-    const s = await db.gridScan.findFirst({ where: { shareToken: token }, select: { userId: true, targetBusiness: true } });
+    const s = await db.gridScan.findFirst({ where: { shareToken: token }, select: { userId: true, targetBusiness: true, targetKgmid: true } });
     if (!s) throw new InputError('Report unavailable.', 404);
     const v = await visibilityForShare(token, brand);
-    const kept = await redis().get(assumptionsKey(s.userId, s.targetBusiness)).catch(() => null);
+    const kept = await keptAssumptions(s.userId, s, await accountNames(s.userId));
     const brief = await buildBrief(v, { lookUp: false, assumptions: kept ? JSON.parse(kept) : null, link: { report: '/reports/visibility.html?share=' + encodeURIComponent(token) } });
     return Response.json({ ...brief, canEdit: false }, { headers: { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex' } });
   } catch (e) {
