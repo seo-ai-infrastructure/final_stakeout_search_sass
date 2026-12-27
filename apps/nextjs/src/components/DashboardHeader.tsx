@@ -13,7 +13,7 @@ import { productHref } from '@/lib/productNavigation';
 
 export type DashboardHeaderProps = NavigationProps & { publicNavigation?: boolean };
 
-export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected, user, publicNavigation = false }: DashboardHeaderProps) {
+export function DashboardHeader({ isAdmin, researchLibrary, prospecting, profilesOpen, connected, user, publicNavigation = false }: DashboardHeaderProps) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -93,6 +93,7 @@ export function DashboardHeader({ isAdmin, prospecting, profilesOpen, connected,
   {isAdmin && <nav className={styles.adminBar} aria-label="Admin pages">
     <span className={styles.adminBarLabel}><LockKeyhole size={12} aria-hidden="true" />Admin</span>
     {adminLinks.map(([href, label]) => <Link key={href} href={href} className={styles.adminBarLink} aria-current={pathname === href || pathname.startsWith(href + '/') ? 'page' : undefined}>{label}</Link>)}
+    {researchLibrary && !publicNavigation && <a className={styles.adminBarLink} href="/admin/research-library">Research library</a>}
   </nav>}
   <OfficeBetaAnnouncement /></>;
 }

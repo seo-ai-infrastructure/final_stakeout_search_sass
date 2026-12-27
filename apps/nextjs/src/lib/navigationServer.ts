@@ -1,6 +1,7 @@
 import 'server-only';
 import { db } from '@stakeout/db';
 import { getAuthenticatedUser, teamSession } from './auth';
+import { hasResearchLibrary } from './researchLibraryStore';
 import { gbpOpen } from './gbpAccess';
 import { canProspect } from './prospectAccess';
 import type { NavigationProps } from './navigation';
@@ -10,7 +11,7 @@ type Account = Awaited<ReturnType<typeof getAuthenticatedUser>>;
 /** Shared by the authenticated layout and the public header's read-only endpoint. */
 export async function navigationForUser(user: Account): Promise<NavigationProps> {
   const profilesOpen = gbpOpen(user);
-  const [prospecting, connected, team] = await Promise.all([
+  const [prospecting, connected, team, researchLibrary] = await Promise.all([
     canProspect(user),
     profilesOpen && user.role !== 'ADMIN'
       ? Promise.all([
@@ -23,8 +24,10 @@ export async function navigationForUser(user: Account): Promise<NavigationProps>
       owner: t.owner ? t.owner.name || t.owner.email : null,
       paused: t.paused,
     } : null).catch(() => null),
+    user.role === 'ADMIN' ? hasResearchLibrary().catch(() => false) : Promise.resolve(false),
   ]);
   return {
+    ...(researchLibrary ? { researchLibrary: true } : {}),
     isAdmin: user.role === 'ADMIN', prospecting, profilesOpen, connected,
     user: { email: user.email, name: user.name, creditBalance: user.creditBalance, team },
   };
