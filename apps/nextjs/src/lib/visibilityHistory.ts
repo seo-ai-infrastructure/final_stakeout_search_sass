@@ -22,7 +22,7 @@ export type HistoryCandidate = ComparisonScan & {
   city: string;
   stateCode: string;
 };
-export type HistoryScope = { userId: string; business: string; anchorId: string; sharedOnly: boolean };
+export type HistoryScope = { userId: string; business: string; anchorId: string; sharedOnly: boolean; /** Every name the listing was scanned as, when the owner merged them. */ names?: string[] };
 export type UnavailableScan = { id: string; reason: 'unavailable' | 'no_completed_points' };
 export type ReportPage = { page: number; snapshotAt?: Date };
 
@@ -43,7 +43,7 @@ export function historyQuery(scope: HistoryScope, snapshotAt: Date, cursor?: str
     where: {
       userId: scope.userId,
       id: { not: scope.anchorId },
-      targetBusiness: { equals: scope.business, mode: 'insensitive' as const },
+      targetBusiness: scope.names && scope.names.length > 1 ? { in: scope.names, mode: 'insensitive' as const } : { equals: scope.business, mode: 'insensitive' as const },
       status: { in: ['COMPLETED', 'PARTIAL'] },
       completedPins: { gt: 0 },
       createdAt: { lte: snapshotAt },

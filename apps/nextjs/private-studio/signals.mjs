@@ -78,7 +78,7 @@ export function reelChoices(c){
     const gain=places(end-start);
     const stat=pct(start)+' → '+pct(end);
     const label='Top 3 at '+end+' of '+places(tracked.length)+'.';
-    const formerly=c.old.recordedBusiness&&c.old.recordedBusiness!==c.now.targetBusiness?' Previously tracked as '+c.old.recordedBusiness+'.':'';
+    const formerly=!c.old.oneName&&c.old.recordedBusiness&&c.old.recordedBusiness!==c.now.targetBusiness?' Previously tracked as '+c.old.recordedBusiness+'.':'';
     make('market','Market takeover',entered,'Local top 3 coverage',stat,label,'Net gain of '+gain+' in the local top 3.',
       c.now.targetBusiness+' went from '+start+' to '+end+' of '+places(tracked.length)+' in the local top 3 ('+stat+').'+formerly,
       {pairs:tracked,full:end===tracked.length});

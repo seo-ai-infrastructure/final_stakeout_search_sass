@@ -1,4 +1,6 @@
 import { ownerBrand } from './brandShare';
+import { clientKey, underReportName } from '@stakeout/core/clientNames';
+import { accountNames } from '@stakeout/core/clients';
 import { db } from '@stakeout/db';
 import { pinAi } from '@stakeout/core/aiFlags';
 import { isLocalPackSurface, noLocalResults, oneBoxOf, packRankReading } from '@stakeout/core/localRank';
@@ -133,9 +135,14 @@ type HistoryRead = {
 
 /** Read every matching history row, then only the transport page (or all rows for server consumers). */
 async function historyFor(userId: string, main: Report, sharedOnly: boolean, admin: boolean, token: string | null, page?: ReportPage) {
-  const scope = { userId, business: main.targetBusiness, anchorId: main.id, sharedOnly };
+  const names = await accountNames(userId);
+  const scanned = { targetBusiness: main.recordedBusiness ?? main.targetBusiness, targetKgmid: main.targetKgmid };
+  const scope = { userId, business: scanned.targetBusiness, names: names.aliases(scanned), anchorId: main.id, sharedOnly };
   const snapshotAt = page?.snapshotAt ?? new Date();
-  const rows = await collectHistory(scope, snapshotAt, (query) => db.gridScan.findMany({ ...query, select: historySelect }));
+  const rows = (await collectHistory(scope, snapshotAt, (query) => db.gridScan.findMany({ ...query, select: historySelect })))
+    // Another branch can go by one of the merged names: it stays out.
+    .filter((row) => clientKey(row.targetBusiness) === clientKey(scanned.targetBusiness) || names.same(row, scanned))
+    .map((row) => underReportName(row, names));
   const anchor: HistoryCandidate = { ...main, shareToken: token, completedPins: main.pins.filter((pin) => pin.status === 'COMPLETED').length };
   const all = [anchor, ...rows];
   const pages = page ? historyPages(all) : null;

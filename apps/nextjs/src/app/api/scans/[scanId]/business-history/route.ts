@@ -1,4 +1,5 @@
 import { db } from '@stakeout/db';
+import { accountNames } from '@stakeout/core/clients';
 import { getSignedInUser } from '@/lib/auth';
 import { isAgent } from '@/lib/acting';
 import { customerStudioEnabled, privateReportConfiguration } from '@/lib/privateReportAccess';
@@ -10,7 +11,7 @@ const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cach
 const denied=()=>reply({error:'Report unavailable.'},404);
 const stale=()=>reply({error:'The saved history changed. Refresh the report and try again.'},409);
 const coords={select:{rowIdx:true,colIdx:true,lat:true,lng:true,status:true}};
-const select={id:true,campaignId:true,targetBusiness:true,createdAt:true,pins:coords};
+const select={id:true,campaignId:true,targetBusiness:true,targetKgmid:true,createdAt:true,pins:coords};
 const campaign=/^[a-f0-9]{64}$/;
 async function handle(req:Request,context:Context,write:boolean){
   if(isAgent())return denied();
@@ -50,6 +51,9 @@ async function handle(req:Request,context:Context,write:boolean){
   // grouped client alone cannot connect two locations. Re-read on every POST.
   const requested=write?(body as {previousId:unknown}).previousId:undefined;
   if(write&&(typeof requested!=='string'||!/^[-a-zA-Z0-9_]{1,128}$/.test(requested)))return denied();
+  // Names merged into one client are compared already: nothing to link.
+  const names=await accountNames(user.id);
+  const merged=names.aliases(scan).filter(n=>n!==names.name(scan)&&n!==name);
   const options=[];
   const seen=new Set<string>();
   let cursor:string|undefined;
@@ -62,6 +66,7 @@ async function handle(req:Request,context:Context,write:boolean){
       if(seen.has(old.campaignId)||!campaign.test(old.campaignId)||!old.targetBusiness.trim()||
          old.targetBusiness.length>256||!samePositions(pins,old.pins,grid.totalPins))continue;
       seen.add(old.campaignId);
+      if(!write&&names.same(old,scan))continue;
       if(!write){options.push({id:old.id,name:old.targetBusiness,at:old.createdAt});continue}
       const ancestors=await nameChain(old,read);
       if(ancestors.length>=20||ancestors.some(x=>x.priorCampaign===key))
@@ -71,7 +76,7 @@ async function handle(req:Request,context:Context,write:boolean){
       return result.count===1?reply({ok:true}):stale();
     }
   }while(cursor);
-  return write?denied():reply({options});
+  return write?denied():reply({options,...(merged.length?{merged}:{})});
 }
 export const GET=(req:Request,ctx:Context)=>handle(req,ctx,false);
 export const POST=(req:Request,ctx:Context)=>handle(req,ctx,true);

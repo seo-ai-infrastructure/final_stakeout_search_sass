@@ -1,6 +1,7 @@
 import 'server-only';
 import { withoutFlags } from '@stakeout/core/aiFlags';
 import { db } from '@stakeout/db';
+import { swapName } from '@stakeout/core/clientNames';
 import { scanPageReport } from '@/lib/reports';
 import type { PrivateReportConfig } from '@/lib/privateReportAccess';
 import { mapPrivateChromeReport, type ChromeReportInput } from './mapChromeReport';
@@ -20,9 +21,12 @@ export async function loadPrivateChromeReport(scope: PrivateReportConfig, custom
   ]);
   if (report.targetType !== 'mobile_chrome') throw new Error('Private report requires a Chrome scan');
   const flags = 'aiFlags' in report && report.aiFlags.shown;
+  // The raw rows carry the name on the phone's screen: the same name as the report's from here on.
+  const former = 'recordedBusiness' in report ? report.recordedBusiness : undefined;
+  const oneName = <T,>(value: T): T => former ? swapName(value, former, report.targetBusiness) : value;
   const census = new Map(report.pins.map(p => [p.id, 'census' in p ? p.census : null] as const));
   const detailRows = rawRows.map(row => ({
-    ...(flags ? row : withoutFlags(row)), census: census.get(row.id) ?? row.census,
+    ...oneName(flags ? row : withoutFlags(row)), census: census.get(row.id) ?? row.census,
     ...(customer ? {dumpsTarUrl:null} : {}),
   }));
   const sourceUrl = `https://www.stakeoutsearch.com/scans/${encodeURIComponent(scope.scanId)}`;
@@ -44,5 +48,5 @@ export async function loadPrivateChromeReport(scope: PrivateReportConfig, custom
     timeZone: 'America/New_York',
   });
   const metadata = { status: basemap.status, message: basemap.message, attribution: basemap.attribution, attributionUrl: basemap.attributionUrl };
-  return { ...result, data: { ...result.data, basemap: metadata }, detailRows, flags, basemap, projection: basemap.projection };
+  return { ...result, recordedBusiness: former, data: { ...result.data, basemap: metadata }, detailRows, flags, basemap, projection: basemap.projection };
 }

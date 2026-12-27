@@ -35,6 +35,8 @@ export interface ChromeReportInput {
   id: string;
   keyword: string;
   targetBusiness: string;
+  /** The name Google showed when it was scanned, where the report goes by a newer one: how its own words are searched. */
+  recordedBusiness?: string;
   targetDomain?: string | null;
   targetType: string;
   trackAiOverviews?: boolean;
@@ -217,6 +219,7 @@ export function mapPrivateChromeReport(report: ChromeReportInput, rawDetails: Ch
       yNormalized: (location.y - projection.worldPixelOrigin.y) / projection.pixelHeight,
     };
   });
+  const spoken = report.recordedBusiness ?? report.targetBusiness;
   const evidencePins = ordered.map((p, index) => {
     const detail = details.get(p.id) ?? { id: p.id };
     const observed = pins[index];
@@ -252,9 +255,9 @@ export function mapPrivateChromeReport(report: ChromeReportInput, rawDetails: Ch
         sentenceIndex: sentence !== null && Number.isInteger(sentence) && sentence >= 0 ? sentence : null, source: 'saved_target_presence' as const }];
     }) : [];
     const explicitQuote = aiEvidence.find(entry => entry.text && ['named', 'featured'].includes(entry.role)
-      && targetInText(entry.text, report.targetBusiness) && norm(entry.text).length > norm(report.targetBusiness).length + 8);
+      && targetInText(entry.text, spoken) && norm(entry.text).length > norm(spoken).length + 8);
     const cleanOverview = cleanEvidenceText(p.aiOverviewText);
-    const overviewAt = cleanOverview?.toLocaleLowerCase('en-US').indexOf(report.targetBusiness.toLocaleLowerCase('en-US')) ?? -1;
+    const overviewAt = cleanOverview?.toLocaleLowerCase('en-US').indexOf(spoken.toLocaleLowerCase('en-US')) ?? -1;
     const overviewQuote = cleanOverview && overviewAt >= 0 && pins[index].citedInAi
       ? shortEvidenceText(overviewAt < 85 ? cleanOverview : cleanOverview.slice(overviewAt)) : null;
     const targetQuote = explicitQuote?.text ? { text: shortEvidenceText(explicitQuote.text), source: 'saved_target_presence' as const,

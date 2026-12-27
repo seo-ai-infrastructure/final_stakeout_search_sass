@@ -38,7 +38,7 @@ test('both page entry points retain their route identifier and pass the same val
       '@/lib/privateReportAccess': { privateReportConfiguration: () => null },
       'next/headers': { headers: async () => new Headers() },
       'next/navigation': { redirect: (path: string) => { throw new Error(path); } },
-      '@stakeout/core/brandHost': { hostOf: () => 'example.org' }, '@/lib/brandShare': {}, '@/lib/sharePreview': {},
+      '@stakeout/core/brandHost': { hostOf: () => 'example.org' }, '@/lib/brandShare': {}, '@/lib/sharePreview': {}, '@stakeout/core/clients': {},
       '@/lib/chromeShare': { chromeShare: async () => optedIn ? { scanId: 'current', ownerId: 'owner' } : null },
       '@stakeout/db': { db: { gridPin: { findFirst: async ({ where }: any) => {
         assert.equal(where.scanId, 'current');

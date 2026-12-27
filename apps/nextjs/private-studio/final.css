@@ -235,3 +235,4 @@
 .brand strong{display:block;max-width:min(230px,34vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:18px;color:#f6f8fc}
 @media(max-width:600px){.brand .account-logo{height:34px}.brand strong{font-size:15px}}
 .rep-share p a{color:#8dddf3}
+.recorded-name{margin:7px 0 0;color:var(--mid);font-size:12px}

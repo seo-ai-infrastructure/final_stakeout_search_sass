@@ -149,7 +149,7 @@ export function frame(c,t,g,brand,credit){
   header+=box(90,145,10,39,5,/^#[0-9a-f]{6}$/i.test(brand.color)?brand.color:'#eb383f');
   header+=label(brand.name||'Stakeout Search',120,177,34,white,'start',452)
     +label(c.city,976,177,32,'#c3d3e7','end',365)
-    +label(chapter===1&&t<6.95&&c.old.recordedBusiness?c.old.recordedBusiness:now.targetBusiness,540,291,63,white,'middle',890);
+    +label(chapter===1&&t<6.95&&c.old.recordedBusiness&&!c.old.oneName?c.old.recordedBusiness:now.targetBusiness,540,291,63,white,'middle',890);
   const words=split(now.keyword);
   header+=box(83,330,914,words.length===1?103:139,48,'#162235',.99,'#344459');
   header+=circle(141,words.length===1?377:395,17,'none',muted,5)

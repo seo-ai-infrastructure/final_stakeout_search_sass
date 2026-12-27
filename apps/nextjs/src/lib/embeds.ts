@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { db } from '@stakeout/db';
 import { CONVERSATION_SURFACE } from '@stakeout/core/conversationCapture';
 import { InputError } from '@stakeout/core/grid';
+import { accountNames } from '@stakeout/core/clients';
 import { ACCOUNT_PLANS } from '@stakeout/core/gbpPlans';
 import { isAdminAccount, paidPlan } from '@stakeout/core/brandInForce';
 import { reportBase } from '@stakeout/core/webhooks';
@@ -22,8 +23,9 @@ const km = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) =>
 
 /** The newest finished scan an embed shows: the same business, keyword and grid size, centred within a kilometre. */
 export async function embedScan(e: EmbedRow) {
+  const names = await accountNames(e.userId), listing = { targetBusiness: e.business };
   const rows = await db.gridScan.findMany({
-    where: { userId: e.userId, targetType: { not: CONVERSATION_SURFACE }, gridSize: e.gridSize, status: { in: ['COMPLETED', 'PARTIAL'] }, keyword: { equals: e.keyword, mode: 'insensitive' }, targetBusiness: { equals: e.business, mode: 'insensitive' } },
+    where: { userId: e.userId, targetType: { not: CONVERSATION_SURFACE }, gridSize: e.gridSize, status: { in: ['COMPLETED', 'PARTIAL'] }, keyword: { equals: e.keyword, mode: 'insensitive' }, targetBusiness: { in: names.aliases(listing), mode: 'insensitive' } },
     orderBy: { completedAt: 'desc' },
     take: 25,
     select: { id: true, centerLat: true, centerLng: true },
@@ -42,11 +44,12 @@ export async function embedView(e: { token: string; userId: string; business: st
 
 /** The live embed for the report a scan belongs to, if one is on. */
 export async function embedFor(userId: string, scanId: string) {
-  const s = await db.gridScan.findFirst({ where: { id: scanId, userId, targetType: { not: CONVERSATION_SURFACE } }, select: { keyword: true, targetBusiness: true, gridSize: true, centerLat: true, centerLng: true } });
+  const s = await db.gridScan.findFirst({ where: { id: scanId, userId, targetType: { not: CONVERSATION_SURFACE } }, select: { keyword: true, targetBusiness: true, targetKgmid: true, gridSize: true, centerLat: true, centerLng: true } });
   if (!s) throw new InputError('Scan unavailable.', 404);
-  const mine = await db.reportEmbed.findMany({ where: { userId, revokedAt: null, gridSize: s.gridSize, keyword: { equals: s.keyword, mode: 'insensitive' }, business: { equals: s.targetBusiness, mode: 'insensitive' } } });
+  const names = await accountNames(userId);
+  const mine = await db.reportEmbed.findMany({ where: { userId, revokedAt: null, gridSize: s.gridSize, keyword: { equals: s.keyword, mode: 'insensitive' }, business: { in: names.aliases(s), mode: 'insensitive' } } });
   const e = mine.find((m) => km({ lat: m.centerLat, lng: m.centerLng }, { lat: s.centerLat, lng: s.centerLng }) <= 1);
-  return { scan: s, embed: e ? await embedView(e) : null };
+  return { scan: { ...s, targetBusiness: names.name(s) }, embed: e ? await embedView(e) : null };
 }
 
 /** Turns on a live embed for a scan's report (Agency and up); the one already on is kept. */

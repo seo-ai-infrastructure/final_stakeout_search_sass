@@ -216,6 +216,8 @@ export type GridScanData = {
   bridge?: { weak: number; total: number; why: 'rank' | 'ai'; business: string; monthly: string; addon?: boolean } | null;
   id: string;
   targetBusiness: string;
+  /** The name it was scanned as, when the owner has since merged it into another. */
+  recordedBusiness?: string;
   /** The business's own website (a bare domain), when it was given. */
   targetDomain?: string | null;
   /** Google's ID for the business (/g/…), when it was given: AI answers are matched by it first. */
@@ -886,6 +888,7 @@ export function GeoGridDashboard({
         <div className="report-title-block">
           <div className="report-eyebrow"><Crosshair size={13} /> {shared && scan.brand ? scan.brand.name : 'STAKEOUT'} <span>/</span> SEARCH INTELLIGENCE <span className={'report-state report-state-' + scan.status.toLowerCase()}>{scan.status === 'COMPLETED' ? 'Completed' : scan.status === 'PARTIAL' ? 'Partial' : scan.status.toLowerCase()}</span></div>
           <h1>{scan.targetBusiness}</h1>
+          {scan.recordedBusiness && <p className="mb-1 text-xs text-slate-400">Google showed this listing as “{scan.recordedBusiness}” when this scan ran.</p>}
           <div className="report-query"><Search size={14} /><strong>{scan.keyword}</strong>{market && <><span className="report-divider" />{market}</>}<span className="report-divider" />{scan.gridSize} × {scan.gridSize} grid</div>
         </div>
         <div className="report-actions">

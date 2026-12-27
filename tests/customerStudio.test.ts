@@ -1,3 +1,4 @@
+import { asScanned } from '../packages/core/clientNames';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
@@ -152,7 +153,7 @@ test('Business history links verified older grids only, and unlink leaves the sc
   }};
   const route=load('app/api/scans/[scanId]/business-history/route.ts',{
     '@stakeout/db':{db},'@/lib/auth':{getSignedInUser:async()=>user},'@/lib/acting':{isAgent:()=>agent},
-    '@/lib/privateReportAccess':{...access,customerStudioEnabled:()=>true},
+    '@/lib/privateReportAccess':{...access,customerStudioEnabled:()=>true},'@stakeout/core/clients':{accountNames:async()=>asScanned},
     '@/lib/private-reports/listingContinuity':continuity
   });
   const origin='https://fixture.test';

@@ -56,6 +56,7 @@ function Header({show,
  <div className="identity container">
   <div><div className="title"><h1>{business}</h1><span className="status"><CheckCircle2 size={13} />{total === s.totalPins ? 'Complete' : 'Partial'}</span></div>
    <div className="query"><span><Search />{s.keyword}</span><b /><span><MapPin />{place}</span></div>
+   {s.recordedBusiness&&<p className="recorded-name">Google showed this listing as “{s.recordedBusiness}” when this scan ran.</p>}
   </div>
   <div className="metadata"><div className="li-scenario">{intel.scenario} intelligence{intel.pressure?' · High ad pressure':''}</div><div><span><i className="chrome" />Mobile Chrome</span><b /><span><Grid3X3 />{s.totalPins===1?'Single location':s.totalPins!==s.gridSize*s.gridSize?s.totalPins+'-pin grid':s.gridSize+' × '+s.gridSize+' grid'}</span><b /><span>{miles} mi spacing</span></div><div><span><CalendarDays />{date()}</span><b />{time(s.createdAt)}</div></div>
  </div></>;

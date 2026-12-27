@@ -1,4 +1,6 @@
 import { listingLabel } from '@stakeout/core/listingLabel';
+import { underReportName } from '@stakeout/core/clientNames';
+import { accountNames } from '@stakeout/core/clients';
 import { firstOverviewMapCard } from '@stakeout/core/aioMapCard';
 import { pinAi, presenceOf, withoutFlags } from '@stakeout/core/aiFlags';
 import { getSettings } from '@stakeout/core/settings';
@@ -71,6 +73,7 @@ const pinSelect = {
 } as const;
 const reportSelect = {
   id: true,
+  userId: true,
   keyword: true,
   targetBusiness: true,
   targetDomain: true,
@@ -110,8 +113,9 @@ async function loadReport(where: Prisma.GridScanWhereInput) {
 
 /** Both the owner and share page return only evidence for the selected search surface. */
 export async function scanPageReport(where: Prisma.GridScanWhereInput, opts: ReportOptions = {}) {
-  const scan = await loadReport(where);
-  if (scan.targetType !== 'mobile_apple') return prepareReport(scan, where, opts);
+  const loaded = await loadReport(where);
+  if (loaded.targetType !== 'mobile_apple') return prepareReport(loaded, where, opts);
+  const scan = underReportName(loaded, await accountNames(loaded.userId));
   const token = typeof where.shareToken === 'string' ? where.shareToken : null;
   return {
     id: scan.id, keyword: scan.keyword, targetBusiness: scan.targetBusiness, targetType: scan.targetType,
@@ -129,7 +133,7 @@ export async function report(where: Prisma.GridScanWhereInput, opts: ReportOptio
   return prepareReport(await loadReport(where), where, opts);
 }
 
-async function prepareReport(found: Awaited<ReturnType<typeof loadReport>>, where: Prisma.GridScanWhereInput, opts: ReportOptions) {
+async function prepareReport({ userId, ...found }: Awaited<ReturnType<typeof loadReport>>, where: Prisma.GridScanWhereInput, opts: ReportOptions) {
   // The AI Overview's four flags (featured, named, listing cited, website cited): admins always see
   // them; customers once an admin turns them on. Until then a customer's pages get the points
   // without them, and read the AI Overview as before.
@@ -152,7 +156,8 @@ async function prepareReport(found: Awaited<ReturnType<typeof loadReport>>, wher
       featured: { kind: 'card', card_position: 1, after_expansion: null },
       evidence: [...(old.evidence ?? []), { flag: 'featured', card: 1, sentence: null, url: null, text: name }] } } };
   }
-  const s = aiFlags ? found : { ...found, pins: found.pins.map((p) => withoutFlags(p)) };
+  // Names the owner merged read as one from here on; what was read above used the name on the phone's screen.
+  const s = underReportName(aiFlags ? found : { ...found, pins: found.pins.map((p) => withoutFlags(p)) }, await accountNames(userId));
   // A whole-history client report uses already recorded neighborhood data for older runs.
   // Opening its anchor scan still refreshes census data as usual.
   if (opts.hydrateCensus !== false) await fillCensus(s.pins);
@@ -160,7 +165,7 @@ async function prepareReport(found: Awaited<ReturnType<typeof loadReport>>, wher
   // (Not where the AI Overview is read by the four flags: there a cited site counts as the business's
   // own only once its website is confirmed for the scan; until then it is a possible website citation.)
   const flagged = aiFlags && s.pins.some((p) => presenceOf(p));
-  const borrowed = s.targetDomain || flagged ? null : await db.gridScan.findUnique({ where: { id: s.id }, select: { userId: true } }).then((o) => (o ? siteFromScans(o.userId, s.targetBusiness) : null)).catch(() => null);
+  const borrowed = s.targetDomain || flagged ? null : await siteFromScans(userId, s.targetBusiness).catch(() => null);
   // A point whose page had no map pack has no local rank (see core/localRank): its stored rank,
   // if any, is its place in the AI Overview. The scan's rank numbers are worked out again here
   // without those points, so reports saved before this rule read the same way as new ones.
