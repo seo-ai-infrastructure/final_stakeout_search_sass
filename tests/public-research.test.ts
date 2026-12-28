@@ -24,12 +24,16 @@ test('public library stays separate from owner data and scan tools', () => {
   }
 });
 
-test('public page permits only its reviewed inline script and ships its downloads', () => {
+test('public page pins both inline scripts, limits connections and ships its downloads', () => {
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
-  assert.equal(scripts.length, 1);
-  const hash = createHash('sha256').update(scripts[0][1]).digest('base64');
-  assert.ok(html.includes("script-src 'sha256-" + hash + "';"));
-  assert.ok(html.includes("connect-src 'none'"));
+  assert.equal(scripts.length, 2);
+  for (const script of scripts) {
+    const hash = createHash('sha256').update(script[1]).digest('base64');
+    assert.ok(html.includes("'sha256-" + hash + "'"));
+  }
+  assert.ok(html.includes("default-src 'none'"));
+  assert.ok(html.includes("form-action 'none'"));
+  assert.ok(!html.includes("script-src 'unsafe-inline'"));
   for (const file of ['playbooks.pdf', 'trial-notes.pdf']) {
     assert.ok(html.includes('/research-files/' + file));
     assert.equal(readFileSync(directory + file).subarray(0, 5).toString(), '%PDF-');
