@@ -13,9 +13,9 @@ export function metaCheckoutContext(req: { headers: { get(name: string): string 
 export async function metaRequestContext(): Promise<Record<string, string>> {
   try { const { headers } = await import('next/headers'); return metaCheckoutContext({ headers: await headers() }); } catch { return {}; }
 }
-export const metaPurchasePage = (kind?: string) => ({ lab_seat: '/lab', pocket: '/pocket-test', webinar_replay: '/webinars', course: '/learn', office: '/stakeout-office', service: '/services', gbp: '/pricing', credits: '/pricing' } as Record<string,string>)[kind ?? ''] ?? '/pricing';
+export const metaPurchasePage = (kind?: string) => ({ gbp_sprint: '/gbp-sprint', lab_seat: '/lab', pocket: '/pocket-test', webinar_replay: '/webinars', course: '/learn', office: '/stakeout-office', service: '/services', gbp: '/pricing', credits: '/pricing' } as Record<string,string>)[kind ?? ''] ?? '/pricing';
 type Conversion = { name: 'Purchase' | 'Lead'; id: string; page: string; email: string | null; context: Record<string, string>; timestamp?: number; cents?: number; currency?: string; product?: string };
-const SAFE_PAGES = new Set(['/lab','/serp-xray','/pocket-test','/webinars','/learn','/stakeout-office','/services','/pricing']);
+const SAFE_PAGES = new Set(['/gbp-sprint','/lab','/serp-xray','/pocket-test','/webinars','/learn','/stakeout-office','/services','/pricing']);
 export async function sendMetaConversion(e: Conversion, testEventCode?: string): Promise<{ ok: boolean; status?: number; received?: number; errorCode?: number }> {
   const pixel = process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim(), token = process.env.META_CAPI_ACCESS_TOKEN?.trim();
   if (!pixel || !/^\d{8,20}$/.test(pixel) || !token || e.context.meta_measurement !== 'yes' || !SAFE_PAGES.has(e.page)) return { ok: false };

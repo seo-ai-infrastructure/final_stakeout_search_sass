@@ -20,6 +20,7 @@ function webhookHarness(failServiceSync = false) {
     '@stakeout/core/grid': { InputError },
     '@/lib/api': { errorResponse: (error: Error & { status?: number }) => Response.json({ error: error.message }, { status: error.status ?? 503 }) },
     '@/lib/billing': { fulfill: record('fulfill') },
+    '@/lib/gbpSprint': { fulfilSprint: record('fulfilSprint') },
     '@/lib/pocket': { fulfilPocket: record('fulfilPocket') },
     '@/lib/webinar': { fulfilReplay: record('fulfilReplay') },
     '@/lib/course': { fulfilCourse: record('fulfilCourse') },
@@ -128,7 +129,7 @@ test('Meta purchase is sent only from a signed live, paid, opted-in Lab checkout
 });
 
 test('Meta paid checkout coverage across all product families, with payment and consent gates', async () => {
-  for (const kind of ['lab_seat','pocket','webinar_replay','course','office','service','gbp','credits','one_time']) {
+  for (const kind of ['lab_seat','gbp_sprint','pocket','webinar_replay','course','office','service','gbp','credits','one_time']) {
     const h = webhookHarness();
     const object = { id: 'cs_' + kind, mode: ['office','gbp','credits'].includes(kind) ? 'subscription' : 'payment', payment_status: 'paid', amount_total: 19900, currency: 'usd', metadata: { kind, meta_measurement: 'yes' }, customer_details: { email: 'example@example.com' } };
     assert.equal((await h.deliver('checkout.session.completed', object, true, true)).status, 200);
@@ -144,4 +145,16 @@ test('Meta explicit paid upgrade invoices count once by invoice ID; initial and 
   await h.deliver('invoice.paid', obj, true, true);
   assert.equal((h.calls.find(c => c.name === 'sendMetaConversion')?.args[0] as { id: string }).id, 'in_upgrade');
   for (const reason of ['subscription_create','subscription_cycle']) { const x = webhookHarness(); await x.deliver('invoice.paid',{...obj,billing_reason:reason},true,true); assert.equal(x.calls.some(c => c.name === 'sendMetaConversion'),false); }
+});
+
+test('paid sprint routes only to guest sprint fulfillment after signature validation', async () => {
+  const session = { id: 'cs_sprint', mode: 'payment', metadata: { kind: 'gbp_sprint' } };
+  for (const type of ['checkout.session.completed', 'checkout.session.async_payment_succeeded']) {
+    const valid = webhookHarness();
+    assert.equal((await valid.deliver(type, session)).status, 200);
+    assert.deepEqual(valid.calls.filter(c => c.name !== 'adClickToStripe'), [{ name: 'fulfilSprint', args: ['cs_sprint'] }]);
+    const invalid = webhookHarness();
+    assert.equal((await invalid.deliver(type, session, false)).status, 401);
+    assert.deepEqual(invalid.calls, []);
+  }
 });
