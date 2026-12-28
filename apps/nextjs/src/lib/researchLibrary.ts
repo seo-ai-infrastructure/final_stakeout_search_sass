@@ -6,8 +6,9 @@ import { privateHeaders } from './privateReportAccess';
 // Only metadata belongs in the repository. The account-scoped archive is private.
 // Pin exact reviewed bytes before giving a stored HTML document a script nonce.
 const files = {
-  html: ['Stakeout-Search-Intelligence-Library-V4.html', 'text/html; charset=utf-8', '8775ef9707488ecd62201acd81463e36315838af7b3f60d86b26cfcfa500d691'],
-  csv: ['Stakeout-SEO-Source-Index-V4.csv', 'text/csv; charset=utf-8', '35d6accbd47aadaa16ef635f42147814d066c029e1625e8b4ae11a52d68de486'],
+  html: ['Stakeout-Search-Intelligence-Library-V4.html', 'text/html; charset=utf-8', '3cf41f822a34a92a6f4ba63e9952e1d7c7a90e5677ca61580b6f0d01ff0129d9'],
+  csv: ['Stakeout-SEO-Source-Index-V4.csv', 'text/csv; charset=utf-8', '7f7d82ce508a32ace80bbf678665906574c2708b599d67733151c1243c95f39e'],
+  notes: ['Stakeout-Source-Notes.pdf', 'application/pdf', '2ee3b66d4ba2d6df5ecde476ef510bd95e24a1dc39921b208598014f202cc7e8'],
   pdf: ['Stakeout-Field-Playbooks-V4.pdf', 'application/pdf', 'c54177cfa429185225b5745200d9c2829a81389f6553e59fd386656ba6671ad2'],
 } as const;
 
@@ -37,7 +38,7 @@ export async function researchResponse(request: Request, session: LibrarySession
   if (checks.length && (selections.length || checks.length !== 1 || !/^\d{3}$/.test(checks[0]) ||
       request.headers.get('X-Research-Check') !== '1')) return unavailable();
   const kind = selections[0] ?? 'html';
-  if (selections.length > 1 || (kind !== 'html' && kind !== 'csv' && kind !== 'pdf')) return unavailable();
+  if (selections.length > 1 || (kind !== 'html' && kind !== 'csv' && kind !== 'pdf' && kind !== 'notes')) return unavailable();
   const [name, type, digest] = files[kind];
   try {
     const value = await read(scope, kind);
@@ -70,6 +71,7 @@ export async function researchResponse(request: Request, session: LibrarySession
     const bar = `<nav aria-label="Private library" class="wrap" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:12px 0;border-bottom:1px solid var(--line);font-size:13px">
       <a href="/scans">← Dashboard</a>
       <span class="badge" style="--accent:var(--gold);margin-right:auto">Private admin preview</span>
+      <a download href="?download=notes">Source notes PDF ↓</a>
       <a download href="?download=pdf">Field guide PDF ↓</a>
       <a download href="?download=csv">Source index CSV ↓</a>
       <a download href="?download=html">Offline HTML ↓</a>
@@ -82,3 +84,4 @@ export async function researchResponse(request: Request, session: LibrarySession
     return unavailable(503);
   }
 }
+
