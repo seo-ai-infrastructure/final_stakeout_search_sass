@@ -221,7 +221,7 @@ function Footer() {
     <div className="sh-wrap">
       <div className="sh-foot-top">
         <a href="#top">{logo}</a>
-        <nav aria-label="Stakeout links">{GLOBAL_HEADER_LINKS.map(l => <a key={l.key} href={l.href}>{l.key === 'webinar' ? 'Webinars' : l.label}</a>)}<a href={HREF.mcp}>Claude &amp; ChatGPT</a><a href="#sample-report">Sample report</a><a href="#call-guarantee">30-day guarantee</a></nav>
+        <nav aria-label="Stakeout links">{GLOBAL_HEADER_LINKS.map(l => <a key={l.key} href={l.href}>{l.key === 'webinar' ? 'Webinars' : l.label}</a>)}<a href={HREF.mcp}>Claude &amp; ChatGPT</a><a href="/research">Research library</a><a href="#sample-report">Sample report</a><a href="#call-guarantee">30-day guarantee</a></nav>
       </div>
       <div className="sh-legal"><span>© {new Date().getFullYear()} Marketing Divine LLC</span><a href={HREF.privacy}>Privacy</a><a href={HREF.terms}>Terms</a><a href={HREF.support}>Support</a></div>
     </div>
