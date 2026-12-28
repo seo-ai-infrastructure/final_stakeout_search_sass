@@ -23,8 +23,18 @@ export default {
       { source: '/wall-of-shame/index.html', destination: '/wall-of-shame', permanent: false },
     ];
   },
+  async headers() {
+    // Serve the approved static research snapshot independently of viewer state.
+    const headers = [
+      { key: 'X-Content-Type-Options', value: 'nosniff' },
+      { key: 'X-Frame-Options', value: 'DENY' },
+      { key: 'Referrer-Policy', value: 'no-referrer' },
+    ];
+    return [{ source: '/research', headers }, { source: '/research-files/:path*', headers }];
+  },
   async rewrites() {
     return [
+      { source: '/research', destination: '/research-files/library.html' },
       // Standalone marketing pages now use static Next shells for account-aware navigation;
       // their original content, explorers, data and media remain in public/.
       // How an AI app finds the sign-in for the MCP server (RFC 9728 and RFC 8414). Each is served at
