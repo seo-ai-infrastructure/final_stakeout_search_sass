@@ -17,6 +17,7 @@ import { officeSpecialistLabel, type OfficeRole } from '@stakeout/core/officeSpe
 import { OFFICE_MODEL_VALIDATION_LABELS, sanitizeOfficeModelValidation, type OfficeModelValidationPath } from '@stakeout/core/officeModelTypes';
 import OfficeModelSettings, { officeModelMoney, type OfficeModelSettingsValue } from './OfficeModelSettings';
 import OfficeAutomationPanel from './OfficeAutomationPanel';
+import OfficeBlueprint from './OfficeBlueprint';
 import OfficeCommandBar from './OfficeCommandBar';
 import OfficeGeoLoopPanel from './OfficeGeoLoopPanel';
 import OfficeSpecialistWorkspace, { OfficeSpecialistReportView, type OfficeSpecialistRequest, type OfficeSpecialistSources, type OfficeSpecialistScanChoice } from './OfficeSpecialistWorkspace';
@@ -296,6 +297,11 @@ export default function StakeoutOffice() {
   const attentionOrders = orders.filter(officeOrderNeedsAttention);
   const workerOnline = inventory?.worker.state === 'available';
   const canAnalyze = inventory?.capabilities.canAnalyze === true;
+  const [showDesks, setShowDesks] = useState(false);
+  const blueprintVisible = canAnalyze && !showDesks;
+  useEffect(() => {
+    if (blueprintVisible && !specialistSources && !sourcesError) void loadSpecialistSources();
+  }, [blueprintVisible, specialistSources, sourcesError, loadSpecialistSources]);
   const selectedModelProvider = modelSettings?.providers.find((provider) => provider.id === modelSettings.provider);
   const canUseAi = Boolean(modelSettings?.ready && workerOnline && inventory?.worker.supportsModelInterpretation
     && (modelSettings.provider !== 'google' || inventory?.worker.supportsGoogleCloud)
@@ -535,8 +541,16 @@ export default function StakeoutOffice() {
 
         {billingNotice && <div className={`${styles.notice} ${styles.successNotice}`} role="status"><ShieldCheck size={16} /><span>{billingNotice}</span><button type="button" onClick={() => setBillingNotice('')}>Dismiss</button></div>}
         {loadError && <div className={`${styles.notice} ${styles.error}`} role="alert"><TriangleAlert size={15} /><span>{loadError}{inventory ? ' Showing the last loaded workspace.' : ''}</span><button type="button" onClick={() => void loadInventory()}>Try again</button></div>}
-        {inventory && !workerOnline && canAnalyze && <div className={styles.notice}><Clock3 size={15} /><span>The team is waiting for its background connection. Assignments stay saved in the queue.{inventory.worker.heartbeatAt ? ` Last connected ${when(inventory.worker.heartbeatAt)}.` : ' No worker heartbeat has been received yet.'}</span></div>}
+        {!blueprintVisible && inventory && !workerOnline && canAnalyze && <div className={styles.notice}><Clock3 size={15} /><span>The team is waiting for its background connection. Assignments stay saved in the queue.{inventory.worker.heartbeatAt ? ` Last connected ${when(inventory.worker.heartbeatAt)}.` : ' No worker heartbeat has been received yet.'}</span></div>}
 
+        {canAnalyze && <nav aria-label="Office views" className={styles.viewTabs}>
+          <button type="button" aria-pressed={blueprintVisible} onClick={() => setShowDesks(false)}><FileText size={15} /> Search blueprint</button>
+          <button type="button" aria-pressed={!blueprintVisible} onClick={() => setShowDesks(true)}><Monitor size={15} /> Specialist desks</button>
+        </nav>}
+        {blueprintVisible ? <OfficeBlueprint key={selectedClient} scope={selectedClient} clients={clients} onClientChange={changeClient}
+          scans={scans} listings={listings} sources={specialistSources} sourcesLoading={sourcesLoading} sourcesError={sourcesError}
+          onRefresh={() => void loadSpecialistSources(true)} settings={modelSettings} onUsageChange={() => void loadModelSettings()}
+          onSettings={() => { setModelSettingsOpen(true); void loadModelSettings(); }} /> : <>
         <OfficeExperience presentation={presentation} deskPresentations={deskPresentations} clients={clients} selectedClient={selectedClient} canAssign={canAnalyze} onClientChange={changeClient} onAssign={openAssignmentForm} onOpenWork={openSavedWork} onOpenNeedsYou={openNeedsYou} onRoleOpen={changeRole} assignmentRole={assignmentRole} assignmentPanel={assignmentPanel} billing={inventory?.billing} checkoutBusy={checkoutBusy} checkoutError={checkoutError} onCheckout={(interval) => void startOfficeCheckout(interval)} onManageBilling={() => void openOfficeBillingPortal()} />
 
         <div className={styles.workspace}>
@@ -580,8 +594,9 @@ export default function StakeoutOffice() {
             <p className={styles.sideNote}><strong>One Stakeout account.</strong> Your specialists use authorized scans, listings and Google properties. Saved briefs stay private; publication and sharing remain explicit actions.</p>
           </div>
         </div>
+        </>}
       </div>
-      <OfficeCommandBar
+      {!blueprintVisible && <OfficeCommandBar
         selectedClient={selectedClient}
         activeOrder={activeOrder}
         attentionCount={attentionOrders.length}
@@ -600,7 +615,7 @@ export default function StakeoutOffice() {
           void loadInventory();
           setDetailRevision((value) => value + 1);
         }}
-      />
+      />}
       {evidence && detail && <EvidenceDrawer evidence={evidence} orderId={detail.id} baseline={evidence.scanId !== detail.scanId} onClose={() => setEvidence(null)} />}
       {modelSettingsOpen && <OfficeModelSettings settings={modelSettings} canManage={modelCanManage} canSave={canAnalyze} loading={modelLoading} error={modelError} onRetry={() => void loadModelSettings()} onClose={() => setModelSettingsOpen(false)} onSaved={(settings) => { setModelSettings(settings); setModelError(''); requestKey.current = null; void loadInventory(); }} />}
     </div>

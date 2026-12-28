@@ -139,7 +139,7 @@ function managedKey(provider: OfficeModelProvider): string | null {
   return value && validOfficeApiKey(value, provider) ? value : null;
 }
 const fingerprint = (value: string,google?: OfficeGoogleConnection,anthropic?:OfficeAnthropicConnection) => createHash('sha256').update('stakeout-office-managed:' + value + (google ? ':'+JSON.stringify(google) : '') + (anthropic?':anthropic:'+JSON.stringify(anthropic):'')).digest('hex');
-function dailyLimit(): number {
+export function dailyLimit(): number {
   const value = Number(process.env.OFFICE_MODEL_DAILY_LIMIT_MICROS);
   return Number.isSafeInteger(value) && value >= 0 ? Math.min(value, OFFICE_MODEL_LIMITS.dailyCostMicros) : OFFICE_MODEL_LIMITS.dailyCostMicros;
 }
@@ -169,16 +169,44 @@ function requireGoogleModelMode(provider:OfficeModelProvider,model:string,google
   if(provider==='google'&&(!google||!officeModelProfile(provider,model)?.googleModes?.includes(google.mode)))
     throw new OfficeModelError('GOOGLE_MODEL_MODE','This Google Cloud model requires a supported connection mode. Gemini 3.5 Flash-Lite requires a Google Cloud project.',400);
 }
+/** Both Office workflows share a UTC account budget. Unknown provider outcomes
+ * hold their allowance across days. Older installations have no blueprints yet. */
+export async function blueprintStoreExists(tx: Pick<Tx, '$queryRaw'>): Promise<boolean> {
+  const [row] = await tx.$queryRaw<{ installed: boolean }[]>`
+    SELECT to_regclass('"OfficeBlueprintAttempt"') IS NOT NULL AS installed`;
+  return row.installed;
+}
+
+export async function officeDailyUsage(tx: Pick<Tx, '$queryRaw'>, userId: string): Promise<OfficeModelUsageTotals> {
+  type Totals = { cost: bigint; reserved: bigint; input: bigint; output: bigint };
+  const [regular] = await tx.$queryRaw<Totals[]>`
+    SELECT COALESCE(SUM("costMicros") FILTER (WHERE today),0) AS cost,
+      COALESCE(SUM("reservedMicros") FILTER (WHERE "state" IN ('RESERVED','HELD_UNCERTAIN')),0) AS reserved,
+      COALESCE(SUM("inputTokens") FILTER (WHERE today),0) AS input,
+      COALESCE(SUM("outputTokens") FILTER (WHERE today),0) AS output
+    FROM (SELECT *, "createdAt">=(date_trunc('day',NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') AS today
+      FROM "OfficeModelUsage" WHERE "userId"=${userId}) AS ledger`;
+  const [blueprint] = await blueprintStoreExists(tx) ? await tx.$queryRaw<Totals[]>`
+    SELECT COALESCE(SUM("costMicros") FILTER (WHERE today),0) AS cost,
+      COALESCE(SUM("reservedMicros") FILTER (WHERE "state" IN ('RESERVED','HELD_UNCERTAIN')),0) AS reserved,
+      COALESCE(SUM("inputTokens") FILTER (WHERE today),0) AS input,
+      COALESCE(SUM("outputTokens") FILTER (WHERE today),0) AS output
+    FROM (SELECT *, "createdAt">=(date_trunc('day',NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') AS today
+      FROM "OfficeBlueprintAttempt" WHERE "userId"=${userId}) AS ledger` : [];
+  return {
+    costMicros: Number(regular.cost) + Number(blueprint?.cost ?? 0),
+    reservedMicros: Number(regular.reserved) + Number(blueprint?.reserved ?? 0),
+    inputTokens: Number(regular.input) + Number(blueprint?.input ?? 0),
+    outputTokens: Number(regular.output) + Number(blueprint?.output ?? 0),
+  };
+}
+
 export async function getOfficeModelSettings(userId: string): Promise<OfficeModelSettings> {
   const db = await database();
   const [settings, credentials, usage] = await Promise.all([
     db.$queryRaw<SavedSettings[]>`SELECT "fundingMode","provider","model","modelChoicesJson" FROM "OfficeModelSettings" WHERE "userId"=${userId}`,
     db.$queryRaw<Credential[]>`SELECT "id","provider","last4","version","connectionJson" FROM "OfficeModelCredential" WHERE "userId"=${userId} AND "revokedAt" IS NULL`,
-    db.$queryRaw<{ cost: bigint; reserved: bigint; input: bigint; output: bigint }[]>`SELECT COALESCE(SUM(CASE WHEN "createdAt">=(date_trunc('day',NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') THEN "costMicros" ELSE 0 END),0) AS cost,
-      COALESCE(SUM(CASE WHEN "state" IN ('RESERVED','HELD_UNCERTAIN') THEN "reservedMicros" ELSE 0 END),0) AS reserved,
-      COALESCE(SUM(CASE WHEN "createdAt">=(date_trunc('day',NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') THEN "inputTokens" ELSE 0 END),0) AS input,
-      COALESCE(SUM(CASE WHEN "createdAt">=(date_trunc('day',NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') THEN "outputTokens" ELSE 0 END),0) AS output
-      FROM "OfficeModelUsage" WHERE "userId"=${userId}`,
+    officeDailyUsage(db, userId),
   ]);
   const saved=settings[0];
   const selected = saved ? {fundingMode:saved.fundingMode,provider:saved.provider} : { fundingMode: 'byok' as const, provider: 'openai' as const };
@@ -202,7 +230,7 @@ export async function getOfficeModelSettings(userId: string): Promise<OfficeMode
   const ready = enabled && compatibleMode && anthropicScopeValid && (selected.fundingMode === 'managed' ? provider.managedAvailable : vaultReady && provider.hasKey);
   return { ...selected, model:selectedModel,ready, vaultReady, providers,...(google?{google}:{}),...(anthropic?{anthropic}:{}),
     limits: { maxCostMicros: OFFICE_MODEL_LIMITS.maxCostMicros, dailyCostMicros: dailyLimit(), maxOutputTokens: officeModelProfile(selected.provider,selectedModel)!.maxOutputTokens },
-    usageToday: { costMicros: Number(usage[0]?.cost ?? 0), reservedMicros: Number(usage[0]?.reserved ?? 0), inputTokens: Number(usage[0]?.input ?? 0), outputTokens: Number(usage[0]?.output ?? 0) },
+    usageToday: usage,
     note: !enabled ? `${selected.provider==='google'?'Google Cloud':'AI'} interpretation is being enabled. You can save a key now; verified scan briefs remain available.` : !anthropicScopeValid ? 'The saved Claude workspace configuration is invalid. Update it before checking the connection or running AI interpretation.' : !compatibleMode&&google ? 'The selected model is not supported by this Google Cloud connection mode. Choose Gemini 3.8 Flash or connect a Google Cloud project.' : ready ? 'Ready to try. Provider access is checked when an assignment runs. API usage stays separate from phone sessions.' : 'Connect an API key to add optional AI interpretation. Verified scan briefs are available without a model connection.' };
 }
 export async function saveOfficeModelSettings(userId: string, input: { fundingMode: unknown; provider: unknown; apiKey?: unknown; google?: unknown; anthropic?: unknown; model?: unknown }): Promise<OfficeModelSettings> {
@@ -364,15 +392,14 @@ export async function reserveOfficeModelUsage(input: ModelReservationInput): Pro
     if (prior.length >= 3 || priorInvalidOutputCount >= 2) return {kind:'blocked',reason:'This assignment reached its model request or output-repair limit.'};
     const duplicate = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "OfficeModelUsage" WHERE "stepId"=${input.stepId} AND "attempt"=${input.attempt}`;
     if (duplicate.length) return {kind:'blocked',reason:'This model attempt has already been recorded.'};
-    const totals = (await tx.$queryRaw<{ spent: bigint; reserved: bigint; dailySpent: bigint; dailyReserved: bigint }[]>`
-      SELECT COALESCE(SUM(CASE WHEN "workOrderId"=${input.workOrderId} THEN "costMicros" ELSE 0 END),0) AS spent,
-      COALESCE(SUM(CASE WHEN "workOrderId"=${input.workOrderId} AND "state" IN ('RESERVED','HELD_UNCERTAIN') THEN "reservedMicros" ELSE 0 END),0) AS reserved,
-      COALESCE(SUM(CASE WHEN "createdAt">=(date_trunc('day',NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') THEN "costMicros" ELSE 0 END),0) AS "dailySpent",
-      COALESCE(SUM(CASE WHEN "state" IN ('RESERVED','HELD_UNCERTAIN') THEN "reservedMicros" ELSE 0 END),0) AS "dailyReserved"
-      FROM "OfficeModelUsage" WHERE "userId"=${input.userId}`)[0];
+    const totals = (await tx.$queryRaw<{ spent: bigint; reserved: bigint }[]>`
+      SELECT COALESCE(SUM("costMicros"),0) AS spent,
+        COALESCE(SUM("reservedMicros") FILTER (WHERE "state" IN ('RESERVED','HELD_UNCERTAIN')),0) AS reserved
+      FROM "OfficeModelUsage" WHERE "userId"=${input.userId} AND "workOrderId"=${input.workOrderId}`)[0];
+    const daily = await officeDailyUsage(tx, input.userId);
     // Unknown reservations carry across days until reconciled; time alone never makes them free.
     if (!officeBudgetAllows(Number(totals.spent),Number(totals.reserved),input.reservedMicros,input.selection.maxCostMicros) ||
-        !officeBudgetAllows(Number(totals.dailySpent),Number(totals.dailyReserved),input.reservedMicros,dailyLimit())) return {kind:'blocked',reason:'The Office model allowance for this assignment or account has been reached. Phone sessions are unaffected.'};
+        !officeBudgetAllows(daily.costMicros,daily.reservedMicros,input.reservedMicros,dailyLimit())) return {kind:'blocked',reason:'The Office model allowance for this assignment or account has been reached. Phone sessions are unaffected.'};
     const id = randomUUID();
     await tx.$executeRaw`INSERT INTO "OfficeModelUsage" ("id","userId","workOrderId","stepId","attempt","fence","provider","model","fundingMode","credentialId","credentialVersion","profileVersion","state","reservedMicros")
       VALUES (${id},${input.userId},${input.workOrderId},${input.stepId},${input.attempt},${input.fence},${input.selection.provider},${input.selection.model},${input.selection.fundingMode},${input.selection.credentialId},${input.selection.credentialVersion},${input.selection.profileVersion},'RESERVED',${input.reservedMicros})`;

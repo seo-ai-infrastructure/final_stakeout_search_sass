@@ -73,14 +73,11 @@ async function section<T>(label: string, collect: () => Promise<OfficeGbpSection
   finally { if (timer) clearTimeout(timer); }
 }
 
-export async function collectOfficeGbpSnapshot(user: OfficeGbpUser, selection: { profileId: string; locationId: string }): Promise<OfficeGbpSnapshot> {
-  const authorized = await readOfficeGbpLocation(user, selection);
+/** Read listing details only after readOfficeGbpLocation has authorized this exact profile and location. */
+export async function readOfficeListingDetails(authorized: Awaited<ReturnType<typeof readOfficeGbpLocation>>) {
   const t = { profile: authorized.profileId, location: authorized.locationId };
-  const listing = officeGbpListing(authorized.location);
-  if (!listing.title) throw new InputError('Google did not return a business name for this listing. Reconnect the profile before assigning work.', 409);
-  const capturedAt = new Date().toISOString(), period = officeGbpPeriod(new Date(capturedAt));
   const get = <T>(what: string, query: Record<string, string> = {}) => postproxy<T>(gbpPath(t.profile, what), { query: { location_id: t.location, ...query } });
-  const [attributes, services, links, reviews, posts, changes, insights] = await Promise.all([
+  const [attributes, services, links] = await Promise.all([
     section('Attributes', async () => {
       const [available, current] = await Promise.all([get<{ attributeMetadata?: unknown[]; nextPageToken?: string }>('available_attributes', { page_size: '200' }), get<{ attributes?: unknown[] }>('attributes')]);
       const rows = readAttributes(available.attributeMetadata ?? [], current.attributes ?? []);
@@ -97,6 +94,18 @@ export async function collectOfficeGbpSnapshot(user: OfficeGbpUser, selection: {
       const rows = readLinks(raw.placeActionLinks ?? []);
       return { data: rows.slice(0, 100).map(item => ({ type: clean(item.type, 100), uri: clean(item.uri, 2000) })), problem: null, partial: Boolean(raw.nextPageToken) || rows.length > 100 };
     }),
+  ]);
+  return { attributes, services, links };
+}
+
+export async function collectOfficeGbpSnapshot(user: OfficeGbpUser, selection: { profileId: string; locationId: string }): Promise<OfficeGbpSnapshot> {
+  const authorized = await readOfficeGbpLocation(user, selection);
+  const t = { profile: authorized.profileId, location: authorized.locationId };
+  const listing = officeGbpListing(authorized.location);
+  if (!listing.title) throw new InputError('Google did not return a business name for this listing. Reconnect the profile before assigning work.', 409);
+  const capturedAt = new Date().toISOString(), period = officeGbpPeriod(new Date(capturedAt));
+  const [{ attributes, services, links }, reviews, posts, changes, insights] = await Promise.all([
+    readOfficeListingDetails(authorized),
     section('Reviews', async () => {
       const items: NonNullable<OfficeGbpSnapshot['reviews']['data']>['items'] = [];
       let total: number | null = null, hasMore = false, excluded = 0;

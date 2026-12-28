@@ -20,7 +20,7 @@ type GaReport = { rows?: GaRow[]; rowCount?: number; metadata?: {
   dataTruncationReasons?: unknown[]; schemaRestrictionResponse?: { activeMetricRestrictions?: unknown[] };
   emptyReason?: string; timeZone?: string;
 } };
-export type OfficeReportingCollectionOptions = { daily?: boolean; conversionRates?: boolean };
+export type OfficeReportingCollectionOptions = { daily?: boolean; conversionRates?: boolean; queryPagePairs?: boolean };
 const clean = (value: unknown, max = 300) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const n = (value: unknown): number | null => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value * 100) / 100 : null;
 const gaValue = (row: GaRow | undefined, index: number) => {
@@ -123,6 +123,21 @@ async function searchConsole(token: string, property: string, page: string | nul
         rows: periodDates(p).map(({ date, previousDate }) => ({ date, previousDate, clicks: n(rows.get(date)?.clicks), previousClicks: n(prior.get(previousDate)?.clicks), impressions: n(rows.get(date)?.impressions), previousImpressions: n(prior.get(previousDate)?.impressions), position: n(rows.get(date)?.position), previousPosition: n(prior.get(previousDate)?.position) })) });
     } catch { dailyLimitations.push('Search Console daily observations could not be read. The independent aggregate totals and bounded query/page breakdowns remain available.'); }
   }
+  const pairNotes: string[] = [];
+  const pairs: OfficeSpecialistTable[] = [];
+  if (options.queryPagePairs) {
+    try {
+      // Separate top queries and top URLs cannot establish which page actually matched a query.
+      const data = await google<GscReport>(token, 'https://www.googleapis.com/webmasters/v3/sites/' + encodeURIComponent(property) + '/searchAnalytics/query',
+        { ...officeReportingGscRequest(current, page, null), dimensions: ['query', 'page'], rowLimit: 30 });
+      const rows = (data.rows ?? []).filter(row => row.keys?.[0] && row.keys?.[1]).slice(0, 30);
+      pairs.push({ id: 'gsc-query-pages', title: 'Searches and matched pages', sourceIds: ['gsc'],
+        note: 'Up to 30 current-period query and URL pairs returned together by Search Console. Google omits some searches. These rows are separate from property totals.',
+        columns: [{ key: 'query', label: 'Search' }, { key: 'page', label: 'Page' }, { key: 'clicks', label: 'Clicks' }, { key: 'impressions', label: 'Impressions' }, { key: 'position', label: 'Avg. position' }],
+        rows: rows.map(row => ({ query: clean(row.keys![0], 500), page: clean(row.keys![1], 2000), clicks: n(row.clicks), impressions: n(row.impressions), position: n(row.position) })) });
+      if (!rows.length) pairNotes.push('No query and page pairs were returned for the selected period and scope.');
+    } catch { pairNotes.push('Matched Search Console queries and URLs are unavailable. Do not infer matches from independent tables.'); }
+  }
   const total = (report: GscReport, field: 'clicks' | 'impressions') => report.rows?.length ? n(report.rows[0][field]) : null;
   const clicks = total(now, 'clicks'), impressions = total(now, 'impressions'), oldClicks = total(was, 'clicks'), oldImpressions = total(was, 'impressions');
   const aggregateLimitations = [now.rows?.length ? '' : 'current', was.rows?.length ? '' : 'prior'].filter(Boolean)
@@ -137,14 +152,14 @@ async function searchConsole(token: string, property: string, page: string | nul
       columns: [{ key, label: key === 'query' ? 'Search' : 'Page' }, { key: 'clicks', label: 'Clicks' }, { key: 'previous', label: 'Previous clicks' }, { key: 'impressions', label: 'Impressions' }, { key: 'position', label: 'Avg. position' }],
       rows: (data.rows ?? []).filter(row => row.keys?.[0]).slice(0, 10).map(row => ({ [key]: clean(row.keys![0], 2000), clicks: n(row.clicks), previous: old.has(row.keys![0]) ? n(old.get(row.keys![0])!.clicks) : null, impressions: n(row.impressions), position: n(row.position) })) };
   };
-  return { source: { id: 'gsc', label: 'Google Search Console', kind: 'gsc', status: aggregateLimitations.length || dailyLimitations.length ? 'partial' : 'available', capturedAt: at, scope,
-    note: note + (aggregateLimitations.length ? ' One or both periods returned no aggregate observations; missing totals are unavailable, not zero.' : '') + (dailyLimitations.length ? ' Daily observations are unavailable.' : ''),
+  return { source: { id: 'gsc', label: 'Google Search Console', kind: 'gsc', status: aggregateLimitations.length || dailyLimitations.length || pairNotes.length ? 'partial' : 'available', capturedAt: at, scope,
+    note: note + (aggregateLimitations.length ? ' One or both periods returned no aggregate observations; missing totals are unavailable, not zero.' : '') + (dailyLimitations.length ? ' Daily observations are unavailable.' : '') + (pairNotes.length ? ' Matched queries and pages are unavailable.' : ''),
     href: 'https://search.google.com/search-console/performance/search-analytics?resource_id=' + encodeURIComponent(property) },
     metrics: [metric('gsc.clicks', 'Organic search clicks', clicks, oldClicks, 'gsc', scope), metric('gsc.impressions', 'Organic search impressions', impressions, oldImpressions, 'gsc', scope),
       metric('gsc.ctr', 'Organic click-through rate', ctr(clicks, impressions), ctr(oldClicks, oldImpressions), 'gsc', 'Aggregate clicks divided by aggregate impressions. A zero impression denominator is unavailable.', 'percent'),
       metric('gsc.position', 'Average search position', n(now.rows?.[0]?.position), n(was.rows?.[0]?.position), 'gsc', 'Google’s aggregate average position; lower is better. Query and device mix can change it.', 'position')],
-    tables: [table('gsc-queries', 'Searches driving clicks', queries, queriesWas, 'query'), table('gsc-pages', 'Pages receiving organic clicks', pages, pagesWas, 'page'), ...daily],
-    limitations: ['Search Console omits some low-volume query rows for privacy. Queries and pages are bounded breakdowns; the scorecard uses independent aggregate totals.', ...(page ? [pageScopeNote] : []), ...aggregateLimitations, ...dailyLimitations] };
+    tables: [table('gsc-queries', 'Searches driving clicks', queries, queriesWas, 'query'), table('gsc-pages', 'Pages receiving organic clicks', pages, pagesWas, 'page'), ...pairs, ...daily],
+    limitations: ['Search Console omits some low-volume query rows for privacy. Queries and pages are bounded breakdowns; the scorecard uses independent aggregate totals.', ...(page ? [pageScopeNote] : []), ...aggregateLimitations, ...pairNotes, ...dailyLimitations] };
 }
 
 async function analytics(token: string, property: string, page: string | null, p: OfficeReportingPeriod, at: string, options: OfficeReportingCollectionOptions): Promise<Section> {
@@ -310,10 +325,14 @@ const scanFields = { id: true, userId: true, campaignId: true, targetBusiness: t
   centerLat: true, centerLng: true, gridSize: true, spacingKm: true, targetType: true, network: true, city: true, stateCode: true, completedPins: true, totalPins: true } as const;
 type AnchorScan = Prisma.GridScanGetPayload<{ select: typeof scanFields }>;
 
-async function scanPerformance(user: User, anchor: AnchorScan | null, placeId: string | null, p: OfficeReportingPeriod, at: string): Promise<Section> {
+// Conversation Loop and AI Mode have separate evidence and no Local Pack denominator.
+const nonGridSurfaces = ['mobile_conversation', 'desktop_aimode'];
+async function scanPerformance(user: User, anchor: AnchorScan | null, placeId: string | null, p: OfficeReportingPeriod, at: string, blueprint: boolean): Promise<Section> {
   if (!anchor && !placeId) return failure('scans', 'Saved scan visibility', 'scans', at, 'The listing has no verified place ID for matching saved scans. Select a scan directly to include its evidence.', 'not_selected');
   const identity: Prisma.GridScanWhereInput = anchor?.targetPlaceId ? { targetPlaceId: anchor.targetPlaceId } : anchor?.targetKgmid ? { targetKgmid: anchor.targetKgmid } : anchor ? { campaignId: anchor.campaignId } : { targetPlaceId: placeId };
-  const rows = await db.gridScan.findMany({ where: { userId: user.id, ...identity, status: { in: ['COMPLETED', 'PARTIAL'] }, completedPins: { gt: 0 }, createdAt: { gte: new Date(p.previousFrom + 'T00:00:00Z'), lte: new Date(p.to + 'T23:59:59.999Z') } },
+  const rows = await db.gridScan.findMany({ where: { userId: user.id, ...identity,
+    ...(blueprint ? { targetType: { notIn: nonGridSurfaces }, ...(!anchor?.targetPlaceId && !anchor?.targetKgmid && anchor ? { targetBusiness: { equals: anchor.targetBusiness, mode: 'insensitive' as const } } : {}) } : {}),
+    status: { in: ['COMPLETED', 'PARTIAL'] }, completedPins: { gt: 0 }, createdAt: { gte: new Date(p.previousFrom + 'T00:00:00Z'), lte: new Date(p.to + 'T23:59:59.999Z') } },
     select: scanFields, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 501 });
   const groups = new Map<string, { current?: AnchorScan; previous?: AnchorScan }>();
   for (const row of rows.slice(0, 500)) {
@@ -355,11 +374,22 @@ async function scanPerformance(user: User, anchor: AnchorScan | null, placeId: s
       'One latest capture per exact series is used in each period; unmatched grids and surfaces are not treated as a trend.', ...(bounded ? ['The saved scan section is bounded or contains unreadable series; inspect its source ledger before treating it as full client coverage.'] : [])] };
 }
 
+/** Blueprints can start with just website properties. Specialist work orders always need a client anchor. */
+export async function collectOfficeBlueprintSources(user: User, selection: OfficeReportingSelection) {
+  return collectOfficeSources(user, selection, { queryPagePairs: true, conversionRates: true }, 'blueprint');
+}
+
 /** Collect only explicitly selected, authorized sources; freeze sanitized values rather than credentials or raw responses. */
 export async function collectOfficeReportingSnapshot(user: User, selection: OfficeReportingSelection, options: OfficeReportingCollectionOptions = {}): Promise<OfficeReportingSnapshot> {
+  const { snapshot } = await collectOfficeSources(user, selection, options, 'specialist');
+  if (!validateOfficeReportingSnapshot(snapshot)) throw new InputError('The collected report could not be validated. Try a smaller period or fewer sources.', 502);
+  return snapshot;
+}
+
+async function collectOfficeSources(user: User, selection: OfficeReportingSelection, options: OfficeReportingCollectionOptions, mode: 'specialist' | 'blueprint') {
   const capturedAt = new Date().toISOString(), period = officeReportingPeriod(selection, new Date(capturedAt));
   const scanId = clean(selection.scanId, 100), profileId = clean(selection.profileId, 80), locationId = clean(selection.locationId, 200);
-  if (!scanId && !(profileId && locationId)) throw new InputError('Choose a saved scan or connected Google listing as the report’s client anchor.');
+  if (mode === 'specialist' && !scanId && !(profileId && locationId)) throw new InputError('Choose a saved scan or connected Google listing as the report’s client anchor.');
   if (Boolean(profileId) !== Boolean(locationId)) throw new InputError('Choose both the Google profile and listing.');
   const hasGoogle = Boolean(selection.gscSiteUrl || selection.gaPropertyId);
   if (hasGoogle && selection.confirmSources !== true) throw new InputError('Confirm that the selected website sources belong to this report’s client.');
@@ -371,6 +401,7 @@ export async function collectOfficeReportingSnapshot(user: User, selection: Offi
     profileId ? readOfficeGbpLocation(user, { profileId, locationId }) : Promise.resolve(null),
     hasGoogle ? googleInventory(user) : Promise.resolve(null),
   ]);
+  if (mode === 'blueprint' && anchor && nonGridSurfaces.includes(anchor.targetType)) throw new InputError('Choose a local grid scan for the map results.');
   if (scanId && !anchor) throw new InputError('That completed scan is not available in this account.', 404);
   if (anchor && listing && (!anchor.targetPlaceId || !listing.placeId || anchor.targetPlaceId !== listing.placeId))
     throw new InputError('The scan and listing do not have the same verified Google place ID. Choose one client anchor instead of combining them.', 409);
@@ -387,13 +418,13 @@ export async function collectOfficeReportingSnapshot(user: User, selection: Offi
     listing ? attempt('reviews', 'Google reviews', 'reviews', () => listingReviews(profileId, locationId, period, capturedAt)) : failure('reviews', 'Google reviews', 'reviews', capturedAt, noListing, 'not_selected'),
     gscSite ? inventory?.token && inventory.sitesReadable ? attempt('gsc', 'Google Search Console', 'gsc', () => searchConsole(inventory.token!, gscSite, page, period, capturedAt, options)) : failure('gsc', 'Google Search Console', 'gsc', capturedAt, noGoogle, inventory?.options.connected ? 'unavailable' : 'not_connected') : failure('gsc', 'Google Search Console', 'gsc', capturedAt, 'No Search Console property was selected.', 'not_selected'),
     gaProperty ? inventory?.token && inventory.propertiesReadable ? attempt('ga4', 'Google Analytics 4', 'ga4', () => analytics(inventory.token!, gaProperty, page, period, capturedAt, options)) : failure('ga4', 'Google Analytics 4', 'ga4', capturedAt, noGoogle, inventory?.options.connected ? 'unavailable' : 'not_connected') : failure('ga4', 'Google Analytics 4', 'ga4', capturedAt, 'No Analytics property was selected.', 'not_selected'),
-    attempt('scans', 'Saved scan visibility', 'scans', () => scanPerformance(user, anchor, listing?.placeId ?? null, period, capturedAt)),
+    mode === 'blueprint' && !anchor && !listing ? failure('scans', 'Saved scan visibility', 'scans', capturedAt, 'No saved grid scan or connected listing selected.', 'not_selected')
+      : attempt('scans', 'Saved scan visibility', 'scans', () => scanPerformance(user, anchor, listing?.placeId ?? null, period, capturedAt, mode === 'blueprint')),
   ]);
   const snapshot: OfficeReportingSnapshot = { schemaVersion: 1, specialist: 'reporting', userId: user.id, capturedAt, subject, scanId: anchor?.id ?? null, profileId: listing?.profileId ?? null,
     locationId: listing?.locationId ?? null, placeId: listing?.placeId ?? anchor?.targetPlaceId ?? null, website: page || clean(listing?.location.websiteUri, 2048) || (anchor?.targetDomain ? 'https://' + anchor.targetDomain : null),
     period, sources: sections.map(section => section.source), metrics: sections.flatMap(section => section.metrics), tables: sections.flatMap(section => section.tables),
     limitations: [...new Set(sections.flatMap(section => section.limitations)), ...(period.to > new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10) ? ['The selected end date includes recent days that Google may not have finished reporting.'] : [])] };
   const frozen = JSON.parse(JSON.stringify(snapshot)) as OfficeReportingSnapshot;
-  if (!validateOfficeReportingSnapshot(frozen)) throw new InputError('The collected report could not be validated. Try a smaller period or fewer sources.', 502);
-  return frozen;
+  return { snapshot: frozen, anchor, listing };
 }
