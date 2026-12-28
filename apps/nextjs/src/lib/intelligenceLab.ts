@@ -5,6 +5,7 @@ import {InputError} from '@stakeout/core/grid';
 import {getSignedInUser} from './auth';
 import {isAgent} from './acting';
 import {youtubeIdOf} from './webinar';
+import {announceLabPublication,announcementStatus} from './intelligenceLabAnnouncements';
 import {grantActive,releaseAllowed,safeLabLink,labText,labId,defaultLabConfig,labRoom,labContentKind,labContentVisible,LAB_CONTENT_KINDS,labLessonOrder,isLabLesson,type LabLessonComments,type LabArchivedEntry,type LabContentKind,type LabRoom,type LabChatView,type LabGrant,type LabConfig,type LabEntry,type LabView,type DiscordRequest} from './intelligenceLabRules';
 
 const S={member:'intelligence-lab-member',config:'intelligence-lab-config',meeting:'intelligence-lab-meeting',resource:'intelligence-lab-resource',lesson:'intelligence-lab-lesson',comment:'intelligence-lab-lesson-comment',post:'intelligence-lab-post',idea:'intelligence-lab-idea',vote:'intelligence-lab-vote',feedback:'intelligence-lab-feedback',report:'intelligence-lab-report',discord:'intelligence-lab-discord',rate:'intelligence-lab-rate'} as const;
@@ -87,7 +88,7 @@ export async function labView():Promise<LabView>{
   const byUser=new Map(users.map(u=>[u.id,u])),byRequest=new Map(requests.map(r=>[r.key,decode<DiscordRequest>(r)]));
   const archiveGroups=await Promise.all(LAB_CONTENT_KINDS.map(async contentKind=>({contentKind,items:await entries(contentScope(contentKind),true,201)})));
   const archive:LabArchivedEntry[]=archiveGroups.flatMap(({contentKind,items})=>items.slice(0,200).map(e=>({contentKind,entry:publicEntry(e),...(contentKind==='idea'?{votes:Number(byIdea.get(e.id)?.count??0)}:{})}))).sort((a,b)=>String(b.entry.archivedAt).localeCompare(String(a.entry.archivedAt)));
-  view.management={archive,archiveMore:archiveGroups.some(g=>g.items.length>200),members:grants.flatMap(r=>{const u=byUser.get(r.key),g=decode<LabGrant>(r);return u&&g?[{email:u.email,name:u.name,until:g.until,revoked:Boolean(g.revoked),discord:byRequest.get(r.key)??null}]:[];}),
+  view.management={announcements:await announcementStatus().catch(()=>({configured:false,recent:[]})),archive,archiveMore:archiveGroups.some(g=>g.items.length>200),members:grants.flatMap(r=>{const u=byUser.get(r.key),g=decode<LabGrant>(r);return u&&g?[{email:u.email,name:u.name,until:g.until,revoked:Boolean(g.revoked),discord:byRequest.get(r.key)??null}]:[];}),
    paidSeats:paid.map(p=>({email:p.email,tier:p.tier,paidAt:p.paidAt.toISOString()})),
    reports:reports.flatMap(r=>{const x=decode<{kind:string;entryId:string;at:string}>(r);return x?[{id:r.key,...x}]:[];}),
    discordRequests:requests.flatMap(r=>{const u=byUser.get(r.key),request=decode<DiscordRequest>(r);return u&&request?[{email:u.email,request}]:[];})};
@@ -168,6 +169,7 @@ export async function labAction(b:Record<string,unknown>){
    const changed=await db.$executeRaw`UPDATE "Kept" SET value=${JSON.stringify(entry)},"updatedAt"=now() WHERE scope=${S.lesson} AND key=${entry.id} AND value::jsonb=${JSON.stringify(old)}::jsonb`;
    if(!changed)throw new InputError('This lesson changed. Reload before editing.',409);
   }else await put(S.lesson,entry.id,entry);
+  if(!old||old.hidden||!old.youtubeId)await announceLabPublication('lesson',entry);
  }else if(action==='meeting'||action==='resource'){
   adminOnly(v.admin);
   const entry=make(required(b.title,120,'Title'),labText(b.body,4000));
@@ -180,6 +182,7 @@ export async function labAction(b:Record<string,unknown>){
    if(b.link){const link=safeLabLink(b.link);if(!link)throw new InputError('Use a valid HTTPS or site resource link.');entry.link=link;}
   }
   await put(action==='meeting'?S.meeting:S.resource,entry.id,entry);
+  if(action==='resource')await announceLabPublication('resource',entry);
  }else if(action==='archive'||action==='unarchive'){
   adminOnly(v.admin);const kind=labContentKind(b.kind);
   if(!kind||!labId(b.id))throw new InputError('Invalid Lab item.');
@@ -197,9 +200,11 @@ export async function labAction(b:Record<string,unknown>){
   if(!kind||!labId(b.id))throw new InputError('Invalid item.');
   const scope=contentScope(kind);
   const e=await get<StoredEntry>(scope,b.id);if(!e)throw new InputError('Not available.',404);
+  const wasHidden=e.hidden;
   if(typeof b.hidden==='boolean')e.hidden=b.hidden;
   if(b.status!==undefined){if(!['open','planned','running','results','closed','resolved'].includes(String(b.status)))throw new InputError('Invalid status.');e.status=String(b.status);}
   await updateEntry(scope,e);
+  if(wasHidden&&b.hidden===false&&(kind==='lesson'||kind==='resource'))await announceLabPublication(kind,e);
  }else throw new InputError('Unknown action.');
  return labView();
 }
