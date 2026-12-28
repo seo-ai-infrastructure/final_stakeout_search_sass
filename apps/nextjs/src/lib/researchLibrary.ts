@@ -1,3 +1,4 @@
+import { checkPublication } from './checkPatent';
 import { createHash, randomBytes } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { privateHeaders } from './privateReportAccess';
@@ -5,9 +6,9 @@ import { privateHeaders } from './privateReportAccess';
 // Only metadata belongs in the repository. The account-scoped archive is private.
 // Pin exact reviewed bytes before giving a stored HTML document a script nonce.
 const files = {
-  html: ['Stakeout-Search-Intelligence-Library-V3.html', 'text/html; charset=utf-8', 'baa4a89b447684ef771185362a9dd5fd1e9244825fc5cee7a692e76bfee70ee4'],
-  csv: ['Stakeout-SEO-Source-Index-V3.csv', 'text/csv; charset=utf-8', 'a441ffb979c52b7b371b59297ecde81b318bd73498e95c57a79351f75d55da79'],
-  pdf: ['Stakeout-Field-Playbooks-V3.pdf', 'application/pdf', '937004c1a096f3172b1ce1be1413f769ed108f2d25cb3826dff16e6a40801f2c'],
+  html: ['Stakeout-Search-Intelligence-Library-V4.html', 'text/html; charset=utf-8', '8775ef9707488ecd62201acd81463e36315838af7b3f60d86b26cfcfa500d691'],
+  csv: ['Stakeout-SEO-Source-Index-V4.csv', 'text/csv; charset=utf-8', '35d6accbd47aadaa16ef635f42147814d066c029e1625e8b4ae11a52d68de486'],
+  pdf: ['Stakeout-Field-Playbooks-V4.pdf', 'application/pdf', 'c54177cfa429185225b5745200d9c2829a81389f6553e59fd386656ba6671ad2'],
 } as const;
 
 type FileKind = keyof typeof files;
@@ -19,7 +20,7 @@ export async function researchScope(session: LibrarySession): Promise<string | n
   const user = await session.getViewer().catch(() => null);
   if (!user?.id || user.role !== 'ADMIN' || user.teamOf !== null) return null;
   // The signed-in individual supplies the namespace. Only the reviewer's has assets.
-  return 'research-library-v3:' + user.id;
+  return 'research-library-v4:' + user.id;
 }
 
 const unavailable = (status = 404) => new Response(status === 404 ? 'Not found' : 'Preview unavailable', {
@@ -30,7 +31,11 @@ export async function researchResponse(request: Request, session: LibrarySession
   read: (scope: string, key: FileKind) => Promise<string | null>) {
   const scope = await researchScope(session);
   if (!scope) return unavailable();
-  const selections = new URL(request.url).searchParams.getAll('download');
+  const params = new URL(request.url).searchParams;
+  const selections = params.getAll('download');
+  const checks = params.getAll('check');
+  if (checks.length && (selections.length || checks.length !== 1 || !/^\d{3}$/.test(checks[0]) ||
+      request.headers.get('X-Research-Check') !== '1')) return unavailable();
   const kind = selections[0] ?? 'html';
   if (selections.length > 1 || (kind !== 'html' && kind !== 'csv' && kind !== 'pdf')) return unavailable();
   const [name, type, digest] = files[kind];
@@ -39,6 +44,19 @@ export async function researchResponse(request: Request, session: LibrarySession
     if (!value) return unavailable();
     const bytes = gunzipSync(Buffer.from(value, 'base64'), { maxOutputLength: 4 * 1024 * 1024 });
     if (createHash('sha256').update(bytes).digest('hex') !== digest) return unavailable(503);
+    if (checks.length) {
+      // Only reviewed IDs from the owner's verified document can cause a request.
+      const match = bytes.toString('utf8').match(/<script[^>]* id="dataset"[^>]*>([\s\S]*?)<\/script>/);
+      if (!match) return unavailable(503);
+      const data: { D: { id: string; number: string; family: string }[] } = JSON.parse(match[1]);
+      const record = data.D.find(item => item.id === checks[0]);
+      if (!record?.number || !record.family) return unavailable();
+      const result = await checkPublication(record.number, record.family);
+      if (!result) return unavailable(503);
+      const headers = privateHeaders();
+      headers.set('Content-Type', 'application/json');
+      return new Response(JSON.stringify(result), { headers });
+    }
     if (selections.length) {
       const headers = privateHeaders();
       headers.set('Content-Type', type);
@@ -48,7 +66,7 @@ export async function researchResponse(request: Request, session: LibrarySession
     const nonce = randomBytes(18).toString('base64');
     const headers = privateHeaders(nonce);
     headers.set('Content-Type', type);
-    headers.set('Content-Security-Policy', headers.get('Content-Security-Policy') + '; media-src data:');
+    headers.set('Content-Security-Policy', headers.get('Content-Security-Policy')!.replace("connect-src 'none'", "connect-src 'self'") + '; media-src data:');
     const bar = `<nav aria-label="Private library" class="wrap" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:12px 0;border-bottom:1px solid var(--line);font-size:13px">
       <a href="/scans">← Dashboard</a>
       <span class="badge" style="--accent:var(--gold);margin-right:auto">Private admin preview</span>
