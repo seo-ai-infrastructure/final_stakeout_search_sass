@@ -20,7 +20,7 @@ const questions = [
   ['How long does it take?', 'For one location, allow 5–7 business days for the edits once we have your intake and Manager access. We’ll run the follow-up scan within 14 days of finishing the edits. The 14 days start when the edits are complete.'],
   ['Do I need a website or a Stakeout subscription?', 'No. We work directly in your verified Google Business Profile. Both mobile scans are included. There’s no website work, link building, review campaign or software subscription to buy.'],
   ['What counts as an improvement?', 'We compare the same search across the same 27 locations. We count where your business ranks in the local top three and, separately, where Google names it in an AI Overview. An increase of even one location in either count qualifies. An AI Overview appearing without your business doesn’t count.'],
-  ['What if neither number goes up?', 'If your profile meets the three conditions and neither count increases within the 14-day window, we refund 100% of the price paid for that profile. For example, one qualifying refund on a five-pack is $399.40. The guarantee covers the measured change. No specific ranking, lead volume or revenue is promised.'],
+  ['What if neither number goes up?', 'If your profile meets the three conditions and neither count increases within the 14-day window, we refund 100% of the price paid for that profile. For example, one qualifying refund on a five-pack is $399.40. This guarantee takes precedence over the standard refund policy for manual services. No specific ranking, lead volume or revenue is promised.'],
   ['Can I use this for agency clients?', 'Yes. Packs include white-label reports, and each profile gets its own target search, edits, two scans and guarantee. You have 90 days from purchase to submit your locations. We work through 1–2 profiles a week, with priority for the 10-pack and white-label fulfillment for the 25-pack.'],
 ];
 
@@ -38,7 +38,7 @@ export default function SprintPage() {
         <div className="sp-copy">
           <p className="sp-label">GBP visibility sprint <span>/</span> Brock Misner</p>
           <h1>Google Business Profile optimization, <em>done for you.</em></h1>
-          <p className="sp-lead">Pick the search that brings you business. We’ll clean up your categories, rewrite your services and show you where you appear in Google’s local top three and AI Overviews before and after.</p>
+          <p className="sp-lead">Pick the search that brings you work. We’ll fix your categories, rewrite your services and measure your visibility in Google’s local top three and AI Overviews before and after the edits.</p>
           <div className="sp-actions"><Book pack={single}>Book one profile · {price(single.cents)}</Book><a href="#pricing">Agency packs <ArrowDown size={15} aria-hidden /></a></div>
           <p className="sp-note">One payment. No retainer. Both 27-location scans included.</p>
           <a className="sp-promise" href="#guarantee">
@@ -78,7 +78,7 @@ export default function SprintPage() {
       <section id="pricing" className="sp-section sp-pricing">
         <p className="sp-label">One-time pricing</p>
         <h2>How many profiles do you need?</h2>
-        <p className="sp-intro">The same optimization, scans and guarantee for each eligible location. All prices in USD. This sprint’s refund guarantee takes precedence over the standard manual service refund policy.</p>
+        <p className="sp-intro">Start with one location or pay as little as $300 per profile with a pack. Every eligible profile gets both scans and the 14-day guarantee.</p>
         <div className="sp-prices">
           {sprintPacks.map(p => <article key={p.count}>
             <div><h3>{p.count} {p.count === 1 ? 'profile' : 'profiles'}</h3><p>{p.count === 1 ? 'Single location' : p.count === 5 ? 'Agency starter' : p.count === 10 ? 'Agency priority' : 'Wholesale'}</p></div>
@@ -87,7 +87,7 @@ export default function SprintPage() {
             <Book pack={p}>{p.count === 1 ? 'Book one profile' : 'Book ' + p.count + ' profiles'}</Book>
           </article>)}
         </div>
-        <div className="sp-terms"><p>Timing starts after intake and Manager access. Agency packs include white-label reports. Submit profiles within 90 days of purchase. We complete edits for 1–2 profiles per week.</p><span><LockKeyhole size={15} aria-hidden />Secure Stripe checkout</span></div>
+        <div className="sp-terms"><p>All prices in USD. Timing starts after intake and Manager access. Agency packs include white-label reports. Submit profiles within 90 days of purchase. We complete edits for 1–2 profiles per week.</p><span><LockKeyhole size={15} aria-hidden />Secure Stripe checkout</span></div>
       </section>
       <section id="faq" className="sp-section sp-faq">
         <div><p className="sp-label">Before you book</p><h2>Questions?</h2><a href="mailto:support@stakeoutsearch.com">support@stakeoutsearch.com</a></div>

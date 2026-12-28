@@ -5,7 +5,7 @@
   font-size:16px; line-height:1.6; -webkit-font-smoothing:antialiased;
 }
 .sp * { box-sizing:border-box }
-.sp :is(h1,h2,h3,p,figure) {margin:0}
+.sp :where(h1,h2,h3,p,figure) {margin:0}
 .sp :is(button,a) {transition:color .16s,background-color .16s,border-color .16s}
 .sp button {font:inherit; cursor:pointer}
 .sp :is(button,a,summary):focus-visible {outline:3px solid var(--orange);outline-offset:4px}
@@ -32,7 +32,7 @@
 .sp h1 em {color:var(--orange);font-style:normal}
 .sp h2 {font-size:clamp(31px,3.3vw,46px)}
 .sp h3 {font-size:21px;letter-spacing:-.025em;line-height:1.25}
-.sp .sp-lead {font-size:clamp(17px,1.4vw,20px);line-height:1.6;color:#bec9d6;max-width:548px;margin:24px 0 30px;letter-spacing:-.012em}
+.sp .sp-lead {text-wrap:pretty;font-size:clamp(17px,1.4vw,20px);line-height:1.6;color:#bec9d6;max-width:548px;margin:24px 0 30px;letter-spacing:-.012em}
 .sp-actions {gap:24px;flex-wrap:wrap}
 .sp-actions>a {font-size:15px;font-weight:600;gap:6px;color:#e1e7ee}
 .sp-actions>a svg {color:var(--orange)}
