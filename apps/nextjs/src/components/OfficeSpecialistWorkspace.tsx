@@ -30,6 +30,7 @@ type AssignmentProps = {
   specialist: OfficeSpecialist;
   scans: OfficeSpecialistScanChoice[];
   listings: OfficeGbpSourceOption[];
+  allListings?: OfficeGbpSourceOption[];
   sources: OfficeSpecialistSources | null;
   loading: boolean;
   error: string;
@@ -105,7 +106,7 @@ const INTRO: Record<OfficeSpecialist, string> = {
   'maps-onebox': 'Review Google Maps rankings and captured local result formats. OneBox is reported only when the saved evidence identifies it.',
 };
 
-export default function OfficeSpecialistWorkspace({ specialist, scans, listings, sources, loading, error, actionError, canAnalyze, workerReady, submitting, onRefresh, onAssign }: AssignmentProps) {
+export default function OfficeSpecialistWorkspace({ specialist, scans, listings, allListings, sources, loading, error, actionError, canAnalyze, workerReady, submitting, onRefresh, onAssign }: AssignmentProps) {
   const scanSpecialist = specialist === 'ai-visibility' || specialist === 'maps-onebox';
   const performanceSpecialist = specialist === 'reporting' || specialist === 'data-science' || specialist === 'conversion';
   const [anchorType, setAnchorType] = useState<'scan' | 'listing'>(specialist === 'gbp' ? 'listing' : 'scan');
@@ -120,7 +121,9 @@ export default function OfficeSpecialistWorkspace({ specialist, scans, listings,
   const [validation, setValidation] = useState('');
   const request = useRef<{ input: string; key: string } | null>(null);
   const instance = useId();
-  const selectedListing = listings.find(item => officeListingKey(item) === anchor) ?? null;
+  const fallbackListings = !listings.length && allListings?.length ? allListings : [];
+  const selectableListings = listings.length ? listings : fallbackListings;
+  const selectedListing = selectableListings.find(item => officeListingKey(item) === anchor) ?? null;
   const eligibleScans = scans.filter(scan => officeSpecialistScanEligible(scan, specialist));
   const selectedScan = eligibleScans.find(item => item.id === anchor) ?? null;
   const baselines = selectedScan && scanSpecialist ? eligibleScans.filter(scan => officeSpecialistBaselineCompatible(selectedScan, scan)) : [];
@@ -164,11 +167,12 @@ export default function OfficeSpecialistWorkspace({ specialist, scans, listings,
     <fieldset className={styles.fields} disabled={!available || submitting}>
       <legend className={styles.srOnly}>Assignment sources</legend>
       {performanceSpecialist && <label className={styles.field}><span>Client source</span><select value={anchorType} onChange={event => { setAnchorType(event.target.value as 'scan' | 'listing'); setAnchor(''); resetConfirmation(); }}><option value="scan">Saved scan</option><option value="listing">Connected Google listing</option></select></label>}
-      {anchorType === 'listing' ? <label className={styles.field}><span>Google listing</span><select value={anchor} onChange={event => { setAnchor(event.target.value); resetConfirmation(); }} required><option value="">Choose a listing</option>{listings.map(listing => <option key={officeListingKey(listing)} value={officeListingKey(listing)} disabled={!listing.eligible}>{listing.name}{listing.eligible ? '' : ' · unavailable'} · {listing.locationId.split('/').at(-1)}</option>)}</select></label>
+      {anchorType === 'listing' ? <label className={styles.field}><span>Google listing</span><select value={anchor} onChange={event => { setAnchor(event.target.value); resetConfirmation(); }} required><option value="">Choose a listing</option>{selectableListings.map(listing => <option key={officeListingKey(listing)} value={officeListingKey(listing)} disabled={!listing.eligible}>{listing.name}{listing.eligible ? '' : ' · unavailable'} · {listing.locationId.split('/').at(-1)}</option>)}</select></label>
         : <label className={styles.field}><span>{scanSpecialist ? 'Completed Google scan' : 'Saved scan for this client'}</span><select value={anchor} onChange={event => { setAnchor(event.target.value); setBaselineId(''); resetConfirmation(); }} required><option value="">Choose a saved scan</option>{eligibleScans.map(scan => <option key={scan.id} value={scan.id}>{scan.targetBusiness} · {scan.keyword} · {dateOnly(scan.createdAt)}</option>)}</select></label>}
+      {anchorType === 'listing' && fallbackListings.length > 0 && <p className={styles.helper}>Showing all {fallbackListings.length} connected Google Business listings from Postproxy so you can link one to this specialist.</p>}
       {anchorType === 'listing' && selectedListing && <div className={styles.scope}><strong>{selectedListing.name}</strong><span>Google profile: {selectedListing.profileId}</span><span>Listing: {selectedListing.locationId}</span>{selectedListing.note && <span>{selectedListing.note}</span>}</div>}
-      {available && anchorType === 'listing' && !listings.length && <p className={styles.helper}>No connected listings are available in this client view. Choose All clients or <a href="/profiles">open Listings</a> to manage your Google connection.</p>}
-      {available && anchorType === 'listing' && listings.length > 0 && !listings.some(listing => listing.eligible) && <p className={styles.helper}>These listings are not currently eligible for specialist work. {[...new Set(listings.map(listing => listing.note).filter(Boolean))].join(' ')} <a href="/profiles">Review listing access</a></p>}
+      {available && anchorType === 'listing' && !selectableListings.length && <p className={styles.helper}>No connected listings are available in this client view. Choose All clients or <a href="/profiles">open Listings</a> to manage your Google connection.</p>}
+      {available && anchorType === 'listing' && selectableListings.length > 0 && !selectableListings.some(listing => listing.eligible) && <p className={styles.helper}>These listings are not currently eligible for specialist work. {[...new Set(selectableListings.map(listing => listing.note).filter(Boolean))].join(' ')} <a href="/profiles">Review listing access</a></p>}
       {available && anchorType === 'scan' && !eligibleScans.length && <p className={styles.helper}>{scanSpecialist ? specialist === 'ai-visibility' ? 'No eligible Google Search or AI Mode scans with AI capture are available in this client view.' : 'No eligible Google Maps or Google Search scans are available in this client view.' : 'No completed scans are available in this client view. Choose a connected listing or review your saved scans.'} <a href="/scans">Open Search</a></p>}
       {scanSpecialist && <>
         <p className={styles.helper}>{specialist === 'ai-visibility' ? 'Uses saved Google Search or AI Mode evidence. Missing or unreadable answers remain unknown; this does not query a new AI service.' : 'Uses saved Google Maps and Search receipts. A first-place ranking alone is never classified as OneBox.'}</p>

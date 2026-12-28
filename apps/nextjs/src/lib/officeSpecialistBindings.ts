@@ -40,7 +40,16 @@ export async function bindOfficeGbpSource(userId:string,source:{profileId:string
 
 export async function projectOfficeGbpBindings(userId:string,listings:OfficeGbpSourceOption[]):Promise<OfficeGbpSourceOption[]> {
   if(!listings.length)return [];
-  const bindings=await db.$queryRaw<{source_id:string;client_id:string;location_id:string|null}[]>`SELECT source_id,client_id,location_id FROM platform_resource_bindings WHERE user_id=${userId} AND source_type='gbp'`;
+  const [bindings,placeLocations]=await Promise.all([
+    db.$queryRaw<{source_id:string;client_id:string;location_id:string|null}[]>`SELECT source_id,client_id,location_id FROM platform_resource_bindings WHERE user_id=${userId} AND source_type='gbp'`,
+    db.$queryRaw<{id:string;client_id:string;source_key:string}[]>`SELECT id,client_id,source_key FROM platform_locations WHERE user_id=${userId} AND source_key LIKE 'google-place:%'`,
+  ]);
   const bySource=new Map(bindings.map(b=>[b.source_id,b]));
-  return listings.map(listing=>{const b=bySource.get(listing.profileId+'|'+listing.locationId);return {...listing,clientId:b?.client_id??null,officeLocationId:b?.location_id??null};});
+  const byPlace=new Map(placeLocations.map(loc=>[loc.source_key.slice('google-place:'.length),loc]));
+  return listings.map(listing=>{
+    const b=bySource.get(listing.profileId+'|'+listing.locationId);
+    if(b)return {...listing,clientId:b.client_id,officeLocationId:b.location_id};
+    const matched=listing.placeId?byPlace.get(listing.placeId):undefined;
+    return {...listing,clientId:matched?.client_id??null,officeLocationId:matched?.id??null};
+  });
 }
