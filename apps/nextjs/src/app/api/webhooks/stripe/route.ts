@@ -2,6 +2,7 @@ import { db } from '@stakeout/db';
 import { InputError } from '@stakeout/core/grid';
 import { errorResponse } from '@/lib/api';
 import { fulfill } from '@/lib/billing';
+import { fulfilSprint } from '@/lib/gbpSprint';
 import { fulfilPocket } from '@/lib/pocket';
 import { fulfilReplay } from '@/lib/webinar';
 import { fulfilCourse } from '@/lib/course';
@@ -53,6 +54,13 @@ export async function POST(req: Request) {
           if (!(err instanceof InputError && err.status === 409)) throw err;
           conversionAllowed = false;
         });
+      // Guest GBP optimization is a one-time service, separate from account plans and scans.
+      const sprint = o?.metadata?.kind === 'gbp_sprint';
+      if (typeof id === 'string' && sprint)
+        await fulfilSprint(id).catch((err) => {
+          if (!(err instanceof InputError && (err.status === 409 || err.status === 404))) throw err;
+          conversionAllowed = false;
+        });
       // A $1 pocket test: its account and its one-point search (the buyer coming back does the same).
       const pocket = e.data?.object?.metadata?.kind === 'pocket';
       if (typeof id === 'string' && pocket)
@@ -94,7 +102,7 @@ export async function POST(req: Request) {
           conversionAllowed = false;
         });
       // A session still waiting on a slow payment method is reported again when it is paid.
-      if (typeof id === 'string' && !pocket && !replay && !course && !lab && !office && (await db.paymentOrder.findUnique({ where: { id } })))
+      if (typeof id === 'string' && !sprint && !pocket && !replay && !course && !lab && !office && (await db.paymentOrder.findUnique({ where: { id } })))
         await fulfill(id).then(result => { if (result?.refunded) conversionAllowed = false; }).catch((err) => {
           if (!(err instanceof InputError && err.status === 409)) throw err;
           conversionAllowed = false;

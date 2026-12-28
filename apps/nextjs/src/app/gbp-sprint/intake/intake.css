@@ -1,0 +1,12 @@
+.sp-intake {width:min(92%,660px);margin:auto;padding:38px 0 72px}
+.sp-intake img {margin-bottom:38px}
+.sp-intake h1 {font-size:clamp(38px,5vw,52px)}
+.sp-intake h2 {font-size:26px}
+.sp-intake p {color:var(--soft);margin:16px 0}
+.sp-intake p a {text-decoration:underline;text-underline-offset:3px}
+.sp-intake .sp-reference {color:var(--mint);font:14px var(--mono)}
+.sp-form {margin:28px 0;background:var(--panel);padding:clamp(20px,4vw,36px);border:1px solid var(--line);border-radius:16px}
+.sp-form label {display:block;font-size:15px;font-weight:600;margin:22px 0}
+.sp-form :is(input:not([type=checkbox]),textarea) {display:block;width:100%;border-radius:8px;background:var(--bg);padding:12px;margin-top:7px;border:1px solid #405064;color:white;font:400 16px/1.5 Inter,sans-serif}
+.sp-form .sp-check {display:flex;align-items:flex-start;gap:10px;font-size:14px;font-weight:400;color:var(--soft)}
+.sp-check input {flex:none;margin-top:3px;width:18px;height:18px;accent-color:var(--mint)}
