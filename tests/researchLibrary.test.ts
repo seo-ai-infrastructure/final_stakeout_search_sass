@@ -15,7 +15,7 @@ test('private library denies anonymous, customer, delegated and agent sessions b
     { ...signedIn, getViewer: async () => ({ ...owner, teamOf: 'agency' }) },
     { ...signedIn, agent: true },
   ]) {
-    for (const q of ['', '?download=html', '?download=csv', '?download=pdf']) {
+    for (const q of ['', '?download=html', '?download=csv', '?download=pdf', '?download=notes']) {
       let loaded = false;
       const r = await researchResponse(req(q), session, async () => { loaded = true; return null; });
       assert.equal(r.status, 404);
@@ -32,13 +32,13 @@ test('other administrators cannot select another account or an arbitrary key', a
   let reads = 0;
   const r = await researchResponse(req('?owner=reviewer&download=pdf'), other, async (scope, key) => {
     reads++;
-    assert.equal(scope, 'research-library-v3:different');
+    assert.equal(scope, 'research-library-v3.1:different');
     assert.equal(key, 'pdf');
     return null;
   });
   assert.equal(r.status, 404);
   assert.equal(reads, 1);
-  for (const q of ['?download=other', '?download=csv&download=html', '?download=']) {
+  for (const q of ['?download=other', '?download=notes&download=pdf', '?download=csv&download=html', '?download=']) {
     const bad = await researchResponse(req(q), signedIn, async () => { reads++; return null; });
     assert.equal(bad.status, 404);
   }
@@ -51,4 +51,16 @@ test('unreviewed content and storage errors fail closed', async () => {
     assert.equal(r.status, 503);
     assert.equal(await r.text(), 'Preview unavailable');
   }
+});
+
+test('source notes require the signed-in review scope and an approved file', async () => {
+  const r = await researchResponse(req('?download=notes'), signedIn, async (scope, key) => {
+    assert.equal(scope, 'research-library-v3.1:reviewer');
+    assert.equal(key, 'notes');
+    return null;
+  });
+  assert.equal(r.status, 404);
+  const invalid = await researchResponse(req('?download=notes'), signedIn, async () => 'broken');
+  assert.equal(invalid.status, 503);
+  assert.match(invalid.headers.get('Cache-Control') ?? '', /no-store/);
 });
