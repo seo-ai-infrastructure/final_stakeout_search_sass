@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { ArrowDown, Check, ChevronDown, ScanSearch, FilePenLine, MapPinned, ShieldCheck, LockKeyhole } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUpRight, Check, ChevronDown, ScanSearch, FilePenLine, MapPinned, ShieldCheck, LockKeyhole } from 'lucide-react';
 import '@/components/marketing/siteFonts';
 import { sprintPacks, price, sprintGuarantee, sprintPages } from '@/lib/gbpSprintOffer';
 import Book from './Book';
@@ -14,6 +14,11 @@ export const metadata: Metadata = {
 };
 
 const single = sprintPacks[0];
+
+const sampleServices = [
+  ['Mobile patrol','mobile-patrol'], ['On-site guards','security-guards'], ['Event security','event-security'],
+  ['Fire watch','fire-watch'], ['Construction security','construction-security'],
+];
 
 const questions = [
   ['What happens after I pay?', 'You’ll get a private intake form on screen and by email. Share your listing, target search, services, work details and service area. Tell us which city to feature on the hub and share your website if you have one. Brock will confirm the email to invite as a Manager. You keep ownership. Never send a password.'],
@@ -30,7 +35,7 @@ export default function SprintPage() {
     <header className="sp-header">
       <nav className="sp-wrap" aria-label="Sprint navigation">
         <a href="/" aria-label="Stakeout Search home"><img src="/brand/stakeout-header-3d.svg" width="159" height="43" alt="Stakeout Search" /></a>
-        <div className="sp-links"><a href="#work">What’s included</a><a href="#guarantee">Guarantee</a><a href="#faq">FAQ</a></div>
+        <div className="sp-links"><a href="#work">What’s included</a><a href="#sample">Sample pages</a><a href="#guarantee">Guarantee</a><a href="#faq">FAQ</a></div>
         <a className="sp-nav-cta" href="#pricing">View pricing <ArrowDown size={15} aria-hidden /></a>
       </nav>
     </header>
@@ -40,7 +45,7 @@ export default function SprintPage() {
           <p className="sp-label">GBP visibility sprint <span>/</span> Brock Misner</p>
           <h1>Google Business Profile optimization, <em>done for you.</em></h1>
           <p className="sp-lead">Tell us which jobs you want more of. We’ll optimize your profile, build 4–6 matching HTML pages for your website and measure your visibility in Google’s local top three and AI Overviews.</p>
-          <div className="sp-actions"><Book pack={single}>Book one profile · {price(single.cents)}</Book><a href="#pricing">Agency packs <ArrowDown size={15} aria-hidden /></a></div>
+          <div className="sp-actions"><Book pack={single}>Book one profile · {price(single.cents)}</Book><a href="#pricing">Agency packs <ArrowDown size={15} aria-hidden /></a><a className="sp-sample-mobile" href="#sample">Sample pages <ArrowDown size={15} aria-hidden /></a></div>
           <p className="sp-note">One payment. No retainer. Both 27-location scans included.</p>
           <a className="sp-promise" href="#guarantee">
             <ShieldCheck size={30} strokeWidth={1.7} aria-hidden />
@@ -58,12 +63,21 @@ export default function SprintPage() {
           <article><FilePenLine aria-hidden /><h3>Optimize the profile</h3><p>We refine your categories, service area and business description. We remove duplicate services, rewrite your descriptions and optimize product pages directly on your Google Business Profile where Google supports them.</p></article>
           <article><MapPinned aria-hidden /><h3>Build your city hub and service pages</h3><p>{sprintPages}</p></article>
         </div>
-        <div className="sp-example">
-          <div><p className="sp-mono">Example city hub</p><h3>House painting in Lakeland, FL</h3>
-          <p>The city hub introduces the crew, describes the areas it serves and links to three dedicated pages for services on its Google profile.</p></div>
-          <div><p className="sp-mono">Service silo · 3 linked pages</p><h3>Exterior painting · Interior painting · Cabinet refinishing</h3>
-          <p>Each service gets its own page. The exterior painting page can show how the crew prepares stucco, protects landscaping and finishes trim, then invite the homeowner to request an estimate.</p></div>
-        </div>
+        <section className="sp-sample" id="sample" aria-labelledby="sample-title">
+          <a href="/gbp-sprint/sample/tampa.html" className="sp-sample-image" aria-label="Explore the fictional Pierlight Security city hub">
+            <img src="/gbp-sprint/sample/assets/tampa.webp" width="1774" height="887" loading="lazy" alt="Security officer overlooking Tampa at sunset" />
+            <span><img src="/gbp-sprint/sample/assets/beacon.svg" width="32" height="32" alt="" /> Pierlight Security</span>
+          </a>
+          <div className="sp-sample-copy">
+            <p className="sp-mono">Fictional example · Tampa, FL</p>
+            <h3 id="sample-title">See a complete six-page sprint.</h3>
+            <p>Explore the city hub for Pierlight Security. Open the sample business profile to see how each service gets its own page with local examples, practical comparisons and FAQs.</p>
+            <a className="sp-hub-link" href="/gbp-sprint/sample/tampa.html">Explore the city hub <ArrowRight size={17} aria-hidden /></a>
+            <nav aria-label="Example service pages">
+              {sampleServices.map(([title, slug]) => <a key={slug} href={'/gbp-sprint/sample/tampa/' + slug + '.html'}>{title} <ArrowUpRight size={14} aria-hidden /></a>)}
+            </nav>
+          </div>
+        </section>
         <p className="sp-recheck"><strong>Within 14 days of the GBP edits,</strong> we repeat your search at the same 27 locations. You get a side-by-side report showing exactly where visibility went up, fell or stayed the same.</p>
       </section>
       <section className="sp-guarantee" id="guarantee">
@@ -100,3 +114,4 @@ export default function SprintPage() {
     </div>
   </main>;
 }
+
