@@ -45,12 +45,12 @@ function orderInfo(row:Row):Omit<Order,'slots'> | null {
       typeof o.payment!=='string' || !/^pi_[a-zA-Z0-9_]+$/.test(o.payment)) throw new Error('Invalid sprint receipt.');
   return {reference:o.reference, email:o.email, payment:o.payment, count:o.count, cents:o.cents, at:row.updatedAt.toISOString()};
 }
-function readBrief(row?:Row):Brief|null {
+function readBrief(row?:Row|null):Brief|null {
   if (!row) return null;
   const {business,query,services,proof,areas,access,city,website,pageNotes}=JSON.parse(row.value);
   return {business,query,services,proof,areas,access,city,website,pageNotes};
 }
-function readState(row?:Row):State {
+function readState(row?:Row|null):State {
   return row ? JSON.parse(row.value) : {revision:0,history:[],work:emptyWork()};
 }
 
