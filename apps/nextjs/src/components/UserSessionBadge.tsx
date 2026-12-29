@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { gaUser } from '@/lib/ga';
 import { useRouter } from 'next/navigation';
-import { ChevronDown, CreditCard, Link2, List, LogOut, Plus, Smartphone, X, Zap } from 'lucide-react';
+import { ChevronDown, ClipboardList, CreditCard, Link2, List, LogOut, Plus, Smartphone, X, Zap } from 'lucide-react';
 import Link from 'next/link';
 import { CreditTopUpModal } from '@/components/CreditTopUpModal';
 import { paidMessage } from '@/lib/pricing';
@@ -177,6 +177,7 @@ export function UserSessionBadge({ initialUser, admin = false, readOnlyNavigatio
             <p className={styles.menuWho} title={user.team?.paused ? 'The account that added you has no seat for you on its plan right now.' : undefined}>{user.team ? (user.team.owner && !user.team.paused ? `${user.team.email} · in ${user.team.owner}’s account` : `${user.team.email} · team access paused`) : user.name || user.email}</p>
             <a role="menuitem" href="/profiles" className={styles.menuItem}><Link2 size={15} aria-hidden="true" />Connected accounts</a>
             <a role="menuitem" href="/profiles?tab=plan" className={styles.menuItem}><CreditCard size={15} aria-hidden="true" />Plan and billing</a>
+            {admin && <Link role="menuitem" href="/admin/gbp-sprints" className={styles.menuItem} onClick={() => setMenuOpen(false)}><ClipboardList size={15} aria-hidden="true" />GBP sprint orders<span className={styles.menuTag}>Admin</span></Link>}
             {admin && <Link role="menuitem" href="/admin/devices" className={styles.menuItem} onClick={() => setMenuOpen(false)}><Smartphone size={15} aria-hidden="true" />Device fleet<span className={styles.menuTag}>Admin</span></Link>}
             {admin && <Link role="menuitem" href="/admin/scans" className={styles.menuItem} onClick={() => setMenuOpen(false)}><List size={15} aria-hidden="true" />All scans<span className={styles.menuTag}>Admin</span></Link>}
             {admin && <Link role="menuitem" href="/admin/webinar" className={styles.menuItem} onClick={() => setMenuOpen(false)}><List size={15} aria-hidden="true" />Webinar registrations<span className={styles.menuTag}>Admin</span></Link>}

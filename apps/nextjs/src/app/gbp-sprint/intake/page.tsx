@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers';
 import { fulfilSprint } from '@/lib/gbpSprint';
-import { price } from '@/lib/gbpSprintOffer';
+import { price, sprintPages } from '@/lib/gbpSprintOffer';
 import '@/components/marketing/siteFonts';
 import '../sprint.css';
 import './intake.css';
@@ -19,6 +19,7 @@ export default async function Intake() {
         <p className="sp-label">Order confirmed · {price(order.cents)} one time</p>
         <h1>Your GBP sprint</h1>
         <p className="sp-reference">{order.reference}</p>
+        <p>{sprintPages} We’ll use your answers to optimize your categories, services, service area and eligible product pages directly on your profile.</p>
         <p>Brock will check each listing before making edits. If a profile doesn’t qualify, he’ll refund it in full. Wait for him to confirm the Manager email before sending an invitation. Keep primary ownership and never send passwords.</p>
         {order.count > 1 && <p>Use the private link in your email to come back. Submit your {order.count} locations within 90 days of purchase.</p>}
         <LocationForm order={order} />

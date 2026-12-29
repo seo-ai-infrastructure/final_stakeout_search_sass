@@ -70,7 +70,7 @@ export function DashboardHeader({ isAdmin, researchLibrary, prospecting, profile
   });
 
   // Pages only the admin can open, on a strip of their own so they are never buried in a menu.
-  const adminLinks: [string, string][] = [['/admin/devices', 'Device fleet'], ['/admin/scans', 'All scans'], ['/admin/webinar', 'Webinar registrations']];
+  const adminLinks: [string, string][] = [['/admin/gbp-sprints', 'GBP sprint orders'], ['/admin/devices', 'Device fleet'], ['/admin/scans', 'All scans'], ['/admin/webinar', 'Webinar registrations']];
 
   return <><header className={styles.header}>
     <div className={styles.bar}>
