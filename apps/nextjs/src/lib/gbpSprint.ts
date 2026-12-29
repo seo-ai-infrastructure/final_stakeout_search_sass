@@ -4,7 +4,7 @@ import { db } from '@stakeout/db';
 import { paymentAlertRecipients } from './billing';
 import { sendNoticeEmail } from './mailer';
 import { stripe, stripeConfigured, stripeTestMode } from './stripe';
-import { sprintPack, price, sprintGuarantee, type Pack } from './gbpSprintOffer';
+import { sprintPack, price, sprintGuarantee, sprintPages, type Pack } from './gbpSprintOffer';
 
 const site = 'https://www.stakeoutsearch.com';
 const resume = site + '/api/gbp-sprint/return?session_id=';
@@ -29,7 +29,7 @@ export async function createSprintCheckout(count: unknown, requestId: string): P
     mode: 'payment', payment_method_types: ['card'], adaptive_pricing: { enabled: false },
     metadata, payment_intent_data: { metadata, description: 'Stakeout Search · ' + name },
     line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: pack.cents, product_data: {
-      name, description: 'One-time Google Business Profile optimization with before and after 27-point mobile scans for each location. No recurring charges.',
+      name, description: 'One-time Google Business Profile optimization, including service area and supported product pages. Per profile, get two 27-location scans and complete HTML files for one city hub and 3–5 service pages for you or your developer to publish. No recurring charges.',
     } } }],
     success_url: resume + '{CHECKOUT_SESSION_ID}', cancel_url: site + '/gbp-sprint#pricing',
   }, 'gbp-sprint-' + requestId);
@@ -44,7 +44,7 @@ type Session = {
   customer_details?: { email?: string };
   payment_intent?: { id: string; status: string; latest_charge?: { paid: boolean; refunded: boolean; amount_refunded: number; disputed: boolean } };
 };
-type Brief = { business: string; query: string; services: string; proof: string; areas: string; access: true };
+type Brief = { business: string; query: string; services: string; proof: string; areas: string; city?: string; website?: string; pageNotes?: string; access: true };
 type Order = Pack & { scope: string; reference: string; email: string; live: boolean; payment: string; refunded: number };
 
 async function verify(id: string): Promise<Order> {
@@ -100,15 +100,17 @@ async function notify(id: string, order: Order, rows: Map<string, string>) {
     await save(scope, key, '1');
   }
   const summary = reference + ' · ' + label(count) + ' · ' + price(cents) + ' paid once';
+  const adminLink = { label: 'Manage GBP sprint orders', url: site + '/admin/gbp-sprints' };
   const jobs = [
     () => send('buyer', email, 'Your GBP Sprint is booked · ' + reference, [
       summary,
       'Use the private link below to submit one brief per business location. Keep this email to return to your order.',
+      'Your sprint includes category, service, service area and business description updates. We optimize product pages directly on your Google Business Profile where available.', sprintPages,
       'Brock will check each listing before making edits. If a listing is ineligible, he will refund that profile before work begins.',
       'Brock will personally confirm the email address to invite as Manager. Keep primary ownership and never share your password.',
-      count === 1 ? 'Allow 5–7 business days for edits after we receive your brief and Manager access.'
+      count === 1 ? 'Allow 5–7 business days for GBP edits after we receive your brief and Manager access.'
         : 'Submit your locations within 90 days of purchase. We work through 1–2 profiles per week once we have the briefs and Manager access.',
-      'We run the follow-up scan within 14 days of completing each profile’s edits.',
+      'We run the follow-up scan within 14 days of completing each profile’s GBP edits.',
       sprintGuarantee, 'Refunds apply per eligible profile at the price paid for that profile.',
       'Questions? Email ' + support + ' with your order reference.',
     ], { label: 'Submit your location details', url: resume + id }),
@@ -116,14 +118,17 @@ async function notify(id: string, order: Order, rows: Map<string, string>) {
   for (const to of recipients) {
     jobs.push(() => send('sale', to, 'Paid GBP Sprint · ' + reference, [
       summary, 'Buyer: ' + email, 'Stripe payment: ' + payment, 'Confirm the Manager invitation address with the buyer. Review each listing and refund ineligible profiles before editing.',
-    ]));
+    ], adminLink));
     for (const [key, value] of rows) {
       if (!key.startsWith('brief:')) continue;
       const brief: Brief = JSON.parse(value);
       jobs.push(() => send(key, to, 'GBP Sprint · ' + reference + ' · Location ' + key.slice(6) + ' of ' + count, [
         summary, 'Buyer: ' + email, 'Business: ' + brief.business, 'Query: ' + brief.query, 'Services: ' + brief.services,
-        'Proof: ' + brief.proof, 'Areas and customers: ' + brief.areas, 'Buyer agreed to provide Manager access. Before edits, check eligibility and access. Manually refund any ineligible profile at ' + price(cents / count) + '.',
-      ]));
+        'Proof: ' + brief.proof, 'Areas and customers: ' + brief.areas,
+        ...(brief.city ? ['City hub: ' + brief.city] : []), ...(brief.website ? ['Website: ' + brief.website] : []),
+        ...(brief.pageNotes ? ['HTML page notes: ' + brief.pageNotes] : []),
+        'Buyer agreed to provide Manager access. Before edits, check eligibility and access. Manually refund any ineligible profile at ' + price(cents / count) + '.',
+      ], adminLink));
     }
   }
   // Attempt independent notices even if one address fails. A non-2xx webhook
@@ -159,10 +164,39 @@ export async function submitSprint(id: string, data: Record<string, unknown>) {
       throw new InputError('Please check the ' + name + ' field (up to ' + max + ' characters).');
     return raw.trim();
   }
+  // New forms send one item per page. Keep the stored brief as plain text and
+  // accept the original form's string payload for in-flight orders and retries.
+  const listed = data.services;
+  const structured = Array.isArray(listed);
+  function serviceList() {
+    if (!Array.isArray(listed)) return field('services', 2000);
+    if (listed.length < 3 || listed.length > 5) throw new InputError('Enter 3–5 distinct core services.');
+    const items = listed.map(item => {
+      if (typeof item !== 'string' || !item.trim() || item.length > 300 || item.includes('\0'))
+        throw new InputError('Enter one service per field, up to 300 characters each.');
+      return item.trim().replace(/\s+/g, ' ');
+    });
+    if (new Set(items.map(item => item.toLowerCase())).size !== items.length)
+      throw new InputError('Each service needs a different name.');
+    return items.join('\n');
+  }
   const brief: Brief = {
-    business: field('business', 1000), query: field('query', 200), services: field('services', 2000),
+    business: field('business', 1000), query: field('query', 200), services: serviceList(),
     proof: field('proof', 2000), areas: field('areas', 1000), access: true,
   };
+  // Older intake forms omit the page fields. Preserve their serialized briefs on retries.
+  if (structured || data.city !== undefined) brief.city = field('city', 150);
+  if (data.website !== undefined && data.website !== '') {
+    const website = field('website', 1000);
+    try {
+      const url = new URL(website);
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error();
+    } catch {
+      throw new InputError('Enter a public website address beginning with https:// or leave it blank.');
+    }
+    brief.website = website;
+  }
+  if (data.pageNotes !== undefined && data.pageNotes !== '') brief.pageNotes = field('pageNotes', 2000);
   const key = 'brief:' + slot, value = JSON.stringify(brief);
   const result = await save(scope, key, value);
   if (!result.count) {

@@ -71,9 +71,10 @@
 .sp-steps {display:grid;grid-template-columns:repeat(3,1fr);gap:5%;margin-top:46px}
 .sp-steps svg {width:30px;height:30px;stroke-width:1.6;color:var(--orange);margin-bottom:18px}
 .sp-steps p,.sp-example p:not(.sp-mono),.sp-intro,.sp-faq details p {margin-top:12px;color:var(--soft)}
-.sp-example {display:grid;grid-template-columns:1fr 2fr;gap:5%;border:1px solid var(--line);border-radius:14px;background:var(--panel);margin-top:40px;padding:30px 36px}
-.sp-example>div:first-child {border-right:1px solid #303b47}
-.sp-example s {display:block;color:var(--soft);margin:3px 0;text-decoration-color:#fa8e7980}
+.sp-example {display:grid;grid-template-columns:1fr 1.5fr;gap:4%;border:1px solid var(--line);border-radius:14px;background:var(--panel);margin-top:40px;padding:30px 36px}
+.sp-example>div:first-child {border-right:1px solid #303b47;padding-right:1.5rem}
+.sp .sp-recheck {margin-top:24px;color:var(--soft);max-width:860px}
+.sp-recheck strong {color:#f6f7fa}
 .sp-example .sp-mono {color:var(--muted);margin-bottom:14px}
 .sp-example>div+div .sp-mono,.sp-saved {color:var(--mint)}
 .sp-example h3 {font-size:19px}
@@ -165,7 +166,7 @@
   .sp-section {padding:48px 0}
   .sp-steps p,.sp-example p:not(.sp-mono),.sp-steps p,.sp-guarantee p,.sp-intro,.sp-faq details p {font-size:15px}
   .sp-example {grid-template-columns:1fr;gap:18px;padding:22px;margin-top:28px}
-  .sp-example>div:first-child {border-right:0;border-bottom:1px solid var(--line);padding-bottom:18px}
+  .sp-example>div:first-child {padding-right:0;border-right:0;border-bottom:1px solid var(--line);padding-bottom:18px}
   .sp-guarantee {padding:24px 20px;margin-bottom:46px}
   .sp-prices article {gap:14px 5px;padding:20px}
   .sp-prices h3 {font-size:19px}
@@ -186,3 +187,8 @@
   .sp-legend {font-size:10px}
   .sp .sp-keyword {font-size:13px}
 }
+
+.sp-form fieldset {min-width:0;padding:0;border:0;margin:24px 0}
+.sp-form legend {padding:0;font-weight:600}
+.sp-form fieldset p {font-size:14px;margin:6px 0 16px}
+.sp-form fieldset label {margin:10px 0;font-size:14px}

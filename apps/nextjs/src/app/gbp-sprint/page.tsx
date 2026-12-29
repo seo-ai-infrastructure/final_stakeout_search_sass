@@ -1,13 +1,13 @@
 import type { Metadata } from 'next';
 import { ArrowDown, Check, ChevronDown, ScanSearch, FilePenLine, MapPinned, ShieldCheck, LockKeyhole } from 'lucide-react';
 import '@/components/marketing/siteFonts';
-import { sprintPacks, price, sprintGuarantee } from '@/lib/gbpSprintOffer';
+import { sprintPacks, price, sprintGuarantee, sprintPages } from '@/lib/gbpSprintOffer';
 import Book from './Book';
 import Scan from './Scan';
 import './sprint.css';
 
 const title = 'Google Business Profile Optimization by Brock Misner | Stakeout Search';
-const description = 'Get your profile optimized for the work you sell, with before-and-after mobile scans across 27 locations. $497 once. 14-day measurable lift guarantee for eligible profiles.';
+const description = 'Google Business Profile optimization, one city hub, 3–5 service pages in HTML and two 27-location mobile scans. $497 for one profile.';
 export const metadata: Metadata = {
   title, description, alternates: { canonical: 'https://www.stakeoutsearch.com/gbp-sprint' },
   openGraph: { title, description, url: 'https://www.stakeoutsearch.com/gbp-sprint', type: 'website' },
@@ -16,12 +16,13 @@ export const metadata: Metadata = {
 const single = sprintPacks[0];
 
 const questions = [
-  ['What happens after I pay?', 'You’ll get a private intake form on screen and by email. Send your Maps listing, target search, top services, proof of how you do the work and the areas you serve. Brock will confirm the email to invite as a Manager. You keep ownership. Never send a password.'],
-  ['How long does it take?', 'For one location, allow 5–7 business days for the edits once we have your intake and Manager access. We’ll run the follow-up scan within 14 days of finishing the edits. The 14 days start when the edits are complete.'],
-  ['Do I need a website or a Stakeout subscription?', 'No. We work directly in your verified Google Business Profile. Both mobile scans are included. There’s no website work, link building, review campaign or software subscription to buy.'],
+  ['What happens after I pay?', 'You’ll get a private intake form on screen and by email. Share your listing, target search, services, work details and service area. Tell us which city to feature on the hub and share your website if you have one. Brock will confirm the email to invite as a Manager. You keep ownership. Never send a password.'],
+  ['How long does it take?', 'For one location, allow 5–7 business days for the Google Business Profile edits once we have your intake and Manager access. The 14-day guarantee starts when we finish those edits. We run the follow-up scan within that window, regardless of when your HTML pages go live.'],
+  ['What do I get for my website?', sprintPages + ' Each service page explains the work, uses the details you supply and gives customers a way to contact you.'],
+  ['Do I need a website or a Stakeout subscription?', 'No. We can deliver the complete HTML files even if you don’t have a website yet. Both mobile scans are included in your one-time fee.'],
   ['What counts as an improvement?', 'We compare the same search across the same 27 locations. We count where your business ranks in the local top three and, separately, where Google names it in an AI Overview. An increase of even one location in either count qualifies. An AI Overview appearing without your business doesn’t count.'],
   ['What if neither number goes up?', 'If your profile meets the three conditions and neither count increases within the 14-day window, we refund 100% of the price paid for that profile. For example, one qualifying refund on a five-pack is $399.40. This guarantee takes precedence over the standard refund policy for manual services. No specific ranking, lead volume or revenue is promised.'],
-  ['Can I use this for agency clients?', 'Yes. Packs include white-label reports, and each profile gets its own target search, edits, two scans and guarantee. You have 90 days from purchase to submit your locations. We work through 1–2 profiles a week, with priority for the 10-pack and white-label fulfillment for the 25-pack.'],
+  ['Can I use this for agency clients?', 'Yes. Packs include white-label reports, and each profile gets its own edits, HTML pages, two scans and guarantee. You have 90 days from purchase to submit your locations. We work through 1–2 profiles a week, with priority for the 10-pack and white-label fulfillment for the 25-pack.'],
 ];
 
 export default function SprintPage() {
@@ -38,7 +39,7 @@ export default function SprintPage() {
         <div className="sp-copy">
           <p className="sp-label">GBP visibility sprint <span>/</span> Brock Misner</p>
           <h1>Google Business Profile optimization, <em>done for you.</em></h1>
-          <p className="sp-lead">Pick the search that brings you work. We’ll fix your categories, rewrite your services and measure your visibility in Google’s local top three and AI Overviews before and after the edits.</p>
+          <p className="sp-lead">Tell us which jobs you want more of. We’ll optimize your profile, build 4–6 matching HTML pages for your website and measure your visibility in Google’s local top three and AI Overviews.</p>
           <div className="sp-actions"><Book pack={single}>Book one profile · {price(single.cents)}</Book><a href="#pricing">Agency packs <ArrowDown size={15} aria-hidden /></a></div>
           <p className="sp-note">One payment. No retainer. Both 27-location scans included.</p>
           <a className="sp-promise" href="#guarantee">
@@ -51,17 +52,19 @@ export default function SprintPage() {
 
       <section id="work" className="sp-section">
         <p className="sp-label">What’s included</p>
-        <h2>One profile. One priority search. Two scans.</h2>
+        <h2>Your Google profile and website, in sync.</h2>
         <div className="sp-steps">
-          <article><ScanSearch aria-hidden /><h3>Measure where you stand</h3><p>We search from 27 locations on real mobile phones. You’ll see exactly where your business makes the local top three and where Google names it in an AI Overview.</p></article>
-          <article><FilePenLine aria-hidden /><h3>Rebuild the service list</h3><p>We select your primary and supporting categories, merge duplicates and write descriptions around your actual work. We update your business description and align Products where available.</p></article>
-          <article><MapPinned aria-hidden /><h3>See what changed</h3><p>We repeat the search at the same 27 locations within 14 days of the edits. Your side-by-side report shows where you gained visibility, where you lost it and where nothing moved.</p></article>
+          <article><ScanSearch aria-hidden /><h3>Measure your starting point</h3><p>Before we edit anything, we run your priority search on real phones in 27 locations. We count where you rank in the local top three and where AI Overviews name your business.</p></article>
+          <article><FilePenLine aria-hidden /><h3>Optimize the profile</h3><p>We refine your categories, service area and business description. We remove duplicate services, rewrite your descriptions and optimize product pages directly on your Google Business Profile where Google supports them.</p></article>
+          <article><MapPinned aria-hidden /><h3>Build your city hub and service pages</h3><p>{sprintPages}</p></article>
         </div>
         <div className="sp-example">
-          <div><p className="sp-mono">Example service list</p><s>House painting</s><s>Exterior house painting</s><s>Outdoor house painters</s></div>
-          <div><p className="sp-mono">One clear service</p><h3>Exterior house painting</h3>
-          <p>We pressure-wash siding, scrape loose paint and prime bare wood before applying two coats of exterior acrylic. We protect windows, plants and walkways, then walk the property with you to check trim, doors and siding.</p></div>
+          <div><p className="sp-mono">Example city hub</p><h3>House painting in Lakeland, FL</h3>
+          <p>The city hub introduces the crew, describes the areas it serves and links to three dedicated pages for services on its Google profile.</p></div>
+          <div><p className="sp-mono">Service silo · 3 linked pages</p><h3>Exterior painting · Interior painting · Cabinet refinishing</h3>
+          <p>Each service gets its own page. The exterior painting page can show how the crew prepares stucco, protects landscaping and finishes trim, then invite the homeowner to request an estimate.</p></div>
         </div>
+        <p className="sp-recheck"><strong>Within 14 days of the GBP edits,</strong> we repeat your search at the same 27 locations. You get a side-by-side report showing exactly where visibility went up, fell or stayed the same.</p>
       </section>
       <section className="sp-guarantee" id="guarantee">
         <div>
@@ -78,16 +81,16 @@ export default function SprintPage() {
       <section id="pricing" className="sp-section sp-pricing">
         <p className="sp-label">One-time pricing</p>
         <h2>How many profiles do you need?</h2>
-        <p className="sp-intro">Start with one location or pay as little as $300 per profile with a pack. Every eligible profile gets both scans and the 14-day guarantee.</p>
+        <p className="sp-intro">Start with one location or pay as little as $300 per profile with a pack. Each eligible profile includes GBP optimization, 4–6 ready-to-publish HTML pages, both scans and the 14-day guarantee.</p>
         <div className="sp-prices">
           {sprintPacks.map(p => <article key={p.count}>
             <div><h3>{p.count} {p.count === 1 ? 'profile' : 'profiles'}</h3><p>{p.count === 1 ? 'Single location' : p.count === 5 ? 'Agency starter' : p.count === 10 ? 'Agency priority' : 'Wholesale'}</p></div>
             <div className="sp-cost"><strong>{price(p.cents)}</strong><p>{p.count === 1 ? 'One-time fee' : price(p.cents / p.count) + ' per profile'}</p></div>
-            <span className="sp-saved">{p.count === 1 ? 'Edits in 5–7 business days' : 'Save ' + price(single.cents * p.count - p.cents)}</span>
+            <span className="sp-saved">{p.count === 1 ? 'GBP edits in 5–7 business days' : 'Save ' + price(single.cents * p.count - p.cents)}</span>
             <Book pack={p}>{p.count === 1 ? 'Book one profile' : 'Book ' + p.count + ' profiles'}</Book>
           </article>)}
         </div>
-        <div className="sp-terms"><p>All prices in USD. Timing starts after intake and Manager access. Agency packs include white-label reports. Submit profiles within 90 days of purchase. We complete edits for 1–2 profiles per week.</p><span><LockKeyhole size={15} aria-hidden />Secure Stripe checkout</span></div>
+        <div className="sp-terms"><p>All prices in USD. Timing starts after intake and Manager access. Agency packs include white-label reports. Submit profiles within 90 days of purchase. We complete GBP edits for 1–2 profiles per week.</p><span><LockKeyhole size={15} aria-hidden />Secure Stripe checkout</span></div>
       </section>
       <section id="faq" className="sp-section sp-faq">
         <div><p className="sp-label">Before you book</p><h2>Questions?</h2><a href="mailto:support@stakeoutsearch.com">support@stakeoutsearch.com</a></div>

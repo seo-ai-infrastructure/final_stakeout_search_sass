@@ -154,3 +154,19 @@ test('sprint: one refunded location on a five-pack still leaves four, never five
   f.charge.amount_refunded = 39941;
   await assert.rejects(f.fulfilSprint(f.id), { status: 409 });
 });
+
+test('new briefs collect one city and 3–5 distinct core services, retaining the legacy order format', async () => {
+  const f=fixture(5);
+  const {reference}=await f.fulfilSprint(f.id);
+  const input={...brief,reference,city:'Lakeland',website:'https://example.com',pageNotes:'Match service pages',services:['Drain repair','Sewer repair','Leak detection']};
+  for (const patch of [{services:['A','B']},{services:['A','B','  a ']},{services:['A','B','C','D','E','F']},{city:''},{website:'javascript:example'}])
+    await assert.rejects(f.submitSprint(f.id,{...input,...patch}),{status:400});
+  await f.submitSprint(f.id,input);
+  const stored=JSON.parse([...f.rows.values()].find(r=>r.key==='brief:1')!.value);
+  assert.equal(stored.services,input.services.join('\n'));
+  assert.equal(stored.city,input.city);
+  assert.equal(stored.website,input.website);
+  assert.equal(stored.pageNotes,input.pageNotes);
+  assert.ok([...f.sent.values()].some(m=>m.to==='operator@example.com' && m.link?.url.endsWith('/admin/gbp-sprints')));
+  assert.ok([...f.sent.values()].some(m=>m.to==='customer@example.com' && m.lines.join(' ').includes('HTML')));
+});
