@@ -2014,7 +2014,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
       const top = [b.serp, b.final, ...b.scroll].map((x) => (x ? readResultsPage(x).location : null)).find(Boolean) ?? null;
       const place = checkPlace(
         { lat: p.lat, lng: p.lng, city: p.city, stateCode: p.stateCode, zips: [p.zip, (p.census as { zcta?: { id?: string } } | null)?.zcta?.id] },
-        { top, bottom: result.locationSource }, previousPoint);
+        { top, bottom: result.locationSource }, previousPoint, p.scan.keyword);
       if (place.verdict !== 'ok') {
         console.warn('[place]', tag, 'on', d.imageId, place.verdict, '· point', [p.city, p.stateCode, p.zip].join(' '), '·', place.lines.map((l) => `${l.where}: ${l.text} (${l.km ?? '?'} km)`).join(' · '));
         const row = await db.gridPin.findUnique({ where: { id: p.id }, select: { proxyMeta: true } }).catch(() => null);
@@ -2026,7 +2026,7 @@ export async function capturePoint(p: Pin, d: LeasedDevice, run: RunContext, run
         Object.assign(proof, { placeCheck: { line: place.line, km: place.km, lines: place.lines } });
       }
       // The full list is a page of its own, and can be for another place than the results page it was opened from.
-      const away = b.final && isLocalFinder(b.final) ? listElsewhere(p, readLocalFinder(b.final).filter((x) => !x.ad).map((x) => x.meta)) : null;
+      const away = b.final && isLocalFinder(b.final) ? listElsewhere(p, readLocalFinder(b.final).filter((x) => !x.ad).map((x) => x.meta), p.scan.keyword) : null;
       if (away) {
         console.warn('[place]', tag, 'on', d.imageId, 'the full list is for another place · point', [p.city, p.stateCode, p.zip].join(' '), '·', away.town, '(' + away.km + ' km) ·', away.named, 'address(es)');
         await keepRefusedEvidence();

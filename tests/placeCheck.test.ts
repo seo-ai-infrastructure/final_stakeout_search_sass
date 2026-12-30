@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkPlace, listElsewhere, placeOf } from '../packages/core/placeCheck';
+import { checkPlace, listElsewhere, namedInSearch, placeOf } from '../packages/core/placeCheck';
 import { describeFixes, mobileChromeLocationProof } from '../packages/core/locationProof';
 import { kindLabel } from '../packages/core/runLog';
 
@@ -67,4 +67,37 @@ test('a full list made of far-away towns is another place’s list', () => {
   assert.equal(listElsewhere(secaucus, [...colorado, row('Union City, NJ', '3')]), null);
   assert.equal(listElsewhere(secaucus, colorado.slice(1)), null);
   assert.equal(listElsewhere(secaucus, ['Repair shop Open · 10 Main St · 3 mi', null, undefined]), null);
+});
+
+test('a town named in the search is what Google puts at the top, wherever the phone is', () => {
+  const lines = { top: 'Erie, CO', bottom: '80504, Colorado' + device };
+  // The phone's last search was in Erie too: without the keyword this reads as a leftover.
+  assert.equal(checkPlace(mead, lines, erie, 'plumber near me').verdict, 'leftover');
+  for (const keyword of ['plumber erie', 'erie plumber erie', 'Plumber in Erie, CO'])
+    assert.equal(checkPlace(mead, lines, erie, keyword).verdict, 'ok', keyword);
+  // A bottom line whose place we don't know no longer turns it into another place's search.
+  assert.equal(checkPlace(mead, { top: 'Erie, CO', bottom: 'Nowhere Township, Colorado' + device }, erie, 'plumber erie').verdict, 'ok');
+});
+
+test('the phone’s own line is still checked when the search names a town', () => {
+  assert.equal(checkPlace(mead, { top: 'Erie, CO', bottom: 'Erie, Colorado' + device }, erie, 'plumber erie').verdict, 'elsewhere');
+  assert.equal(checkPlace(mead, { top: 'Erie, CO', bottom: 'Orlando, Florida' + device }, null, 'plumber erie').verdict, 'elsewhere');
+  // Another town than the one searched for is still a leftover.
+  assert.equal(checkPlace(mead, { top: 'Erie, CO', bottom: 'Mead, Colorado' + device }, erie, 'plumber longmont').verdict, 'leftover');
+});
+
+test('a town is matched by whole words, in the usual spellings', () => {
+  assert.ok(namedInSearch('St. Louis, MO', 'roofer saint louis'));
+  assert.ok(namedInSearch('Downtown, Fort Worth, TX', 'ft worth movers'));
+  assert.ok(namedInSearch('Erie, CO 80516', 'plumber 80516'));
+  assert.equal(namedInSearch('Erie, CO', 'lake eriesque tours'), false);
+  assert.equal(namedInSearch('Market District, Erie, CO', 'market district cafe'), false);
+  assert.equal(namedInSearch('Erie, CO', null), false);
+});
+
+test('a full list for a far town is right when the search asked for it', () => {
+  const secaucus = { lat: 40.7646, lng: -74.0848 };
+  const rows = ['Longmont, CO', 'Longmont, CO', 'Mead, CO'].map((t) => `Repair shop Open · ${t} · 4 mi`);
+  assert.equal(listElsewhere(secaucus, rows, 'phone repair longmont'), null);
+  assert.ok(listElsewhere(secaucus, rows, 'phone repair near me'));
 });
