@@ -22,7 +22,8 @@ const topCount=local.length?wins.length+' of '+local.length:'Unmeasured';
 const q=n=>n===1?'location':'locations';
 export const summary=previous&&changes.up.length?
   'Local rankings rose at '+changes.up.length+' '+q(changes.up.length)+' since '+previous.from+' and top-three coverage '+(previous.start===previous.end?'held at '+previous.end:'moved from '+previous.start+' to '+previous.end)+' of '+previous.n+'.':
-  !local.length?input.status:near.length?
+  !local.length?input.status:local.every(p=>p.kind==='none')?
+  'Google showed no regular local pack at '+(local.length===1?'the measured location':'any of '+local.length+' measured locations')+', so there is no local rank to report.'+(local.some(p=>p.aiPack)?' Local businesses appeared only inside its AI Overview.':''):near.length?
   'You reached the top 3 at '+topCount+' measured '+q(local.length)+', with '+near.length+' more ranked #4–10.':
   wins.length===local.length?local.length===1?'You reached the local top 3 at the measured location.':'You reached the local top 3 at all '+local.length+' measured locations.':
   'You reached the local top 3 at '+topCount+' measured '+q(local.length)+'.';

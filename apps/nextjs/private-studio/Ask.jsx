@@ -24,7 +24,7 @@ function namedRival(q){
   })
 }
 function pinAnswer(p,q,scope){
-  const local = panel(p)?(p.competitors[0]||'A competitor')+' held the only business panel.':p.local?'The business ranked #'+p.local+' locally.':p.kind==='outside'?'The reported local result was 20+.':'The scan did not return a local rank.'
+  const local = panel(p)?(p.competitors[0]||'A competitor')+' held the only business panel.':p.local?'The business ranked #'+p.local+' locally.':p.kind==='outside'?'The reported local result was 20+.':p.kind==='none'?p.aiPack?'Google showed no regular local pack, only local businesses inside its AI Overview.':'Google showed no local pack.':'The scan did not return a local rank.'
   const aiFinding=p.ai==null?'AI inclusion unavailable.':!p.shown?'Google showed no AI Overview.':p.featured?'Google included the business in AI card #'+p.featured+' of '+p.cardCount+'.':p.ai?'The AI answer included the business without a confirmed card rank.':'The AI answer omitted the business.'
   const notes=[]
   if(p.review)notes.push(p.review.detail)

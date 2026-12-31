@@ -1,13 +1,20 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {rankMark,incomeStyle,incomeColors,tilePlan,gridCenter} from './mapLayers.mjs';
+import {rankMark,noPackBand,incomeStyle,incomeColors,tilePlan,gridCenter} from './mapLayers.mjs';
 
 test('Classic map uses the AI trigger even when the business is absent from the AI answer',()=>{
   const p={kind:'ranked',local:1,shown:true,ai:false};
   assert.equal(rankMark(p).style['--ring'],'#e879f9');
   assert.equal(rankMark({...p,shown:false}).style['--ring'],'transparent');
   assert.deepEqual([1,2,3,4,10,11,20,21].map(local=>rankMark({...p,local}).band),['first','top3','top3','lower','lower','beyond','beyond','outside']);
-  assert.deepEqual(['own_onebox','other_onebox','outside','none','unknown'].map(kind=>rankMark({kind}).label),['1-Box','1-Box','20+','20+','—']);
+  assert.deepEqual(['own_onebox','other_onebox','outside','none','unknown'].map(kind=>rankMark({kind}).label),['1-Box','1-Box','20+','N/A','—']);
+});
+test('A page without a local pack is never shown as 20+',()=>{
+  const ai=rankMark({kind:'none',aiPack:true,shown:true}), none=rankMark({kind:'none',shown:true}), miss=rankMark({kind:'outside'});
+  assert.deepEqual([ai.band,ai.label,none.band,none.label,miss.band,miss.label],['aipack','AI','nopack','N/A','outside','20+']);
+  for(const mark of [ai,none])assert.notEqual(mark.style['--mark'],miss.style['--mark']);
+  // A real list the business is missing from stays 20+, whatever the AI Overview showed.
+  assert.equal(noPackBand({kind:'outside',aiPack:true}),null);
 });
 test('Income shading skips missing values and dims unreliable estimates',()=>{
   assert.equal(incomeStyle({}),null);

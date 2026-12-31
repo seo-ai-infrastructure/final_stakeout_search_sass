@@ -46,7 +46,7 @@ function snapshot(input) {
     const above=rank&&Number.isSafeInteger(adCount)&&adCount>=0 ? adCount : null;
     const single=p.holder??names?.[0];
     const holder=isBox({kind})&&typeof single==='string'&&single.length<260?single:null;
-    return {key,row,col,power:ref.power,review:!!p.review||(timestamp===Date.parse(s.createdAt)&&!!ref.review),x:ref.x,y:ref.y,lat:p.lat,lng:p.lng,status:'COMPLETED',kind,local:rank,ai,shown,competitors,above,holder};
+    return {key,row,col,power:ref.power,review:!!p.review||(timestamp===Date.parse(s.createdAt)&&!!ref.review),x:ref.x,y:ref.y,lat:p.lat,lng:p.lng,status:'COMPLETED',kind,local:rank,ai,shown,competitors,above,holder,aiPack:p.aiPack===true};
   }).sort((a,b)=>a.row-b.row||a.col-b.col);
   return {...scope,recordedBusiness:input.recordedBusiness||input.targetBusiness,status:'COMPLETED',completedPins:pins.length,failedPins:0,trackAiOverviews:s.trackAiOverviews,createdAt:new Date(timestamp).toISOString(),pins};
 }

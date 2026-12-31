@@ -20,6 +20,8 @@ export function premiumModel(report:Report,details:Row[],videoMode:'private'|'sh
       status:'COMPLETED',power:p.power,kind:p.local,local:p.rank,localMeasured:p.top!==null,competitors,
       // A partial Finder list may begin at #2 or skip a position. Keep its actual ranks.
       ...(p.rivals.length && !p.panel ? {packPositions:e.localTop3.map(entry=>entry.pos)} : {}),
+      // No local pack on the page, but the AI Overview listed local businesses in its place.
+      ...(p.local==='none'&&p.shown===true&&p.names.length ? {aiPack:true} : {}),
       ai:p.included,shown:p.shown,featured:p.card,cardCount:e.businessCard?.total??null,names:p.names,
       named:p.included!==null&&presence.named===true,cites:strings(presence.citedSites),site:p.site,
       text:(p.answer||'').replace(/\[Highlight (?:start|end)\]/g,'').replace(/\s+/g,' ').trim(),
