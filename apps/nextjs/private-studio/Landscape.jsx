@@ -13,7 +13,7 @@ const initial = 18
 const clamp = (x,lo,hi) => Math.max(lo,Math.min(hi,x))
 const nice = x => Math.round(x*100)/100
 const names = {local:'Local rank',ai:'AI card position'}
-const stateNames = {'—':'No overview','×':'Absent','1-Box':'Single business panel','✓':'Included in AI without a card rank','Text':'Text only','20+':'20+'}
+const stateNames = {'—':'No overview','×':'Absent','1-Box':'Single business panel','✓':'Included in AI without a card rank','Text':'Text only','20+':'20+','AI':'AI Local Pack Only','N/A':'No local pack'}
 
 // Orthographic projection, in miles. Map plane and column feet share the
 // same transform. Height is proportional to the pin’s fixed tract-weighted share of the grid.

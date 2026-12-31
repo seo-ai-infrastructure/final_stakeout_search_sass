@@ -80,8 +80,8 @@ async function history(scope:PrivateReportConfig,model:ReturnType<typeof premium
         }
       }
       results.push({...old,...(client?{share:''}:{}),identityFallback:(names.id(row)??null)!==(names.id(self)??null),
-        pins:old.pins.map(({key,row,col,lat,lng,status,kind,local,shown,ai,above,competitors,video})=>
-          ({key,row,col,lat,lng,status,kind,local,shown,ai,above,competitors,...(video?{video}:{}),...(clips.has(key)?{reel:clips.get(key)}:{})}))});
+        pins:old.pins.map(({key,row,col,lat,lng,status,kind,local,shown,ai,above,competitors,video,aiPack})=>
+          ({key,row,col,lat,lng,status,kind,local,shown,ai,above,competitors,...(aiPack?{aiPack}:{}),...(video?{video}:{}),...(clips.has(key)?{reel:clips.get(key)}:{})}))});
     }
   } while(cursor);
   return {results:results.reverse(),match:change?.correctionScan===scope.scanId?{former:change.former}:undefined};

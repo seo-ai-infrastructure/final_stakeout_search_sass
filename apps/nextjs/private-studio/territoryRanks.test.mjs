@@ -34,5 +34,5 @@ test('Single panels and out-of-range results keep their distinct markers',()=>{
   assert.deepEqual(pair(other),{left:'—',right:'1-Box',winner:''});
   assert.equal(standings([own,other],'Us').known,0);
   assert.deepEqual(pair(pin(null,['Rival','B','C'],{kind:'outside'})),{left:'20+',right:'1',winner:'theirs'});
-  assert.equal(pair(pin(null,[],{kind:'none'})).left,'20+');
+  assert.equal(pair(pin(null,[],{kind:'none'})).left,'N/A');
 });

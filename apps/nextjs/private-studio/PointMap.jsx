@@ -1,6 +1,7 @@
 import {AiIcon,AiMark,Beacon,Crown,Movement,summary,summaryFilters} from './Overview';
 import {isPanel,panelOwner,aiKind,aiDescription,aiLabels} from './overview.mjs';
-import {bands,rankMark} from './mapLayers.mjs';
+import {bands,noPackBand,rankMark} from './mapLayers.mjs';
+const noPackBands=['aipack','nopack'];
 import {center,CenterPin,Radius} from './MapReference';
 import {Neighborhoods,AreaKey,useAreas,ground} from './Neighborhoods';
 import {intel,lenses,getLens,isReality,scoreLens,filterFor} from './experience';
@@ -133,12 +134,13 @@ export default function PointMap({
   const list = !hasAI?groups.slice(0,1):!replaying&&layer==='opening' ? [['opening','First screen'],...groups.slice(0,2)]:groups.slice(0,2);
   const extras=[['opportunity','Opportunity'],...(lenses.length?[['reality','Reality']]:[]),...(intel.board.length?[['territory','Territory']]:[]),...groups.slice(2)].filter(([id])=>id!=='coverage'||hasAI);
   const compareLegend = opponent ? [['green', '1–3'], ['gold', '4–5'], ['orange', '6–10'], ['red', '11–20+'], ['sky', '1-Box'], ['grey', '— Outside captured list']] : [['green', '1–3'], ['gold', '4–5'], ['orange', '6–10'], ['red', all.some(a => a.local > 10) ? '11–20+' : '20+'], ['sky', '1-Box'], ['purple', 'AI position'], ['cyan', '✓ Included'], ['grey', '— No AI'], ['red', '× Absent']];
-  const legend=zone?[]:reality?[...lens.legend,['grey','Unmeasured']]:opportunity?[['green','High'],['gold','Medium'],['cyan','Watch'],['grey','Outside #4–10']]:split?compareLegend:dual?[...legends.local.slice(0,-1),['purple','AI card rank'],['cyan','✓ Included'],['grey','– No AI'],['red','× Absent']]:layer==='paid'?[['gold','1–2 ads'],['orange','3+ ads'],['grey','None captured']]:legends[layer];
+  const legend=zone?[]:reality?[...lens.legend,['grey','Unmeasured']]:opportunity?[['green','High'],['gold','Medium'],['cyan','Watch'],['grey','Outside #4–10']]:split?opponent?compareLegend:[...compareLegend,...bands.filter(([key])=>all.some(a=>noPackBand(a)===key))]:dual?[...legends.local.slice(0,-1),['purple','AI card rank'],['cyan','✓ Included'],['grey','– No AI'],['red','× Absent']]:layer==='paid'?[['gold','1–2 ads'],['orange','3+ ads'],['grey','None captured']]:legends[layer];
   const rankLegend=bands.filter(([key])=>key==='trigger'?landscape&&hasAI:all.some(p=>rankMark(p).band===key));
   const aiLegend=Object.entries(aiLabels).filter(([id])=>summary.n(id)).map(([id,t])=>['ov-'+id,t]);
   const legendsShown=showRanks?[...rankLegend,...(dual?aiLegend:[])]:layer==='ai'?aiLegend:legend.filter(([c])=>hasAI||c!=='star');
   const oppColor=['grey','cyan','gold','green'];
   function matches(a,color,label,index){
+    if(noPackBands.includes(color))return rankMark(a).band===color;
     if(color.startsWith('ov-'))return aiKind(a)===color.slice(3);
     if(showRanks){
       if(index<rankLegend.length)return color==='trigger'?a.shown===true:rankMark(a).band===color;
@@ -249,6 +251,7 @@ export default function PointMap({
               const entered=showMotion&&motion&&summary.groups.get('entered')?.fn(a);
               const value=beacon?loc(a):aiIcon?aiDescription(a):mark?.label??original;
               const tip = beacon?'No map pack · '+(panel(a)?panelOwner(a)||'A rival':business)+' won the 1-Box':
+                mark&&noPackBand(a)?loc(a)+(noPackBand(a)==='aipack'?' · No regular local pack here':'')+' · '+(a.shown?'AI '+aival(a):'No AI'):
                 aiIcon?aiDescription(a):zone?(owner?.name||'Leader unavailable')+' · You '+loc(a):reality?loc(a)+' local · '+scoreLens(a,lens):shift?(shift.delta>0?'Improved ↑':'Declined ↓')+Math.abs(shift.delta)+' · '+loc(shift.was)+' → '+loc(a)+' since '+previous.from+(entered?' · Entered top 3':''):opportunity?loc(a)+' · '+(a.power==null?'No estimate':(100*a.power).toFixed(1)+'% of buying power'):replaying?stages[replay.step][6](a):viewLayer === 'opening' ? (a.chapters[0]?.label || 'No frame') + (a.frame?.openingPhone ? ' · Number visible' : '') : opponent ? theirLocal(a, business) + ' vs ' + theirLocal(a, opponent) : loc(a) + ' local · ' + (a.shown ? 'AI ' + aival(a) : 'No AI');
               return <button key={a.key} disabled={String(active.id).startsWith('ov-')&&!active.fn(a)}
                 className={'pin ' + color+(beacon?' ov-panel':aiIcon?' ov-ai ov-'+aiKind(a):'')+(shift?.delta>0?' ov-up':'')+(entered?' ov-entered':'')+(px<25?' ov-small':'')+(mark?' rank-disc':'') + (owner?' li-owner':'') + (String(value).length > 2 ? ' sm' : '') + (value === '1-Box' ? ' box' : '') + (active.fn(a) ? '' : ' dim') + (rival ? ' rival-pin' : '')} style={{

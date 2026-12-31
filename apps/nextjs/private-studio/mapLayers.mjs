@@ -5,15 +5,21 @@ export const bands=[
   ['lower','#4–10','#c98a1e','#ecc06e'],['beyond','#11–20','#b6402f','#e07a68'],
   ['outside','20+','#b6402f','#e07a68'],['own','Your 1-Box','#066d51','#65edbb'],
   ['other','Rival’s 1-Box','#b8313d','#ff9694'],['unknown','Unmeasured','#3c4853','#778795'],
+  ['aipack','AI Local Pack Only','#4a3d73','#ffd166'],['nopack','No local pack','#27323f','#ffd166'],
   ['trigger','AI Overview triggered','#273447','#e879f9']
 ];
+// Google showed no local pack here, so there was no list to rank in: never a "20+". The amber edge
+// asks for a look. "AI" means its AI Overview listed local businesses in the pack's place.
+export const noPackBand=p=>p.kind!=='none'?null:p.aiPack===true?'aipack':'nopack';
+export const noPackText=p=>p.aiPack===true?'AI Local Pack Only':'No local pack';
 export function rankMark(p){
   const n=p.local;
-  const i=p.kind==='own_onebox'?5:p.kind==='other_onebox'?6:
-    p.kind==='outside'||p.kind==='none'||n>20?4:
+  const none=noPackBand(p);
+  const i=none?bands.findIndex(([key])=>key===none):p.kind==='own_onebox'?5:p.kind==='other_onebox'?6:
+    p.kind==='outside'||n>20?4:
     p.kind!=='ranked'||!Number.isInteger(n)||n<1?7:n===1?0:n<=3?1:n<=10?2:3;
   const [band,,fill,edge]=bands[i];
-  return {band,label:i===5||i===6?'1-Box':i===4?'20+':i===7?'—':String(n),
+  return {band,label:none?none==='aipack'?'AI':'N/A':i===5||i===6?'1-Box':i===4?'20+':i===7?'—':String(n),
     style:{'--mark':fill,'--edge':edge,'--ink':i===2?'#19160a':'white','--ring':p.shown===true?'#e879f9':'transparent'}};
 }
 export const incomeColors=['#172544','#1e3761','#23517f','#2c709e','#4898c5','#85cdee'];

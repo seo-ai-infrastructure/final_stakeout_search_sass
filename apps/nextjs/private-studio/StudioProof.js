@@ -71,7 +71,7 @@ export function observation(p,m){
  }
  if(m.type==='ai')return p.ai?'The full AI answer included '+business+'.':'The answer included other businesses.'
  if(m.type==='finder')return p.above==null?'The ad count above this business was unmeasured.':p.above?p.above+(p.above===1?' paid placement appeared':' paid placements appeared')+' above the listing in Local Finder.':'No paid placements appeared above the listing in Local Finder.'
- if(m.type==='local')return panel(p)?'Google displayed '+p.competitors[0]+' alone.':'The reported local rank was '+loc(p)+'.'
+ if(m.type==='local')return panel(p)?'Google displayed '+p.competitors[0]+' alone.':p.kind==='none'?'Google showed no regular local pack at this location.':'The reported local rank was '+loc(p)+'.'
  if(m.type==='organic')return organic(p)?s.targetDomain+' ranked #'+organic(p)+'.':'The tracked domain was outside the captured organic results.'
  return 'Paid placement in the original search.'
 }
